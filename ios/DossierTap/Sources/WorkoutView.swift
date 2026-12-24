@@ -202,6 +202,10 @@ struct WorkoutView: View {
             }
             if model.prefs.restTimer, model.restEnds != nil {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
+            } else if let over = restOver {
+                ToolbarItem(placement: .topBarLeading) {
+                    RestOverText(since: over, words: true).padding(.horizontal, 6)
+                }
             } else {
                 // Today's date in the corner the rest timer uses, while no rest runs.
                 ToolbarItem(placement: .topBarLeading) {
@@ -269,6 +273,7 @@ struct WorkoutView: View {
                     .transition(Theme.transition(.turn(way)))
                 }
                 if model.current != nil { todaysSets }
+                saveProblem
                 doneToday
                 if !emptyWorkout { addExercise }
             }
@@ -384,6 +389,7 @@ struct WorkoutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     todaysSets
+                    saveProblem
                     doneToday
                     if !emptyWorkout { addExercise }
                     if !model.upNextPlan.isEmpty { upNextCard }
@@ -649,6 +655,7 @@ struct WorkoutView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
         .animation(Theme.spring, value: model.restEnds == nil)
+        .animation(Theme.spring, value: model.restOverSince)
     }
 
     /// Note and Finish, each in its own glass.
@@ -682,10 +689,20 @@ struct WorkoutView: View {
     /// pill of glass for both, and one rolls up out of it as the other comes in.
     private var barLeading: some View {
         let resting = model.prefs.restTimer && model.restEnds != nil
+        let over = resting ? nil : restOver
         let date = model.sessionDate.date()
         return Button { cover = .rest } label: {
             ZStack {
-                if resting { barRest.transition(Theme.roll) } else { barDate(date).transition(Theme.roll) }
+                if resting {
+                    barRest.transition(Theme.roll)
+                } else if let over {
+                    RestOverText(since: over, words: overWords)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .transition(Theme.roll)
+                } else {
+                    barDate(date).transition(Theme.roll)
+                }
             }
             .foregroundStyle(Theme.text)
             .frame(minWidth: 44, minHeight: 44)
@@ -696,11 +713,17 @@ struct WorkoutView: View {
         .allowsHitTesting(resting)
         .glassEffect(.regular.interactive(), in: Capsule())
         .coachMark(resting ? .rest : nil, radius: 22)
-        .accessibilityLabel(resting ? "Rest timer" : date.formatted(date: .complete, time: .omitted))
+        .accessibilityLabel(resting ? "Rest timer" : over != nil ? "Rest over" : date.formatted(date: .complete, time: .omitted))
         .accessibilityValue(resting ? "\(RestFormat.spoken(model.restRemaining)) left" : "")
         .accessibilityHint(resting ? "Opens the timer" : "")
         .accessibilityRemoveTraits(resting ? [] : .isButton)
     }
+
+    /// Counting on after a rest, until the next set is logged.
+    private var restOver: Date? { model.prefs.restTimer ? model.restOverSince : nil }
+
+    /// Room for "Rest over" before the time: not in the compact bar, on a small phone or beside a longer name.
+    private var overWords: Bool { !barCompact && barWidth >= 380 && !longTitle && (titleText.count <= 10 || buttonsOnSide) }
 
     private var barRest: some View {
         HStack(spacing: 8) {
@@ -1354,6 +1377,17 @@ struct WorkoutView: View {
     }
 
     // MARK: Sets so far
+
+    /// Under the sets it is about, never over the top bar.
+    @ViewBuilder
+    private var saveProblem: some View {
+        if model.saveBlocked != nil {
+            SaveProblemCard()
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .background(Theme.tile, in: Theme.squircle)
+                .transition(Theme.unfold)
+        }
+    }
 
     @ViewBuilder
     private var todaysSets: some View {

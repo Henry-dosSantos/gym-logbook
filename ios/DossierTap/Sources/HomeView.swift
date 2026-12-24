@@ -45,6 +45,8 @@ struct HomeView: View {
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    /// A forgotten workout was finished from here: the summary comes up, as after Finish on the Workout tab.
+    let onFinish: () -> Void
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -1058,12 +1060,31 @@ struct HomeView: View {
             let bouts = model.todayCardio
             let started = model.sessionStartedAt.map { "started \($0.formatted(date: .omitted, time: .shortened))" }
             let cardio = bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"
-            Text((["In progress"] + [started, cardio].compactMap { $0 }).joined(separator: " · "))
+            let last = model.forgottenFinish.map { "Last set \($0.formatted(date: .omitted, time: .shortened))" }
+            Text(([last ?? "In progress"] + [last == nil ? started : nil, cardio].compactMap { $0 }).joined(separator: " · "))
                 .font(.subheadline.weight(.medium))
         }
     }
 
+    /// Back to workout; or, when Finish was forgotten, finishing at the last set first.
+    @ViewBuilder
     private func backToWorkout(tight: Bool) -> some View {
+        if let last = model.forgottenFinish {
+            VStack(spacing: 10) {
+                Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
+                    if model.finish(at: last) { onFinish() }
+                }
+                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+                .accessibilityHint("Ends the workout at your last set")
+                Button("Keep going") { model.keepGoing() }
+                    .buttonStyle(GlassSquircleStyle(height: tight ? 46 : 52, radius: 26))
+            }
+        } else {
+            backButton(tight: tight)
+        }
+    }
+
+    private func backButton(tight: Bool) -> some View {
         Button {
             model.atHome = false
         } label: {
@@ -1418,9 +1439,14 @@ struct HomeView: View {
             // Once a minute is enough for whole minutes.
             TimelineView(.everyMinute) { context in
                 let start = model.sessionStartedAt
-                let minutes = start.map { max(Int(context.date.timeIntervalSince($0) / 60), 0) }
+                // Finish forgotten: the time stands at the last set.
+                let last = model.forgottenFinish
+                let minutes = start.map { max(Int((last ?? context.date).timeIntervalSince($0) / 60), 0) }
                 scoreTile("Time", value: minutes.map(elapsedValue) ?? "\u{2013}", unit: minutes.map { $0 >= 60 ? " h" : " min" },
-                          detail: start.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "Start not saved",
+                          detail: start.map { start in
+                              let from = start.formatted(date: .omitted, time: .shortened)
+                              return last.map { "\(from) to \($0.formatted(date: .omitted, time: .shortened))" } ?? "since \(from)"
+                          } ?? "Start not saved",
                           big: big)
             }
             let percent = totals.target > 0 ? Int((Double(totals.done) / Double(totals.target) * 100).rounded()) : nil

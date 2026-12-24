@@ -89,6 +89,7 @@ struct RootView: View {
     @State private var shakeDraft: ShakeDraft?
     /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
     @State private var tabsBeside = false
+    @State private var showSaveProblem = false
 
     init(intro: Bool) { _showIntro = State(initialValue: intro) }
 
@@ -178,7 +179,16 @@ struct RootView: View {
         // Closed straight away: Today shows behind it, never the workout again.
         .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
         .overlay(alignment: .top) {
-            if let error = model.saveError ?? model.storageNote {
+            if let why = model.saveBlocked {
+                // The Workout tab says it under the sets, clear of Finish.
+                if !model.inWorkout {
+                    Button(SaveProblemCard.title(why)) { showSaveProblem = true }
+                        .buttonStyle(.glassCapsule)
+                        .padding(.top, 8)
+                        .accessibilityHint("Shows what you can do")
+                        .transition(Theme.transition(.move(edge: .top).combined(with: .offset(y: -80))))
+                }
+            } else if let error = model.saveError ?? model.storageNote {
                 Text(error)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 16)
@@ -191,6 +201,14 @@ struct RootView: View {
             }
         }
         .animation(Theme.spring, value: model.saveError)
+        .animation(Theme.spring, value: model.saveBlocked)
+        .animation(Theme.spring, value: model.inWorkout)
+        .onChange(of: model.saveBlocked) { _, why in
+            if let why { AccessibilityNotification.Announcement(SaveProblemCard.title(why)).post() }
+        }
+        .cardCover(isPresented: $showSaveProblem) {
+            SaveProblemSheet().environmentObject(model)
+        }
         .overlay {
             // Covers everything: nothing can be logged until the log on disk is safe.
             if let problem = model.logProblem {
@@ -284,7 +302,7 @@ struct RootView: View {
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
-            HomeView()
+            HomeView { finishWorkout() }
                 .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)

@@ -28,7 +28,15 @@ enum StorageProblem {
     }
 
     static func saveFailed(_ what: String, _ error: Error) {
-        report("Could not save \(what): \(error.localizedDescription)")
+        report("Could not save \(what): " + (isFull(error) ? "\(Device.name) storage is full." : error.localizedDescription))
+    }
+
+    /// No room left on the phone, however the system words it.
+    static func isFull(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { return true }
+        if error.domain == NSPOSIXErrorDomain, [Int(ENOSPC), Int(EDQUOT)].contains(error.code) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(isFull) ?? false
     }
 
     /// The next message to show, oldest first.
@@ -42,5 +50,6 @@ enum StorageProblem {
     /// A save of this kind worked again, so a later failure is worth reporting again.
     static func recovered(_ what: String) {
         shown = shown.filter { !$0.hasPrefix("Could not save \(what):") }
+        waiting.removeAll { $0.hasPrefix("Could not save \(what):") }
     }
 }

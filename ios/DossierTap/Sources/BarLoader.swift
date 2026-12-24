@@ -199,13 +199,46 @@ struct BarLoader: View {
     static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
 }
 
+/// The plates for the set coming next, small, on the rest timer. Only for a weight the plates make exactly.
+struct NextPlates: View {
+    let weight: Double
+    let unit: String
+    @EnvironmentObject private var model: AppModel
+
+    static func show(_ weight: Double, _ unit: String) -> Bool {
+        let load = Plates.load(weight, unit: unit)
+        return !load.plates.isEmpty && !load.underBar && load.short == 0
+    }
+
+    var body: some View {
+        // Known by their place on the bar: they are worked out again with every change, and must hold still.
+        let plates = Plates.load(weight, unit: unit).plates.enumerated().map {
+            ShownPlate(id: $0, spec: PlateSpec(size: $1, unit: unit))
+        }
+        // Many plates stand closer; more than fit are left out whole, never cut.
+        ViewThatFits(in: .horizontal) {
+            drawing(plates, height: 0.49, thickness: 0.6)
+            drawing(plates, height: 0.42, thickness: 0.4)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityHidden(true)
+    }
+
+    private func drawing(_ plates: [ShownPlate], height: CGFloat, thickness: CGFloat) -> some View {
+        BarDrawing(plates: plates, colored: model.prefs.weekColors, height: height, thickness: thickness, gap: 2,
+                   numbers: 11)
+            .fixedSize()
+    }
+}
+
 private struct PlateSpec: Equatable {
     let size: Double
     let unit: String
 }
 
 private struct ShownPlate: Identifiable, Equatable {
-    let id = UUID()
+    var id: AnyHashable = UUID()
     let spec: PlateSpec
 }
 
@@ -218,6 +251,7 @@ private struct BarDrawing: View {
     var height: CGFloat = 1
     var thickness: CGFloat = 1
     var gap: CGFloat = 2
+    var numbers: CGFloat = 15
 
     /// The tallest plate's height at full size; the others are a share of it.
     @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
@@ -264,7 +298,7 @@ private struct BarDrawing: View {
                 .frame(width: width, height: height)
                 .frame(height: tallest)
             Text(jsNumber(spec.size))
-                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .font(.system(size: numbers, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
                 .fixedSize()

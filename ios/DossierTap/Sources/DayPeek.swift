@@ -283,17 +283,7 @@ struct PeekDay: Equatable {
         for (place, workout) in workouts.enumerated() {
             let from = rows.count
             for exercise in workout.exercises {
-                let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
-                let warmups = model.warmups(entry: workout.entry, exercise.name)
-                var row = Row(id: rows.count, name: properName(exercise.name))
-                row.lines = warmups.map { Line(short: Format.short(scale.set($0)), long: Format.set(scale.set($0), units: unit), number: nil) }
-                row.lines += exercise.sets.enumerated().map { index, set in
-                    let rpe = model.prefs.rpeOn ? exercise.rpe(index).map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
-                    return Line(short: Format.short(scale.set(set)) + rpe,
-                                long: Format.set(scale.set(set), units: unit) + rpe, number: index + 1)
-                }
-                row.count = exercise.sets.isEmpty ? "Warm-up"
-                    : Format.setCount(exercise.sets.count) + (Self.weighed(warmups + exercise.sets) ? " · \(unit)" : "")
+                var row = Row(logged: exercise, entry: workout.entry, id: rows.count, model)
                 if let note = exercise.note { row.texts.append(note) }
                 for index in exercise.sets.indices {
                     if let note = exercise.setNote(index) { row.texts.append("Set \(index + 1): \(note)") }
@@ -312,25 +302,11 @@ struct PeekDay: Equatable {
 
     @MainActor private mutating func read(_ workout: PlannedWorkout, _ model: AppModel) {
         title = workout.dayName.isEmpty ? "Workout" : workout.dayName
-        rows = workout.exercises.enumerated().map { index, exercise in
-            let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
-            var row = Row(id: index, name: properName(exercise.name))
-            row.lines = exercise.sets.enumerated().map { number, set in
-                Line(short: Format.short(scale.set(set)), long: Format.set(scale.set(set), units: unit), number: number + 1)
-            }
-            row.count = exercise.sets.isEmpty ? "No sets yet"
-                : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")
-            return row
-        }
+        rows = workout.exercises.enumerated().map { Row(planned: $1, id: $0, model) }
         if rows.isEmpty {
             text = isClassDay(workout.dayName) ? "Log it when class ends: which one, when, how long."
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
         }
-    }
-
-    /// A weight in it that needs its unit said.
-    private static func weighed(_ sets: [SetInput]) -> Bool {
-        sets.contains { if case .number = $0.weight { return true } else { return false } }
     }
 
     /// The workout's own note ("Note: ..." in the log).
@@ -341,6 +317,41 @@ struct PeekDay: Equatable {
         guard let line = lines.last(where: { $0.lowercased().hasPrefix("note:") }) else { return nil }
         let text = line.dropFirst("note:".count).trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : text
+    }
+}
+
+extension PeekDay.Row {
+    /// An exercise as it was done: its warm-ups, then its sets. Also a day's rows in History.
+    @MainActor init(logged exercise: TodayExercise, entry: Int, id: Int, _ model: AppModel) {
+        self.init(id: id, name: properName(exercise.name))
+        let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
+        let warmups = model.warmups(entry: entry, exercise.name)
+        lines = warmups.map {
+            PeekDay.Line(short: Format.short(scale.set($0)), long: Format.set(scale.set($0), units: unit), number: nil)
+        }
+        lines += exercise.sets.enumerated().map { index, set in
+            let rpe = model.prefs.rpeOn ? exercise.rpe(index).map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
+            return PeekDay.Line(short: Format.short(scale.set(set)) + rpe,
+                                long: Format.set(scale.set(set), units: unit) + rpe, number: index + 1)
+        }
+        count = exercise.sets.isEmpty ? "Warm-up"
+            : Format.setCount(exercise.sets.count) + (Self.weighed(warmups + exercise.sets) ? " · \(unit)" : "")
+    }
+
+    /// An exercise still to come.
+    @MainActor init(planned exercise: PlannedExercise, id: Int, _ model: AppModel) {
+        self.init(id: id, name: properName(exercise.name))
+        let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
+        lines = exercise.sets.enumerated().map { number, set in
+            PeekDay.Line(short: Format.short(scale.set(set)), long: Format.set(scale.set(set), units: unit), number: number + 1)
+        }
+        count = exercise.sets.isEmpty ? "No sets yet"
+            : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")
+    }
+
+    /// A weight in it that needs its unit said.
+    private static func weighed(_ sets: [SetInput]) -> Bool {
+        sets.contains { if case .number = $0.weight { return true } else { return false } }
     }
 }
 
@@ -831,7 +842,8 @@ private struct PlannedEdge: View {
     var body: some View { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
 }
 
-private struct PeekRow: View {
+/// One exercise with its sets: in an open day on Today, and in a day's workout in History.
+struct PeekRow: View {
     let row: PeekDay.Row
     let byRow: Bool
     let done: Bool

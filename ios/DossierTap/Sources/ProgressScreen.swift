@@ -1908,6 +1908,7 @@ struct ExerciseDetail: View {
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
+        let reached = status == .reached
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
@@ -1918,32 +1919,26 @@ struct ExerciseDetail: View {
             }
             .font(.headline)
 
-            // Where the lift is now, above the bar: the set the bar measures.
-            HStack(alignment: .firstTextBaseline) {
-                Text(assisted ? "Assisted" : goal.mode == .actual ? "Actual lift" : "Estimated")
-                    .rolls(goal.mode)
-                Spacer(minLength: 8)
-                if let current = goalCurrentText(goal) {
-                    Text("Now \(current)")
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+            // The bar with what it says right under it: where the lift is now under the dot, the goal at its end.
+            VStack(spacing: 8) {
+                GoalBar(progress: progress, reached: reached)
+                    .animation(reduceMotion ? nil : Theme.spring, value: progress)
+                GoalMarks(progress: progress, dot: GoalBar.dot) {
+                    statusLine(status)
+                        .foregroundStyle(reached ? Theme.text : Theme.mid)
+                    Text(goalNow(goalSet).map { "\($0) now" } ?? "")
+                        .contentTransition(.numericText())
+                    // Reached: the line on top still says the goal, and the lift stands at the end of the bar.
+                    Text(reached ? "" : noHelp.isEmpty ? goalSet.weightText ?? Format.short(goalSet) : "No help")
+                        .foregroundStyle(Theme.mid)
+                        .contentTransition(.numericText())
                 }
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .animation(reduceMotion ? nil : Theme.spring, value: progress)
             }
-            .font(.subheadline.weight(.semibold))
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(uiColor: .systemGray5))
-                    Capsule().fill(Theme.text)
-                        .frame(width: max(8, geo.size.width * progress))
-                }
-            }
-            .frame(height: 8)
-            .animation(reduceMotion ? nil : Theme.spring, value: progress)
-
-            statusLine(status)
-                .font(.headline)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1958,6 +1953,14 @@ struct ExerciseDetail: View {
     /// the best by estimated 1RM otherwise), in the units shown. Nil before any session counts.
     private func goalCurrentText(_ goal: Goal) -> String? {
         displayedSeries.last.map { Format.set($0.best, units: units) }
+    }
+
+    /// "205" for the mark under the dot, or "225 × 3" when that set has other reps than the goal.
+    private func goalNow(_ goal: SetInput) -> String? {
+        displayedSeries.last.map { point in
+            let set = point.best
+            return set.countText == goal.countText ? set.weightText ?? Format.short(set) : Format.short(set)
+        }
     }
 
     private func statusSentence(_ status: GoalStatus) -> String {
@@ -2166,6 +2169,76 @@ private struct ReachedBadge: View {
         }
         .frame(width: 26, height: 26)
         .accessibilityHidden(true)
+    }
+}
+
+/// How far the lift is on its way to the goal: a bar with a dot where it stands.
+private struct GoalBar: View {
+    static let dot: CGFloat = 14
+    let progress: Double
+    let reached: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let x = (geo.size.width - Self.dot) * progress
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 8)
+                Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 8)
+                Circle().fill(reached ? Theme.success : Theme.timer)
+                    .frame(width: Self.dot, height: Self.dot)
+                    // A gap in the card's own color sets the dot off from the bar.
+                    .background { Circle().fill(Theme.tile).padding(-3) }
+                    .offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: Self.dot)
+    }
+}
+
+/// The words under the goal's bar: how it is going at the left, the lift now under the dot, the goal at the right.
+/// Where the first two would touch, how it is going takes a line of its own.
+private struct GoalMarks: Layout {
+    let progress: Double
+    let dot: CGFloat
+    private static let gap: CGFloat = 12
+
+    private struct Spots { var status, now, goal: CGRect; var size: CGSize }
+
+    private func spots(_ width: CGFloat, _ subviews: Subviews) -> Spots {
+        let whole = ProposedViewSize(width: width, height: nil)
+        let goal = subviews[2].sizeThatFits(whole)
+        let end = goal.width > 0 ? width - goal.width - Self.gap : width
+        let now = subviews[1].sizeThatFits(ProposedViewSize(width: max(0, end), height: nil))
+        let status = subviews[0].sizeThatFits(whole)
+        let center = dot / 2 + (width - dot) * progress
+        let last = max(0, end - now.width)
+        var x = min(last, max(0, center - now.width / 2))
+        // A nudge to the right is fine as long as the words still stand under the dot.
+        let clear = status.width + Self.gap
+        let beside = clear <= min(last, center - 6)
+        if beside { x = max(x, clear) }
+        let line = max(now.height, goal.height, beside ? status.height : 0)
+        let under = !beside && now.width == 0 && goal.width + clear <= width
+        let row = beside || under ? max(line, status.height) : line
+        func middle(_ size: CGSize) -> CGFloat { (row - size.height) / 2 }
+        let below = beside || under ? middle(status) : row + 6
+        return Spots(status: CGRect(origin: CGPoint(x: 0, y: below), size: status),
+                     now: CGRect(origin: CGPoint(x: x, y: middle(now)), size: now),
+                     goal: CGRect(origin: CGPoint(x: width - goal.width, y: middle(goal)), size: goal),
+                     size: CGSize(width: width, height: beside || under ? row : below + status.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        spots(proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let spots = spots(bounds.width, subviews)
+        for (view, spot) in zip(subviews, [spots.status, spots.now, spots.goal]) {
+            view.place(at: CGPoint(x: bounds.minX + spot.minX, y: bounds.minY + spot.minY),
+                       proposal: ProposedViewSize(spot.size))
+        }
     }
 }
 

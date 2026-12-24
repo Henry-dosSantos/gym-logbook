@@ -747,8 +747,7 @@ struct HistoryScreen: View {
                             let exercise = row.value
                             // Tap an exercise to edit it directly: the editor opens with it expanded.
                             Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
-                                compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name))
-                                    .contentShape(Rectangle())
+                                exerciseRow(PeekDay.Row(planned: exercise, id: 0, model), done: false)
                             }
                             .buttonStyle(.fluid)
                             .transition(Theme.unfold)
@@ -875,19 +874,17 @@ struct HistoryScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             title(workout.dayName ?? "Workout", status: active ? "In progress" : "Completed")
             ForEach(workout.exercises, id: \.key) { exercise in
-                let warmups = model.warmups(entry: workout.entry, exercise.name)
                 // The row already lists the sets: a tap goes straight to editing the workout.
                 Button {
                     editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
                 } label: {
-                    compactRow(properName(exercise.name), detail: setDescription(exercise.sets, exercise.name),
-                               warmups: warmupDescription(warmups, exercise.name))
+                    exerciseRow(PeekDay.Row(logged: exercise, entry: workout.entry, id: 0, model), done: true)
                 }
                 .buttonStyle(.press)
                 .accessibilityHint("Edit this workout")
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
-                compactRow(bout.name, detail: bout.summary)
+                cardioRow(bout.name, detail: bout.summary)
             }
             // Adding, removing and deleting all live in one place.
             Button("Edit workout", systemImage: "square.and.pencil") {
@@ -898,34 +895,31 @@ struct HistoryScreen: View {
         }
     }
 
-    /// Warm-ups go on the right, above the working sets.
-    private func warmupDescription(_ sets: [SetInput], _ name: String) -> String? {
-        guard !sets.isEmpty else { return nil }
-        return sets.map { "Warm-up · " + Format.set(model.scale(for: name).set($0), units: model.unit(name)) }
-            .joined(separator: "\n")
+    /// An exercise as on Today: its name, how many sets, and the sets under it as pills or a line each
+    /// (Settings > Today's workout).
+    private func exerciseRow(_ row: PeekDay.Row, done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            PeekRow(row: row, byRow: model.prefs.finishedLayout == FinishedLayout.rows, done: done, roomy: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+        // Always as tall as its text: a day with two workouts squeezed the longer one's rows together.
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
     }
 
-    private func setDescription(_ sets: [SetInput], _ name: String) -> String {
-        guard !sets.isEmpty else { return "No working sets" }
-        return sets.map { Format.set(model.scale(for: name).set($0), units: model.unit(name)) }.joined(separator: "\n")
-    }
-
-    private func compactRow(_ name: String, detail: String, warmups: String? = nil) -> some View {
+    /// Cardio has no sets: what was done stands beside the name, or under it.
+    private func cardioRow(_ name: String, detail: String) -> some View {
         VStack(spacing: 0) {
             Divider()
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(name).font(.body.weight(.semibold)).fixedSize()
                     Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        if let warmups { Text(warmups).foregroundStyle(Theme.mid) }
-                        Text(detail).lineSpacing(3)
-                    }
-                    .multilineTextAlignment(.trailing).fixedSize()
+                    Text(detail).lineSpacing(3).multilineTextAlignment(.trailing).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(name).font(.body.weight(.semibold))
-                    if let warmups { Text(warmups).foregroundStyle(Theme.mid) }
                     Text(detail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -933,12 +927,10 @@ struct HistoryScreen: View {
             .font(.subheadline)
             .monospacedDigit()
             .multilineTextAlignment(.leading)
-            .padding(.vertical, 15)
+            .padding(.vertical, 12)
             .frame(minHeight: Theme.tap)
         }
-        // Always as tall as its text: a day with two workouts squeezed the longer one's rows together.
         .fixedSize(horizontal: false, vertical: true)
-        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

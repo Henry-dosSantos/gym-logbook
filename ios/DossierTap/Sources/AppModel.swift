@@ -416,6 +416,11 @@ final class AppModel: ObservableObject {
         set { restClock.remaining = newValue }
     }
     @Published private(set) var restFinished = 0
+    /// When the last rest ran out, while the next set is still to come: the top bar counts on from there. Gone with
+    /// the next rest, Skip, Undo and Finish, and after ten minutes: by then it is no longer a rest.
+    @Published private(set) var restOverSince: Date?
+    private var restOverTask: Task<Void, Never>?
+    static let restOverLimit: TimeInterval = 10 * 60
     private var restTask: Task<Void, Never>?
 
     /// "Tough day?" is on screen: the last set fell well short of the suggestion on a full day.
@@ -1889,6 +1894,7 @@ final class AppModel: ObservableObject {
         guard let duration = source.duration(enabled: prefs.restTimer, working: prefs.restSeconds,
                                              warmup: warmup) else { return }
         restSource = source
+        endRestOver()
         let seconds = TimeInterval(duration)
         restTotal = seconds
         restEnds = now.addingTimeInterval(seconds)
@@ -1910,11 +1916,29 @@ final class AppModel: ObservableObject {
     /// Stops the timer without the finish haptic.
     func skipRest() {
         restSource = nil
+        endRestOver()
         restTask?.cancel()
         restTask = nil
         restEnds = nil
         restRemaining = 0
         if !isSample { RestSpeaker.shared.cancel() }
+    }
+
+    private func countRestOver(from end: Date) {
+        let left = Self.restOverLimit - now.timeIntervalSince(end)
+        restOverTask?.cancel()
+        guard left > 0, sessionActive else { return endRestOver() }
+        restOverSince = end
+        restOverTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(left))
+            if !Task.isCancelled { self?.endRestOver() }
+        }
+    }
+
+    private func endRestOver() {
+        restOverTask?.cancel()
+        restOverTask = nil
+        if restOverSince != nil { restOverSince = nil }
     }
 
     private func runRestLoop() {
@@ -1938,6 +1962,7 @@ final class AppModel: ObservableObject {
             restSource = nil
             restRemaining = 0
             restFinished += 1
+            countRestOver(from: end)
             // Spoken only when the rest has just ended with the app on screen (see RestSpeaker).
             if !isSample { RestSpeaker.shared.finish(late: -left) }
             return false
@@ -2733,13 +2758,14 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
-    func finish() -> Bool {
+    /// `end`: when the workout ended, for one finished long after its last set (`forgottenFinish`).
+    func finish(at end: Date? = nil) -> Bool {
         if opening != nil {
             leaveWorkout()
             return false
         }
         // Read before Finish ends the session (the start time belongs to the session underway).
-        let finished = finishedWorkout()
+        let finished = finishedWorkout(at: end)
         undoOrigin = nil
         skipRest()
         finishedLate = sessionDate == todayDate ? nil : now
@@ -2748,6 +2774,28 @@ final class AppModel: ObservableObject {
         // The Workout tab goes away; Today shows the completed day under the summary.
         route.tab = .today
         return true
+    }
+
+    /// The last set's time, when more than an hour has passed since: Finish was probably forgotten, and Today offers to
+    /// finish the workout there. Nil once "Keep going" was tapped, until another set is logged.
+    var forgottenFinish: Date? {
+        guard !isSample, opening == nil, sessionActive, let last = lastSetTime,
+              now.timeIntervalSince(last) > 60 * 60, last != keptGoing else { return nil }
+        return last
+    }
+    private var keptGoing: Date?
+
+    /// The workout goes on after all.
+    func keepGoing() {
+        keptGoing = lastSetTime
+        objectWillChange.send()
+        atHome = false
+    }
+
+    /// When anything was last logged or changed in this session.
+    private var lastSetTime: Date? {
+        guard today.started, prefs.activityDate == sessionID, let last = prefs.lastActivity.values.max() else { return nil }
+        return Date(timeIntervalSince1970: last)
     }
 
     func resume() {
@@ -2915,7 +2963,8 @@ final class AppModel: ObservableObject {
     private var storageNoteTask: Task<Void, Never>?
 
     func showStorageProblems() {
-        guard storageNote == nil, let message = StorageProblem.next() else { return }
+        // While the log itself can't be saved, its own message says it all.
+        guard storageNote == nil, saveBlocked == nil, let message = StorageProblem.next() else { return }
         storageNote = message
         storageNoteTask?.cancel()
         storageNoteTask = Task { [weak self] in
@@ -3074,6 +3123,7 @@ final class AppModel: ObservableObject {
         undoOrigin = nil
         pickCurrent()
         saveError = nil
+        if saveBlocked != nil { savesAgain() }
         // After the log, which would otherwise move the plans and goals along with it.
         if let setup { putBack(setup) }
         if mirror { onSaved?(new, setupBackup()) }
@@ -3090,13 +3140,14 @@ final class AppModel: ObservableObject {
 
     /// The workout being finished, for Apple Health: its start (Start tapped) and end, the day name, and whether
     /// it was cardio only. Nil when the start time is not known (a session started before it was saved).
-    private func finishedWorkout() -> FinishedWorkout? {
+    private func finishedWorkout(at ended: Date?) -> FinishedWorkout? {
         guard today.started, let start = sessionStartedAt else { return nil }
         let finish = now
         // Finish tapped long after the last set (forgot to tap it at the gym): end at the last set plus a few minutes.
         var end = finish
-        if prefs.activityDate == sessionID, let last = prefs.lastActivity.values.max() {
-            let lastSet = Date(timeIntervalSince1970: last)
+        if let ended {
+            end = ended
+        } else if let lastSet = lastSetTime {
             if finish.timeIntervalSince(lastSet) > 30 * 60 { end = lastSet.addingTimeInterval(5 * 60) }
         }
         guard end > start else { return nil }
@@ -3156,6 +3207,10 @@ final class AppModel: ObservableObject {
         refresh()
         rerunStartingEffort()
         tickRest()
+        if let end = restOverSince { countRestOver(from: end) }
+        if saveBlocked != nil { saveNow() }
+        // Hours after the last set: Today first, where the workout can be finished at that set.
+        if forgottenFinish != nil, route.tab == .workout { atHome = true }
         if current == nil || !today.started { pickCurrent() }
     }
 
@@ -3422,7 +3477,7 @@ final class AppModel: ObservableObject {
             if file.problem == nil {
                 // The file is safely aside; only saving the readable part failed.
                 adoptLoadedLog("")
-                saveError = "Could not save: \(error.localizedDescription)"
+                blockSaves(error)
             } else {
                 logProblemNote = "Couldn’t move the file. Nothing was changed."
             }
@@ -3449,12 +3504,46 @@ final class AppModel: ObservableObject {
             let persisted = opening?.text ?? text
             try logFile.save(persisted)
             saveError = nil
+            if saveBlocked != nil { savesAgain() }
             onSaved?(persisted, setupBackup())
             return true
         } catch {
-            saveError = "Could not save: \(error.localizedDescription)"
+            blockSaves(error)
             return false
         }
+    }
+
+    // MARK: A log that can't be saved
+
+    /// Why the log is not in its file. Nil while everything is saved.
+    enum SaveBlock { case full, other }
+    @Published private(set) var saveBlocked: SaveBlock?
+    private var saveRetry: Task<Void, Never>?
+
+    private func blockSaves(_ error: Error) {
+        let why = StorageProblem.isFull(error) ? SaveBlock.full : .other
+        if saveBlocked != why { saveBlocked = why }
+        // The settings' own message, if it came first.
+        storageNoteTask?.cancel()
+        if storageNote != nil { storageNote = nil }
+        guard saveRetry == nil else { return }
+        saveRetry = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, self.saveBlocked != nil else { return }
+                self.saveNow()
+            }
+        }
+    }
+
+    /// Back in its file. The settings beside it failed for the same reason, so they are written again too.
+    private func savesAgain() {
+        saveBlocked = nil
+        saveRetry?.cancel()
+        saveRetry = nil
+        persist("settings", settings)
+        persist("prefs", prefs)
+        showStorageProblems()
     }
 }
 

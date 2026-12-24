@@ -88,6 +88,79 @@ struct RestRing: View {
     }
 }
 
+/// What comes after the rest: the next set, big, with its plates; or the next exercise once this one is done.
+private struct RestNext: View {
+    @EnvironmentObject private var model: AppModel
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 38
+
+    private struct Next { let over: String; let big: String; var spoken: String; var plates: Double? }
+
+    private var next: Next? {
+        guard let current = model.current else { return nil }
+        if model.currentDone, !model.warmupMode, let name = model.workoutNextName {
+            return Next(over: "Next exercise", big: name, spoken: "Next exercise, \(name)")
+        }
+        if cardioSpec(current) != nil { return Next(over: "Next", big: current, spoken: "Next, \(current)") }
+        let set = model.displaySet(model.draft)
+        let place = model.warmupMode ? "Warm-up \(model.currentWarmups.count + 1)" : "Set \(model.currentSets.count + 1)"
+        var plates: Double?
+        if case let .number(weight) = set.weight, !set.pair, loadsPlates(current), NextPlates.show(weight, model.liftUnit) {
+            plates = weight
+        }
+        return Next(over: "\(current) · \(place)", big: Format.short(set),
+                    spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))", plates: plates)
+    }
+
+    var body: some View {
+        if let next {
+            HStack(spacing: Theme.group) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(next.over)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.mid)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                    Text(next.big)
+                        .font(Theme.number(size))
+                        .monospacedDigit()
+                        .lineLimit(2).minimumScaleFactor(0.5)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                if let weight = next.plates { NextPlates(weight: weight, unit: model.liftUnit) }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(next.spoken)
+        }
+    }
+}
+
+/// How long ago the rest ran out: "Rest over +0:24", or the time alone where the bar is narrow.
+struct RestOverText: View {
+    let since: Date
+    let words: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { context in
+            let seconds = max(0, Int(context.date.timeIntervalSince(since)))
+            HStack(spacing: 6) {
+                if words { Text("Rest over").transition(Theme.grow(.leading)) }
+                Text("+\(RestFormat.clock(seconds))")
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(Theme.snappy, value: seconds)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.finished)
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
 /// The big timer: the ring is the content. Under it the set coming next, then -15 / +15 as small glass capsules
 /// and Skip on its own row, so a missed -15 or +15 never ends the rest. No primary button here.
 struct RestTimerSheet: View {
@@ -101,7 +174,7 @@ struct RestTimerSheet: View {
         GeometryReader { geo in
             let horizontal = geo.size.width >= 540 && geo.size.width > geo.size.height && !typeSize.isAccessibilitySize
             let diameter = horizontal ? min(geo.size.width * 0.45, geo.size.height * 0.78)
-                : min(geo.size.width * 0.8, max(180, geo.size.height - 252))
+                : min(geo.size.width * 0.8, max(150, geo.size.height - 330))
             ScrollView {
                 content(ring: min(diameter, 360), horizontal: horizontal)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
@@ -138,12 +211,7 @@ struct RestTimerSheet: View {
             .padding(12)
 
             VStack(spacing: Theme.section) {
-                if let next = model.restNextText {
-                    Text(next)
-                        .font(.headline)
-                        .lineLimit(3).minimumScaleFactor(0.7)
-                        .multilineTextAlignment(.center)
-                }
+                RestNext()
 
                 GlassEffectContainer(spacing: Theme.group) {
                     VStack(spacing: Theme.group) {
