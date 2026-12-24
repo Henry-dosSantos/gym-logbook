@@ -11,6 +11,10 @@ ed("Sources/DossierApp.swift", "            AppRoot()\n", """            Group {
 """)
 ed("LiveWidget/DossierWidgets.swift", "private struct NextWorkoutView", "struct NextWorkoutView", "Sources/QAWidgets.swift")
 s = open(B + "Sources/QAWidgets.swift").read()
+a = "struct NextWorkoutView: View {\n    @Environment(\\.widgetFamily) private var family\n    let entry: SnapshotEntry\n"
+assert s.count(a) == 1
+s = s.replace(a, "struct NextWorkoutView: View {\n    let entry: SnapshotEntry\n    let family: WidgetFamily\n")
+s = s.replace("NextWorkoutView(entry: entry)", "NextWorkoutView(entry: entry, family: .systemSmall)")
 s += """
 struct WidgetGallery: View {
     let page: Int
@@ -51,7 +55,7 @@ struct WidgetGallery: View {
         }
     }
     private func one(_ i: Int, _ family: WidgetFamily, _ w: CGFloat, _ h: CGFloat, _ mode: WidgetRenderingMode) -> some View {
-        NextWorkoutView(entry: SnapshotEntry(date: .now, snapshot: states[i].1))
+        NextWorkoutView(entry: SnapshotEntry(date: .now, snapshot: states[i].1), family: family)
             .environment(\\.widgetFamily, family).environment(\\.widgetRenderingMode, mode)
             .padding(16).frame(width: w, height: h).background(Color(uiColor: .systemBackground)).clipShape(RoundedRectangle(cornerRadius: 24))
     }
