@@ -183,7 +183,7 @@ private struct RestScreen: View {
     /// "205 × 5" and "Set 3", what the rest is for. Nil while the phone has not said what comes next.
     private var next: (set: String?, place: String)? {
         if state.held { return nil }
-        if state.upNext != nil { return (nil, "Next exercise") }
+        if state.upNext != nil { return (nil, "Next up") }
         return (state.shortSet, state.warmup.map { "Warm-up \($0)" } ?? "Set \(state.setNumber)")
     }
 
@@ -221,7 +221,7 @@ private struct RestScreen: View {
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 0.5), value: fraction)
                         // The 40 mm watch's ring has room for the time and the set, not for which set it is.
-                        let roomy = diameter >= 96
+                        let roomy = diameter >= 84
                         VStack(spacing: 0) {
                             Text(clock(left))
                                 .font(.system(size: diameter * (next == nil ? 0.32 : 0.28), weight: .heavy, design: .rounded))
@@ -271,8 +271,13 @@ private struct RestScreen: View {
                 BigButton(label: "Skip", height: 48) { send(.skipRest) }
                     .accessibilityLabel("Skip rest")
             }
+            // In from the sides as far as the display's round corners ask, as Log set does.
+            .padding(.horizontal, max(0, (cornerClearance(height: 48, bottom: watchBottomGap) - 4).rounded(.up)))
         }
         .padding(.horizontal, 4)
+        // Down to where Log set stands: the ring gets the room under the buttons.
+        .padding(.bottom, watchBottomGap)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     private func clock(_ seconds: TimeInterval) -> String {
