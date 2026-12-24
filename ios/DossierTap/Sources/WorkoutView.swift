@@ -522,7 +522,7 @@ struct WorkoutView: View {
 
     /// Where this workout is, as an icon beside its name. Tapping it brings the places
     /// out under the top bar; picking one retags the whole workout, never one exercise.
-    private var placeMenu: some View { PlaceButton(model: model, state: placeState).coachMark(.place, radius: 22) }
+    private var placeMenu: some View { PlaceButton(model: model, state: placeState) }
 
     /// The places. Over the left half when half open as a book, clear of the crease.
     private var placeDrop: some View {
@@ -2802,6 +2802,8 @@ private struct PlaceButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
+        // In here, not on the page: every layer on the page's own type is stack the phone needs to build it.
+        .coachMark(.place, radius: 22)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
         .accessibilityLabel("Place, \(model.place.title)")
         .accessibilityHint("Shows the places to pick from for this whole workout")
