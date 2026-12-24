@@ -50,11 +50,21 @@ private struct WorkoutPictureView: View {
     private let orange = LivePalette.timer
     private let soft = Color.white.opacity(0.72)
 
+    private func weighed(_ lift: WorkoutPicture.Lift) -> Bool {
+        (lift.sets + lift.warmups).contains { $0.weight?.value != nil }
+    }
+
+    /// The unit once, beside the date, when every exercise shares it, as on Today.
+    private var sharedUnit: String? {
+        let units = Set(picture.rows.compactMap(\.lift).filter(weighed).map(\.unit))
+        return units.count == 1 ? units.first : nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(picture.date).font(.system(size: 17, weight: .semibold)).foregroundStyle(soft)
+                    Text([picture.date, sharedUnit].compactMap { $0 }.joined(separator: " \u{00B7} ")).font(.system(size: 17, weight: .semibold)).foregroundStyle(soft)
                     Text(picture.title).font(.system(size: 36, weight: .bold, design: .rounded))
                         .fixedSize(horizontal: false, vertical: true)
                     if let highlight = picture.highlight {
@@ -91,7 +101,7 @@ private struct WorkoutPictureView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(lift.name).font(.system(size: 17, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if (lift.sets + lift.warmups).contains(where: { $0.weight?.value != nil }) {
+                    if sharedUnit == nil, weighed(lift) {
                         Text(lift.unit).font(.system(size: 15, weight: .medium)).foregroundStyle(soft)
                     }
                 }

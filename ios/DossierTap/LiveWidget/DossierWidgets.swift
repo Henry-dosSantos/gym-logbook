@@ -90,6 +90,8 @@ private struct NextWorkoutView: View {
     var body: some View {
         if let s = entry.snapshot {
             content(s)
+                // A widget never grows with its words: past this they would only be cut off.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .widgetURL(URL(string: s.phase == .finished ? "dossier://today" : "dossier://start"))
         } else {
             EmptyState()
@@ -120,16 +122,18 @@ private struct NextWorkoutView: View {
             }
             .foregroundStyle(.primary)
         case .systemMedium:
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Header(s: s, count: summary(s))
                     Spacer(minLength: 0)
                     WeekRow(s: s, now: entry.date, circle: 17)
                 }
-                .frame(width: 134)
+                .frame(width: 122)
                 // As many as fit with their whole names.
                 ViewThatFits(in: .vertical) {
-                    ForEach([4, 3, 2], id: \.self) { ItemList(items: Array(s.items.prefix($0)), current: s.current) }
+                    ForEach([4, 3, 2, 1], id: \.self) {
+                        ItemList(items: Array(s.items.prefix($0)), current: s.current, font: .footnote)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -139,7 +143,7 @@ private struct NextWorkoutView: View {
                 Header(s: s, count: summary(s))
                 // Large: 6 rows. The extra large sizes have room for the whole day.
                 ViewThatFits(in: .vertical) {
-                    ForEach(family == .systemLarge ? [6, 5, 4] : [14, 12, 10, 8, 6], id: \.self) {
+                    ForEach(family == .systemLarge ? [6, 5, 4, 3, 2] : [14, 12, 10, 8, 6, 4], id: \.self) {
                         ItemList(items: Array(s.items.prefix($0)), current: s.current)
                     }
                 }
@@ -193,7 +197,7 @@ private struct Header: View {
                 Text(s.day ?? "Workout")
                     .font(.system(.title, design: .rounded, weight: .bold))
                     .lineLimit(2)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.5)
                     .widgetAccentable()
                 Spacer(minLength: 0)
                 if s.phase == .finished {
@@ -220,25 +224,38 @@ private struct Header: View {
 private struct ItemList: View {
     let items: [WidgetSnapshot.Item]
     let current: String?
+    /// Medium has half the width for its rows.
+    var font: Font.TextStyle = .subheadline
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             ForEach(items.indices, id: \.self) { i in
                 if i > 0 { Divider() }
-                HStack(spacing: 8) {
-                    Text(items[i].name)
-                        .fontWeight(items[i].name == current ? .bold : .semibold)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.75)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if let detail = items[i].detail {
-                        Text(detail).fontWeight(.medium).monospacedDigit().foregroundStyle(mid).fixedSize()
+                // Beside each other on one line, or the numbers under a long name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        name(i).lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        detail(i)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        name(i).lineLimit(3).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
+                        detail(i)
                     }
                 }
-                .font(.system(.subheadline, design: .rounded))
+                .font(.system(font, design: .rounded))
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    private func name(_ i: Int) -> some View {
+        Text(items[i].name).fontWeight(items[i].name == current ? .bold : .semibold)
+    }
+
+    @ViewBuilder private func detail(_ i: Int) -> some View {
+        if let detail = items[i].detail {
+            Text(detail).fontWeight(.medium).monospacedDigit().foregroundStyle(mid).fixedSize()
         }
     }
 }
