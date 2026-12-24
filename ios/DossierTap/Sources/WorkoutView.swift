@@ -805,18 +805,39 @@ struct WorkoutView: View {
     /// name has some 50 pt, so its words go under each other in small type and the time takes no more than the ring.
     private var tinyBar: Bool { barHoldsTools && longTitle && barWidth < 380 }
 
+    private var nameInset: CGFloat { longTitle ? (barWidth < 380 ? 8 : 11) : 14 }
+
+    /// The name's lines and its two sizes, for the room this bar leaves it at the top of the page and scrolled down.
+    private var nameFit: BarNameFit {
+        let category = UIContentSizeCategory(min(typeSize, .large))
+        func width(_ text: String) -> CGFloat {
+            BarNameFit.width(text, UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize)
+        }
+        let row = barWidth - 2 * screen.margin, over = restOver != nil, tiny = longTitle && barWidth < 380
+        let buttons: CGFloat = buttonsOnSide ? 0 : 104
+        // The widest thing the pill at the start of the row shows, so a rest that starts or ends leaves the name alone.
+        let date = model.sessionDate.date().formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
+                                                      : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        // The words "Rest over" stand only at the top of the page, but the bar may be on its way there.
+        let words = over && barWidth >= 380 && !longTitle && (titleText.count <= 10 || buttonsOnSide)
+        let long = max(90, width(date) + 28, words ? width("Rest over +00:00") + 32 : 0)
+        let short: CGFloat = over && !tiny ? 68 : 50
+        return BarNameFit.of(titleText, category: category, tiny: tiny,
+                             // The gaps and empty space, the place icon and its gap.
+                             full: row - long - buttons - 40 - 50 - 4,
+                             // The gaps, the calculator and chart, the name's own glass.
+                             small: row - short - buttons - 108 - 2 * nameInset - 4)
+    }
+
     /// The workout name and its place icon; compact, the two get a glass border of their own.
     private var barTitle: some View {
         HStack(spacing: 6) {
             Button { cover = .options } label: {
-                // A long name wraps, never "...". One word gets smaller instead: at large text "Push" broke in two.
-                Text(titleText)
-                    .font(tinyBar ? .caption.weight(.semibold) : barHoldsTools ? .subheadline.weight(.semibold) : .headline)
+                // A long name goes over two or three lines, never "...". One word gets smaller instead.
+                let fit = nameFit
+                BarName(lines: fit.lines, size: barHoldsTools ? fit.small : fit.full)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(!titleText.contains(" ") ? 1 : titleText.count > 18 || tinyBar ? 3 : 2)
-                    .minimumScaleFactor(tinyBar || !titleText.contains(" ") ? 0.5 : 0.6)
-                    .frame(maxHeight: 44)
-                    .rolls(titleText, alignment: .center)
+                    .rolls(fit.lines, alignment: .center)
             }
             .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
@@ -826,8 +847,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.grow())
             }
         }
-        .padding(.leading, barCompact ? (tinyBar ? 8 : longTitle ? 11 : 14) : 0)
-        .padding(.trailing, barHoldsTools ? (tinyBar ? 8 : longTitle ? 11 : 14) : 0)
+        .padding(.leading, barCompact ? nameInset : 0)
+        .padding(.trailing, barHoldsTools ? nameInset : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -2861,6 +2882,99 @@ private struct BarToolsSize: ViewModifier, Animatable {
             .frame(height: Theme.tap)
             // At the top it takes none of the row, its gap included.
             .padding(.leading, -8 * (1 - min(1, size)))
+    }
+}
+
+/// The workout name in the top bar. Its lines are the same at the top of the page and scrolled down, and only its size
+/// goes from one to the other: broken anew for every width the bar had on the way, it was cut to "Upe", and the two
+/// layouts faded over each other.
+private struct BarName: View, Animatable {
+    let lines: String
+    var size: CGFloat
+    var animatableData: CGFloat {
+        get { size }
+        set { size = newValue }
+    }
+
+    var body: some View {
+        Text(lines)
+            .font(.system(size: max(1, size), weight: .semibold))
+            .contentTransition(.identity)
+            .fixedSize()
+    }
+}
+
+/// Where the workout name breaks, and how large it is in the open bar and in the compact one.
+@MainActor private struct BarNameFit {
+    let lines: String
+    let full: CGFloat
+    let small: CGFloat
+
+    private struct Ask: Hashable {
+        let name: String
+        let category: UIContentSizeCategory
+        let tiny: Bool
+        let full: CGFloat
+        let small: CGFloat
+    }
+
+    /// The last ones worked out: the bar is drawn again every second of a rest.
+    private static var known: [Ask: BarNameFit] = [:]
+
+    static func width(_ text: String, _ size: CGFloat) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]).width)
+    }
+
+    static func of(_ name: String, category: UIContentSizeCategory, tiny: Bool, full: CGFloat, small: CGFloat) -> BarNameFit {
+        let ask = Ask(name: name, category: category, tiny: tiny, full: full, small: small)
+        if let fit = known[ask] { return fit }
+        let traits = UITraitCollection(preferredContentSizeCategory: category)
+        func usual(_ style: UIFont.TextStyle) -> CGFloat {
+            UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
+        }
+        let large = usual(.headline), low = usual(tiny ? .caption1 : .subheadline)
+        // "Push ·" is one piece: no line starts with the dot.
+        var words: [String] = []
+        for word in name.split(whereSeparator: \.isWhitespace).map(String.init) {
+            if word == "\u{00B7}", let last = words.popLast() { words.append(last + " " + word) } else { words.append(word) }
+        }
+        if words.isEmpty { words = [name] }
+        var best: BarNameFit?, score: CGFloat = 0
+        for count in 1...min(3, words.count) {
+            let lines = split(words, into: count, large)
+            let fit = BarNameFit(lines: lines.joined(separator: "\n"), full: size(lines, upTo: large, room: full),
+                                 small: size(lines, upTo: low, room: small))
+            let now = min(fit.full / large, fit.small / low)
+            // Another line only where it makes the name clearly larger.
+            if best == nil || now > score * 1.08 { (best, score) = (fit, now) }
+        }
+        let fit = best ?? BarNameFit(lines: name, full: large, small: low)
+        if known.count > 40 { known = [:] }
+        known[ask] = fit
+        return fit
+    }
+
+    /// The words over `count` lines, the longest line as short as it can be.
+    private static func split(_ words: [String], into count: Int, _ size: CGFloat) -> [String] {
+        guard count > 1, words.count > 1 else { return [words.joined(separator: " ")] }
+        var best: [String] = [], least = CGFloat.infinity
+        for end in 1...(words.count - count + 1) {
+            let lines = [words[..<end].joined(separator: " ")] + split(Array(words[end...]), into: count - 1, size)
+            let widest = lines.map { width($0, size) }.max() ?? 0
+            if widest < least { (best, least) = (lines, widest) }
+        }
+        return best
+    }
+
+    /// The largest size, up to the usual one, at which `lines` fit in `room` and in the bar's 44 points.
+    private static func size(_ lines: [String], upTo usual: CGFloat, room: CGFloat) -> CGFloat {
+        var size = usual
+        while size > usual * 0.5 {
+            let height = UIFont.systemFont(ofSize: size, weight: .semibold).lineHeight * CGFloat(lines.count)
+            if height <= 44, (lines.map { width($0, size) }.max() ?? 0) <= room { break }
+            size -= 0.25
+        }
+        return size
     }
 }
 
