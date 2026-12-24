@@ -127,7 +127,15 @@ final class LiveWorkoutController {
             relevanceScore: alerting == nil ? (state.restEnd == nil ? 40 : 80) : 100
         )
         if let activity {
+            // Noted before the wait: a change that came back to the state before this one (log, then Undo) while iOS was
+            // still answering was taken for already sent, and the activity kept the state in between.
+            lastSent = state
             await activity.update(content, alertConfiguration: alerting)
+            // A later change went out, or the workout ended, during the wait: the rest timer below is theirs.
+            guard lastSent == state else {
+                if alerting != nil { RestNotifications.cancel() }
+                return
+            }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             activity = try? Activity.request(
                 attributes: WorkoutActivityAttributes(day: model.today.day ?? "Workout"),
