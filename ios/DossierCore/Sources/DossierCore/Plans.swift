@@ -366,15 +366,17 @@ public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, 
 /// set count included. Returns nil when nothing changes.
 ///
 /// `beforeEffort` is the day's effort the plan was suggested at, when that changed too (another sport moved onto
-/// that weekday in Settings); `before` and `after` can then be the same log.
+/// that weekday in Settings); `before` and `after` can then be the same log. `beforeSettings` likewise, when a setting
+/// changed (a rep range).
 public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ settings: Settings, _ now: Date,
-                          effort: Effort = .full, beforeEffort: Effort? = nil, place: Place = .gym,
+                          effort: Effort = .full, beforeEffort: Effort? = nil,
+                          beforeSettings: Settings? = nil, place: Place = .gym,
                           units: String = "lb", calendar: Calendar = .log) -> PlannedWorkout? {
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
         guard !ex.sets.isEmpty else { continue }
-        let old = plannedSuggestion(before, settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
+        let old = plannedSuggestion(before, beforeSettings ?? settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
                                     place: place, units: units, calendar: calendar)
         let new = plannedSuggestion(after, settings, ex.name, now, count: ex.sets.count, effort: effort,
                                     place: place, units: units, calendar: calendar)

@@ -1583,7 +1583,7 @@ struct PlanEditor: View {
                 else if back { try app.putBackPlan(before, on: day) }
             } catch { StorageProblem.saveFailed("plans", error) }
             if !units.isEmpty { app.saveUnits(units) }
-            for (key, range) in ranges { app.setRepRange(key, range) }
+            for (key, range) in ranges { app.setRepRange(key, range, keeping: plan == nil ? nil : day) }
         }
     }
 
