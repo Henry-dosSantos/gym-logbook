@@ -6,11 +6,12 @@ concurrency: {group: premiumqa, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   look:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
       - run: bash tools/LookQA/run-ci.sh
         env:
           LOOK_SKIP_OPENING: 1
