@@ -339,6 +339,58 @@ final class LookQA: XCTestCase {
         flag("late", false)
     }
 
+    func testRound3() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func lock() {
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.001))
+                .press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.95)))
+            sleep(2)
+        }
+        start()
+        tab("progress"); shot("progress")
+        for group in ["Back", "Shoulders", "Legs"] { if tap([group], wait: 1) { shot("progress-\(group)") } }
+        scroll(up: true); shot("progress-down")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        scroll(up: true); shot("list-planned"); scroll(up: true); shot("list-planned-2")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        _ = tap(["Log set"])
+        let allow = home.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap(); sleep(1) }
+        _ = tap(["Log set"]); shot("two-sets")
+        // Logged and undone with the list on screen, for the film.
+        scroll(up: true); shot("list-logged")
+        _ = tap(["Undo last set"], wait: 1); sleep(1); shot("list-undone")
+        for _ in 0..<2 { scroll(up: false, fast: true) }
+        _ = tap(["Log set"])
+        XCUIDevice.shared.press(.home); sleep(3); shot("home")
+        lock(); shot("lock-resting")
+        XCUIDevice.shared.press(.home); sleep(1); app.activate(); sleep(2)
+        if tap(["Rest timer"]) {
+            let less = app.buttons["15 seconds less"].firstMatch
+            // Down to under 30 seconds, then out of the app: the count goes on from the Lock Screen alone.
+            for _ in 0..<30 where less.exists && less.isHittable && !less.label.isEmpty {
+                if let left = app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:[0-2][0-9]'")).allElementsBoundByIndex.first, left.exists { break }
+                less.tap(); usleep(200_000)
+            }
+            shot("rest-short")
+        }
+        XCUIDevice.shared.press(.home); sleep(45); shot("home-over")
+        lock(); shot("lock-over"); sleep(20); shot("lock-over-later")
+        XCUIDevice.shared.press(.home); sleep(1); app.activate(); sleep(2); shot("app-over")
+        close(); tab("workout")
+        scroll(up: true)
+        // Hold and drag a card over the next one.
+        let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'To do'")).allElementsBoundByIndex.filter { $0.isHittable }
+        if let card = cards.first {
+            let at = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            at.press(forDuration: 0.8, thenDragTo: at.withOffset(CGVector(dx: 0, dy: 130)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1); shot("list-dragged")
+        }
+        scroll(up: true); shot("list-end")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
