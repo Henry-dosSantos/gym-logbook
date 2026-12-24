@@ -159,7 +159,8 @@ private struct LockScreenRest: View {
                     .foregroundStyle(.primary)
             } else if let since = rest.over {
                 OverTime(since: since, font: .system(size: 34, weight: .semibold, design: .rounded))
-                    .foregroundStyle(orange)
+                    // Orange numbers were hard to read over a colorful wallpaper: only the ring is orange.
+                    .foregroundStyle(.primary)
             }
         }
         .padding(14)
