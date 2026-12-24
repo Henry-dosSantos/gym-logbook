@@ -70,7 +70,6 @@ struct WorkoutView: View {
     @State private var scrollPosition = ScrollPosition()
     /// The exercise is about to change behind the picker's card: at once, with the page at its top.
     @State private var pickedBehindCard = false
-    /// The warm-up row whose Delete is showing (one at a time).
     /// The warm-up whose options card is up (opened by holding its row).
     @State private var warmupOptions: Int?
     @State private var menuSources = MenuSources()
