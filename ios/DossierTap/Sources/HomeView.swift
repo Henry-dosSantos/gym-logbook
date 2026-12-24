@@ -343,6 +343,10 @@ struct HomeView: View {
 
     private func preparation(tight: Bool) -> some View {
         let (resting, choice, plan, week) = preparationState()
+        // Edit plan and Log cardio stand with Start, so a long plan never hides them. The iPad has room for all of it,
+        // and the largest text sizes need theirs for the plan.
+        let pinsTiles = !regular && !typeSize.isAccessibilitySize
+        let tightStrip = tight || (!regular && plan.exercises.count >= 5)
         return GeometryReader { available in
             // Start / Train anyway stays at the bottom however long the plan is. The page ends at the button and
             // scrolls above it, never under it (Henry: nothing overlapping; on a short screen such as the iPhone
@@ -356,17 +360,19 @@ struct HomeView: View {
                         trainingNote
                             .fixedSize(horizontal: false, vertical: true)
                         // Right under the name; a short plan's spare room is all below it, in one place. A long one
-                        // brings its rows closer together first, so Edit plan and Log cardio don't end up behind Start.
+                        // brings its rows closer together first, so the page still fits.
                         planCard(plan, upcoming: resting, tight: tight, big: regular, gives: !regular)
-                            .padding(.top, 16)
+                            .padding(.top, regular ? 16 : 12)
                             .layoutPriority(1)
-                        Spacer(minLength: 16)
-                        weekStrip(week, tight: tight, today: resting ? restDayName : choice?.name,
-                                  plan: resting ? nil : plan, big: regular, roof: Self.roof(tight))
+                        Spacer(minLength: regular ? 16 : 12)
+                        weekStrip(week, tight: tightStrip, today: resting ? restDayName : choice?.name,
+                                  plan: resting ? nil : plan, big: regular, roof: Self.roof(tightStrip))
                             .fixedSize(horizontal: false, vertical: true)
-                        preparationTiles(plan, resting: resting, height: regular ? 65 : 56)
-                            .padding(.top, 14)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if !pinsTiles {
+                            preparationTiles(plan, resting: resting)
+                                .padding(.top, 14)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(.top, 8)
                     .padding(.bottom, Self.pinnedGap)
@@ -381,10 +387,13 @@ struct HomeView: View {
                 // Scrolling Today puts away whatever is popped out (the name list, place, effort).
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
                 .fadesOutAtBottom(Self.pinnedGap)
-                preparationPrimary(plan, resting: resting, choice: choice)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
-                    .onDisappear { listFloor.button = .infinity }
+                VStack(spacing: 10) {
+                    if pinsTiles { preparationTiles(plan, resting: resting, height: 48) }
+                    preparationPrimary(plan, resting: resting, choice: choice, height: pinsTiles ? 66 : 74)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
+                .onDisappear { listFloor.button = .infinity }
             }
             .padding(.bottom, 10)
             .frame(maxWidth: 640)
@@ -798,7 +807,7 @@ struct HomeView: View {
             .accessibilityHint(editable ? "Edit plan" : "")
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, gives ? 0 : 12)
-            if gives { Give(8, 12) }
+            if gives { Give(6, 12) }
             if exercises.isEmpty && !plan.isRest {
                 Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                      : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -817,7 +826,7 @@ struct HomeView: View {
                             // or both rows' numbers showed through each other and a name that wraps elsewhere flew apart.
                             ZStack(alignment: .topLeading) {
                                 VStack(alignment: .leading, spacing: 0) {
-                                    if gives { Give(9, 13) }
+                                    if gives { Give(8, 13) }
                                     nameLayout {
                                         Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                             .multilineTextAlignment(.leading)
@@ -838,13 +847,13 @@ struct HomeView: View {
                                             .padding(.top, 3)
                                     }
                                     if !exercise.sets.isEmpty {
-                                        if gives { Give(6, 9) }
+                                        if gives { Give(4, 9) }
                                         PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
                                             .fixedSize(horizontal: false, vertical: true)
                                             .padding(.top, gives ? 0 : big ? 13 : 9)
                                     }
                                     // The Completed card's spacing: a numbered line ends in 6 pt of its own.
-                                    if gives { Give(byRow ? 6 : 9, byRow && !exercise.sets.isEmpty ? 8 : 14) }
+                                    if gives { Give(byRow ? 6 : 8, byRow && !exercise.sets.isEmpty ? 8 : 14) }
                                 }
                                 .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
                                 .transition(Theme.sweep)
@@ -865,7 +874,7 @@ struct HomeView: View {
             .id(plan.dayName)
             .transition(Theme.sweep(along: nameSlide.way))
         }
-        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
+        .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -907,15 +916,16 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
+    private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?,
+                                    height: CGFloat = 74) -> some View {
         if resting {
             Button("Train anyway", systemImage: "play.fill") {
                 overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
                 trainAnyway = true
             }
-            .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+            .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         } else {
-            startButton(choice)
+            startButton(choice, height: height)
         }
     }
 
@@ -940,7 +950,7 @@ struct HomeView: View {
         .buttonStyle(.fluid)
     }
 
-    private func startButton(_ choice: DayChoice?) -> some View {
+    private func startButton(_ choice: DayChoice?, height: CGFloat = 74) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
         let words = choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
@@ -959,7 +969,7 @@ struct HomeView: View {
             Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center)
         }
-        .buttonStyle(PrimaryButtonStyle(height: 74, radius: 30))
+        .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .coachMark(.start, radius: 30)
     }
 
@@ -2578,7 +2588,7 @@ private struct SetPill: View {
             .foregroundStyle(dim ? Theme.mid : Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 5)
+            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 4)
             .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
             .overlay {
                 if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
