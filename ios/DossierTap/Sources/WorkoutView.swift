@@ -1490,6 +1490,8 @@ struct WorkoutView: View {
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
+            // As one piece: a row that came in while the card moved stood at its end place, over the suggestion above.
+            .geometryGroup()
             .transition(Theme.unfold)
         }
     }
@@ -1948,6 +1950,9 @@ struct WorkoutView: View {
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .animation(reduceMotion ? nil : Theme.snappy, value: model.rampToFill.isEmpty)
+                // Solid and on top: it comes in over the suggestion, which folds up behind it.
+                .background(Theme.background)
+                .zIndex(1)
                 .transition(Theme.sweep)
             } else if case .next = main {
                 Button("One more set") {

@@ -171,7 +171,7 @@ struct SetupFlow: View {
                     SetupOption(.file, "Import a file", symbol: "doc",
                                 detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
-                                detail: hasLog ? "Your log already has \(model.doc.entries.count) workouts." : "No history yet. Dossier learns as you go."),
+                                detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "No history yet. Dossier learns as you go."),
                 ], suggested: .fresh, selection: $history)
             }
         case .units:

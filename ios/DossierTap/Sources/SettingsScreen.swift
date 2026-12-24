@@ -1269,6 +1269,8 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
         }
+        // Read ahead, so Earlier versions opens with its lines filled in.
+        .task { await readCopies(model.snapshots.map { ($0.url, $0.date) }) }
     }
 }
 
@@ -1317,26 +1319,48 @@ private enum CopyFacts: Equatable {
     case unreadable
 }
 
+/// What the copies looked at so far hold, so a list opens with its lines in place. A copy that has been written again
+/// since then (today's in iCloud) is read again.
+@MainActor
+private enum CopyShelf {
+    static var facts: [URL: CopyFacts] = [:]
+    static var written: [URL: Date] = [:]
+}
+
+private func writtenAt(_ url: URL) -> Date? {
+    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+}
+
 /// Reads the copies of a list a few at a time, off the main thread, the newest first: each is a whole log.
 @MainActor
-private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<[URL: CopyFacts]>) async {
-    var left = copies.filter { facts.wrappedValue[$0.url] == nil }
+private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<[URL: CopyFacts]>? = nil) async {
+    var left = copies.filter { copy in
+        guard case .read? = CopyShelf.facts[copy.url] else { return true }
+        return CopyShelf.written[copy.url] != writtenAt(copy.url)
+    }
+    // Read by the page before this one after the list was made.
+    if let facts, facts.wrappedValue != CopyShelf.facts {
+        withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { facts.wrappedValue = CopyShelf.facts }
+    }
     while !left.isEmpty, !Task.isCancelled {
         let some = Array(left.prefix(12))
         left.removeFirst(some.count)
         let found = await Task.detached(priority: .userInitiated) {
-            some.map { copy -> (URL, CopyFacts) in
-                guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, .away) }
-                guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, .unreadable) }
+            some.map { copy -> (URL, Date?, CopyFacts) in
+                let written = writtenAt(copy.url)
+                guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, written, .away) }
+                guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, written, .unreadable) }
                 // Saved some time that day: the day's own workout counts as past.
                 let made = Calendar.current.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
-                return (copy.url, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
+                return (copy.url, written, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
             }
         }.value
-        guard !Task.isCancelled else { return }
-        withAnimation(Theme.reduceMotion ? nil : Theme.snappy) {
-            for (url, fact) in found { facts.wrappedValue[url] = fact }
+        for (url, written, fact) in found {
+            CopyShelf.facts[url] = fact
+            CopyShelf.written[url] = written
         }
+        guard !Task.isCancelled else { return }
+        if let facts { withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { facts.wrappedValue = CopyShelf.facts } }
     }
 }
 
@@ -1367,7 +1391,7 @@ private struct CopyRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(verbatim: count.map { "\($0)" } ?? " ")
+                Text(verbatim: count.map { $0.formatted() } ?? " ")
                     .font(.body.weight(.semibold).monospacedDigit())
                     .rolls(count, alignment: .trailing)
                 Text(count == nil ? " " : count == 1 ? "workout" : "workouts")
@@ -1427,7 +1451,7 @@ private struct CopyRow: View {
 private struct CloudCopyList: View {
     @EnvironmentObject private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
-    @State private var facts: [URL: CopyFacts] = [:]
+    @State private var facts: [URL: CopyFacts] = CopyShelf.facts
     @State private var picked: CloudSync.DailyCopy?
     /// Set as the card opens, so its words don't change while it closes.
     @State private var pickedSetup = false
@@ -1539,7 +1563,7 @@ private struct SnapshotList: View {
     @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
-    @State private var facts: [URL: CopyFacts] = [:]
+    @State private var facts: [URL: CopyFacts] = CopyShelf.facts
 
     var body: some View {
         let snapshots = model.snapshots

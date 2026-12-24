@@ -232,7 +232,7 @@ struct ImportFlow: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let counts {
                         let known = counts.sessions - counts.newSessions
-                        Text("\(counts.newSessions) new" + (known > 0 ? ", \(known) already in your log" : ""))
+                        Text("\(counts.newSessions.formatted()) new" + (known > 0 ? ", \(known.formatted()) already in your log" : ""))
                             .contentTransition(.numericText())
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)

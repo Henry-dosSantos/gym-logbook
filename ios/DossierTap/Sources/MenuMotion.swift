@@ -314,7 +314,7 @@ private struct TopPart: Shape {
 /// The old words roll up and out as the new ones come up from under them. Belongs in something clipped.
 private struct MenuWords: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.visualEffect { view, place in view.offset(y: -phase.value * place.size.height) }
+        content.modifier(RollStep(part: phase.value))
     }
 }
 
