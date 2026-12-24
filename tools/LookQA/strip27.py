@@ -28,7 +28,12 @@ cut("Sources/Live/LiveWorkoutController.swift", [
                 try? FileManager.default.removeItem(atPath: "/tmp/dossier-two")
                 var other = state
                 other.exercise = "Single Arm Incline Dumbbell Rear Delt Rows Behind The Back"
-                other.weight = "232.5 lb × 12 reps"
+                other.weight = "Warm-up: 232.5 lb each side × 12 reps"
+                if FileManager.default.fileExists(atPath: "/tmp/dossier-nine") {
+                    other.restEnd = nil; other.restDone = true; other.restOver = Date.now.addingTimeInterval(-583)
+                } else {
+                    other.restEnd = Date.now.addingTimeInterval(640); other.restTotal = 640
+                }
                 _ = try? Activity.request(attributes: WorkoutActivityAttributes(day: "Other"), content: ActivityContent(state: other, staleDate: other.restEnd, relevanceScore: 60), pushType: nil)
             }
 """),

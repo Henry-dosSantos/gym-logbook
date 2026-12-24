@@ -341,7 +341,7 @@ final class LookQA: XCTestCase {
 
     /// The Dynamic Island in every size (temporary).
     func testIsland() {
-        flag("two", false)
+        flag("two", false); flag("nine", prefix.contains("mid"))
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         func island(_ x: CGFloat) -> XCUICoordinate {
             home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0)).withOffset(CGVector(dx: 0, dy: 32))
@@ -370,8 +370,11 @@ final class LookQA: XCTestCase {
         app.activate(); sleep(2)
         flag("two", true)
         _ = tap(["Log set"]); sleep(4)
-        XCUIDevice.shared.press(.home); sleep(4); shot("small")
+        XCUIDevice.shared.press(.home); sleep(3); shot("small"); sleep(12); shot("small-2")
         holdOpen(0.45, "small-held"); holdOpen(0.73, "small-held-other")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.001))
+            .press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.95)))
+        sleep(2); shot("lock"); XCUIDevice.shared.press(.home); sleep(1)
         app.activate(); sleep(2); shorten()
         XCUIDevice.shared.press(.home); sleep(5); shot("small-short"); sleep(45); shot("small-over")
         holdOpen(0.45, "over-held"); shot("small-over-later")
