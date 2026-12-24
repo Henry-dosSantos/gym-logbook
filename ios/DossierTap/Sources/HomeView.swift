@@ -1027,8 +1027,10 @@ struct HomeView: View {
     /// Home while a workout is underway shows what the Workout screen doesn't: time in, sets done of the day's
     /// target, what is still to do, and the week. The set-by-set list lives on the Workout screen only.
     private func activeWorkout(tight: Bool) -> some View {
-        // Back to workout under the page, which scrolls above it, never under it.
-        VStack(spacing: 0) {
+        // The week and Back to workout under the page, which scrolls above them: a long list or a long exercise name
+        // never pushes the week behind the button. At the largest text sizes the page needs that room.
+        let pinned = !typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
             GeometryReader { room in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1038,8 +1040,10 @@ struct HomeView: View {
                             .padding(.top, tight ? 14 : 20)
                         stillToDo(left)
                             .padding(.top, 14)
-                        Spacer(minLength: 14)
-                        weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                        if !pinned {
+                            Spacer(minLength: 14)
+                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                        }
                     }
                     .padding(.top, tight ? 4 : 10)
                     .padding(.bottom, Self.pinnedGap)
@@ -1051,6 +1055,10 @@ struct HomeView: View {
                 .clearsClock(margin: screen.margin)
             }
             .fadesOutAtBottom(Self.pinnedGap)
+            if pinned {
+                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                    .padding(.bottom, Self.pinnedGap)
+            }
             backToWorkout(tight: tight)
         }
         .padding(.bottom, 10)
