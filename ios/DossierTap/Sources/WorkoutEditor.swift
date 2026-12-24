@@ -248,6 +248,7 @@ struct WorkoutEditor: View {
             if renaming {
                 TextField("Workout name", text: $nameDraft)
                     .font(.largeTitle.bold()).fontDesign(.rounded)
+                    .textInputAutocapitalization(.words)
                     .focused($nameFocused)
                     .submitLabel(.done)
                     .onSubmit { commitName(nameDraft) }

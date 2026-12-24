@@ -1094,8 +1094,13 @@ final class AppModel: ObservableObject {
     /// A typed workout name as the log can hold it. A name already in use stays exactly as it is.
     private func dayName(_ typed: String) -> String {
         if choices.contains(where: { $0.name == typed }) { return typed }
-        let name = cleanDayName(typed)
+        let name = typedDay(typed)
         return name.isEmpty ? "Workout" : name
+    }
+
+    /// A workout name typed by hand: the spelling you already have, or a new name with its words capitalized.
+    func typedDay(_ typed: String, renaming old: String? = nil) -> String {
+        typedDayName(typed, known: workoutNames + choices.map(\.name) + daysToAdd, renaming: old)
     }
 
     func start(_ day: String) {
@@ -1371,7 +1376,7 @@ final class AppModel: ObservableObject {
 
     /// Renames one logged workout (History's Edit workout); other workouts with that name keep it.
     func renameWorkout(entry: Int, to new: String) {
-        let name = cleanDayName(new)
+        let name = typedDay(new, renaming: doc.entries.first { $0.index == entry }?.dayRaw)
         guard !name.isEmpty else { return }
         let next = DossierCore.renameWorkout(text, entry: entry, to: name)
         guard next != text else { return }
@@ -2529,7 +2534,16 @@ final class AppModel: ObservableObject {
     /// is another exercise, the two become one.
     func renameExercise(_ old: String, to new: String) {
         let name = cleanExerciseName(new)
-        guard !name.isEmpty, name != old else { return }
+        guard !name.isEmpty else { return }
+        // Only the capitals change. `old` is the name as shown, which can already read right while the log does not.
+        if normName(name) == normName(old) {
+            // Without the aliases: exercises combined with this one keep their own names.
+            var plain = settings
+            plain.aliases = []
+            let next = DossierCore.renameExercise(text, from: old, to: name, plain)
+            if next != text { apply(next) }
+            return
+        }
         let oldKey = key(old)
         let newKey = key(name)
         if oldKey != newKey {
@@ -2727,7 +2741,8 @@ final class AppModel: ObservableObject {
 
     func rename(_ day: String) {
         keepList()
-        changeHeader(setDay(text, dayName(day), now))
+        let name = typedDay(day, renaming: today.day)
+        changeHeader(setDay(text, name.isEmpty ? "Workout" : name, now))
     }
 
     /// Before today's workout changes its name: remembers its list, for a name that has none of its own.
