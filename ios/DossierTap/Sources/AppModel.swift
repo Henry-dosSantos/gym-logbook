@@ -1018,7 +1018,8 @@ final class AppModel: ObservableObject {
         guard let entry = todayEntry(doc, now), entry.day != today.day else { return today }
         return today.adding(days: -1)
     }
-    private var sessionID: String {
+    /// The workout on hand: its day, and which one of that day it is.
+    var sessionID: String {
         "\(sessionDate.logText)#\(todayEntry(doc, now)?.session ?? 1)"
     }
 

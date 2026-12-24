@@ -106,30 +106,38 @@ struct HomeView: View {
             let tight = height < 660
             let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
             let stacked = Fold.of(geo).above != nil
-            if showsFinished && (pad || (screen.columns && !regular)) {
+            let finished = showsFinished
+            // Kept out of sight while a second workout is underway: it is Today again if all of that is taken back.
+            if finished || keepsFinished {
                 Held(still: !model.workoutFinished) {
-                    Group {
-                        if pad { completedPad(stacked: stacked) } else { completedColumns }
-                    }
-                }
-                .equatable()
-                .transition(Theme.onward)
-            } else if showsFinished {
-                Held(still: !model.workoutFinished) {
-                    GeometryReader { room in
-                        ScrollView {
-                            completedWorkout(tight: tight, page: room.size.height)
+                    if pad {
+                        completedPad(stacked: stacked)
+                    } else if screen.columns && !regular {
+                        completedColumns
+                    } else {
+                        GeometryReader { room in
+                            ScrollView {
+                                completedWorkout(tight: tight, page: room.size.height)
+                            }
+                            .scrollBounceBehavior(.always)
+                            .returnToTop(on: .today)
+                            .clearsClock(margin: screen.margin)
                         }
-                        .scrollBounceBehavior(.always)
-                        .returnToTop(on: .today)
-                        .clearsClock(margin: screen.margin)
+                        .frame(maxWidth: 640)
+                        .padding(.horizontal, screen.margin)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: 640)
-                    .padding(.horizontal, screen.margin)
-                    .frame(maxWidth: .infinity)
                 }
                 .equatable()
+                .opacity(finished ? 1 : 0)
+                .allowsHitTesting(finished)
+                .accessibilityHidden(!finished)
+                // The second workout's own finished page comes in as a new one.
+                .id(remembered.session)
                 .transition(Theme.onward)
+            }
+            if finished {
+                EmptyView()
             } else if showsActiveWorkout {
                 Group {
                     if pad { activePad(stacked: stacked) }
@@ -216,9 +224,7 @@ struct HomeView: View {
     private var showsActiveWorkout: Bool {
         guard model.today.started else { return false }
         // Also after a set was logged and taken back: leaving ends such a workout too.
-        if model.sessionProvisional, remembered.plan != nil, remembered.date == model.todayDate { return false }
-        remembered.finished = nil
-        return true
+        return !model.sessionProvisional
     }
 
     /// The day's workout is done. A second one started from there, with nothing logged, leaves this page as it was.
@@ -227,9 +233,17 @@ struct HomeView: View {
             // A new workout started from here must not bring back this morning's Start screen.
             remembered.plan = nil
             remembered.finished = model.todayDate
+            remembered.session = model.sessionID
             return true
         }
-        return model.sessionProvisional && remembered.finished == model.todayDate
+        // Deleted, or the day started over: its page is not coming back.
+        if !model.today.started { remembered.finished = nil }
+        return model.sessionProvisional && keepsFinished
+    }
+
+    /// Another workout is underway on the day of a finished one.
+    private var keepsFinished: Bool {
+        model.sessionActive && remembered.finished == model.todayDate && remembered.session != model.sessionID
     }
 
     private var namePrompt: some View {
@@ -352,7 +366,7 @@ struct HomeView: View {
     /// What Today shows before a workout: rest or not, the workout, its plan and the week.
     private func preparationState() -> (resting: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
         // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
-        let frozen = model.today.started && remembered.plan != nil
+        let frozen = model.today.started && remembered.plan != nil && remembered.date == model.todayDate
         let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
         let choice = frozen ? remembered.choice : currentChoice
         let plan = remembered.plan.flatMap { frozen ? $0 : nil }
@@ -2473,8 +2487,9 @@ private final class PreparationMemory {
     var plan: PlannedWorkout?
     var week: [WeekDay] = []
     var date: DayDate?
-    /// The day whose finished workout Today showed last, until another one is underway.
+    /// The day whose finished workout Today showed last, and which of its workouts that was.
     var finished: DayDate?
+    var session: String?
 }
 
 /// A page that stays as it was last drawn while `still`.
