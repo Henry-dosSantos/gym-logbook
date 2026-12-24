@@ -12,6 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         runs:
+          - max:mid-dark:dark:large:testPremium:film
           - se:se-light:light:large:testPremium:film se:se-long:dark:large:testPremium:longadv
           - max:max-dark:dark:large:testPremium:film max:max-xxl:light:extra-extra-large:testPremium:long
     steps:
@@ -22,3 +23,4 @@ jobs:
         env:
           LOOK_SKIP_OPENING: 1
           LOOK_RUNS: ${{ matrix.runs }}
+          LOOK_LARGE: ${{ contains(matrix.runs, 'mid-') && 'iPhone 17' || '' }}

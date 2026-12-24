@@ -23,7 +23,7 @@ make_sim() {  # <name to give it> <device>...
   return 1
 }
 se=$(make_sim look-small "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
-max=$(make_sim look-large "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
+max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
 python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av pillow > /dev/null
