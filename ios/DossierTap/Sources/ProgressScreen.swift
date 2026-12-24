@@ -1557,7 +1557,7 @@ struct ExerciseDetail: View {
             HStack(alignment: .top, spacing: 8) {
                 unitSwitch
                 Spacer(minLength: 0)
-                if places.count > 1 { placeFilter }
+                if places.count > 1 { placeButton }
             }
             .background { MenuBackdrop(state: placeMenu) { placeMenu.open = nil } }
             .zIndex(1)
@@ -1568,7 +1568,7 @@ struct ExerciseDetail: View {
         ProgressUnitSwitch(unit: units) { model.setProgressUnit($0) }
     }
 
-    private var placeFilter: some View {
+    private var placeButton: some View {
         PlaceFilter(places: places, shown: shownPlaces, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
                     toggle: togglePlace)
     }
@@ -1794,7 +1794,7 @@ struct ExerciseDetail: View {
                                       first: chartFirst, now: now,
                                       height: chartHeight(available), period: $period, focus: $focus,
                                       open: revealWorkout, order: orderText, unitSwitch: AnyView(unitSwitch),
-                                      places: places.count > 1 ? AnyView(placeFilter) : nil, placeMenu: placeMenu)
+                                      places: places.count > 1 ? AnyView(placeButton) : nil, placeMenu: placeMenu)
                             // The places drop over what is under the chart.
                             .zIndex(1)
                         if model.showsOneRM(key) { oneRMSummary }
