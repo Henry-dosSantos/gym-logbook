@@ -79,6 +79,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
     @State private var showIntro: Bool
+    @State private var launchReady = false
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     /// The lifting basics may open: what was on screen before has gone.
@@ -92,7 +93,7 @@ struct RootView: View {
 
     init(intro: Bool) { _showIntro = State(initialValue: intro) }
 
-    var body: some View {
+    private var pages: some View {
         ZStack {
             if model.showWelcome {
                 SetupFlow()
@@ -125,12 +126,17 @@ struct RootView: View {
                     // Down behind the summary, which covers all but a dimmed strip of it.
                     .transition(Theme.slide(.bottom))
             }
+        }
+    }
 
-            if showIntro {
-                // Never blocks taps: the app underneath can be used straight away.
-                IntroView { showIntro = false }
-                    .allowsHitTesting(false)
-            }
+    var body: some View {
+        IntroView(ready: launchReady, enabled: showIntro, onFinish: {
+            showIntro = false
+            LaunchGate.open()
+        }) {
+            pages
+                // The model loads synchronously. Wait for the first page layout, including setup or recovery.
+                .onAppear { launchReady = true }
         }
         // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
         .onGeometryChange(for: Bool.self) {
@@ -1402,4 +1408,49 @@ private struct TabScrollTop: ViewModifier {
 
 extension View {
     func returnToTop(on tab: AppTab) -> some View { modifier(TabScrollTop(page: tab)) }
+}
+
+/// Work that can wait until the launch intro has finished, so nothing heavy runs on the main thread while the
+/// mark is moving (a blocked frame there shows as a jump). Runs at once if the intro is already over.
+@MainActor
+enum LaunchGate {
+    private static var isOpen = false
+    private static var waiting: [() -> Void] = []
+    /// Setup is handing over to the app, and until when the screen moves after that (`CACurrentMediaTime`).
+    private static var held = false
+    private static var movesUntil: TimeInterval = 0
+
+    static func afterIntro(_ work: @escaping () -> Void) {
+        if isOpen { work() } else { waiting.append(work) }
+    }
+
+    /// Returns once the intro has gone, or setup has given way to the app.
+    static func opened() async {
+        await withCheckedContinuation { go in afterIntro { go.resume() } }
+    }
+
+    /// For work heavy enough to stop a slide. After setup Today shows and a card comes up: the other pages, built
+    /// before that, held up Start's answer by more than a second on a slow Mac, and the widgets' file stopped the card.
+    static func whenCalm(_ work: @escaping () -> Void) {
+        afterIntro {
+            let wait = movesUntil - CACurrentMediaTime()
+            if wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work) } else { work() }
+        }
+    }
+
+    /// Setup is about to give way to the app: closed until `open`.
+    static func hold() {
+        isOpen = false
+        held = true
+    }
+
+    static func open() {
+        guard !isOpen else { return }
+        isOpen = true
+        if held { movesUntil = CACurrentMediaTime() + 1.4 }
+        held = false
+        let queued = waiting
+        waiting = []
+        queued.forEach { $0() }
+    }
 }
