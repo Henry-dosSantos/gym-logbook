@@ -2552,7 +2552,7 @@ private struct TrendExplorer: View {
                 ZStack {
                     TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                               duration: duration, holdsSpot: zoomGlides,
-                              goal: target == nil || zoom != nil ? nil : goal,
+                              goalShown: target == nil || zoom != nil ? 0 : 1,
                               goalLoad: goal?.load(assisted: assisted) ?? series.last?.load ?? 0, inspecting: inspection != nil || held != nil,
                               selected: shown?.date, goalSelected: onGoal, lead: lead)
                         .id(line)
@@ -2979,7 +2979,9 @@ private struct TrendPlot: View, Animatable {
     /// spot zoomed into stands still. By the logarithm that spot swung off to the left and back.
     var duration: Double
     let holdsSpot: Bool
-    let goal: Goal?
+    /// How far the goal's line has come out of the last session: 0 with no goal, 1 all the way. It grows out of that
+    /// point and draws back into it.
+    var goalShown: Double
     /// Where the goal stands on the scale (the last session's place with none), so a new or changed goal bends the
     /// chart to its new scale. Out of the goal itself it jumped there in one frame.
     var goalLoad: Double
@@ -2990,11 +2992,14 @@ private struct TrendPlot: View, Animatable {
     /// Room for the weights at the left, which the line stays out of.
     var lead: CGFloat = 0
 
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(AnimatablePair(logDuration, goalLoad), AnimatablePair(duration, endTime)) }
+    var animatableData: AnimatablePair<AnimatablePair<Double, AnimatablePair<Double, Double>>, AnimatablePair<Double, Double>> {
+        get {
+            AnimatablePair(AnimatablePair(logDuration, AnimatablePair(goalLoad, goalShown)), AnimatablePair(duration, endTime))
+        }
         set {
             logDuration = newValue.first.first
-            goalLoad = newValue.first.second
+            goalLoad = newValue.first.second.first
+            goalShown = newValue.first.second.second
             duration = newValue.second.first
             endTime = newValue.second.second
         }
@@ -3013,15 +3018,16 @@ private struct TrendPlot: View, Animatable {
             // The line may only leave through the sides (the time period), never the top or bottom.
             let inset = min(14, size.height / 6)
             let height = max(1, size.height - inset * 2)
-            let target = goal == nil ? nil : goalLoad
+            let shown = max(0, goalShown)
             let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
             // The vertical scale fits everything drawn on screen: the points inside the window, and where the line
             // crosses each edge on its way to a point off screen. Before, an off-screen neighbour far below (or
             // above) pulled the line out of the frame (2Y cut off the bottom). Where it crosses an edge moves
             // smoothly as the window moves, so the scale still glides while zooming.
             let reference = series[fractions.lastIndex { $0 <= 1 } ?? 0].load
-            var low = min(reference, target ?? reference)
-            var high = max(reference, target ?? reference)
+            let target = reference + (goalLoad - reference) * shown
+            var low = min(reference, target)
+            var high = max(reference, target)
             func include(_ value: Double) {
                 low = min(low, value)
                 high = max(high, value)
@@ -3112,8 +3118,11 @@ private struct TrendPlot: View, Animatable {
                 }
                 context.draw(label.text, at: CGPoint(x: 2, y: label.y), anchor: .bottomLeading)
             }
-            if let target, let previous {
-                let endPoint = CGPoint(x: left + width, y: y(target))
+            if shown > 0.01, let previous {
+                let part = CGFloat(shown), edge = CGFloat(left + width), level = CGFloat(y(goalLoad))
+                let endPoint = CGPoint(x: previous.x + (edge - previous.x) * part, y: previous.y + (level - previous.y) * part)
+                // The ring comes and goes with the start of the line, out of the last session's own dot.
+                let ring = min(1, shown * 4)
                 var rule = Path()
                 rule.move(to: previous)
                 rule.addLine(to: endPoint)
@@ -3126,9 +3135,9 @@ private struct TrendPlot: View, Animatable {
                     dot(endPoint, 9, Theme.background)
                     dot(endPoint, 6, Theme.accent)
                 } else {
-                    dot(endPoint, 7, Theme.text)
-                    dot(endPoint, 5, Theme.background)
-                    dot(endPoint, 2.5, Theme.accent)
+                    dot(endPoint, 7 * ring, Theme.text)
+                    dot(endPoint, 5 * ring, Theme.background)
+                    dot(endPoint, 2.5 * ring, Theme.accent)
                 }
             }
             if let highlight {
