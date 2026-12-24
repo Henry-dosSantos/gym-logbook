@@ -1084,14 +1084,14 @@ struct HomeView: View {
     @ViewBuilder
     private func backToWorkout(tight: Bool) -> some View {
         if let last = model.forgottenFinish {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
                     if model.finish(at: last) { onFinish() }
                 }
-                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 62, radius: 30))
                 .accessibilityHint("Ends the workout at your last set")
                 Button("Keep going") { model.keepGoing() }
-                    .buttonStyle(GlassSquircleStyle(height: tight ? 46 : 52, radius: 26))
+                    .buttonStyle(GlassSquircleStyle(height: 46, radius: 23))
             }
         } else {
             backButton(tight: tight)
@@ -1458,8 +1458,9 @@ struct HomeView: View {
                 let minutes = start.map { max(Int((last ?? context.date).timeIntervalSince($0) / 60), 0) }
                 scoreTile("Time", value: minutes.map(elapsedValue) ?? "\u{2013}", unit: minutes.map { $0 >= 60 ? " h" : " min" },
                           detail: start.map { start in
-                              let from = start.formatted(date: .omitted, time: .shortened)
-                              return last.map { "\(from) to \($0.formatted(date: .omitted, time: .shortened))" } ?? "since \(from)"
+                              // "5:12 – 6:24 PM"
+                              if let last, last > start { return (start..<last).formatted(date: .omitted, time: .shortened) }
+                              return "since \(start.formatted(date: .omitted, time: .shortened))"
                           } ?? "Start not saved",
                           big: big)
             }

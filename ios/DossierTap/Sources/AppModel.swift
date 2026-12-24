@@ -2785,6 +2785,11 @@ final class AppModel: ObservableObject {
     }
     private var keptGoing: Date?
 
+    /// Hours after the last set: Today first, where the workout can be finished at that set.
+    func showForgotten() {
+        if forgottenFinish != nil, route.tab == .workout { atHome = true }
+    }
+
     /// The workout goes on after all.
     func keepGoing() {
         keptGoing = lastSetTime
@@ -3209,8 +3214,7 @@ final class AppModel: ObservableObject {
         tickRest()
         if let end = restOverSince { countRestOver(from: end) }
         if saveBlocked != nil { saveNow() }
-        // Hours after the last set: Today first, where the workout can be finished at that set.
-        if forgottenFinish != nil, route.tab == .workout { atHome = true }
+        showForgotten()
         if current == nil || !today.started { pickCurrent() }
     }
 
