@@ -1555,8 +1555,25 @@ struct WorkoutView: View {
     /// have the same weight and reps.
     private func warmupPills(_ rows: [(index: Int, set: SetInput)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !rows.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
+            // Undo takes the title's line over, right above the pill just touched: a row of its own under the pills moved
+            // the page, and could end up behind the tab bar.
+            ZStack(alignment: .leading) {
+                if deletedHere != nil {
+                    HStack(spacing: 8) {
+                        Text("Warm-up deleted").font(.subheadline)
+                        Spacer(minLength: 8)
+                        Button { undoWarmupDelete() } label: {
+                            Text("Undo")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        // 44 points to tap in a line that is lower.
+                        .padding(.vertical, -11)
+                    }
+                    .transition(Theme.sweep)
+                    .accessibilityElement(children: .contain)
+                } else if !rows.isEmpty {
                     HStack {
                         Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
                         Spacer(minLength: 8)
@@ -1565,42 +1582,36 @@ struct WorkoutView: View {
                                 .rolls(model.liftUnit, alignment: .trailing)
                         }
                     }
-                    .padding(.top, 6)
+                    .transition(Theme.sweep)
                     .accessibilityHidden(true)
-                    // The pills' own 44 points to tap make the space between the rows.
-                    PillFlow(spacing: 6, rowSpacing: 0) {
-                        ForEach(warmupNames.rows(rows, in: model.current ?? "", by: { "\($0.set)" })) { item in warmupPill(item.value) }
-                        // The suggested sets are in: another one starts here.
-                        if model.currentSets.isEmpty, !model.warmupMode, model.rampToFill.isEmpty {
-                            Button(action: enterWarmupMode) {
-                                Image(systemName: "plus")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(width: 44, height: 32)
-                                    .background(Theme.text.opacity(0.1), in: Capsule())
-                                    .frame(minHeight: Theme.tap)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.press)
-                            .accessibilityLabel("Add a warm-up")
-                            .accessibilityIdentifier("Warm-up")
-                            .transition(Theme.grow())
+                }
+            }
+            .frame(minHeight: deletedHere != nil || !rows.isEmpty ? 22 : 0)
+            .padding(.top, deletedHere != nil || !rows.isEmpty ? 6 : 0)
+            .padding(.bottom, deletedHere != nil && rows.isEmpty ? 6 : 0)
+            // Over the pills, for the part of Undo that reaches past its line.
+            .zIndex(1)
+            if !rows.isEmpty {
+                // The pills' own 44 points to tap make the space between the rows.
+                PillFlow(spacing: 6, rowSpacing: 0) {
+                    ForEach(warmupNames.rows(rows, in: model.current ?? "", by: { "\($0.set)" })) { item in warmupPill(item.value) }
+                    // The suggested sets are in: another one starts here.
+                    if model.currentSets.isEmpty, !model.warmupMode, model.rampToFill.isEmpty || deletedHere?.rampWaits == true {
+                        Button(action: enterWarmupMode) {
+                            Image(systemName: "plus")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 44, height: 32)
+                                .background(Theme.text.opacity(0.1), in: Capsule())
+                                .frame(minHeight: Theme.tap)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Add a warm-up")
+                        .accessibilityIdentifier("Warm-up")
+                        .transition(Theme.grow())
                     }
                 }
-                // Only the last one leaving takes the row with it, and "Warm-up deleted" stands in its place: a line
-                // runs across from one to the other.
-                .transition(Theme.sweep)
-            }
-            if let deleted = deletedWarmup, deleted.name == model.current {
-                HStack {
-                    Text("Warm-up deleted").font(.subheadline)
-                    Spacer()
-                    Button("Undo") { undoWarmupDelete() }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-                }
-                .transition(rows.isEmpty ? Theme.sweep : Theme.unfold)
-                .accessibilityElement(children: .contain)
+                .transition(Theme.unfold)
             }
             if let filled = shownRamp {
                 // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
@@ -1691,18 +1702,22 @@ struct WorkoutView: View {
         guard let name = model.current else { return }
         // Deleting the warm-up being changed: back to logging a new one.
         // Animated here, not only on the rows, so the tile and everything under it close up with them.
-        let deleted = DeletedWarmup(name: name, index: index, set: set)
+        let deleted = DeletedWarmup(name: name, index: index, set: set,
+                                    rampWaits: model.warmupMode || model.rampToFill.isEmpty)
         withAnimation(Theme.spring) {
             if model.warmupEditing != nil { model.setWarmupMode(!leaving) }
             model.deleteWarmup(index, of: name)
             deletedWarmup = deleted
         }
         AccessibilityNotification.Announcement("Warm-up deleted. Undo is available.").post()
-        // Undo stays for a few seconds, then the row goes quietly.
+        // Undo stays for a few seconds, then the title is back, and the suggestion if it waited.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
             if deletedWarmup?.id == deleted.id { withAnimation(Theme.spring) { deletedWarmup = nil } }
         }
     }
+
+    /// The warm-up just deleted from the exercise on screen, while Undo stands.
+    private var deletedHere: DeletedWarmup? { deletedWarmup.flatMap { $0.name == model.current ? $0 : nil } }
 
     private func undoWarmupDelete() {
         guard let deleted = deletedWarmup else { return }
@@ -1973,6 +1988,9 @@ struct WorkoutView: View {
                 // taking the exercise back under its target did that), which left a white blob on Log set.
                 .glassEffectTransition(.identity)
                 .transition(Theme.grow())
+            } else if logs, warming, deletedHere?.rampWaits == true {
+                // The suggestion opens here once Undo has gone.
+                EmptyView()
             } else if logs, warming, !model.rampToFill.isEmpty, let ramp = model.currentRamp {
                 AnyView(rampCard(model.rampToFill, learned: ramp.learned))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -3070,6 +3088,9 @@ struct DeletedWarmup: Equatable {
     let name: String
     let index: Int
     let set: SetInput
+    /// The suggestion was not on screen before. It opens above the warm-ups, so it waits until Undo has gone: it pushed
+    /// Undo behind the tab bar.
+    let rampWaits: Bool
 }
 
 /// A warm-up ramp just filled in, kept for Undo.

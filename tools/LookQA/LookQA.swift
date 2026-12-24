@@ -515,7 +515,10 @@ final class LookQA: XCTestCase {
             // Held and deleted: the first of two, its Undo, then both, so the last one left goes too, and its Undo.
             func hold(_ i: Int) { pills.element(boundBy: i).press(forDuration: 0.9); sleep(1) }
             hold(0); _ = tap(["Delete warm-up"]); shot("held-deleted"); _ = tap(["Undo"]); shot("held-back")
-            hold(1); _ = tap(["Delete warm-up"]); shot("second-deleted"); sleep(7); shot("second-gone")
+            hold(1); _ = tap(["Delete warm-up"]); shot("second-deleted")
+            let undo = app.buttons["Undo"].firstMatch, bar = app.tabBars.firstMatch
+            if undo.exists, bar.exists { XCTAssertLessThan(undo.frame.midY, bar.frame.minY, "\(prefix) Undo is behind the tab bar") }
+            sleep(7); shot("second-gone")
             hold(0); _ = tap(["Delete warm-up"]); shot("last-deleted"); _ = tap(["Undo"]); shot("last-back")
             hold(0); _ = tap(["Delete warm-up"]); sleep(7); shot("last-gone")
             _ = tap(["Fill all"]); sleep(7)
