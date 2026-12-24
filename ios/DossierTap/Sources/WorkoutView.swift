@@ -667,6 +667,9 @@ struct WorkoutView: View {
         .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.horizontal, screen.margin)
         .padding(.vertical, 6)
+        // The width the page offers, whatever the row asks for. Measured from the row itself, a name on its way back to
+        // the top widened the bar, the bar then chose the wider wording for a larger phone, and the page stayed too wide.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
         .animation(Theme.spring, value: model.restEnds == nil)
@@ -834,16 +837,16 @@ struct WorkoutView: View {
         return BarNameFit.of(titleText, category: category, tiny: tiny,
                              // The gaps and empty space, the place icon and its gap.
                              full: row - long - buttons - 40 - 50 - 4,
-                             // The gaps, the calculator and chart, the name's own glass.
-                             small: row - short - buttons - 108 - 2 * nameInset - 4)
+                             // The gaps, the calculator and chart. The name's own glass is in it.
+                             small: row - short - buttons - 108 - 4, inset: nameInset)
     }
 
     /// The workout name and its place icon; compact, the two get a glass border of their own.
     private var barTitle: some View {
-        HStack(spacing: 6) {
+        let fit = nameFit
+        return HStack(spacing: 6) {
             Button { cover = .options } label: {
                 // A long name goes over two or three lines, never "...". One word gets smaller instead.
-                let fit = nameFit
                 BarName(lines: fit.lines, size: barHoldsTools ? fit.small : fit.full)
                     .foregroundStyle(Theme.text)
                     .rolls(fit.lines, alignment: .center)
@@ -856,8 +859,8 @@ struct WorkoutView: View {
                 placeMenu.transition(Theme.grow())
             }
         }
-        .padding(.leading, barCompact ? nameInset : 0)
-        .padding(.trailing, barHoldsTools ? nameInset : 0)
+        .padding(.leading, barCompact ? fit.inset : 0)
+        .padding(.trailing, barHoldsTools ? fit.inset : 0)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -3041,6 +3044,8 @@ private struct BarName: View, Animatable {
     let lines: String
     let full: CGFloat
     let small: CGFloat
+    /// The room at each end of the compact bar's glass, so its round ends stay clear of the first and last line.
+    let inset: CGFloat
 
     private struct Ask: Hashable {
         let name: String
@@ -3048,6 +3053,7 @@ private struct BarName: View, Animatable {
         let tiny: Bool
         let full: CGFloat
         let small: CGFloat
+        let inset: CGFloat
     }
 
     /// The last ones worked out: the bar is drawn again every second of a rest.
@@ -3057,8 +3063,9 @@ private struct BarName: View, Animatable {
         ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]).width)
     }
 
-    static func of(_ name: String, category: UIContentSizeCategory, tiny: Bool, full: CGFloat, small: CGFloat) -> BarNameFit {
-        let ask = Ask(name: name, category: category, tiny: tiny, full: full, small: small)
+    static func of(_ name: String, category: UIContentSizeCategory, tiny: Bool, full: CGFloat, small: CGFloat,
+                   inset: CGFloat) -> BarNameFit {
+        let ask = Ask(name: name, category: category, tiny: tiny, full: full, small: small, inset: inset)
         if let fit = known[ask] { return fit }
         let traits = UITraitCollection(preferredContentSizeCategory: category)
         func usual(_ style: UIFont.TextStyle) -> CGFloat {
@@ -3074,13 +3081,14 @@ private struct BarName: View, Animatable {
         var best: BarNameFit?, score: CGFloat = 0
         for count in 1...min(3, words.count) {
             let lines = split(words, into: count, large)
+            let compact = size(lines, upTo: low, room: small, inset: inset)
             let fit = BarNameFit(lines: lines.joined(separator: "\n"), full: size(lines, upTo: large, room: full),
-                                 small: size(lines, upTo: low, room: small))
+                                 small: compact, inset: ends(lines, compact, atLeast: inset))
             let now = min(fit.full / large, fit.small / low)
             // Another line only where it makes the name clearly larger.
             if best == nil || now > score * 1.08 { (best, score) = (fit, now) }
         }
-        let fit = best ?? BarNameFit(lines: name, full: large, small: low)
+        let fit = best ?? BarNameFit(lines: name, full: large, small: low, inset: inset)
         if known.count > 40 { known = [:] }
         known[ask] = fit
         return fit
@@ -3098,12 +3106,24 @@ private struct BarName: View, Animatable {
         return best
     }
 
-    /// The largest size, up to the usual one, at which `lines` fit in `room` and in the bar's 44 points.
-    private static func size(_ lines: [String], upTo usual: CGFloat, room: CGFloat) -> CGFloat {
+    /// The room beside the widest line that keeps every line 3 points inside the round ends of a capsule 44 points high.
+    private static func ends(_ lines: [String], _ size: CGFloat, atLeast least: CGFloat) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: size, weight: .semibold)
+        let widths = lines.map { width($0, size) }, widest = widths.max() ?? 0
+        return widths.enumerated().map { i, wide in
+            let middle = (CGFloat(i) - CGFloat(lines.count - 1) / 2) * font.lineHeight
+            let edge = min(22, abs(middle) + font.capHeight / 2)
+            return 22 - (22 * 22 - edge * edge).squareRoot() + 3 - (widest - wide) / 2
+        }.reduce(least, max).rounded(.up)
+    }
+
+    /// The largest size, up to the usual one, at which `lines` fit in `room` and in the bar's 44 points. With an `inset`
+    /// the glass's round ends are in that room too.
+    private static func size(_ lines: [String], upTo usual: CGFloat, room: CGFloat, inset: CGFloat? = nil) -> CGFloat {
         var size = usual
         while size > usual * 0.5 {
             let height = UIFont.systemFont(ofSize: size, weight: .semibold).lineHeight * CGFloat(lines.count)
-            if height <= 44, (lines.map { width($0, size) }.max() ?? 0) <= room { break }
+            if height <= 44, (lines.map { width($0, size) }.max() ?? 0) + (inset.map { 2 * ends(lines, size, atLeast: $0) } ?? 0) <= room { break }
             size -= 0.25
         }
         return size

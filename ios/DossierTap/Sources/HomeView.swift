@@ -2362,7 +2362,7 @@ struct WorkoutList: View {
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
-                        Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
+                        Text("\(Format.setCount(count)) \(sets[0].failure ? "" : "of ")\(sets[0].repsPhrase)" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
@@ -2645,6 +2645,9 @@ enum Format {
         guard parts.count == 2, (1...12).contains(parts[0]) else { return md }
         return Calendar.log.shortMonthSymbols[parts[0] - 1] + " \(parts[1])"
     }
+
+    /// "1 rep", "8 reps".
+    static func reps(_ count: Int) -> String { count == 1 ? "1 rep" : "\(count) reps" }
 
     static func weight(_ w: Weight?) -> String {
         switch w {

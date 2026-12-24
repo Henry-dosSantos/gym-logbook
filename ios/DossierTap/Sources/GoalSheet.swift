@@ -209,7 +209,7 @@ struct GoalSheet: View {
                     .contentTransition(.numericText(value: Double(reps)))
                     .animation(Theme.quick, value: reps)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("\(reps) reps")
+                    .accessibilityLabel(Format.reps(reps))
                 Text(reps == 1 ? "rep" : "reps").font(.subheadline.weight(.semibold))
                 stepper(minus: { reps = max(1, reps - 1) }, plus: { reps = min(30, reps + 1) }, label: "reps")
             }

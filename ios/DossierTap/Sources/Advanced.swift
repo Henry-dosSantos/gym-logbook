@@ -99,11 +99,11 @@ struct RepRangeSteppers: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            StepperRow(title: "From", value: "\(low) reps", canDecrease: { low > 1 }, canIncrease: { low < 30 },
+            StepperRow(title: "From", value: Format.reps(low), canDecrease: { low > 1 }, canIncrease: { low < 30 },
                        decrease: { set(low - 1, high) },
                        increase: { set(low + 1, max(high, low + 1)) })
             Divider()
-            StepperRow(title: "To", value: "\(high) reps", canDecrease: { high > 1 }, canIncrease: { high < 40 },
+            StepperRow(title: "To", value: Format.reps(high), canDecrease: { high > 1 }, canIncrease: { high < 40 },
                        decrease: { set(min(low, high - 1), high - 1) },
                        increase: { set(low, high + 1) })
         }
@@ -387,7 +387,7 @@ struct OneRMCalculator: View {
             .animation(reduceMotion ? nil : Theme.quick, value: text)
             .animation(reduceMotion ? nil : Theme.snappy, value: yours)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(w.map { "\(reps) \(reps == 1 ? "rep" : "reps"), \(jsNumber($0)) \(units)" } ?? "\(reps) reps")
+            .accessibilityLabel(w.map { "\(Format.reps(reps)), \(jsNumber($0)) \(units)" } ?? Format.reps(reps))
             .accessibilityValue(yours ? "Your set" : "")
     }
 
