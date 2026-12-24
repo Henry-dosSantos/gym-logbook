@@ -1431,7 +1431,7 @@ private struct PlaceFilter: View {
             .frame(height: Theme.tap)
             .menuCapsule(selected: on, from: .trailingCircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.menuChoice)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

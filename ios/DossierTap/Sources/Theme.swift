@@ -377,14 +377,18 @@ struct FluidButtonStyle: ButtonStyle {
     var haptic = true
     /// True for a bare word in a bar: see `wordReach`.
     var word = false
+    /// The part that stays in its place under the finger.
+    var anchor: UnitPoint = .center
+    /// False: comes back up without swinging past its size.
+    var bounces = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
-            .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
-                                               : .spring(response: 0.38, dampingFraction: 0.5),
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
+                                                           : .spring(response: 0.38, dampingFraction: 0.5),
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
@@ -395,6 +399,9 @@ extension ButtonStyle where Self == FluidButtonStyle {
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
+    /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
+    /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.
+    static var menuChoice: FluidButtonStyle { FluidButtonStyle(anchor: .trailing, bounces: false) }
 }
 
 extension View {

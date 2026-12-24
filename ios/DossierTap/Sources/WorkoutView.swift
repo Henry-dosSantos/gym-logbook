@@ -45,15 +45,12 @@ struct WorkoutView: View {
     @State private var cover: WorkoutCover?
     /// The place button and its choices: read only by the two of them (see `MenuState`).
     @State private var placeState = MenuState<Bool>()
-    /// Scrolled down past the logging area: the top bar's items morph small and glide to the left.
-    @State private var scrolledDown = false
-    /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
-    /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
-    @State private var scrolledOn: String?
-    private var barCompact: Bool { scrolledDown && scrolledOn == model.current }
-    /// Counts the ways back to the top. The calculator and chart glide up into the bar; on the way back both pairs crossed,
-    /// so there the bar's shrink away where they are and the header's come in with it.
-    @State private var toolTrip = 0
+    /// How far the page is scrolled, as far as the top bar cares. Read only inside a `Follows`.
+    @State private var bar = BarPlace()
+    private var barCompact: Bool { bar.down && bar.on == model.current }
+    /// The top bar going compact and back. No bounce: it starts in the middle of a flick, and swinging past its place on
+    /// top of that read as rattling.
+    private var barMotion: Animation? { reduceMotion ? nil : .smooth(duration: 0.34) }
     /// The ring and the time left take this much of the top bar.
     @ScaledMetric(relativeTo: .subheadline) private var barLeast: CGFloat = 90
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
@@ -64,8 +61,6 @@ struct WorkoutView: View {
     @State private var lowPage = false
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
-    /// Content is under the top bar: `TopGlass` shows behind it.
-    @State private var barGlass = false
     @State private var newDay = ""
     @State private var sessionName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -90,8 +85,6 @@ struct WorkoutView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
     @Namespace private var glass
-    /// The calculator and chart buttons, which glide between the exercise name and the top bar.
-    @Namespace private var toolSpace
     /// The exercise name was held: a red trash stands where the calculator and chart sit.
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
@@ -145,7 +138,8 @@ struct WorkoutView: View {
             // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
             .safeAreaInset(edge: .top, spacing: 0) {
                 if usesMorphBar {
-                    morphBar.background(alignment: .top) { TopGlass(amount: barGlass ? 1 : 0, cover: 48) }
+                    Follows { morphBar }
+                        .background(alignment: .top) { Follows { TopGlass(amount: bar.covers ? 1 : 0, cover: 48) } }
                 }
             }
             // The system bar holds only Note and Finish then, and stands them on the side: the row above keeps the top.
@@ -310,24 +304,23 @@ struct WorkoutView: View {
         .onScrollPhaseChange { _, phase in
             if phase != .idle { hideTrash() }
             // The way to the top was stopped by a finger: the bar is compact for this exercise too.
-            if phase == .idle, scrolledDown, scrolledOn != model.current {
-                withAnimation(reduceMotion ? nil : Theme.move) { scrolledOn = model.current }
+            if phase == .idle, bar.down, bar.on != model.current {
+                withAnimation(barMotion) { bar.on = model.current }
             }
         }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
         // Content under the top bar: the glass fades in behind it (a bool, so scrolling doesn't redraw this screen).
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
-            guard under != barGlass else { return }
-            withAnimation(Theme.fade) { barGlass = under }
+            guard under != bar.covers else { return }
+            withAnimation(Theme.fade) { bar.covers = under }
         }
         // Past the logging area, the top bar goes compact; back at the top it returns.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
-            guard down != scrolledDown else { return }
-            withAnimation(reduceMotion ? nil : Theme.move) {
-                scrolledDown = down
-                scrolledOn = model.current
-                if !down { toolTrip += 1 }
+            guard down != bar.down else { return }
+            withAnimation(barMotion) {
+                bar.down = down
+                bar.on = model.current
             }
         }
         .onChange(of: model.current) { _, _ in
@@ -649,17 +642,7 @@ struct WorkoutView: View {
                 // Before the empty space beside it, so a long name gets all the room there is.
                 barTitle.layoutPriority(1)
                 if !barCompact { Spacer(minLength: 8) }
-                if barHoldsTools, let name = model.current {
-                    // Popped out of the header: the calculator and chart, together in one glass.
-                    HStack(spacing: 0) {
-                        calculatorButton(name, inBar: true)
-                        chartButton(name, inBar: true)
-                    }
-                    .padding(.horizontal, 2)
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .glassEffectTransition(.identity)
-                    .transition(Theme.grow())
-                }
+                barTools
                 if !buttonsOnSide { barButtons }
                 if barCompact { Spacer(minLength: 0) }
             }
@@ -672,6 +655,27 @@ struct WorkoutView: View {
         // A rest that runs out ends on its own, with no tap to animate it: the timer morphs back into the date.
         .animation(Theme.spring, value: model.restEnds == nil)
         .animation(Theme.spring, value: model.restOverSince)
+    }
+
+    /// The calculator and chart, together in one glass, for when their place beside the name has scrolled away. Always in
+    /// the row, with no size at the top of the page, and growing out of the workout name's end as one piece. Put in as
+    /// the page scrolled, the glass came first and empty, and its icons flew after it from wherever a hard flick had
+    /// already taken the name.
+    private var barTools: some View {
+        let on = barHoldsTools, name = model.current ?? ""
+        return HStack(spacing: 0) {
+            calculatorButton(name, inBar: true)
+            chartButton(name, inBar: true)
+        }
+        .fixedSize()
+        .scaleEffect(on ? 1 : 0.001)
+        .frame(width: on ? 84 : 0, height: on ? Theme.tap : 0)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .frame(height: Theme.tap)
+        // At the top it takes none of the row, its gap included.
+        .padding(.leading, on ? 0 : -8)
+        .allowsHitTesting(on)
+        .accessibilityHidden(!on)
     }
 
     /// Note and Finish, each in its own glass.
@@ -991,7 +995,7 @@ struct WorkoutView: View {
                 }
 
                 if let name = model.current, cardioSpec(name) == nil {
-                    headerTools(name)
+                    Follows { headerTools(name) }
                 }
             }
 
@@ -1008,19 +1012,17 @@ struct WorkoutView: View {
         }
     }
 
-    /// Where the calculator and chart sit beside the name. Scrolled down on iPhone they ride in the top bar instead
-    /// (the same buttons glide up into it), and their room here stays, so the name never rewraps. After a hold, a red
-    /// trash stands in their place.
+    /// Where the calculator and chart sit beside the name. Scrolled down on iPhone they are in the top bar instead
+    /// (`barTools`), and their room here stays, so the name never rewraps. After a hold, a red trash stands in their place.
     private func headerTools(_ name: String) -> some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
-                if !barHoldsTools {
-                    calculatorButton(name, inBar: false)
-                    chartButton(name, inBar: false)
-                }
+                calculatorButton(name, inBar: false)
+                chartButton(name, inBar: false)
             }
-            .grown(!trashShown, .trailing)
-            .allowsHitTesting(!trashShown)
+            .grown(!trashShown && !barHoldsTools, .trailing)
+            .allowsHitTesting(!trashShown && !barHoldsTools)
+            .accessibilityHidden(barHoldsTools)
             if trashShown {
                 Button { askDelete(name) } label: {
                     Image(systemName: "trash.fill")
@@ -1040,13 +1042,11 @@ struct WorkoutView: View {
         .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
     }
 
-    /// These two glide between the header and the bar, each exercise's own only: with another exercise they turn with the page.
     private func calculatorButton(_ name: String, inBar: Bool) -> some View {
         Button { cover = .calculator } label: {
             toolIcon(inBar: inBar) { CalculatorGlyph() }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "calculator \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("1RM calculator")
         .accessibilityHint("Opens the calculator with the weight and reps on the tiles")
     }
@@ -1058,7 +1058,6 @@ struct WorkoutView: View {
             }
         }
         .buttonStyle(.press)
-        .matchedGeometryEffect(id: "chart \(toolTrip) \(name)", in: toolSpace)
         .accessibilityLabel("Progress for \(name)")
     }
 
@@ -2799,6 +2798,24 @@ private struct PlaceButton: View {
         .accessibilityLabel("Place, \(model.place.title)")
         .accessibilityHint("Shows Gym, Apartment and Home for this whole workout")
     }
+}
+
+/// Where the workout page is scrolled to, for its top bar. A class of its own: in the page's state, each change worked out
+/// all of the page again in the middle of a flick.
+@MainActor @Observable private final class BarPlace {
+    /// Past the logging area: the bar's items morph small and glide to the left.
+    var down = false
+    /// The exercise the page was scrolled down on. Another one takes the page to its top, so the bar opens up with the
+    /// change itself: a moment later, buttons new to the bar flew out of it across the new name.
+    var on: String?
+    /// Content is under the bar: `TopGlass` shows behind it.
+    var covers = false
+}
+
+/// What reads `BarPlace` is drawn in here, so a scroll redraws this and not the page around it.
+private struct Follows<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 /// The place's choices: each one comes out of the button on the top bar and draws out into a capsule at its place under
