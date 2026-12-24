@@ -237,6 +237,8 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var repHigh: Int?
     /// The last each/total choice for this exercise; nil when never chosen. Optional, so older settings load.
     public var each: Bool?
+    /// The last change of the rep range, for as long as nothing was lifted since. Optional, so older settings load.
+    public var rangeChange: RangeChange?
 
     public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil, each: Bool? = nil) {
         self.target = target
@@ -246,7 +248,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && rangeChange == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

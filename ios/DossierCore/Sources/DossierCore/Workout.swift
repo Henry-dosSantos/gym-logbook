@@ -694,9 +694,16 @@ public struct LastTime: Equatable, Sendable {
 /// way `lastTime` chooses a session, so an easy day does not move the next target.
 func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
                          calendar: Calendar = .log) -> [[SetInput]] {
+    recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).map(\.sets)
+}
+
+/// The same, each with the day it was logged.
+func recentReferenceDays(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
+                         calendar: Calendar = .log) -> [(sets: [SetInput], day: DayDate)] {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
-    return sessions.suffix(2).map { counted($0.sets.compactMap(SetInput.init)) }.filter { !$0.isEmpty }
+    return sessions.suffix(2).map { (sets: counted($0.sets.compactMap(SetInput.init)), day: loggedDay($0.entry, now, calendar)) }
+        .filter { !$0.sets.isEmpty }
 }
 
 /// The last session of `name` before today.
@@ -733,12 +740,29 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 /// 85%, rounded to the weight step. Whatever the effort, falling two or more reps short of the reference's
 /// previous set drops the next weight by one step. For an assisted exercise (`isAssisted`) the weight is help, so each
 /// of these moves goes the other way, and no help left is bodyweight.
+///
+/// After a change of the rep range that nothing was lifted since, the set is moved into the new one (`fittingRange`).
+/// An exercise never done starts inside its range.
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
                     place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> SetInput {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      place: place)
+    var set = prefilled(doc, settings, name, sessions, today: today, fallback: fallback, effort: effort, units: units)
+    let range = repRange(settings, name)
+    if sessions.isEmpty, today.isEmpty, set.count > 0 {
+        set.count = min(max(set.count, Double(range.lowerBound)), Double(range.upperBound))
+    } else if let change = settings.exercises[key]?.rangeChange,
+              sessions.last.map({ loggedDay($0.entry, now, calendar) <= change.day }) ?? (change.day == DayDate(now, calendar: calendar)) {
+        set = fittingRange(set, to: range, from: change.range, units: units, assisted: isAssisted(key))
+    }
+    return set
+}
+
+private func prefilled(_ doc: Doc, _ settings: Settings, _ name: String, _ sessions: [Session], today: [SetInput],
+                       fallback: SetInput, effort: Effort, units: String) -> SetInput {
+    let key = exerciseKey(name, settings.aliases)
     // The history below leaves timed sets out, so today's are left out too and set 2 still means the same set.
     let today = today.filter { $0.measure == nil }
     let n = today.count + 1
