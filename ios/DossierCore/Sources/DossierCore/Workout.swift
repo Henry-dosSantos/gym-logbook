@@ -215,20 +215,42 @@ public func tagsOf(_ entry: Entry) -> DayTags {
 /// The effort an entry was logged at.
 public func effortOf(_ entry: Entry) -> Effort { tagsOf(entry).effort }
 
-/// The sessions of `key` that targets should be built from, so an easy day never drags the next one down and the
-/// apartment gym's weights never stand in for the big gym's (or the reverse).
+/// The sessions of `key` that targets should be built from, so an easy day never drags the next one down and one
+/// place's machines never stand in for another's.
 ///
 /// At the gym: full-effort gym sessions, else full sessions anywhere, else every session. At the apartment or at
 /// home: full-effort sessions there, else any sessions there, else full gym sessions, else every session.
+///
+/// A barbell or a dumbbell weighs the same everywhere, so for those (`isFreeWeight`) full sessions at the other places
+/// count too, as long as their weight is close (`withOtherPlaces`).
 func referenceSessions(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]],
                                place: Place = .gym) -> [Session] {
     let all = sessionsOf(doc, key, before, aliases, true)
     let tagged = all.map { ($0, tagsOf($0.entry)) }
     func pick(_ test: (DayTags) -> Bool) -> [Session] { tagged.filter { test($0.1) }.map(\.0) }
+    let own = pick { $0.place == place && $0.effort == .full }
+    if !own.isEmpty { return isFreeWeight(key) ? withOtherPlaces(tagged, place) : own }
     let tiers: [[Session]] = place != .gym
-        ? [pick { $0.place == place && $0.effort == .full }, pick { $0.place == place }, pick { $0.place == .gym && $0.effort == .full }]
-        : [pick { $0.place == .gym && $0.effort == .full }, pick { $0.effort == .full }]
+        ? [pick { $0.place == place }, pick { $0.place == .gym && $0.effort == .full }]
+        : [pick { $0.effort == .full }]
     return tiers.first(where: { !$0.isEmpty }) ?? all
+}
+
+/// The full-effort sessions at `place`, with those done elsewhere at about the same weight in between: the heaviest
+/// set within 10% (or one 5 step) of the heaviest in the session counted before it. So 295 at home follows 290 at the
+/// gym, while a home rack that stops at 315 never pulls a 405 at the gym down, nor asks for 405 at home.
+private func withOtherPlaces(_ tagged: [(Session, DayTags)], _ place: Place) -> [Session] {
+    var out: [Session] = []
+    var top: Double?
+    for (session, tags) in tagged where tags.effort == .full {
+        let heaviest = session.sets.compactMap { SetInput($0)?.weight?.value }.max()
+        if tags.place != place {
+            guard let heaviest, let top, abs(heaviest - top) <= max(5, top * 0.1) else { continue }
+        }
+        out.append(session)
+        top = heaviest
+    }
+    return out
 }
 
 // MARK: - Today
