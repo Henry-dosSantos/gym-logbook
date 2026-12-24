@@ -1,0 +1,14 @@
+name: Opening films (temporary)
+on:
+  push:
+    branches: [claude/project-thread-zdozz1]
+concurrency: {group: openingqa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  films:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: bash tools/LookQA/launch-films.sh
