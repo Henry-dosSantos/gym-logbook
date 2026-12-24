@@ -1458,7 +1458,7 @@ struct PlanEditor: View {
 
     /// A name typed by hand: one of the usual workouts brings its exercises, a new one keeps those that are here.
     private func nameDay(_ close: CloseCard.Action) {
-        let name = customDay.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = model.typedDay(customDay)
         guard !name.isEmpty else { return }
         close {
             let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil

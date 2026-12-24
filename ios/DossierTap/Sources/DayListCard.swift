@@ -205,7 +205,7 @@ struct DayListCard: View {
     // MARK: Changes
 
     private func add(_ typed: String, _ page: ScrollViewProxy) {
-        let name = cleanDayName(typed)
+        let name = model.typedDay(typed)
         guard !name.isEmpty else { return }
         withAnimation(Theme.spring) { model.changeDayList { $0.add(name) } }
         withAnimation(Theme.spring) { page.scrollTo(rowID(name)) }
@@ -302,7 +302,7 @@ struct RenameDayCard: View {
                        ? "Every \(name) workout in your log gets the new name." : nil,
                    placeholder: "Name", text: $text, actionTitle: "Rename",
                    suggestions: model.workoutNames.filter { normalizeDay($0).key != key }, action: {
-            let new = text.trimmingCharacters(in: .whitespaces)
+            let new = model.typedDay(text, renaming: name)
             done(new.isEmpty || new == name ? nil : new)
         }, cancel: { done(nil) })
     }

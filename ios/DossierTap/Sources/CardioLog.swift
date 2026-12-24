@@ -807,7 +807,7 @@ enum ClassTypes {
         guard let name = clean(name) else { return nil }
         var all = list(activity)
         if let same = all.first(where: { normName($0.name) == normName(name) }) { return same }
-        let new = StudioClass(name, max(minutes, 1))
+        let new = StudioClass(properName(name), max(minutes, 1))
         all.append(new)
         save(all, activity)
         return new
@@ -819,7 +819,7 @@ enum ClassTypes {
         var all = list(activity)
         guard let index = all.firstIndex(of: item),
               !all.contains(where: { $0 != item && normName($0.name) == normName(name) }) else { return nil }
-        all[index] = StudioClass(name, item.minutes)
+        all[index] = StudioClass(name == item.name ? name : properName(name), item.minutes)
         save(all, activity)
         return all[index]
     }

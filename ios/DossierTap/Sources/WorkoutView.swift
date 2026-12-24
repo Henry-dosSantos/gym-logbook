@@ -99,8 +99,11 @@ struct WorkoutView: View {
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
+    // The parts of the page stand in `AnyView`: with every part's full type inside the page's own, working that type out
+    // overran the iPhone's 1 MB main-thread stack as a workout opened (the simulator's 8 MB stack hid it), as Settings
+    // did in build 23. Keep them.
     var body: some View {
-        content
+        AnyView(content)
             // Start the iCloud backup (once; it does nothing without the iCloud capability) and the Health link.
             .task {
                 HealthSync.shared.attach(model)
@@ -115,9 +118,9 @@ struct WorkoutView: View {
     private var page: some View {
         Group {
             if columns {
-                twoColumns
+                AnyView(twoColumns)
             } else {
-                oneColumn
+                AnyView(oneColumn)
             }
         }
         .onGeometryChange(for: Bool.self) { page in
@@ -135,13 +138,13 @@ struct WorkoutView: View {
     }
 
     private var barredPage: some View {
-        page
+        AnyView(page)
             // iPhone: the app's own top bar, so its items can morph and glide as the screen scrolls (see `morphBar`).
             // No band behind it: the glass items float over the content, and once content scrolls under them,
             // `TopGlass` blurs it in a gradient under the status bar and the bar (Henry, build 23).
             .safeAreaInset(edge: .top, spacing: 0) {
                 if usesMorphBar {
-                    Follows { morphBar }
+                    Follows { AnyView(morphBar) }
                         .background(alignment: .top) { Follows { TopGlass(amount: bar.covers ? 1 : 0, cover: 48) } }
                 }
             }
@@ -153,14 +156,14 @@ struct WorkoutView: View {
     }
 
     private var coveredPage: some View {
-        barredPage
+        AnyView(barredPage)
             .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
-                coverBody(item)
+                AnyView(coverBody(item))
             }
     }
 
     private var content: some View {
-        coveredPage
+        AnyView(coveredPage)
             .sensoryFeedback(.impact(weight: .light), trigger: model.today.setCount) { (old: Int, new: Int) -> Bool in new < old }
             .onChange(of: model.today.setCount) { old, new in
                 guard new > old else { return }
@@ -266,7 +269,7 @@ struct WorkoutView: View {
     private var oneColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: snug ? 7 : Theme.group) {
-                pager
+                AnyView(pager)
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
                         .id(name)
@@ -274,12 +277,12 @@ struct WorkoutView: View {
                 } else if model.current != nil {
                     // From a lift to cardio the page turns with the name above it.
                     Group {
-                        tiles
+                        AnyView(tiles)
                             // The digits at their usual size and the lower steppers, as on a short side-by-side page.
                             .environment(\.loggingHeight, snug ? 470 : nil)
                         rpeRow
                         lastTime
-                        bottomArea
+                        AnyView(bottomArea)
                     }
                     .transition(Theme.transition(.turn(way)))
                 }
@@ -355,14 +358,14 @@ struct WorkoutView: View {
             let compact = room.size.height < 490
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 7 : Theme.group) {
-                    pager
+                    AnyView(pager)
                     if let name = model.current, cardioSpec(name) != nil {
                         cardioLogger(name).id(name)
                     } else {
                         if model.current != nil {
                             // Grow the digits into the available height. Keep both steppers
                             // and the warm-up actions visible on short pages.
-                            tiles
+                            AnyView(tiles)
                                 .environment(\.loggingHeight, room.size.height)
                             rpeRow
                             lastTime
@@ -371,7 +374,7 @@ struct WorkoutView: View {
                             // Straight under the steppers, so it stays where it is when Warm-up goes after the
                             // first set. Nothing on screen yet: the button waits at the bottom.
                             if model.current == nil { Spacer(minLength: 0) }
-                            bottomArea
+                            AnyView(bottomArea)
                         }
                     }
                 }
@@ -396,7 +399,7 @@ struct WorkoutView: View {
         VStack(spacing: Theme.group) {
             // In a tabletop pose the numbers face the user and the buttons sit on the lower surface, just beyond the
             // fold. Above the list, not in it: Log set never scrolls away.
-            if stacked && model.current.flatMap(cardioSpec) == nil { bottomArea }
+            if stacked && model.current.flatMap(cardioSpec) == nil { AnyView(bottomArea) }
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     todaysSets
@@ -1477,7 +1480,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
                 }
-                if !warmups.isEmpty || undoable { warmupPills(warmups).transition(Theme.unfold) }
+                if !warmups.isEmpty || undoable { AnyView(warmupPills(warmups)).transition(Theme.unfold) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
@@ -1969,7 +1972,7 @@ struct WorkoutView: View {
                 .glassEffectTransition(.identity)
                 .transition(Theme.grow())
             } else if logs, warming, !model.rampToFill.isEmpty, let ramp = model.currentRamp {
-                rampCard(model.rampToFill, learned: ramp.learned)
+                AnyView(rampCard(model.rampToFill, learned: ramp.learned))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     // Covered from its bottom edge up as Log set or the logged warm-ups take its room.
                     .transition(Theme.unfold)

@@ -274,7 +274,7 @@ struct SettingsScreen: View {
                     withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     addingDay = false
                 }, action: {
-                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    let day = model.typedDay(newDay)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
@@ -747,7 +747,9 @@ extension SettingsScreen {
                 model.setExtraTraining(model.prefs.additionalTraining.map { $0.id == value.id ? value : $0 })
             })
             SettingsCard(title: "Other training", explain: "Another activity, with its own days.") {
-                TextField("Activity, e.g. Swimming", text: binding.name).frame(minHeight: Theme.tap)
+                TextField("Activity, e.g. Swimming", text: binding.name)
+                    .textInputAutocapitalization(.words)
+                    .frame(minHeight: Theme.tap)
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
                         let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
