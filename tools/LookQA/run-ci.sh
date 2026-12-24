@@ -124,7 +124,6 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
       -only-testing:"LaunchTour/LookQA/$t" > "$qa/$name-$t.log" 2>&1
     echo "QA == $name $t $(date +%T)"
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
-    echo "QA LOG"; head -12 "$(xcrun simctl get_app_container "$u" "$bundle" data)/Documents/Dossier log.txt"; tail -12 "$(xcrun simctl get_app_container "$u" "$bundle" data)/Documents/Dossier log.txt"
     if [ -n "${LOOK_FILM:-}" ]; then
       kill -INT $film; wait $film 2>/dev/null
       "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
