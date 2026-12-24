@@ -1932,6 +1932,8 @@ struct ExerciseDetail: View {
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
         let reached = status == .reached
+        // Short words stand at the left of the weights once the dot has left them room; else on a line of their own.
+        let beside = reached || status == .onPace && progress >= (typeSize > .xLarge ? 0.5 : 0.32)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
@@ -1947,8 +1949,13 @@ struct ExerciseDetail: View {
                 GoalBar(progress: progress, reached: reached)
                     .animation(reduceMotion ? nil : Theme.spring, value: progress)
                 GoalMarks(progress: progress, dot: GoalBar.dot) {
-                    statusLine(status)
-                        .foregroundStyle(reached ? Theme.text : Theme.mid)
+                    if beside {
+                        statusLine(status)
+                            .foregroundStyle(reached ? Theme.text : Theme.mid)
+                            .layoutValue(key: GoalMarks.IsStatus.self, value: true)
+                            // Out of the way before the weight now slides over its place.
+                            .transition(Theme.uncover(.leading).animation(reduceMotion ? nil : .easeOut(duration: 0.14)))
+                    }
                     Text(goalNow(goalSet).map { "\($0) now" } ?? "")
                         .contentTransition(.numericText())
                     // Reached: the line on top still says the goal, and the lift stands at the end of the bar.
@@ -1961,6 +1968,15 @@ struct ExerciseDetail: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .animation(reduceMotion ? nil : Theme.spring, value: progress)
+                if !beside {
+                    statusLine(status)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .rolls(statusSentence(status))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(Theme.unfold)
+                }
             }
         }
         .padding(20)
@@ -2213,48 +2229,47 @@ private struct GoalBar: View {
     }
 }
 
-/// The words under the goal's bar: how it is going at the left, the lift now under the dot, the goal at the right.
-/// Where the first two would touch, how it is going takes a line of its own.
+/// The words under the goal's bar: how it is going at the left when there is room, the lift now under the dot, the
+/// goal at the right.
 private struct GoalMarks: Layout {
     let progress: Double
     let dot: CGFloat
     private static let gap: CGFloat = 12
 
-    private struct Spots { var status, now, goal: CGRect; var size: CGSize }
+    struct IsStatus: LayoutValueKey { static let defaultValue = false }
 
-    private func spots(_ width: CGFloat, _ subviews: Subviews) -> Spots {
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
         let whole = ProposedViewSize(width: width, height: nil)
-        let goal = subviews[2].sizeThatFits(whole)
+        let status = subviews.first { $0[IsStatus.self] }
+        let others = subviews.filter { !$0[IsStatus.self] }
+        guard others.count == 2 else { return subviews.map { CGRect(origin: .zero, size: $0.sizeThatFits(whole)) } }
+        let goal = others[1].sizeThatFits(whole)
         let end = goal.width > 0 ? width - goal.width - Self.gap : width
-        let now = subviews[1].sizeThatFits(ProposedViewSize(width: max(0, end), height: nil))
-        let status = subviews[0].sizeThatFits(whole)
-        let center = dot / 2 + (width - dot) * progress
-        let last = max(0, end - now.width)
-        var x = min(last, max(0, center - now.width / 2))
-        // A nudge to the right is fine as long as the words still stand under the dot.
-        let clear = status.width + Self.gap
-        let beside = clear <= min(last, center - 6)
-        if beside { x = max(x, clear) }
-        let line = max(now.height, goal.height, beside ? status.height : 0)
-        let under = !beside && now.width == 0 && goal.width + clear <= width
-        let row = beside || under ? max(line, status.height) : line
-        func middle(_ size: CGSize) -> CGFloat { (row - size.height) / 2 }
-        let below = beside || under ? middle(status) : row + 6
-        return Spots(status: CGRect(origin: CGPoint(x: 0, y: below), size: status),
-                     now: CGRect(origin: CGPoint(x: x, y: middle(now)), size: now),
-                     goal: CGRect(origin: CGPoint(x: width - goal.width, y: middle(goal)), size: goal),
-                     size: CGSize(width: width, height: beside || under ? row : below + status.height))
+        let now = others[0].sizeThatFits(ProposedViewSize(width: max(0, end), height: nil))
+        var x = dot / 2 + (width - dot) * progress - now.width / 2
+        var sizes = [now, goal]
+        if let status {
+            // The words shrink before the weight now does; it moves off the dot's middle a little to clear them.
+            let room = max(0, end - now.width - Self.gap)
+            let size = status.sizeThatFits(ProposedViewSize(width: room, height: nil))
+            sizes.insert(size, at: 0)
+            x = max(x, size.width + Self.gap)
+        }
+        x = min(max(0, end - now.width), max(0, x))
+        let row = sizes.map(\.height).max() ?? 0
+        let left = status == nil ? [x, width - goal.width] : [0, x, width - goal.width]
+        return zip(sizes, left).map { CGRect(x: $1, y: (row - $0.height) / 2, width: $0.width, height: $0.height) }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        spots(proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width, subviews).size
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width
+        return CGSize(width: width, height: frames(width, subviews).map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let spots = spots(bounds.width, subviews)
-        for (view, spot) in zip(subviews, [spots.status, spots.now, spots.goal]) {
-            view.place(at: CGPoint(x: bounds.minX + spot.minX, y: bounds.minY + spot.minY),
-                       proposal: ProposedViewSize(spot.size))
+        for (view, frame) in zip(subviews, frames(bounds.width, subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -2537,7 +2552,8 @@ private struct TrendExplorer: View {
                 ZStack {
                     TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                               duration: duration, holdsSpot: zoomGlides,
-                              goal: target == nil || zoom != nil ? nil : goal, inspecting: inspection != nil || held != nil,
+                              goal: target == nil || zoom != nil ? nil : goal,
+                              goalLoad: goal?.load(assisted: assisted) ?? series.last?.load ?? 0, inspecting: inspection != nil || held != nil,
                               selected: shown?.date, goalSelected: onGoal, lead: lead)
                         .id(line)
                         .transition(Theme.sweep)
@@ -2582,14 +2598,14 @@ private struct TrendExplorer: View {
                                 .accessibilityLabel("All is \(span)")
                             Spacer(minLength: 4)
                         }
-                        Text(endText)
+                        Text(endText).rolls(endText, alignment: .trailing)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(dateText).contentTransition(.numericText())
                                 .transaction { if position != nil { $0.animation = nil } }
                             Spacer(minLength: 4)
-                            Text(endText).multilineTextAlignment(.trailing)
+                            Text(endText).multilineTextAlignment(.trailing).rolls(endText, alignment: .trailing)
                         }
                         if wholeLog, let span {
                             Label(span, systemImage: "calendar")
@@ -2964,6 +2980,9 @@ private struct TrendPlot: View, Animatable {
     var duration: Double
     let holdsSpot: Bool
     let goal: Goal?
+    /// Where the goal stands on the scale (the last session's place with none), so a new or changed goal bends the
+    /// chart to its new scale. Out of the goal itself it jumped there in one frame.
+    var goalLoad: Double
     let inspecting: Bool
     let selected: Date?
     /// The finger is on the goal: its dot turns orange, with the cursor through it.
@@ -2971,10 +2990,11 @@ private struct TrendPlot: View, Animatable {
     /// Room for the weights at the left, which the line stays out of.
     var lead: CGFloat = 0
 
-    var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(logDuration, AnimatablePair(duration, endTime)) }
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(AnimatablePair(logDuration, goalLoad), AnimatablePair(duration, endTime)) }
         set {
-            logDuration = newValue.first
+            logDuration = newValue.first.first
+            goalLoad = newValue.first.second
             duration = newValue.second.first
             endTime = newValue.second.second
         }
@@ -2993,7 +3013,7 @@ private struct TrendPlot: View, Animatable {
             // The line may only leave through the sides (the time period), never the top or bottom.
             let inset = min(14, size.height / 6)
             let height = max(1, size.height - inset * 2)
-            let target = goal.map { $0.load(assisted: assisted) }
+            let target = goal == nil ? nil : goalLoad
             let fractions = series.map { 1 - end.timeIntervalSince($0.date) / seconds }
             // The vertical scale fits everything drawn on screen: the points inside the window, and where the line
             // crosses each edge on its way to a point off screen. Before, an off-screen neighbour far below (or

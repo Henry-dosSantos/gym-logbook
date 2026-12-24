@@ -47,6 +47,8 @@ struct RestRing: View {
     let size: CGFloat
     let lineWidth: CGFloat
     var track: Color = Theme.tile
+    /// Stands still at this much left: the card is closing.
+    var held: Double? = nil
     /// How far the ring was from its new place when the rest last changed (\u{2212}15, +15, Skip), and when that was.
     @State private var glide: (gap: Double, start: Date)?
 
@@ -88,7 +90,7 @@ struct RestRing: View {
     }
 
     private func ring(at date: Date) -> some View {
-        let fraction = max(0, min(1, rest.fraction(at: date) + gap(at: date)))
+        let fraction = held ?? max(0, min(1, rest.fraction(at: date) + gap(at: date)))
         return ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
@@ -189,6 +191,8 @@ struct RestTimerSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 64
+    /// Skip: the ring and the time stay as they were while the card goes down.
+    @State private var held: (fraction: Double, seconds: Int)?
 
     var body: some View {
         GeometryReader { geo in
@@ -218,8 +222,8 @@ struct RestTimerSheet: View {
                                 : AnyLayout(VStackLayout(spacing: Theme.section))
         return layout {
             ZStack {
-                RestRing(size: ring, lineWidth: 14 * ring / 240)
-                Text(RestFormat.clock(model.restRemaining))
+                RestRing(size: ring, lineWidth: 14 * ring / 240, held: held?.fraction)
+                Text(RestFormat.clock(held?.seconds ?? model.restRemaining))
                     .font(Theme.number(clockSize * ring / 240))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
@@ -255,6 +259,9 @@ struct RestTimerSheet: View {
                             .accessibilityLabel("15 seconds more")
                         }
                         Button("Skip rest") {
+                            if let end = model.restEnds, model.restTotal > 0 {
+                                held = (max(0, min(1, end.timeIntervalSinceNow / model.restTotal)), model.restRemaining)
+                            }
                             withAnimation(Theme.spring) { model.skipRest() }
                             dismiss()
                         }
