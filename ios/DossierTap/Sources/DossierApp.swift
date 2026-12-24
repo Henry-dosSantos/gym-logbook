@@ -43,7 +43,9 @@ struct DossierApp: App {
                     await LiveWorkoutController.shared.attach(model)
                 }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { old, phase in
+            // Behind the system's picture of the app, so it opens on Today and never turns to it in view.
+            if old == .background { model.showForgotten() }
             // Write the log out as soon as the app leaves the foreground; pick up a new day on return.
             if phase != .active {
                 model.saveNow()
