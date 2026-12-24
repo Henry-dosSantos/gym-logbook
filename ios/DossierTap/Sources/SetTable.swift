@@ -169,11 +169,12 @@ struct SetRows: View {
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())
                 .padding(.trailing, Theme.group)
-            Text(Self.weight(set, units: units))
+            Text(newest == nil ? Self.weight(set, units: units) : Self.shortWeight(set, units: units))
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .layoutPriority(1)
             if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) {
                 Text(oneRM)
                     .font(.footnote.weight(.semibold))
@@ -226,6 +227,12 @@ struct SetRows: View {
         case .max: return "Max"
         case let .number(n): return "\(jsNumber(n)) \(units)\(set.pair ? " each" : "")"
         }
+    }
+
+    /// Beside the row's buttons a pair is "60s", as in the plan: "60 lb each" was cut off on a small iPhone.
+    private static func shortWeight(_ set: SetInput, units: String) -> String {
+        if set.pair, case let .number(n) = set.weight { return "\(jsNumber(n))s" }
+        return weight(set, units: units)
     }
 
     /// "4 reps", "1 rep".
