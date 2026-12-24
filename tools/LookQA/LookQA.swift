@@ -222,54 +222,6 @@ final class LookQA: XCTestCase {
         tab("history"); shot("history-after")
     }
 
-    /// The screens of the cleaner look, with their movements (temporary).
-    func testPremium() {
-        start()
-        shot("today")
-        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        for _ in 0..<2 { low.press(forDuration: 0.02, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -250))); usleep(700_000) }
-        shot("today-end"); scroll(up: false, fast: true)
-        tab("history"); shot("history")
-        tab("progress")
-        if reach(["Bench", "Incline DB", "Overhead", "Single Arm"], swipes: 3) {
-            shot("chart")
-            let units = app.descendants(matching: .any)["progress-unit-switch"].firstMatch
-            if units.exists { units.tap(); sleep(1); shot("chart-kg"); units.tap(); sleep(1) } else { print("QA \(prefix) no unit switch") }
-            if tap(["Places shown"]) { shot("chart-places"); _ = tap(["Places shown"]) }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap(); sleep(1); shot("chart-point")
-            back()
-        }
-        tab("today")
-        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
-        shot("workout")
-        if tap(["Plates"]) { sleep(1); shot("weight-card"); close() }
-        tab("workout")
-        for lift in 1...4 {
-            for _ in 0..<6 { let plus = app.buttons["Increase weight"].firstMatch; if plus.isHittable { plus.tap(); usleep(150_000) } }
-            if lift == 2, tap(["Plates"]) { sleep(1); shot("weight-card"); close(); tab("workout") }
-            for i in 1...(lift == 1 ? 3 : 1) {
-                _ = tap(["Log set"]); shot("logged-\(lift)-\(i)")
-            }
-            if lift == 1 {
-                scroll(up: true); shot("logged-rows")
-                if tap(["Undo last set"]) { shot("undone") }
-                if tap(["Add a note to"]) { shot("note-open"); close() }
-                for _ in 0..<2 { scroll(up: false, fast: true) }
-                _ = tap(["Log set"])
-            }
-            if !tap(["Skip exercise"]) { _ = tap(["Next"]) }
-            sleep(1)
-        }
-        scroll(up: true); shot("superset-end"); for _ in 0..<2 { scroll(up: false, fast: true) }
-        tab("today"); shot("today-during"); tab("workout")
-        if tap(["Finish workout"]) {
-            sleep(3); shot("summary"); scroll(up: true); shot("summary-down1")
-            if !app.buttons["tab.today"].isHittable { close() }
-        }
-        tab("today"); shot("today-after")
-        tab("history"); shot("history-after")
-    }
-
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
