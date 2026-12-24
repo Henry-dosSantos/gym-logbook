@@ -127,6 +127,16 @@ private func findEquipment(_ name: String) -> Equipment? {
     return nil
 }
 
+/// Whether it is done with a barbell or dumbbells, which weigh the same at every gym. A machine or a cable stack does
+/// not, and a name that doesn't say what it is done with counts as one, but for the few always done with dumbbells.
+public func isFreeWeight(_ name: String) -> Bool {
+    switch equipment(name) {
+    case .barbell, .dumbbell: return true
+    case .machine, .cable, .bodyweight: return false
+    case nil: return ["hammer curl", "concentration curl", "arnold", "goblet"].contains { padded(name).contains(" " + $0) }
+    }
+}
+
 /// "Max" (the whole stack) only makes sense where there is a stack: machines and cables. Barbell, dumbbell and
 /// bodyweight exercises never offer it. A name that does not say what it is done with still does, since it may
 /// be a machine ("Shoulder press").

@@ -522,7 +522,7 @@ struct WorkoutView: View {
 
     /// Where this workout is (Gym, Apartment, Home), as an icon beside its name. Tapping it brings the three choices
     /// out under the top bar; picking one retags the whole workout, never one exercise.
-    private var placeMenu: some View { PlaceButton(model: model, state: placeState) }
+    private var placeMenu: some View { PlaceButton(model: model, state: placeState).coachMark(.place, radius: 22) }
 
     /// The three choices. Over the left half when half open as a book, clear of the crease.
     private var placeDrop: some View {
@@ -2941,6 +2941,9 @@ private struct WorkoutOptionsSheet: View {
                           selection: Binding(get: { model.place },
                                              set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
                           symbol: { $0.symbol })
+                Text("Barbell and dumbbell sets count at every place when the weight is close. Everything else keeps its own numbers at each place.")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in

@@ -162,4 +162,54 @@ final class HomePlaceTests: XCTestCase {
         let points = progressPoints(parseDoc(log), defaultSettings, "bench", local(2026, 12, 1, 10))
         XCTAssertEqual(points.count, 2, "the lighter home bar never reads as a step back")
     }
+
+    /// Henry, 2026-12-24: 295 for 3 at home on the 19th, and the gym still said 290 for 4 to beat.
+    private let shared = """
+    12/11
+    Push
+    Bench-290-3.5/275-3/
+    Tricep Pushdowns-80-8/
+
+    12/15
+    Push
+    Bench-290-4/275-5/
+    Tricep Pushdowns-80-9/
+    RDLs-405-4/
+
+    12/19
+    Push (home)
+    Bench-295-3/275-5/
+    Tricep Pushdowns-75-12/
+    RDLs-315-10/
+    """
+
+    func testBarbellSetsAtHomeCountAtTheGym() {
+        let doc = parseDoc(shared)
+        let at = local(2026, 12, 24, 14)
+        let range = settingRepRange(defaultSettings, "Bench", 3...4)
+        XCTAssertEqual(lastTime(doc, range, "Bench", at)?.sets.first, SetInput(weight: .number(295), reps: 3))
+        XCTAssertEqual(predictedSets(doc, range, "Bench", at)?.first, SetInput(weight: .number(295), reps: 4))
+        // The gym's sets count at home as well, and light days still don't.
+        let gym = parseDoc(shared + "\n\n12/22\nPush\nBench-300-3/\n\n12/23\nPush (light)\nBench-300-1/\n")
+        XCTAssertEqual(lastTime(gym, range, "Bench", at, place: .home)?.date, "12/22")
+        XCTAssertEqual(lastTime(gym, range, "Bench", at)?.date, "12/22")
+    }
+
+    func testMachinesAndFarOffWeightsStayApart() {
+        let doc = parseDoc(shared)
+        let at = local(2026, 12, 24, 14)
+        XCTAssertEqual(lastTime(doc, defaultSettings, "Tricep Pushdowns", at)?.date, "12/15", "a stack differs by gym")
+        XCTAssertEqual(lastTime(doc, defaultSettings, "RDLs", at)?.sets.first?.weight, .number(405))
+        XCTAssertEqual(lastTime(doc, defaultSettings, "RDLs", at, place: .home)?.sets.first?.weight, .number(315))
+    }
+
+    func testFreeWeightsByName() {
+        for name in ["Bench", "RDLs", "Incline DB", "DB Lat Raises", "Hammer Curls", "Barbell row"] {
+            XCTAssertTrue(isFreeWeight(name), name)
+        }
+        for name in ["Tricep Pushdowns", "Smith machine bench", "Leg press", "Single Arm Cable Rows", "Underhand Rows",
+                     "Pull ups", "Hammer strength row"] {
+            XCTAssertFalse(isFreeWeight(name), name)
+        }
+    }
 }
