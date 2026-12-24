@@ -34,7 +34,34 @@ cut("Sources/Live/LiveWorkoutController.swift", [
                 } else {
                     other.restEnd = Date.now.addingTimeInterval(640); other.restTotal = 640
                 }
-                _ = try? Activity.request(attributes: WorkoutActivityAttributes(day: "Other"), content: ActivityContent(state: other, staleDate: other.restEnd, relevanceScore: 60), pushType: nil)
+                do {
+                    _ = try Activity.request(attributes: WorkoutActivityAttributes(day: "Other"), content: ActivityContent(state: other, staleDate: other.restEnd, relevanceScore: 60), pushType: nil)
+                    try? "ok".write(toFile: "/tmp/dossier-second", atomically: true, encoding: .utf8)
+                } catch { try? "\\(error)".write(toFile: "/tmp/dossier-second", atomically: true, encoding: .utf8) }
             }
 """),
+])
+# The small circle at every length of time, in a row under the Lock Screen's card, and in place of the Island's symbol.
+cut("LiveWidget/WorkoutLiveActivity.swift", [
+    (r"(\} compactLeading: \{\n)", r"\1                if case .idle = rest {} else { MinimalRest(rest: rest) }\n                if case .idle = rest {\n"),
+    (r"(\"Dossier\"\)\n)(            \} compactTrailing)", r"\1                }\n\2"),
+    (r"    var body: some View \{\n        HStack\(alignment: \.center, spacing: 12\)", """    var body: some View {
+        VStack(spacing: 0) {
+            card
+            HStack(spacing: 14) {
+                let now = Date.now
+                MinimalRest(rest: .running(start: now, end: now.addingTimeInterval(660)))
+                MinimalRest(rest: .running(start: now, end: now.addingTimeInterval(200)))
+                MinimalRest(rest: .running(start: now, end: now.addingTimeInterval(55)))
+                MinimalRest(rest: .done(since: now.addingTimeInterval(-3)))
+                MinimalRest(rest: .done(since: now.addingTimeInterval(-540)))
+                MinimalRest(rest: .done(since: now.addingTimeInterval(-900)))
+            }
+            .padding(3).background(.black)
+        }
+        .activityBackgroundTint(backgroundTint)
+    }
+
+    private var card: some View {
+        HStack(alignment: .center, spacing: 12)"""),
 ])

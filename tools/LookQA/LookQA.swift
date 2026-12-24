@@ -365,17 +365,27 @@ final class LookQA: XCTestCase {
         let allow = home.alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap(); sleep(1) }
         sleep(4)
-        XCUIDevice.shared.press(.home); sleep(3); shot("compact")
+        func lock(_ name: String) {
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.001))
+                .press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.95)))
+            sleep(3); shot(name)
+        }
+        // The first drawing of an activity takes a slow Mac long.
+        XCUIDevice.shared.press(.home); sleep(45); lock("lock-first")
+        let yes = home.buttons["Allow"].firstMatch
+        if yes.waitForExistence(timeout: 3) { yes.tap(); sleep(2) }
+        XCUIDevice.shared.press(.home); sleep(2)
+        app.activate(); sleep(2); tab("workout"); _ = tap(["Log set"]); sleep(4)
+        XCUIDevice.shared.press(.home); sleep(4); shot("compact")
         holdOpen(0.5, "held")
-        app.activate(); sleep(2)
+        app.activate(); sleep(2); tab("workout")
         flag("two", true)
-        _ = tap(["Log set"]); sleep(4)
+        _ = tap(["Log set"]); sleep(6)
+        print("QA second activity: \((try? String(contentsOfFile: "/tmp/dossier-second", encoding: .utf8)) ?? "never asked")")
         XCUIDevice.shared.press(.home); sleep(3); shot("small"); sleep(12); shot("small-2")
         holdOpen(0.45, "small-held"); holdOpen(0.73, "small-held-other")
-        home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.001))
-            .press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.95)))
-        sleep(2); shot("lock"); XCUIDevice.shared.press(.home); sleep(1)
-        app.activate(); sleep(2); shorten()
+        lock("lock"); XCUIDevice.shared.press(.home); sleep(1)
+        app.activate(); sleep(2); tab("workout"); shorten()
         XCUIDevice.shared.press(.home); sleep(5); shot("small-short"); sleep(45); shot("small-over")
         holdOpen(0.45, "over-held"); shot("small-over-later")
     }
