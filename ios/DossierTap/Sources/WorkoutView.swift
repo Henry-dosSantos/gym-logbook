@@ -291,6 +291,7 @@ struct WorkoutView: View {
             }
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current == nil)
+        .animation(Theme.spring, value: model.saveBlocked)
         .scrollPosition($scrollPosition)
         .onScrollPhaseChange { _, phase in
             if phase != .idle { hideTrash() }
@@ -396,6 +397,7 @@ struct WorkoutView: View {
                 }
             }
             .softEdges()
+            .animation(Theme.spring, value: model.saveBlocked)
             .scrollBounceBehavior(.basedOnSize)
             .returnToTop(on: .workout)
         }
@@ -697,7 +699,7 @@ struct WorkoutView: View {
                     barRest.transition(Theme.roll)
                 } else if let over {
                     RestOverText(since: over, words: overWords)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, barCompact ? 10 : 14)
                         .frame(minHeight: 44)
                         .transition(Theme.roll)
                 } else {
@@ -706,6 +708,8 @@ struct WorkoutView: View {
             }
             .foregroundStyle(Theme.text)
             .frame(minWidth: 44, minHeight: 44)
+            // Beside a long workout name the time was cut off at both ends.
+            .fixedSize(horizontal: true, vertical: false)
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
