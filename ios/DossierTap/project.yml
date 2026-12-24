@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "33" # last upload: build 32; last device install: build 31
+    CURRENT_PROJECT_VERSION: "34" # last upload: build 33; last device install: build 31, TestFlight since
     DEVELOPMENT_TEAM: R723VG82L9 # paid since 2026-12-23; the free Personal Team had the same id
 targets:
   DossierTap:
