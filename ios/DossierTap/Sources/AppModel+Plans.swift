@@ -263,7 +263,11 @@ extension AppModel {
         DossierCore.progressionHint(doc, settings, name, now, units: prefs.logUnit)?.displayed(scale(for: name))
     }
 
-    func repRange(_ name: String) -> ClosedRange<Int> { DossierCore.repRange(settings, name) }
+    func repRange(_ name: String) -> ClosedRange<Int> {
+        // What shows a range is drawn again at each step of its − and +.
+        _ = rangeSteps.count
+        return DossierCore.repRange(settings, name)
+    }
 
     /// "Same exercises as Dec 14": the session a suggestion is copied from. Nil's caller says nothing extra.
     func suggestionLabel(_ dayName: String) -> String {

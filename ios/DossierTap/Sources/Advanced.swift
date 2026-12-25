@@ -115,7 +115,7 @@ struct RepRangeSteppers: View {
     private var high: Int { model.repRange(name).upperBound }
 
     private func set(_ low: Int, _ high: Int) {
-        withAnimation(Theme.quick) { model.setRepRange(name, max(1, low)...max(1, low, high)) }
+        withAnimation(Theme.quick) { model.setRepRange(name, max(1, low)...max(1, low, high), stepping: true) }
     }
 }
 

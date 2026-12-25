@@ -376,7 +376,9 @@ struct PlanItem: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var text: String
-    @Published private(set) var settings: Settings {
+    private(set) var settings: Settings {
+        // Announced as @Published would, but for a step of a rep range (see `steppingRange`).
+        willSet { if !steppingRange { objectWillChange.send() } }
         didSet {
             // History, Progress and the charts show what was logged, whatever the rep ranges are. Worked out again from
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
@@ -386,6 +388,12 @@ final class AppModel: ObservableObject {
     }
     /// `settings` is taking a new rep range and nothing else (`setRepRange`).
     private var onlyRangeChanges = false
+    /// A step of a range's − and + is being taken: only what reads the range or the set on the tiles is drawn again,
+    /// and the rest of the app once the steps have stopped. Every tab drawn again at each one held up the numbers.
+    private var steppingRange = false
+    private var rangeSettles: Task<Void, Never>?
+    @Observable final class RangeSteps { var count = 0 }
+    let rangeSteps = RangeSteps()
     @Published private(set) var prefs: Prefs
     @Published private(set) var saveError: String?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
@@ -671,8 +679,9 @@ final class AppModel: ObservableObject {
     private func watchStores() {
         storeChanges = [
             plans.objectWillChange.sink { [weak self] in
-                self?.objectWillChange.send()
-                self?.scheduleSetupBackup()
+                guard let self else { return }
+                if !steppingRange { objectWillChange.send() }
+                scheduleSetupBackup()
             },
             goals.objectWillChange.sink { [weak self] in
                 self?.objectWillChange.send()
@@ -3061,9 +3070,12 @@ final class AppModel: ObservableObject {
     /// into the plan of another day.
     ///
     /// Taps one after the other count from the numbers before the first of them, so going back to the range it began
-    /// with puts everything back. `kept`: the day whose plan was just saved as it should be.
-    func setRepRange(_ name: String, _ range: ClosedRange<Int>, keeping kept: DayDate? = nil) {
+    /// with puts everything back. `kept`: the day whose plan was just saved as it should be. `stepping`: one step of
+    /// − and +, held or dragged, with more on the way.
+    func setRepRange(_ name: String, _ range: ClosedRange<Int>, keeping kept: DayDate? = nil, stepping: Bool = false) {
         guard range != repRange(name) else { return }
+        steppingRange = stepping
+        defer { steppingRange = false }
         let k = key(name)
         let onScreen = current.map(key) == k && cardioSpec(name) == nil && filled != nil
         let done = today.exercises.first { $0.key == k }?.sets.count ?? 0
@@ -3080,6 +3092,7 @@ final class AppModel: ObservableObject {
         onlyRangeChanges = true
         settings = settingRepRange(settings, name, range, on: todayDate)
         onlyRangeChanges = false
+        rangeSteps.count += 1
         persist("settings", settings)
 
         let assisted = isAssisted(k), units = prefs.logUnit
@@ -3114,6 +3127,9 @@ final class AppModel: ObservableObject {
             cachedSteps = nil
             cachedPreview = nil
             refreshCurrentValues(self.now)
+            if stepping { settleRange(all: false) }
+        } else if stepping {
+            settleRange(all: true)
         } else {
             refreshAll()
         }
@@ -3133,6 +3149,16 @@ final class AppModel: ObservableObject {
         start.plansAfter = plans.plans
         start.draftAfter = onScreen ? (warmupMode ? workingDraft : draft) : editedDrafts[k]?.draft
         rangeRun = start
+    }
+
+    /// The rest of the app takes the new range a moment after the last step. What is saved has it already.
+    private func settleRange(all: Bool) {
+        rangeSettles?.cancel()
+        rangeSettles = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(Theme.quick) { if all { self.refreshAll() } else { self.objectWillChange.send() } }
+        }
     }
 
     /// The same weight and reps, whatever each/total says.
@@ -3609,9 +3635,13 @@ final class AppModel: ObservableObject {
             target = 3
             return
         }
-        bodyweightOK = bodyweightPossible(doc, settings, current)
-        last = lastTime(doc, settings, current, now, place: place)
-        target = targetCount(current)
+        // Set only when they change: each of them draws every tab again.
+        let possible = bodyweightPossible(doc, settings, current)
+        if possible != bodyweightOK { bodyweightOK = possible }
+        let before = lastTime(doc, settings, current, now, place: place)
+        if before != last { last = before }
+        let count = targetCount(current)
+        if count != target { target = count }
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.
