@@ -186,6 +186,12 @@ final class LookQA: XCTestCase {
         }
     }
 
+    /// Tapped tabs: each page slides in from its side, never a fade (iOS 26 fades on its own if it is let).
+    func testTabs() {
+        start()
+        for id in ["history", "progress", "settings", "today", "settings", "today"] { tab(id) }
+    }
+
     /// Continue workout, then Finish, as Henry filmed it on Dec 24: Today's page from during the workout rode up over the
     /// new one and stood under the clock. At once, after a while, after a set, and left by the Today tab.
     func testContinue() {
