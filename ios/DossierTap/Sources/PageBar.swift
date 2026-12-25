@@ -276,6 +276,7 @@ private struct PageTitle: ViewModifier {
     /// ScrollView and the navigation bar's title under it, and the page jumped.
     @State private var place = PagePlace()
     @Environment(\.cardTall) private var cardTall
+    @Environment(\.chartFlies) private var flies
 
     func body(content: Content) -> some View {
         content
@@ -296,11 +297,14 @@ private struct PageTitle: ViewModifier {
                 ToolbarItem(placement: .principal) {
                     // A long exercise name takes two smaller lines: on one it was cut off.
                     Text(title)
-                        .font(title.count > 24 ? .footnote.weight(.semibold) : .headline)
-                        .foregroundStyle(Theme.text)
+                        .font(PageTitleFont.font(title))
                         .multilineTextAlignment(.center)
-                        .lineLimit(title.count > 24 ? 2 : 1)
+                        .lineLimit(PageTitleFont.lines(title))
                         .minimumScaleFactor(0.8)
+                        .fliesTo(.name)
+                        .foregroundStyle(Theme.text)
+                        // The bar's own room does not hand this down.
+                        .environment(\.chartFlies, flies)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
                         .glassEffect(.regular, in: Capsule())
@@ -309,6 +313,15 @@ private struct PageTitle: ViewModifier {
                 .sharedBackgroundVisibility(.hidden)
             }
     }
+}
+
+/// How a pushed page writes its title: a long one on two smaller lines.
+enum PageTitleFont {
+    private static func long(_ title: String) -> Bool { title.count > 24 }
+    static func font(_ title: String) -> Font { long(title) ? .footnote.weight(.semibold) : .headline }
+    static func lines(_ title: String) -> Int { long(title) ? 2 : 1 }
+    /// In points, at the usual text size.
+    static func size(_ title: String) -> CGFloat { long(title) ? 13 : 17 }
 }
 
 enum PageSearch {

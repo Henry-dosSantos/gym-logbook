@@ -117,6 +117,9 @@ private struct Shown: Equatable {
 
     var isSet: Bool { place == .both || place == .one }
 
+    /// Undo is the iPhone's to do: not without it, nor for a set it has not got yet.
+    var canUndo: Bool { place == .rest && reachable && waiting == 0 && state.undo != nil }
+
     /// Another day is another page: its lines are not the ones before with other words in them.
     func isSamePage(as other: Shown) -> Bool {
         place == other.place && (place != .day || (state.plan?.kind == other.state.plan?.kind
@@ -193,8 +196,11 @@ struct WatchRoot: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     let set = shown.last { $0.isSet } ?? live
-                    SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
-                             page: set.id, shows: shown.last?.isSet == true)
+                    ZStack(alignment: .leading) {
+                        SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
+                                 page: set.id, shows: shown.last?.isSet == true)
+                        UndoButton(shows: shown.last?.canUndo == true) { link.send(.undo) }
+                    }
                 }
             }
         }
@@ -663,6 +669,26 @@ private struct SetTitle: View {
     }
 }
 
+/// Beside the clock during a rest: takes back the set just logged. It comes down from above as the set count leaves
+/// under its line, and goes back up as the count returns, so one follows the other.
+private struct UndoButton: View {
+    let shows: Bool
+    let action: () -> Void
+
+    private static let size: CGFloat = 30
+
+    var body: some View {
+        RoundButton(symbol: "arrow.uturn.backward", size: Self.size, reach: 7, action: action)
+            .accessibilityLabel("Undo last set")
+            .offset(y: shows ? 0 : -60)
+            .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+            .allowsHitTesting(shows)
+            .accessibilityHidden(!shows)
+            // Level with the time, as the set count is.
+            .offset(y: -9)
+    }
+}
+
 /// White, full width. "Add weight" in gray when the exercise needs a weight first.
 private struct LogButton: View {
     let state: WatchState
@@ -736,6 +762,8 @@ private struct WideButton: View {
 private struct RoundButton: View {
     let symbol: String
     let size: CGFloat
+    /// How far around it a tap still counts.
+    var reach: CGFloat = 0
     let action: () -> Void
 
     var body: some View {
@@ -748,9 +776,11 @@ private struct RoundButton: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(buttonGray, in: Circle())
+                .padding(reach)
                 .contentShape(Circle())
         }
         .buttonStyle(WatchPress())
+        .padding(-reach)
     }
 }
 

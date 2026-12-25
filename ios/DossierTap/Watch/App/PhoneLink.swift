@@ -95,7 +95,9 @@ final class PhoneLink: NSObject, ObservableObject {
             step = steps
             unanswered = steps
         }
-        session.sendMessage([WatchKeys.command: command.rawValue], replyHandler: { reply in
+        var message = [WatchKeys.command: command.rawValue]
+        if command == .undo { message[WatchKeys.undo] = state.undo }
+        session.sendMessage(message, replyHandler: { reply in
             let answer = PhoneAnswer(reply)
             Task { @MainActor in
                 if step == self.unanswered { self.unanswered = nil }
@@ -256,6 +258,7 @@ final class PhoneLink: NSObject, ObservableObject {
     private func face() {
         var now = state
         now.ticket = nil
+        now.undo = nil
         guard stamp > 0, now != faceState else { return }
         faceState = now
         WatchFace.save(now, made: Date(timeIntervalSince1970: stamp))
@@ -409,6 +412,7 @@ private extension WatchState {
             case "rest":
                 s.restEnd = Date().addingTimeInterval(75)
                 s.restTotal = 90
+                s.undo = "sample"
             case "long" where s.active:
                 s.exercise = "Single Arm Cable Lateral Raises"
                 s.weight = "112.5"

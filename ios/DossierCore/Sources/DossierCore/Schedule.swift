@@ -698,6 +698,42 @@ public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ no
     return out
 }
 
+/// The prediction for the set after `today`'s, or nil when last time had no set with that number. When the set just
+/// logged was not last time's weight, the next one moves by the same amount: 205 and 180 last time, 210 today, so 185.
+/// Its reps are last time's then, not one more. `effort` light compares with last time's weight eased the same way.
+/// Max, a weight on one side only and "each" against a total say nothing about the next set, so it stays as predicted.
+public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
+                             effort: Effort = .full, place: Place = .gym, units: String = "lb",
+                             calendar: Calendar = .log) -> SetInput? {
+    guard let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units,
+                                        calendar: calendar), today.count < predicted.count else { return nil }
+    let next = predicted[today.count]
+    guard let previous = today.last,
+          let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last else { return next }
+    let key = exerciseKey(name, settings.aliases)
+    let assisted = isAssisted(key)
+    let step = weightStep(doc, settings, name, units: units)
+    /// Last time's set as today would repeat it: in a rep range changed since, and eased on a light day.
+    func repeated(_ i: Int) -> SetInput {
+        var set = last[i]
+        if let change = settings.exercises[key]?.rangeChange, day <= change.day {
+            set = fittingRange(set, to: repRange(settings, key), from: change.range, units: units, assisted: assisted)
+        }
+        return effort == .light ? lightened(set, step: step, assisted: assisted) : set
+    }
+    let before = repeated(today.count - 1)
+    var out = repeated(today.count)
+    // No weight on an assisted exercise is no help: 0. On any other it is bodyweight, which has no number to compare.
+    func number(_ set: SetInput) -> Double? { assisted ? assistance(set.weight) : set.weight?.value }
+    guard previous.measure == nil, before.measure == nil, out.measure == nil,
+          previous.pair == before.pair || previous.weight == nil || before.weight == nil,
+          let lifted = number(previous), let then = number(before), let weight = number(out), lifted != then else { return next }
+    let moved = snapWeight(weight + lifted - then)
+    out.weight = assisted && moved <= 0 ? nil : .number(max(assisted ? 0 : min(step, weight), moved))
+    // Where the prediction already had this weight, its reps count.
+    return out.weight == next.weight ? next : out
+}
+
 // MARK: - "Each" (a dumbbell or weight in each hand)
 
 /// Whether an exercise can be done with a weight in each hand, judged by its name (case-insensitive).
