@@ -27,12 +27,15 @@ max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPho
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
 python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av pillow > /dev/null
+if [ -z "${LOOK_BUILT:-}" ]; then  # LOOK_BUILT=1: the products of an earlier build already lie in $qa/dd
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
   -derivedDataPath "$qa/dd" ${QA_STACK_FLAGS:+QA_STACK_FLAGS="$QA_STACK_FLAGS"} build-for-testing > "$qa/build.log" 2>&1 || {
     grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 80; tail -n 30 "$qa/build.log"; exit 1; }
 grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen|IntroView)" | sort -u | head -20
+fi
+[ -z "${LOOK_BUILD_ONLY:-}" ] || exit 0
 app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)
 
 # Each iPhone gets its own work folder (the two run side by side), so the tests start from the built products.
@@ -54,10 +57,22 @@ seed() {  # <udid> <look> [new]
   data=$(xcrun simctl get_app_container "$1" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
-  [ -z "${LOOK_ROUND6:-}" ] || python3 "$root/tools/LookQA/round6-log.py" "$data/Documents/Dossier log.txt"
+  local log="$data/Documents/Dossier log.txt" goals="$data/Library/Application Support/Dossier/goals.json" qaDir="$root/tools/LookQA"
+  case "${4:-}" in
+    testRound6) python3 "$qaDir/round6-log.py" "$log" ;;
+    testRound7) python3 "$qaDir/round7-log.py" "$log" ;;
+    testRound8) python3 "$qaDir/round8-goals.py" "$goals" ;;
+    testRound9) sed -i '' -e 's/^Squats/Paused High Bar Back Squats/' "$log" ;;
+    testRound12) python3 "$qaDir/round12-goals.py" "$goals" ;;
+  esac
   # LOOK_LONG: a long workout name and a long exercise name.
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
+  # These two look for the long names.
+  case "${4:-}" in
+    testFlight10|testRound10) python3 "$qaDir/round10-notes.py" "$log" ;;
+    testRound11) python3 "$qaDir/round11-log.py" "$log" ;;
+  esac
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
@@ -113,7 +128,7 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
   local u=$1 name=$2 t
   xcrun simctl ui "$u" appearance "$3"; xcrun simctl ui "$u" content_size "$4"
   for t in $5; do
-    if [ $t = testSetup ]; then seed "$u" "$3" new; else seed "$u" "$3"; fi
+    if [ $t = testSetup ]; then seed "$u" "$3" new; else seed "$u" "$3" "" "$t"; fi
     # LOOK_FILM: film the whole test; every movement comes out as a strip of frames.
     if [ -n "${LOOK_FILM:-}" ]; then
       rm -f "$qa/film-$u.err"
@@ -127,7 +142,9 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
     if [ -n "${LOOK_FILM:-}" ]; then
       kill -INT $film; wait $film 2>/dev/null
-      "$qa/venv/bin/python" "$root/${LOOK_STRIPS:-tools/LookQA/strips.py}" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
+      strips="${LOOK_STRIPS:-tools/LookQA/strips.py}"; [ $t = testFlight10 ] && strips=tools/LookQA/round10-strips.py
+      "$qa/venv/bin/python" "$root/$strips" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
+      [ $t != testRound9 ] || "$qa/venv/bin/python" "$root/tools/LookQA/round9-bar.py" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}-bar"
       send "$qa"/shots/film-"$name-${t#test}"*.jpg
     fi
     send "$qa"/shots/"$name-${t#test}"-*.png

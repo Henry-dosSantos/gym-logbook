@@ -149,6 +149,533 @@ final class LookQA: XCTestCase {
         XCTAssertLessThanOrEqual(log.frame.maxY, bar.frame.minY, "\(prefix) \(file): Log set reaches in under the tab bar")
     }
 
+    func testRound6() {
+        start()
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // History: the last workout's notes, then the months.
+        tab("history")
+        let days = app.buttons.matching(NSPredicate(format:
+            "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); sleep(1) }
+        shot("history"); scroll(up: true); shot("history-notes"); scroll(up: true); shot("history-notes2")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS '202' AND NOT (label CONTAINS 'workout')")).firstMatch
+        if title.exists { title.tap(); sleep(1); shot("months"); _ = tap(["Previous year"]); shot("months-before"); _ = tap(["Previous year"])
+            _ = tap(["Mar "]); sleep(1); shot("months-picked"); title.tap(); sleep(1); title.tap(); sleep(1) }
+        // The chart without weight.
+        tab("progress")
+        _ = tap(["Search"]); let find = app.textFields.firstMatch
+        if find.waitForExistence(timeout: 3) { if !app.keyboards.firstMatch.exists { find.tap() }; find.typeText("Pull Ups\n"); sleep(1) }
+        if tap(["Pull Ups"]) || reach(["Pull Ups"], swipes: 12) {
+            sleep(1); shot("reps")
+            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point"); _ = tap(["Today"])
+            _ = tap(["1Y", "1 year", "6M", "All"]); sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
+            back()
+        }
+        // Settings: colors and the log.
+        tab("settings")
+        if reach(["Workout colors"], swipes: 10) {
+            _ = tap(["Color"]); sleep(1); shot("colors")
+            _ = tap(["Jewel"]); shot("colors-jewel"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
+            scroll(up: true); _ = tap(["Upper Body Pull"]); shot("colors-down"); _ = tap(["Color 6"]); shot("colors-down2"); scroll(up: false); _ = tap(["Classic"]); back()
+        }
+        tab("settings"); for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Your log"], swipes: 12), reach(["View log"], swipes: 4) {
+            sleep(1); shot("log"); scroll(up: true); shot("log-down"); for _ in 0..<4 { scroll(up: true, fast: true) }; shot("log-far")
+            for _ in 0..<6 { scroll(up: false, fast: true) }
+            _ = tap(["The file as it is"]); sleep(2); shot("log-file"); back(); shot("log-back"); back()
+        }
+        // The workout: last time's note, then cardio.
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("note-1"); logSetClear("note-1")
+        for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)")
+            if tap(["Last time's note"], wait: 1) { shot("note-\(i)-open"); _ = tap(["Last time's note"]); shot("note-\(i)-shut") } }
+        for _ in 0..<2 { let name = app.descendants(matching: .any)["workout.exercise"].firstMatch; if name.exists { name.swipeRight(); sleep(1) } }
+        shot("note-again"); _ = tap(["Log set"])
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap(); sleep(1) }
+        shot("note-logged"); scroll(up: true); shot("note-logged-down")
+        for name in ["Indoor Walk", "Outdoor Jog"] {
+            for _ in 0..<3 { scroll(up: false, fast: true) }
+            guard reach(["Add exercise"], swipes: 6) else { continue }
+            let field = app.textFields.firstMatch
+            if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(name); sleep(1) }
+            guard tap([name]) else { shot("no-\(name)"); close(); continue }
+            sleep(1); shot(name); for _ in 0..<4 { _ = tap(["More"], wait: 1) }; shot("\(name)-moved"); scroll(up: true); shot("\(name)-down")
+            for _ in 0..<2 { scroll(up: false, fast: true) }
+            _ = tap(["Log"]); shot("\(name)-logged")
+        }
+        tab("today")
+        if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog", "Indoor Walk"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
+    }
+
+    func testRound7() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        start()
+        tab("progress"); shot("progress")
+        for group in ["Legs", "Arms", "Biceps", "Back"] { if tap([group], wait: 1) { shot("group-\(group)") } }
+        if reach(["3 older", "2 older", "4 older", "5 older"], swipes: 4) { shot("older"); _ = tap(["3 older", "2 older", "4 older", "5 older"]) }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        let find = app.textFields.firstMatch
+        if find.exists { find.tap(); sleep(1); find.typeText("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
+        if tap(["Leg curls"]) {
+            sleep(1); shot("max-chart")
+            for period in ["1Y", "All", "3M"] { _ = tap([period], wait: 1); shot("max-chart-\(period)") }
+            let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42))
+            mid.press(forDuration: 0.5, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))); shot("max-chart-touched")
+            scroll(up: true); shot("max-chart-down"); back()
+        }
+
+        tab("history"); shot("history")
+        let glass = app.buttons["history.search"].firstMatch
+        func words(_ text: String) { let f = app.textFields.firstMatch; if f.waitForExistence(timeout: 3) { f.typeText(text); sleep(1) } }
+        func field(_ name: String) { print("QA MOVE \(name)"); shot(name) }
+        glass.tap(); sleep(2); field("search-open")
+        words("s"); field("search-s"); words("houlder"); field("search-shoulder")
+        scroll(up: true); shot("search-shoulder-down"); scroll(up: false)
+        let results = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'shoulder'"))
+        if results.count > 1 { results.element(boundBy: 1).tap(); sleep(2); field("search-picked") }
+        glass.tap(); sleep(2); field("search-again")
+        _ = tap(["Close search"]); field("search-closed")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        scroll(up: true); shot("history-down")
+        glass.tap(); sleep(2); field("search-scrolled"); words("curl"); field("search-scrolled-curl")
+        _ = tap(["Close search"]); field("search-scrolled-closed")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        glass.tap(); sleep(2); words("zzz"); field("search-nothing"); _ = tap(["Close search"])
+        glass.tap(); sleep(2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap(); sleep(1); field("search-tapped-away")
+
+        let days = app.buttons.matching(NSPredicate(format:
+            "(label CONTAINS ', Push' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        days.allElementsBoundByIndex.last(where: { $0.isHittable })?.tap(); sleep(1)
+        if reach(["Edit workout"], swipes: 6) {
+            sleep(1); shot("edit")
+            if tap(["Set 1, "]) { shot("edit-card"); _ = tap(["Increase reps", "More reps", "One more rep", "Increase"]); _ = tap(["Save", "Done", "Save set"]); shot("edit-saved") }
+            _ = tap(["Add set"]); shot("edit-added"); _ = tap(["Add set"]); shot("edit-added2")
+            if tap(["Set 4, ", "Set 5, "]) { _ = tap(["Delete", "Delete set"]); _ = tap(["Delete"], wait: 1); shot("edit-deleted") }
+            if tap(["Warm-up 1", "Set 2, "]) { shot("edit-warmup"); _ = tap(["Make regular", "Make set", "Make it a regular", "Make warm-up", "Make it a warm-up"]); shot("edit-switched") }
+            scroll(up: true); shot("edit-down")
+            _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")
+        }
+        for _ in 0..<4 { scroll(up: false, fast: true) }
+        let free = app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]+$'"))
+        free.allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); sleep(1)
+        if reach(["Log workout"], swipes: 3) {
+            sleep(1); _ = tap(["Push", "Legs", "Upper", "Pull"]); shot("missed-day"); scroll(up: true); shot("missed-day-down")
+            _ = tap(["Add set"]); shot("missed-day-added"); close(); _ = tap(["Discard"], wait: 1)
+        }
+
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        func log(_ name: String) {
+            if !app.buttons["Log set"].firstMatch.isHittable { scroll(up: false) }
+            _ = tap(["Log set"], wait: 1)
+            let allow = home.alerts.buttons["Allow"]
+            if n < 60, allow.waitForExistence(timeout: 2) { allow.tap(); sleep(1) }
+            shot(name)
+        }
+        _ = tap(["Increase reps"]); log("gain-1")
+        _ = tap(["Increase reps"]); _ = tap(["Increase reps"]); log("gain-2")
+        scroll(up: true); shot("gain-2-down"); scroll(up: false)
+        _ = tap(["Undo last set"]); shot("gain-undone"); log("gain-2-again")
+        _ = tap(["Decrease weight"]); log("no-gain")
+        for _ in 0..<3 { if !tap(["Next: ", "Next"], wait: 1) { break }; _ = tap(["Increase weight"], wait: 1); log("next") ; log("next-2") }
+        if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary"); scroll(up: true); shot("summary-down"); close() }
+
+        // The control, from the gallery in Control Center.
+        XCUIDevice.shared.press(.home); sleep(1)
+        let top = home.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.0))
+        top.press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6))); sleep(2); shot("cc")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).press(forDuration: 1.5); sleep(1); shot("cc-edit")
+        let add = home.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'add a control'")).firstMatch
+        if add.waitForExistence(timeout: 3) {
+            add.tap(); sleep(3); shot("cc-gallery")
+            let box = home.searchFields.firstMatch
+            if box.exists { box.tap(); box.typeText("Log set"); sleep(3); shot("cc-found") }
+        } else { print("QA no add control: \(home.buttons.allElementsBoundByIndex.prefix(40).map(\.label))") }
+    }
+
+    func testRound8() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func note(_ name: String) { print("QA MOVE \(name)"); shot(name) }
+        func icon(_ name: String) {
+            XCUIDevice.shared.press(.home); sleep(2)
+            let icon = home.icons["Dossier"].firstMatch
+            if !icon.isHittable { home.swipeLeft(); sleep(1) }
+            guard icon.waitForExistence(timeout: 5) else { print("QA no icon"); return }
+            icon.press(forDuration: 1.3); sleep(1); shot(name)
+            print("QA MENU \(name) \(home.buttons.allElementsBoundByIndex.prefix(30).map(\.label).filter { !$0.isEmpty })")
+        }
+        start()
+        tab("progress"); shot("goals"); scroll(up: true); shot("goals-down"); for _ in 0..<2 { scroll(up: false, fast: true) }
+        let goals = app.buttons.matching(identifier: "progress.goal")
+        print("QA goals \(goals.allElementsBoundByIndex.map(\.label))")
+        if goals.firstMatch.exists { goals.firstMatch.tap(); sleep(2); note("goal-opened") }
+        scroll(up: true); shot("rep-bests")
+        let bests = app.buttons.matching(identifier: "progress.repbest")
+        print("QA bests \(bests.allElementsBoundByIndex.map(\.label))")
+        for _ in 0..<2 { scroll(up: false, fast: true) }
+        if tap(["kg"]) { note("kg"); scroll(up: true); shot("rep-bests-kg"); for _ in 0..<2 { scroll(up: false, fast: true) }; _ = tap(["lb"]) }
+        if tap(["Places", "Place", "Gym"]) { shot("places"); _ = tap(["Home"]); note("place-home"); scroll(up: true); shot("rep-bests-places") }
+        if bests.firstMatch.exists, bests.element(boundBy: min(4, bests.count - 1)).isHittable {
+            bests.element(boundBy: min(4, bests.count - 1)).tap(); sleep(2); note("rep-best-day")
+        }
+        tab("progress"); back(); tab("today")
+        icon("icon-before")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); sleep(1)
+        XCUIDevice.shared.press(.home); sleep(1)
+        app.activate(); sleep(2)
+
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        print("QA buttons \(app.buttons.allElementsBoundByIndex.prefix(60).map(\.label))")
+        func weights(_ name: String) {
+            sleep(1); note("\(name)-card")
+            let pills = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$'")).allElementsBoundByIndex.filter(\.isHittable)
+            print("QA pills \(name) \(pills.map { "\($0.label) \($0.frame)" })")
+            let own = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$'"))
+            let labels = pills.map(\.label)
+            if labels.count > 1 { own[labels[1]].firstMatch.tap(); sleep(1); note("\(name)-second") }
+            if app.keyboards.keys["1"].exists { app.keyboards.keys["1"].tap(); app.keyboards.keys["3"].tap(); app.keyboards.keys["5"].tap(); sleep(1); note("\(name)-typed-135") }
+            if let last = labels.last { own[last].firstMatch.tap(); sleep(1); own[last].firstMatch.tap(); sleep(1); note("\(name)-last") }
+            _ = tap(["Done"]); sleep(1); note("\(name)-done")
+        }
+        if tap(["Plates"]) { weights("bar") }
+        _ = tap(["Log set"], wait: 1); sleep(1)
+        for next in 1...3 {
+            guard tap(["Next: ", "Next", "Skip"], wait: 1) else { break }
+            let value = app.buttons.matching(NSPredicate(format: "label CONTAINS ' pounds' OR label CONTAINS ' lb'")).allElementsBoundByIndex
+                .first(where: { $0.isHittable && $0.frame.minY > 150 })
+            print("QA value \(value?.label ?? "none")")
+            value?.tap(); sleep(1)
+            if app.keyboards.keys["1"].waitForExistence(timeout: 3) { weights("next\(next)") } else { close() }
+        }
+        icon("icon-during")
+        let cardio = home.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log cardio'")).firstMatch
+        if cardio.exists { cardio.tap(); sleep(4); note("icon-cardio"); close(); sleep(1); note("icon-cardio-closed") }
+        app.terminate()
+        icon("icon-closed")
+        if cardio.exists { cardio.tap(); sleep(8); note("icon-cardio-cold"); close(); sleep(1); note("icon-cardio-cold-closed") }
+    }
+
+    func testRound9() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let late = "/tmp/dossier-late"
+        try? FileManager.default.removeItem(atPath: late)
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func log(_ name: String) {
+            if !app.buttons["Log set"].firstMatch.isHittable { scroll(up: false) }
+            _ = tap(["Log set"], wait: 1)
+            let allow = home.alerts.buttons["Allow"]
+            if n < 12, allow.waitForExistence(timeout: 2) { allow.tap(); sleep(1) }
+            shot(name)
+        }
+        func rest(_ name: String) {
+            guard tap(["Rest timer"]) else { shot("no-\(name)"); return }
+            move(name); shot(name)
+        }
+        func shorten() {
+            for _ in 0..<14 {
+                let left = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Rest'")).firstMatch.value as? String ?? ""
+                if !left.contains("minute"), let n = Int(left.split(separator: " ").first ?? "99"), n <= 32 { break }
+                if !tap(["15 seconds less"], wait: 1) { break }
+            }
+        }
+        start()
+        if tap(["Change workout"]) { shot("names"); _ = tap(["Legs"]) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        if tap(["Warm-up", "Do my own"], wait: 1) {
+            shot("warmup"); log("warm-1"); rest("rest-warm"); close(); log("warm-2"); rest("rest-warm-2"); close()
+            _ = reach(["Done warming up"], swipes: 2); tab("workout"); rest("rest-after-warm"); close()
+        }
+        log("set-1"); rest("rest-same"); close()
+        for _ in 0..<2 { _ = tap(["Increase weight"], wait: 1) }
+        rest("rest-add"); close(); log("set-2")
+        for _ in 0..<9 { _ = tap(["Decrease weight"], wait: 1) }
+        rest("rest-both"); scroll(up: true); shot("rest-both-down"); close()
+        for _ in 0..<8 { _ = tap(["Decrease weight"], wait: 1) }
+        rest("rest-off"); shorten(); shot("rest-short"); close()
+
+        // The rest on the other tabs, until it is over.
+        move("tab-history"); tab("history"); shot("tab-rest")
+        move("tab-progress"); app.buttons["tab.progress"].tap(); usleep(400_000); app.buttons["tab.settings"].tap(); sleep(2); shot("tab-settings")
+        move("swipe")
+        let mid = CGVector(dx: 0.2, dy: 0.5), far = CGVector(dx: 0.9, dy: 0.5)
+        app.coordinate(withNormalizedOffset: mid).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: far)); sleep(2); shot("tab-swiped")
+        sleep(25); shot("tab-over"); sleep(2); shot("tab-over-2")
+        move("tab-back"); tab("workout"); sleep(1); shot("tab-workout")
+        move("tab-today-over"); tab("today"); sleep(1); shot("today-over"); tab("workout")
+        log("set-3"); move("fast"); for id in ["history", "workout", "progress", "workout", "today"] { app.buttons["tab.\(id)"].tap(); usleep(180_000) }
+        sleep(2); shot("tab-fast"); tab("workout"); sleep(1)
+        for _ in 0..<2 { if !tap(["Next: ", "Next"], wait: 1) { break }; log("next"); log("next-2"); rest("rest-next"); close() }
+
+        move("finish"); if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary"); scroll(up: true); shot("summary-down"); close() }
+        shot("finished")
+        if tap(["Continue workout", "Back to workout"]) {
+            FileManager.default.createFile(atPath: late, contents: nil)
+            sleep(1); log("late")
+            if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary-hours"); close() }
+            try? FileManager.default.removeItem(atPath: late)
+        }
+
+        // The iPhone's own search: the app open, with a card up, and not running.
+        func find(_ words: String, _ name: String) {
+            XCUIDevice.shared.press(.home); sleep(2)
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+            sleep(3)
+            let search = XCUIApplication(bundleIdentifier: "com.apple.Spotlight")
+            let field = search.textFields.firstMatch
+            let typed = field.waitForExistence(timeout: 5) ? field : home.searchFields.firstMatch
+            guard typed.exists else { print("QA no search field"); shot("\(name)-no-field"); return }
+            if let old = typed.value as? String, !old.isEmpty { typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
+            typed.typeText(words); sleep(5); shot("\(name)-found")
+            let hit = search.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Best '")).allElementsBoundByIndex
+            print("QA SEARCH \(name) \(hit.prefix(6).map { "\($0.elementType.rawValue) \($0.label)" })")
+            guard let row = hit.last(where: { $0.isHittable }) else { return }
+            move(name); row.tap(); sleep(4); shot("\(name)-opened")
+        }
+        tab("today"); sleep(9)
+        find("squats", "search-open")
+        close(); tab("settings"); if reach(["Rest timer"]) { sleep(1) }
+        tab("today"); if tap(["Change workout", "Log cardio"], wait: 1) { shot("search-card-before") }
+        find("rdls", "search-card"); close(); close()
+        app.terminate(); sleep(1)
+        find("leg press", "search-cold"); sleep(4); shot("search-cold-later")
+    }
+
+    func testFlight10() {
+        func row(_ name: String) -> XCUIElement? {
+            for _ in 0..<6 {
+                if let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).allElementsBoundByIndex.first(where: {
+                    $0.isHittable && $0.frame.midY > 110 && $0.frame.midY < app.frame.height - 120 && $0.frame.width > 120 }) { return b }
+                scroll(up: true)
+            }
+            print("QA no row \(name)"); return nil
+        }
+        func up() { for _ in 0..<4 { scroll(up: false, fast: true) } }
+        func there(_ name: String, _ words: String) {
+            sleep(2); shot(name)
+            print("QA FLIGHT \(name) bar=\(app.navigationBars.firstMatch.exists) title=\(app.staticTexts[words].exists)")
+        }
+        let long = "Single Arm Incline"
+        start(); tab("progress"); sleep(1); shot("list")
+        for name in ["Bench", long, "RDLs"] {
+            guard let b = row(name) else { continue }
+            shot("\(name.prefix(6))-before"); sleep(1)
+            b.tap(); there("\(name.prefix(6))-open", b.label)
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2); shot("\(name.prefix(6))-back")
+        }
+        up()
+        // Pinned: hold the row, then Pin.
+        for name in ["Bench", long] {
+            if let b = row(name) { b.press(forDuration: 0.8); sleep(1); _ = tap(["Pin"]); sleep(1) }
+        }
+        up(); shot("pins")
+        for name in ["Bench", long] {
+            guard let b = row(name) else { continue }
+            b.tap(); there("pin-\(name.prefix(5))", name)
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+        }
+        shot("pins-back")
+        // Back from further down the page, then by a swipe, then taps while it moves.
+        if let b = row("Bench") {
+            b.tap(); sleep(2); scroll(up: true); sleep(1); shot("scrolled"); app.navigationBars.buttons.firstMatch.tap(); sleep(2); shot("scrolled-back")
+            b.tap(); sleep(2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+            sleep(2); shot("swiped-back")
+            let spot = b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            spot.tap(); spot.tap(); sleep(3); shot("double-tap")
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(2) }
+            shot("after-double")
+            spot.tap(); sleep(2); tab("today"); tab("progress"); shot("tab-and-back")
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(2) }
+            shot("end")
+        }
+    }
+
+    func testRound10() {
+        start(); tab("progress"); sleep(1)
+        if reach(["Bench"]) {
+            shot("chart")
+            for i in 1...4 { scroll(up: true); shot("notes-\(i)") }
+            back()
+        }
+        tab("today")
+        if tap(["Change workout"]) { _ = tap(["Push"]) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        _ = tap(["Skip warm", "Done warming up", "Working sets"], wait: 1)
+        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("to beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
+        shot("set-1"); line()
+        for i in 1...6 { _ = tap(["Decrease weight"], wait: 1); if i < 4 || i == 6 { shot("less-\(i)") }; line() }
+        for i in 1...10 { _ = tap(["Increase weight"], wait: 1); line(); if i > 6 { shot("more-\(i)") } }
+        _ = tap(["Log set"], wait: 1); sleep(1); shot("set-2"); line()
+        _ = tap(["Rest timer"], wait: 1); shot("rest"); close()
+        _ = tap(["Log set"], wait: 1); sleep(1); shot("set-3"); line()
+        _ = tap(["Undo"], wait: 1); sleep(1); shot("undone"); line()
+        tab("settings"); if reach(["Rest timer"]) { shot("voice"); scroll(up: true); shot("voice-down") }
+    }
+
+    func testRound11() {
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func tile(_ label: String) -> XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.first { $0.isHittable }
+        }
+        func weightCard(_ name: String) {
+            guard let weight = tile("Weight") else { print("QA no weight \(name)"); shot("\(name)-no-weight"); return }
+            move("\(name)-opens"); weight.tap(); sleep(2); shot("\(name)-card")
+            if tap(["Switch between"], wait: 1) { move("\(name)-kg"); shot("\(name)-card-kg") }
+            if tap(["Each", "Total"], wait: 1) { move("\(name)-each"); shot("\(name)-card-each"); _ = tap(["Each", "Total"], wait: 1) }
+            _ = tap(["Switch between"], wait: 1); shot("\(name)-card-back")
+            for key in ["1", "4", "5"] where app.keyboards.keys[key].exists { app.keyboards.keys[key].tap() }
+            _ = tap(["Switch between"], wait: 1); shot("\(name)-typed-switched"); _ = tap(["Switch between"], wait: 1)
+            _ = tap(["Done"], wait: 1); sleep(1); shot("\(name)-done")
+            print("QA WEIGHT \(name) \(tile("Weight")?.value ?? "none")")
+        }
+        func rows() -> [String] {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'")).allElementsBoundByIndex.map { String($0.identifier.dropFirst(11)) }
+        }
+        start()
+        shot("today-home")
+        if tap(["Place", "Home"]) { shot("places"); move("place-gym"); _ = tap(["Gym"]); shot("today-gym") }
+        scroll(up: true); shot("today-gym-down"); scroll(up: false, fast: true)
+        if tap(["Edit plan"]) {
+            sleep(1); shot("plan")
+            let sets = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1'")).allElementsBoundByIndex.first { $0.isHittable }
+            sets?.tap(); sleep(1); weightCard("plan"); close(); _ = tap(["Discard"], wait: 1)
+        }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout"); logSetClear("workout")
+        print("QA ROWS start \(rows())")
+        weightCard("bar")
+        // Far short of the target: nothing may come up above Log set.
+        for _ in 0..<6 { _ = tap(["Decrease reps"], wait: 1) }
+        let before = app.buttons["Log set"].firstMatch.frame
+        _ = tap(["Log set"]); sleep(1); shot("short-set")
+        print("QA LOGSET \(before) then \(app.buttons["Log set"].firstMatch.frame) banner \(app.staticTexts["Tough day?"].exists)")
+        let extras = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label != 'Add exercise' AND label != 'Add note' AND NOT (label CONTAINS 'warm-up')"))
+        print("QA EXTRAS \(extras.allElementsBoundByIndex.map(\.label))")
+        scroll(up: true); scroll(up: true); shot("extras")
+        if let one = extras.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            move("extra-added"); one.tap(); sleep(2); shot("extra-added")
+            print("QA ROWS added \(rows())")
+            weightCard("extra")
+            _ = tap(["Log set"]); sleep(1); scroll(up: true); scroll(up: true); shot("extras-after")
+            print("QA EXTRAS after \(extras.allElementsBoundByIndex.map(\.label))")
+            for _ in 0..<3 { scroll(up: false, fast: true) }
+        }
+        for name in ["Hammer Curls", "DB Lat Raises", "Leg press"] {
+            if let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND label BEGINSWITH[c] %@", name)).allElementsBoundByIndex.first(where: { $0.exists }) {
+                if !row.isHittable { scroll(up: true) }
+                if row.isHittable { row.tap(); sleep(2); weightCard("dumbbell"); break }
+            }
+        }
+        move("finish"); guard tap(["Finish workout", "Finish"]) else { shot("no-finish"); return }
+        sleep(4); shot("summary")
+        func write(_ words: String, _ name: String, clear: Bool = false) {
+            sleep(1)
+            let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+            guard field.waitForExistence(timeout: 4) else { shot("\(name)-no-field"); return }
+            if clear, let old = field.value as? String { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+            field.typeText(words); sleep(1); shot("\(name)-typed")
+            move("\(name)-saved"); _ = tap(["Done"]); sleep(2); shot(name)
+        }
+        move("note-opens"); if tap(["Add note"]) { shot("note-card"); _ = tap(["Cancel"], wait: 1); shot("note-cancelled") }
+        if tap(["Add note"]) { write("Shoulder felt fine on the incline. Go up five pounds next time, and start with the press while the rack is free.", "noted") }
+        move("note-tapped"); if tap(["Note: "]) { write("Good one.", "note-changed", clear: true) }
+        if tap(["Note: "]) { write("", "note-cleared", clear: true) }
+        if tap(["Add note"]) { write("Kept.", "note-again") }
+        if tap(["Cooldown"], wait: 1) { shot("cooldown"); close() }
+        if !app.buttons["tab.today"].isHittable { close() }
+        shot("finished")
+        tab("history"); shot("history"); tab("today")
+        app.terminate(); start(); shot("later")
+    }
+
+    func testRound12() {
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func hold(_ label: String) -> Bool {
+            guard let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                print("QA no \(label) to hold"); return false
+            }
+            b.press(forDuration: 1.0); sleep(1); return true
+        }
+        start()
+        tab("progress"); shot("progress")
+        func goal(_ name: String, _ tag: String, _ act: () -> Void) {
+            tab("progress"); for _ in 0..<2 { scroll(up: false, fast: true) }
+            let row = app.buttons.matching(NSPredicate(format: "identifier == 'progress.goal' AND label CONTAINS[c] %@", name)).firstMatch
+            for _ in 0..<3 where row.exists && !row.isHittable { scroll(up: true) }
+            guard row.exists else { print("QA no goal \(name)"); shot("\(tag)-missing"); return }
+            row.tap(); sleep(2)
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal:'")).firstMatch
+            for _ in 0..<4 where !(card.isHittable && card.frame.maxY < app.frame.height - 180) { scroll(up: true) }
+            shot("\(tag)-goal"); print("QA GOAL \(tag) \(card.label)")
+            act(); back()
+        }
+        goal("Bench", "reached") {
+            move("next"); if tap(["Next:"]) { sleep(1); shot("reached-next") }
+            if tap(["Goal:"]) { shot("goal-card"); move("goal-cancel"); _ = tap(["Cancel"]) }
+        }
+        goal("Squats", "past") { move("four-weeks"); if tap(["Four more weeks"]) { sleep(1); shot("past-longer") } }
+        goal("Rear Delt Rows", "past-long") {
+            move("change"); if tap(["Change goal"]) { shot("past-long-card"); _ = tap(["More weight"]); _ = tap(["Done"]); shot("past-long-changed") }
+            for _ in 0..<5 { scroll(up: true) }
+            if tap(["Combine other"]) { shot("combine"); _ = tap(["Close"]) }
+        }
+        tab("progress"); for _ in 0..<2 { scroll(up: false, fast: true) }
+        if hold("Chest") || hold("Shoulders") { shot("group-menu"); if tap(["Edit pins"]) { shot("pins"); _ = tap(["Close"]) } }
+
+        tab("settings")
+        if reach(["Feedback"], swipes: 6) {
+            shot("feedback"); move("send"); if tap(["Send feedback"]) {
+                sleep(1); shot("report")
+                app.typeText("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
+                move("submit"); if tap(["Submit"]) { shot("report-send"); _ = tap(["Cancel"]) }
+                move("report-close"); _ = tap(["Close"]); shot("report-closed")
+            }
+            if tap(["Feedback reports"]) { shot("reports"); back() }
+            back()
+        }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Places"], swipes: 4) { shot("places"); back() }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Schedule"], swipes: 4) { if reach(["Edit your workouts"], swipes: 4) { shot("day-list"); _ = tap(["Close"]) }; back() }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Help and tips"], swipes: 6) { if tap(["Lifting basics"]) { shot("basics"); _ = tap(["Close"]) }; back() }
+
+        tab("today")
+        if tap(["Edit plan"]) {
+            sleep(1); if reach(["Add exercise"], swipes: 5) { shot("plan-add"); _ = tap(["Close"]) }
+            close(); _ = tap(["Discard"], wait: 1)
+        }
+        if reach(["Log cardio"], swipes: 3) { shot("cardio"); if tap(["Indoor Walk"]) { sleep(1); shot("cardio-form") }; _ = tap(["Close"]) }
+        for _ in 0..<2 { scroll(up: false, fast: true) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout"); scroll(up: true)
+        move("options"); if tap(["Workout options"]) { shot("options"); move("options-close"); _ = tap(["Close"]) }
+        else { for _ in 0..<2 { scroll(up: true) }; if tap(["Workout options"]) { shot("options"); _ = tap(["Close"]) } }
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        if tap(["1RM calculator"]) { sleep(1); shot("one-rm"); _ = tap(["Close"]) }
+        if tap(["Progress for"]) { shot("progress-card"); _ = tap(["Close progress"]) }
+        if reach(["Add exercise"], swipes: 6) {
+            shot("picker"); move("catalog"); if tap(["Catalog"]) { shot("catalog") }
+            move("chest"); if tap(["Chest"]) { shot("catalog-chest") }
+            move("legs"); if tap(["Legs"]) { shot("catalog-legs") }
+            for _ in 0..<2 { scroll(up: true) }; shot("catalog-legs-down"); for _ in 0..<3 { scroll(up: false, fast: true) }
+            _ = tap(["Legs"]); move("arms"); if tap(["Arms"]) { shot("catalog-arms") }
+            app.textFields.firstMatch.tap(); sleep(1); move("typing"); app.typeText("curl"); sleep(1); shot("catalog-search")
+            move("cleared"); _ = tap(["Clear"]); shot("catalog-cleared")
+            app.typeText("zzz"); sleep(1); shot("catalog-none"); _ = tap(["Clear"])
+            _ = tap(["Close"])
+        }
+        shot("end")
+    }
+
     func testPages() {
         start()
         shot("today"); scrolled("today", pages: 1)
@@ -591,66 +1118,6 @@ final class LookQA: XCTestCase {
         for _ in 0..<6 { if !tap(["Log set"], wait: 1) { break } }
         over("alert-next")
         shot("end")
-    }
-
-    /// Round six (temporary): notes, the chart without weight, cardio's last numbers, the months, colors, the log.
-    func testRound6() {
-        start()
-        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        // History: the last workout's notes, then the months.
-        tab("history")
-        let days = app.buttons.matching(NSPredicate(format:
-            "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
-        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); sleep(1) }
-        shot("history"); scroll(up: true); shot("history-notes"); scroll(up: true); shot("history-notes2")
-        for _ in 0..<3 { scroll(up: false, fast: true) }
-        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS '202' AND NOT (label CONTAINS 'workout')")).firstMatch
-        if title.exists { title.tap(); sleep(1); shot("months"); _ = tap(["Previous year"]); shot("months-before"); _ = tap(["Previous year"])
-            _ = tap(["Mar "]); sleep(1); shot("months-picked"); title.tap(); sleep(1); title.tap(); sleep(1) }
-        // The chart without weight.
-        tab("progress")
-        if reach(["Pull Ups"], swipes: 12) {
-            sleep(1); shot("reps")
-            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
-            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point"); _ = tap(["Today"])
-            _ = tap(["1Y", "1 year", "6M", "All"]); sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
-            back()
-        }
-        // Settings: colors and the log.
-        tab("settings")
-        if reach(["Workout colors"], swipes: 10) {
-            _ = tap(["Color"]); sleep(1); shot("colors")
-            _ = tap(["Jewel"]); shot("colors-jewel"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
-            _ = tap(["Classic"]); scroll(up: true); shot("colors-down"); back()
-        }
-        tab("settings"); for _ in 0..<5 { scroll(up: false, fast: true) }
-        if reach(["Your log"], swipes: 12), reach(["View log"], swipes: 4) {
-            sleep(1); shot("log"); scroll(up: true); shot("log-down"); for _ in 0..<4 { scroll(up: true, fast: true) }; shot("log-far")
-            for _ in 0..<6 { scroll(up: false, fast: true) }
-            _ = tap(["The file as it is"]); sleep(2); shot("log-file"); back(); shot("log-back"); back()
-        }
-        // The workout: last time's note, then cardio.
-        tab("today")
-        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
-        shot("note-1"); logSetClear("note-1")
-        for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)") }
-        for _ in 0..<2 { let name = app.descendants(matching: .any)["workout.exercise"].firstMatch; if name.exists { name.swipeRight(); sleep(1) } }
-        shot("note-again"); _ = tap(["Log set"])
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 3) { allow.tap(); sleep(1) }
-        shot("note-logged"); scroll(up: true); shot("note-logged-down")
-        for name in ["Indoor Walk", "Outdoor Jog"] {
-            for _ in 0..<3 { scroll(up: false, fast: true) }
-            guard reach(["Add exercise"], swipes: 6) else { continue }
-            let field = app.textFields.firstMatch
-            if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(name); sleep(1) }
-            guard tap([name]) else { shot("no-\(name)"); close(); continue }
-            sleep(1); shot(name); for _ in 0..<4 { _ = tap(["More"], wait: 1) }; shot("\(name)-moved"); scroll(up: true); shot("\(name)-down")
-            for _ in 0..<2 { scroll(up: false, fast: true) }
-            _ = tap(["Log"]); shot("\(name)-logged")
-        }
-        tab("today")
-        if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
     }
 
     /// A brand new phone: setup page by page, then the tutorial.
