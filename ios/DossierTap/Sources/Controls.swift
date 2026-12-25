@@ -477,6 +477,33 @@ struct StepperRow: View {
     }
 }
 
+/// Keeps a number that is being stepped to itself, and saves it once it has rested: a save on every step of a hold
+/// redraws the whole page, and the number stutters.
+struct SettledValue<Number: Equatable & Sendable, Content: View>: View {
+    let value: Number
+    let save: (Number) -> Void
+    @ViewBuilder let content: (Binding<Number>) -> Content
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var draft: Number?
+
+    private func settle() {
+        guard let number = draft else { return }
+        if number != value { save(number) }
+        draft = nil
+    }
+
+    var body: some View {
+        content(Binding(get: { draft ?? value }, set: { draft = $0 }))
+            .task(id: draft) {
+                guard draft != nil else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { settle() }
+            }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { settle() } }
+            .onDisappear(perform: settle)
+    }
+}
+
 // MARK: - Settings card
 
 /// One settings group: a title, its controls on a tile, and a plain-words line under it saying what it does.

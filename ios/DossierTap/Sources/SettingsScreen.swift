@@ -38,11 +38,11 @@ struct SettingsScreen: View {
     private static let restRange = 60...300
 
     /// To the next quarter minute that way, from whatever is set.
-    private func stepRest(_ way: Int) {
-        let now = model.prefs.restSeconds
+    private func stepRest(_ rest: Binding<Int>, _ way: Int) {
+        let now = rest.wrappedValue
         let next = way > 0 ? (now / 15 + 1) * 15 : ((now + 14) / 15 - 1) * 15
         let seconds = min(Self.restRange.upperBound, max(Self.restRange.lowerBound, next))
-        if seconds != now { model.setRestSeconds(seconds) }
+        if seconds != now { rest.wrappedValue = seconds }
     }
 
     // Preparing a share file should not run every time a set changes on another tab.
@@ -388,28 +388,30 @@ extension SettingsScreen {
 
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
-        let seconds = model.prefs.restSeconds
         let restTile = QuickTile(title: "Rest between sets", blurb: "The timer after each working set.") {
-            HStack(spacing: 6) {
-                Button { stepRest(-1) } label: { Image(systemName: "minus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds <= Self.restRange.lowerBound)
-                    .holdToRepeat { stepRest(-1) }
-                    .accessibilityLabel("Shorter rest")
-                Text(RestFormat.clock(seconds))
-                    .font(.title3.bold())
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
-                Button { stepRest(1) } label: { Image(systemName: "plus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds >= Self.restRange.upperBound)
-                    .holdToRepeat { stepRest(1) }
-                    .accessibilityLabel("Longer rest")
+            SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                let seconds = rest.wrappedValue
+                HStack(spacing: 6) {
+                    Button { stepRest(rest, -1) } label: { Image(systemName: "minus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds <= Self.restRange.lowerBound)
+                        .holdToRepeat { stepRest(rest, -1) }
+                        .accessibilityLabel("Shorter rest")
+                    Text(RestFormat.clock(seconds))
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .fixedSize()
+                        .frame(maxWidth: .infinity)
+                    Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds >= Self.restRange.upperBound)
+                        .holdToRepeat { stepRest(rest, 1) }
+                        .accessibilityLabel("Longer rest")
+                }
+                .animation(Theme.quick, value: seconds)
             }
-            .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -521,9 +523,11 @@ private struct QuickTile<Content: View>: View {
 /// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
 private struct QuickStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall, inset: 4).makeBody(configuration: configuration)
             .font(.body.weight(.semibold))
             .frame(width: 40)
+            // Drawn 40 wide to leave the number room; touches just outside count too.
+            .contentShape(Rectangle().inset(by: -4))
     }
 }
 
@@ -588,23 +592,27 @@ extension SettingsScreen {
         let units = model.prefs.units
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
-            StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.", value: jsNumber(rule.target),
-                       canDecrease: { topReps > 1 }, canIncrease: { topReps < 30 },
-                       decrease: { setRule(.target, topReps - 1) },
-                       increase: { setRule(.target, topReps + 1) })
+            SettledValue(value: rule.target, save: { setRule(.target, $0) }) { top in
+                StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.",
+                           value: jsNumber(top.wrappedValue),
+                           canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
+                           decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
+                    .animation(Theme.quick, value: top.wrappedValue)
+            }
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.", value: "\(jsNumber(increment)) \(units)",
-                       canDecrease: { addedWeight > model.step }, canIncrease: { addedWeight < 50 },
-                       decrease: { setRule(.increment, model.scale.stored(max(model.step, addedWeight - model.step))) },
-                       increase: { setRule(.increment, model.scale.stored(min(50, addedWeight + model.step))) })
+            SettledValue(value: increment, save: { setRule(.increment, model.scale.stored($0)) }) { added in
+                StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.",
+                           value: "\(jsNumber(added.wrappedValue)) \(units)",
+                           canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
+                           decrease: { added.wrappedValue = max(model.step, added.wrappedValue - model.step) },
+                           increase: { added.wrappedValue = min(50, added.wrappedValue + model.step) })
+                    .animation(Theme.quick, value: added.wrappedValue)
+            }
         }
     }
 
     /// The two progression values as they are now, for the steppers' holds and drags.
-    private var topReps: Double { globalRule(model.settings, units: model.prefs.logUnit).target }
-    private var addedWeight: Double { model.scale.shown(globalRule(model.settings, units: model.prefs.logUnit).increment) }
-
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
         SettingsCard(title: "Rep ranges") {
@@ -1068,9 +1076,7 @@ extension SettingsScreen {
         }
     }
 
-    @ViewBuilder
     fileprivate var restCard: some View {
-        let seconds = model.prefs.restSeconds
         SettingsCard(title: "Rest timer",
                      explain: "Counts down after each working set, so you know when to go again.") {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
@@ -1144,10 +1150,14 @@ extension SettingsScreen {
                         .transition(Theme.unfold)
                     }
                     Divider()
-                    StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: { model.prefs.restSeconds > Self.restRange.lowerBound },
-                               canIncrease: { model.prefs.restSeconds < Self.restRange.upperBound },
-                               decrease: { stepRest(-1) }, increase: { stepRest(1) })
+                    SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                        StepperRow(title: "Rest between sets", blurb: "How long the timer runs.",
+                                   value: RestFormat.clock(rest.wrappedValue),
+                                   canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
+                                   canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
+                                   decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
+                            .animation(Theme.quick, value: rest.wrappedValue)
+                    }
                 }
                 .transition(Theme.unfold)
             }
@@ -1163,7 +1173,9 @@ extension SettingsScreen {
     fileprivate var warmupCard: some View {
         SettingsCard(title: "Warm-ups",
                      explain: "How long you rest after a warm-up set, when the rest timer is on. Working sets keep their own time.") {
-            WarmupDuration(seconds: Binding(get: { model.prefs.warmupSeconds }, set: model.setWarmupSeconds))
+            SettledValue(value: model.prefs.warmupSeconds, save: { model.setWarmupSeconds($0) }) { rest in
+                WarmupDuration(seconds: rest)
+            }
         }
     }
 
