@@ -150,19 +150,26 @@ private struct Opening: View, Animatable {
         cover.clip(to: now.hole, options: .inverse)
         cover.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
 
-        // Black between the lines and a little around them, so the app's words never show through the mark.
-        if now.opened > 0, now.risen < 1 {
-            canvas.fill(now.outline, with: .color(.black))
-            canvas.stroke(now.outline, with: .color(.black), style: StrokeStyle(lineWidth: 10 * (1 - now.risen), lineJoin: .round))
+        // The colors the button's tinted glass comes out in, read off the screen. In Light the black around the mark is
+        // what turns into the button; in Dark a white button spreads under the mark, whose lines go black on it.
+        let dark = colorScheme == .dark
+        let fill = Color(white: dark ? 249.0 / 255 : 14.0 / 255 * now.risen)
+        let spreads = now.pill.height > 0.5
+        let shape = spreads ? Path(roundedRect: now.pill, cornerRadius: now.pillRadius, style: .continuous) : Path()
+        // Clear of what it passes over: today's day in the week strip has the button's own color.
+        let clears = spreads && now.margin > 0.05
+        if clears, !dark { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
+        // Solid between the lines and a little around them, so the app's words never show through the mark.
+        if now.opened > 0 {
+            canvas.fill(now.outline, with: .color(dark ? .black : fill))
+            canvas.stroke(now.outline, with: .color(dark ? .black : fill),
+                          style: StrokeStyle(lineWidth: 10 * (1 - now.shrunk), lineJoin: .round))
         }
         paint(now, .white, in: canvas)
-        guard now.pill.height > 0.5 else { return }
+        guard spreads else { return }
 
-        let shape = Path(roundedRect: now.pill, cornerRadius: now.pillRadius, style: .continuous)
-        // Clear of what it passes over: today's day in the week strip has the button's own color.
-        if now.margin > 0.05 { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
-        // The colors the button's tinted glass comes out in, read off the screen.
-        canvas.fill(shape, with: .color(Color(white: colorScheme == .dark ? 248.0 / 255 : 26.0 / 255)))
+        if clears, dark { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
+        canvas.fill(shape, with: .color(fill))
         var inside = canvas
         inside.clip(to: shape)
         if let words = inside.resolveSymbol(id: Copy.words) {
@@ -196,8 +203,8 @@ private struct OpeningMoment {
     let opened: CGFloat
     /// The three lines, from half rings to a play symbol cut in three to a whole one, and the outline around them.
     let lines: Path, outline: Path
-    /// How much the corners of the play symbol are rounded.
-    private(set) var rounding: CGFloat = 0
+    /// How much the corners of the play symbol are rounded, and how far the mark has shrunk to its size.
+    private(set) var rounding: CGFloat = 0, shrunk: CGFloat = 0
     /// The button that spreads from the mark, how much of its height it has, and the clear edge it keeps on the way.
     private(set) var pill = CGRect.zero, pillRadius: CGFloat = 0, risen: CGFloat = 0, margin: CGFloat = 0
     /// The middle of the button's words, and the part of them uncovered so far.
@@ -226,7 +233,8 @@ private struct OpeningMoment {
         /// How far along its way the mark is, in time.
         let way = (part - leaves) / (1 - leaves)
         let move = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.42, y: 0), endControlPoint: UnitPoint(x: 0.25, y: 1))
-        let moved = CGFloat(move.value(at: Self.unit(way / 0.96))), shrunk = CGFloat(move.value(at: Self.unit(way / 0.88)))
+        let moved = CGFloat(move.value(at: Self.unit(way / 0.96)))
+        shrunk = CGFloat(move.value(at: Self.unit(way / 0.88)))
         plays = button.symbol == "play.fill"
         // The symbol fills a little less than the room it takes. Any other symbol grows where the mark goes out.
         let icon = button.icon, fills: CGFloat = plays ? 0.88 : 0
