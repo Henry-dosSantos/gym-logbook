@@ -32,8 +32,23 @@ private enum PlateMotion {
 
     static let drawn = sweep + 2 * sweepStep
     static let release = drawn + hold
-    static let finish = release + opening
     static let doorDuration = opening - 2 * releaseStep
+
+    // Quick launch alternatives. A late load extends only the centered pose.
+    static let glideDuration = 0.285
+    static let slideDuration = 0.140
+    static let fadeDuration = 0.160
+    static let nameHold = 0.140
+    static let nameExit = 0.095
+    static let centerDelay = 0.036
+    static let centerDuration = 0.156
+    static let riseDelay = 0.107
+    static let riseDuration = 0.213
+    static let glide = curve(0.32, 0.025, 0.21, 1)
+    static let slide = curve(0.15, 0.65, 0.26, 1)
+    static let dissolve = curve(0.30, 0, 0.35, 1)
+    static let centerMark = curve(0.42, 0, 0.25, 1)
+    static let rise = curve(0.34, 0, 0.25, 1)
 
     private static func curve(_ x: CGFloat, _ y: CGFloat, _ u: CGFloat, _ v: CGFloat) -> UnitCurve {
         .bezier(startControlPoint: .init(x: x, y: y), endControlPoint: .init(x: u, y: v))
@@ -44,6 +59,19 @@ enum PlateEnding: String, CaseIterable {
     case peel = "Peel"
     case split = "Split"
     case unwind = "Unwind"
+    case glide = "Glide"
+    case slideFade = "Slide + fade"
+    case wordmark = "Wordmark"
+
+    fileprivate var timing: (release: Double, opening: Double) {
+        typealias M = PlateMotion
+        switch self {
+        case .glide: return (M.release, M.glideDuration)
+        case .slideFade: return (M.slideDuration, M.fadeDuration)
+        case .wordmark: return (M.nameHold, M.riseDelay + M.riseDuration)
+        default: return (M.release, M.opening)
+        }
+    }
 }
 
 /// Use at the window root. The content keeps its identity during launch and after the doors leave.
@@ -89,15 +117,15 @@ struct IntroView<Content: View>: View {
                     phase = .locked
                 } else {
                     phase = .drawing
-                    withAnimation(.linear(duration: PlateMotion.release / speed), completionCriteria: .removed) {
-                        seconds = PlateMotion.release
+                    withAnimation(.linear(duration: ending.timing.release / speed), completionCriteria: .removed) {
+                        seconds = ending.timing.release
                     } completion: {
                         if phase == .drawing { phase = .locked }
                     }
                 }
             }
             // Re-evaluate the live flag, even if it changed while the sweep was playing.
-            // Nothing ticks while locked. A late load starts the very same outward stroke.
+            // Nothing ticks while locked. A late load resumes from the same held frame.
             .onChange(of: phase == .locked && ready && scene != .background) { _, go in
                 guard go else { return }
                 phase = .opening
@@ -106,8 +134,8 @@ struct IntroView<Content: View>: View {
                         faded = true
                     } completion: { finish() }
                 } else {
-                    withAnimation(.linear(duration: PlateMotion.opening / speed), completionCriteria: .removed) {
-                        seconds = PlateMotion.finish
+                    withAnimation(.linear(duration: ending.timing.opening / speed), completionCriteria: .removed) {
+                        seconds = ending.timing.release + ending.timing.opening
                     } completion: { finish() }
                 }
             }
@@ -137,27 +165,46 @@ private struct PlateDoors: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let time = reduced ? PlateMotion.drawn : seconds
-        let frame = PlateFrame(size: finished ? .zero : size, time: time, ending: ending)
+        let style: PlateEnding = reduced ? .peel : ending
+        let frame = PlateFrame(size: finished ? .zero : size, time: time, ending: style)
         let live = finished || frame.centerIsOpen
         let dark = scheme == .dark
         content
             .scaleEffect(finished || reduced ? 1 : frame.appScale)
+            .offset(x: frame.appOffset)
+            .background {
+                if !finished && !reduced && (ending == .glide || ending == .slideFade || ending == .wordmark) {
+                    (dark ? Color.black : Color.white).ignoresSafeArea()
+                }
+            }
             .allowsHitTesting(live)
             .accessibilityHidden(!live)
             .overlay {
                 if !finished {
                     Canvas { context, bounds in
+                        // The canvas has its bounds before the first geometry callback.
+                        let art = size == .zero ? PlateFrame(size: bounds, time: time, ending: style) : frame
                         // Clip the background and all three rims together. Nonzero winding
                         // keeps overlapping cutouts open, including where all three meet.
-                        if !frame.openings.isEmpty {
-                            context.clip(to: frame.openings, options: .inverse)
+                        if !art.openings.isEmpty {
+                            context.clip(to: art.openings, options: .inverse)
                         }
-                        context.fill(Path(CGRect(origin: .zero, size: bounds)), with: .color(dark ? .black : .white))
-                        context.fill(frame.rims, with: .color(dark ? .white : .black))
+                        if !art.sliding || size == .zero {
+                            context.fill(Path(CGRect(origin: .zero, size: bounds)), with: .color(dark ? .black : .white))
+                        }
+                        let ink: Color = dark ? .white : .black
+                        context.fill(art.rims, with: .color(ink))
+                        if art.nameOpacity > 0 {
+                            context.opacity = art.nameOpacity
+                            let name = Text(verbatim: "Dossier")
+                                .font(.system(size: 40, weight: .bold, design: .rounded))
+                                .foregroundColor(ink)
+                            context.draw(name, at: CGPoint(x: bounds.width / 2 + art.nameOffset, y: bounds.height / 2))
+                        }
                     }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                     .ignoresSafeArea()
-                    .opacity(faded ? 0 : 1)
+                    .opacity(faded ? 0 : frame.coverOpacity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .transition(.identity)
@@ -210,14 +257,58 @@ private struct PlateFrame {
     var openings = Path()
     var appScale: CGFloat = 1
     var centerIsOpen = false
+    var appOffset: CGFloat = 0
+    var sliding = false
+    var coverOpacity = 1.0
+    var nameOpacity = 0.0
+    var nameOffset: CGFloat = 18
 
-    init(size: CGSize, time: Double, ending: PlateEnding, iconSize: Double? = nil) {
+    init(size: CGSize, time seconds: Double, ending: PlateEnding, iconSize: Double? = nil) {
         guard size.width > 0, size.height > 0 else { return }
-        let side = iconSize ?? min(192, 0.54 * Double(min(size.width, size.height)))
+        var side = iconSize ?? min(192, 0.54 * Double(min(size.width, size.height)))
+        let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+        var center = mid
+        var time = seconds
+        let handoff = seconds - ending.timing.release
+
+        // A short launch reuses the vector bands at or before lock. Its own handoff
+        // moves the intact mark, so the door geometry below never runs for these styles.
+        switch ending {
+        case .glide:
+            time = min(seconds, M.drawn)
+            let progress = M.glide.value(at: max(0, handoff) / M.glideDuration)
+            sliding = true
+            appOffset = size.width * (1 - progress)
+            center.x -= size.width * 0.69 * progress
+            appScale = M.initialScale + (1 - M.initialScale) * progress
+            centerIsOpen = appOffset + 22 < mid.x
+        case .slideFade:
+            time = M.drawn
+            let enter = M.slide.value(at: min(1, seconds / M.slideDuration))
+            let fade = M.dissolve.value(at: max(0, handoff) / M.fadeDuration)
+            center.y += 26 * (1 - enter) - 9 * fade
+            coverOpacity = 1 - fade
+            appScale = M.initialScale + (1 - M.initialScale) * M.slide.value(at: max(0, handoff) / M.fadeDuration)
+            centerIsOpen = fade >= 0.5
+        case .wordmark:
+            time = M.drawn
+            let elapsed = max(0, handoff)
+            let centered = M.centerMark.value(at: min(1, max(0, elapsed - M.centerDelay) / M.centerDuration))
+            let up = max(0, elapsed - M.riseDelay) / M.riseDuration
+            let rise = M.rise.value(at: up)
+            nameOpacity = 1 - M.dissolve.value(at: min(1, elapsed / M.nameExit))
+            nameOffset += 79 * centered
+            center.x -= 79 * (1 - centered)
+            center.y -= size.height * 0.19 * rise
+            side = 69 + 9 * centered - 24 * rise
+            coverOpacity = 1 - M.dissolve.value(at: up)
+            appScale = M.initialScale + (1 - M.initialScale) * rise
+            centerIsOpen = coverOpacity <= 0.5
+        default: appScale = M.initialScale
+        }
         let lift = M.initialMarkScale + (1 - M.initialMarkScale) * M.lift.value(at: time / M.drawn)
         let unit = side * lift / 1024
-        let mid = CGPoint(x: size.width / 2, y: size.height / 2)
-        let hub = CGPoint(x: mid.x + side * (Self.hubX - 0.5), y: mid.y)
+        let hub = CGPoint(x: center.x + side * (Self.hubX - 0.5), y: center.y)
         let x = Double(size.width - hub.x)
         let y = Double(mid.y)
         let elapsed = time - M.release
@@ -248,6 +339,8 @@ private struct PlateFrame {
             let bend = 4 * flex * (1 - flex)
             var edge: PlateEdge
             switch ending {
+            case .glide, .slideFade, .wordmark:
+                return // These timelines end the ring sweep at M.drawn.
             case .peel:
                 // The top end leads left while the trailing end rolls to the right.
                 edge = PlateEdge(height: radius + 1.27 * y * stretch,
@@ -289,6 +382,7 @@ private struct PlateFrame {
             if edge.returnBow != nil { edge.append(to: &openings, at: hub, width: 0) }
         }
 
+        guard elapsed > 0 else { return }
         let duration = ending == .split ? min(M.settleDuration, M.doorDuration * M.splitTurn - M.settleDelay) : M.settleDuration
         let settled = M.settle.value(at: (elapsed - M.settleDelay) / duration)
         appScale = M.initialScale + (1 - M.initialScale) * settled
@@ -335,71 +429,94 @@ struct DossierPlate: View {
 }
 
 #if DEBUG
-#Preview("Dossier • Opening") {
-    @Previewable @State var ending = PlateEnding.peel
-    @Previewable @State var replay = 0
-    @Previewable @State var light = false
-    @Previewable @State var slow = false
-    @Previewable @State var delayed = false
-    @Previewable @State var ready = true
+#Preview("Dossier • Quick launches") {
+    PlatePreview(styles: [.glide, .slideFade, .wordmark], ending: .slideFade)
+}
 
-    IntroView(ready: ready, ending: ending, speed: slow ? PlateMotion.previewSpeed : 1) {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("Push").font(.system(size: 52, weight: .bold, design: .rounded))
-                Spacer()
+#Preview("Dossier • Ring openings") {
+    PlatePreview(styles: [.peel, .split, .unwind], ending: .peel)
+}
+
+private struct PlatePreview: View {
+    let styles: [PlateEnding]
+    @State var ending: PlateEnding
+    @State private var replay = 0
+    @State private var light = false
+    @State private var slow = false
+    @State private var delayed = false
+    @State private var ready = true
+
+    init(styles: [PlateEnding], ending: PlateEnding) {
+        self.styles = styles
+        _ending = State(initialValue: ending)
+    }
+
+    var body: some View {
+        IntroView(ready: ready, ending: ending, speed: slow ? PlateMotion.previewSpeed : 1) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Push").font(.system(size: 52, weight: .bold, design: .rounded))
+                    Spacer()
+                    Button {
+                        light.toggle()
+                    } label: {
+                        Image(systemName: light ? "moon.fill" : "sun.max.fill")
+                            .frame(width: 44, height: 44)
+                            .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(light ? "Use Dark Mode" : "Use Light Mode")
+                }
+                ViewThatFits(in: .vertical) {
+                    plan
+                    ScrollView { plan }
+                }
+                Spacer(minLength: 0)
+                Picker("Opening", selection: $ending) {
+                    ForEach(styles, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Quarter speed", isOn: $slow)
+                Toggle("Simulate slow loading", isOn: $delayed)
                 Button {
-                    light.toggle()
+                    ready = !delayed
+                    replay += 1
                 } label: {
-                    Image(systemName: light ? "moon.fill" : "sun.max.fill")
-                        .frame(width: 44, height: 44)
-                        .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                    Label("Replay", systemImage: "arrow.counterclockwise")
+                        .font(.headline)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(light ? "Use Dark Mode" : "Use Light Mode")
-            }
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Plan").font(.headline)
-                ForEach(["Bench", "Incline DB", "DB Lat Raises", "Tricep Pushdowns"], id: \.self) { name in
-                    Divider()
-                    HStack {
-                        Text(name).fontWeight(.medium)
-                        Spacer()
-                        Text(name == "Tricep Pushdowns" ? "3 sets" : "2 sets")
-                            .font(.subheadline)
-                    }
-                }
             }
             .padding(20)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26))
-            Spacer(minLength: 0)
-            Picker("Opening", selection: $ending) {
-                ForEach(PlateEnding.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        }
+        .id(replay)
+        .preferredColorScheme(light ? .light : .dark)
+        .task(id: replay) {
+            guard !ready else { return }
+            try? await Task.sleep(for: .seconds(slow ? 3.0 : 1.5))
+            if !Task.isCancelled { ready = true }
+        }
+    }
+
+    private var plan: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Plan").font(.headline)
+            ForEach(["Bench", "Incline DB", "DB Lat Raises", "Tricep Pushdowns"], id: \.self) { name in
+                Divider()
+                HStack {
+                    Text(name).fontWeight(.medium)
+                    Spacer()
+                    Text(name == "Tricep Pushdowns" ? "3 sets" : "2 sets")
+                        .font(.subheadline)
+                }
             }
-            .pickerStyle(.segmented)
-            Toggle("Quarter speed", isOn: $slow)
-            Toggle("Simulate slow loading", isOn: $delayed)
-            Button {
-                ready = !delayed
-                replay += 1
-            } label: {
-                Label("Replay", systemImage: "arrow.counterclockwise")
-                    .font(.headline)
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(.primary, in: Capsule())
-            }
-            .buttonStyle(.plain)
         }
         .padding(20)
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-    }
-    .id(replay)
-    .preferredColorScheme(light ? .light : .dark)
-    .task(id: replay) {
-        guard !ready else { return }
-        try? await Task.sleep(for: .seconds(slow ? 3.0 : 1.5))
-        if !Task.isCancelled { ready = true }
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 26))
     }
 }
 #endif
