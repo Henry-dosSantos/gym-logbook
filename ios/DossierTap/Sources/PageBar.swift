@@ -398,6 +398,7 @@ private struct FoldRise: GeometryEffect {
 
 private struct FoldingSearch: ViewModifier {
     let past: CGFloat
+    let stays: Bool
     @Environment(\.searchFolded) private var folded
     @Environment(\.searchHasWords) private var hasWords
 
@@ -412,7 +413,7 @@ private struct FoldingSearch: ViewModifier {
                     .scaleEffect(folded && hasWords ? 1 : 0)
                     .offset(x: past - 9, y: -13)
             }
-            .modifier(FoldRise(fold: fold))
+            .modifier(FoldRise(fold: stays ? 1 : fold))
     }
 }
 
@@ -423,13 +424,14 @@ private struct FoldBehind: ViewModifier {
     let gap: CGFloat
     /// It stands under the search, not after it.
     let below: Bool
+    let stays: Bool
     @Environment(\.searchFolded) private var folded
 
     func body(content: Content) -> some View {
         let fold: CGFloat = folded ? 1 : 0
         content
             .clipShape(BehindOutline(fold: fold, field: field, gap: gap, below: below))
-            .modifier(FoldRise(fold: fold, from: below ? field.height + gap : 0, height: field.height))
+            .modifier(FoldRise(fold: stays ? 1 : fold, from: below ? field.height + gap : 0, height: field.height))
     }
 }
 
@@ -458,11 +460,14 @@ private struct BehindOutline: Shape {
 extension View {
     /// The search field of a `PageBar`, without a background of its own: a capsule that folds into the bar's magnifying
     /// glass. `past`: the room taken in its row by what stands after it, the gap included.
-    func foldingSearch(past: CGFloat = 0) -> some View { modifier(FoldingSearch(past: past)) }
+    /// `stays`: it opens in the row of buttons itself, where its glass is, and never comes down from there.
+    func foldingSearch(past: CGFloat = 0, stays: Bool = false) -> some View {
+        modifier(FoldingSearch(past: past, stays: stays))
+    }
 
     /// What stands after that field in its row, or `below` it.
-    func foldsBehindSearch(_ field: CGSize, gap: CGFloat, below: Bool = false) -> some View {
-        modifier(FoldBehind(field: field, gap: gap, below: below))
+    func foldsBehindSearch(_ field: CGSize, gap: CGFloat, below: Bool = false, stays: Bool = false) -> some View {
+        modifier(FoldBehind(field: field, gap: gap, below: below, stays: stays))
     }
 }
 
@@ -504,6 +509,6 @@ extension View {
     }
 }
 
-private enum SearchResults {
+enum SearchResults {
     static var motion: Animation { Theme.motion(.smooth(duration: 0.4)) ?? Theme.fade }
 }

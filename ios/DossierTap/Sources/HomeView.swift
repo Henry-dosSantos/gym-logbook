@@ -2821,13 +2821,19 @@ struct SetPill: View {
     /// A personal best: the finish summary's orange.
     var best = false
     let roomy: Bool
+    /// The words can change while the pill stays (Edit workout): the new ones roll in.
+    var changes = false
 
-    var body: some View {
+    private var words: some View {
         Text(text)
             .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+    }
+
+    var body: some View {
+        Group { if changes { words.rolls(text, alignment: .center) } else { words } }
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 4)
             .background { if !planned { Capsule().fill(best ? Theme.accent.opacity(0.14) : Theme.text.opacity(0.1)) } }
             .overlay {

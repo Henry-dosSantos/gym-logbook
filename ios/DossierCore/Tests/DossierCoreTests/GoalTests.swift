@@ -53,6 +53,8 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(pts.map(\.reps), [10, 12])
         XCTAssertEqual(pts.map(\.dayLabel), ["Dec 1", "Dec 8"])
         XCTAssertEqual(repsPoints(doc, s, "rows", local(2026, 12, 20)), [])
+        XCTAssertEqual(pts.last?.charted.best.repsPhrase, "12 reps")
+        XCTAssertNil(pts.last?.charted.best.weight)
     }
 
     func testTrendOnACleanLine() throws {

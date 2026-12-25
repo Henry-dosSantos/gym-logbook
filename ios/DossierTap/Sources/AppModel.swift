@@ -383,7 +383,7 @@ final class AppModel: ObservableObject {
             // History, Progress and the charts show what was logged, whatever the rep ranges are. Worked out again from
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
             guard !onlyRangeChanges else { return }
-            progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil
+            progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil
         }
     }
     /// `settings` is taking a new rep range and nothing else (`setRepRange`).
@@ -508,7 +508,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll(); weightCache = nil } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -532,6 +532,21 @@ final class AppModel: ObservableObject {
     private var planCache: [String: [PlanItem]] = [:]
     /// Warm-up ramps worked out for this log, by exercise, working weight and units.
     private var rampCache: [String: WarmupRamp?] = [:]
+    /// The last weights of the exercise the Weight card is open on, by exercise, place and units: asked for at every key.
+    private var weightCache: (id: String, weights: [Double])?
+
+    /// The last five different weights of the exercise on screen, newest first, as shown.
+    var lastWeights: [Double] {
+        guard let current else { return [] }
+        let id = "\(key(current))|\(draft.pair)|\(place.key)|\(liftUnit)|\(prefs.logUnit)"
+        if let weightCache, weightCache.id == id { return weightCache.weights }
+        var shown: [Double] = []
+        for weight in DossierCore.recentWeights(doc, settings, current, pair: draft.pair, place: place).map(liftScale.shown)
+        where !shown.contains(weight) { shown.append(weight) }
+        let weights = Array(shown.prefix(5))
+        weightCache = (id, weights)
+        return weights
+    }
     /// Personal-record stars, worked out once per change to the log (see recordStars).
     private var recordCache: [RecordSlot: Int]?
     private var recordCacheText: String?
@@ -733,6 +748,31 @@ final class AppModel: ObservableObject {
         return historyCache?.byDate ?? [:]
     }
 
+    /// The note written on an exercise the last time it was done, before the workout on screen. Only that last time's.
+    private var noteCache: [String: String?] = [:]
+    func lastNote(_ name: String) -> String? {
+        let k = key(name), entry = currentEntry
+        let slot = "\(entry ?? -1) \(k)"
+        if let hit = noteCache[slot] { return hit }
+        let note = lastExerciseNote(history, k, before: entry)
+        noteCache[slot] = .some(note)
+        return note
+    }
+
+    /// The last bout of this cardio, in the units on now, for the form that logs the next one. Nil for a class, whose
+    /// length comes with the class picked.
+    func lastBout(_ name: String) -> LastBout? {
+        guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
+        for day in history.reversed().prefix(400) {
+            guard var bout = cardio(on: day.entry).last(where: { $0.activity == spec.activity && $0.place == spec.place })
+            else { continue }
+            bout.avgHeartRate = nil
+            bout.maxHeartRate = nil
+            return LastBout(date: day.date, today: day.date == todayDate, entry: bout.inUnits(metric: speedUnit == "km/h"))
+        }
+        return nil
+    }
+
     /// Every entry's date as Progress's chart dates it (`entryDates`), and each workout by its entry index.
     /// History's calendar works out years its own way (`workoutDays`), and the two disagree after an entry
     /// written out of date order, so a chart point looked up by History's date often found no workout.
@@ -764,20 +804,24 @@ final class AppModel: ObservableObject {
     var cachedWeek: (date: DayDate, days: [WeekDay])?
     var cachedPreview: PlannedWorkout?
     struct ChartData {
+        /// What the chart draws: sessions with the whole stack ("Max") stand above the weights.
         let points: [ProgressPoint]
+        /// The sessions with a weight, for goals and the 1RM.
+        let weighed: [ProgressPoint]
         let reps: [RepsPoint]
         let history: [RecentSession]
         let firstDate: Date?
         /// The places it was logged at (Gym, Apartment, Home, then the user's own by name).
         let places: [Place]
         /// One place's own line, once it has been picked in the filter.
-        var byPlace: [Place: [ProgressPoint]] = [:]
+        var byPlace: [Place: (points: [ProgressPoint], weighed: [ProgressPoint])] = [:]
     }
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
         if let hit = chartCache[key] { return hit }
         let date = now
-        let data = ChartData(points: progressPoints(doc, settings, key, date),
+        let data = ChartData(points: chartedPoints(doc, settings, key, date),
+                             weighed: progressPoints(doc, settings, key, date),
                              reps: repsPoints(doc, settings, key, date),
                              history: exerciseHistory(doc, settings, key, date),
                              firstDate: entryDates(doc, date).first,
@@ -790,11 +834,12 @@ final class AppModel: ObservableObject {
     func places(for key: String) -> [Place] { chart(for: key).places }
 
     /// One place's progress line for an exercise: only sessions done there.
-    func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
+    func chartPoints(for key: String, at place: Place) -> (points: [ProgressPoint], weighed: [ProgressPoint]) {
         if let hit = chart(for: key).byPlace[place] { return hit }
-        let points = progressPoints(doc, settings, key, now, place: place)
-        chartCache[key]?.byPlace[place] = points
-        return points
+        let line = (points: chartedPoints(doc, settings, key, now, place: place),
+                    weighed: progressPoints(doc, settings, key, now, place: place))
+        chartCache[key]?.byPlace[place] = line
+        return line
     }
 
     /// `classGroups`, until the log changes.
@@ -2989,6 +3034,16 @@ final class AppModel: ObservableObject {
     func displayWeight(_ weight: Weight?) -> Weight? { liftScale.weight(weight) }
     func logWeight(_ weight: Weight?) -> Weight? { liftScale.input(weight) }
     func displaySet(_ set: SetInput) -> SetInput { liftScale.set(set) }
+
+    /// What each of today's sets of `name` gained on the same set last time, in the unit it is shown in.
+    func gains(_ name: String, _ sets: [SetInput]) -> [SetGain?] {
+        let isCurrent = current.map { key($0) == key(name) } ?? false
+        let before = isCurrent ? last : lastTime(doc, settings, name, now, place: place)
+        guard let before else { return [] }
+        let scale = scale(for: name)
+        return setGains(sets.map(scale.set), over: before.sets.map(scale.set), assisted: isAssisted(key(name)),
+                        bodyweight: isCurrent ? bodyweightOK : bodyweightPossible(doc, settings, name), units: unit(name))
+    }
 
     private var liftStep: Double { liftUnit == "kg" ? 2.5 : 5 }
 

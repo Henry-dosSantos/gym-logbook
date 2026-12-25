@@ -147,6 +147,13 @@ struct RootView: View {
             WorkoutProgressCard(name: target.name)
                 .environmentObject(model)
         }
+        .cardCover(isPresented: Bindable(route).logsCardio, tall: true) {
+            CardioCard { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
+                route.logsCardio = false
+            }
+            .environmentObject(model)
+        }
         // The guided walkthrough, once, over the app it is about.
         .task(id: tourIsDue) {
             guard tourIsDue else { return }

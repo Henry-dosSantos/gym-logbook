@@ -42,12 +42,15 @@ want() { sed -n "s/^ *$1: *\"\([^\"]*\)\".*/\1/p" project.yml | head -1; }
 version="$(want MARKETING_VERSION)"; number="$(want CURRENT_PROJECT_VERSION)"
 watch="$app/Watch/Dossier.app"; widgets="$app/PlugIns/DossierTapLive.appex"
 [ -d "$watch" ] || { echo "WRONG no Watch app inside"; bad=1; }
+face="$watch/PlugIns/DossierWatchFace.appex"
+[ -d "$face" ] || { echo "WRONG no watch face widget inside"; bad=1; }
 [ -d "$widgets" ] || { echo "WRONG no widgets inside"; bad=1; }
 ok "$(key "$app" CFBundleIdentifier)" "$id" "app id"
 ok "$(key "$watch" CFBundleIdentifier)" "$id.watchkitapp" "Watch app id"
 ok "$(key "$watch" WKCompanionAppBundleIdentifier)" "$id" "Watch app's iPhone app"
 ok "$(key "$widgets" CFBundleIdentifier)" "$id.live" "widgets id"
-for b in "$app" "$watch" "$widgets"; do
+ok "$(key "$face" CFBundleIdentifier)" "$id.watchkitapp.face" "watch face widget id"
+for b in "$app" "$watch" "$widgets" "$face"; do
   # App Store Connect refuses an upload whose parts disagree on these two.
   ok "$(key "$b" CFBundleShortVersionString)" "$version" "$(basename "$b") version"
   ok "$(key "$b" CFBundleVersion)" "$number" "$(basename "$b") build"

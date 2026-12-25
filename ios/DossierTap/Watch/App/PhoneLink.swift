@@ -3,6 +3,7 @@ import Foundation
 import UserNotifications
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 /// The watch side of the link to the phone. Holds the latest `WatchState` the phone sent and sends taps back. A set
 /// logged here is kept (`WatchOutbox`) and sent again until the phone says it is in the log.
@@ -243,6 +244,38 @@ final class PhoneLink: NSObject, ObservableObject {
         if state != shown { state = shown }
         let kept = outbox.sets.filter { $0.id != leaving }.count
         if waiting != kept { waiting = kept }
+        face()
+    }
+
+    // MARK: Watch face
+
+    private var faceState: WatchState?
+    private var faceReload: Task<Void, Never>?
+
+    /// Hands the state to the widget on the watch face. A held or often tapped button is one redraw, once it is over.
+    private func face() {
+        var now = state
+        now.ticket = nil
+        guard stamp > 0, now != faceState else { return }
+        faceState = now
+        WatchFace.save(now, made: Date(timeIntervalSince1970: stamp))
+        faceReload?.cancel()
+        faceReload = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { WidgetCenter.shared.reloadAllTimelines() }
+        }
+    }
+
+    /// watchOS woke the app for something from the phone: stays until it is in, and the face has it.
+    func takeInBackground() async {
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(250))
+            let session = WCSession.default
+            if session.activationState == .activated, !session.hasContentPending { break }
+        }
+        // What came in last is handed over on the main thread after the session is empty.
+        try? await Task.sleep(for: .milliseconds(200))
+        await faceReload?.value
     }
 
     /// The rest is over: one tap on the wrist, whichever of the app's own timer and the iPhone's notification is first.
@@ -329,6 +362,12 @@ extension PhoneLink: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let answer = PhoneAnswer(applicationContext)
+        Task { @MainActor in self.take(answer) }
+    }
+
+    /// Sent for the watch face while this app was closed.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        let answer = PhoneAnswer(userInfo)
         Task { @MainActor in self.take(answer) }
     }
 

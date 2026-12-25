@@ -1,0 +1,202 @@
+import DossierCore
+import SwiftUI
+
+// The Goals section at the top of Progress, and an exercise page's best weight for each rep count.
+
+/// How a goal stands: worked out once, for the exercise page's card and for the row on Progress.
+struct GoalStanding {
+    let status: GoalStatus
+    /// The latest session on the goal's own measure, in the log's units. Nil before one counts.
+    let latest: ProgressPoint?
+    /// How far along the bar the lift is, from where it stood three months ago to the goal.
+    let progress: Double
+
+    /// `measured`: the exercise's sessions on the goal's measure (`goalPoints`).
+    init(_ goal: Goal, measured: [ProgressPoint], assisted: Bool, now: Date) {
+        status = goalStatus(goal, measured, now)
+        latest = measured.last
+        let load = measured.last?.load ?? 0
+        let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
+        let base = measured.first(where: { $0.date >= since })?.load ?? measured.first?.load ?? load
+        let span = goal.load(assisted: assisted) - base
+        progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (load - base) / span)) : 0
+    }
+
+    /// "On pace", "Behind · 3 lb a week needed".
+    static func words(_ status: GoalStatus, scale: WeightScale, units: String, assisted: Bool) -> String {
+        switch status {
+        case .reached: return "Reached"
+        case .onPace: return "On pace"
+        case let .behind(perWeek):
+            return "Behind \u{00B7} \(jsNumber(max(1, scale.shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed"
+        case .noTrend: return "Not enough data yet"
+        }
+    }
+}
+
+/// One goal on Progress: the exercise and what is asked of it, the bar, then the lift now and how it is going.
+struct GoalRow: View {
+    let name: String
+    let goal: Goal
+    let standing: GoalStanding
+    let scale: WeightScale
+    let units: String
+    let assisted: Bool
+
+    private var reached: Bool { standing.status == .reached }
+
+    private var asked: String {
+        let set = scale.set(goal.set(assisted: assisted))
+        guard let weight = Format.weight(set, units: units) else { return "\(set.repsPhrase), no help" }
+        return "\(weight) \u{00D7} \(set.countText)"
+    }
+
+    /// A goal that was reached has no day to be reached by.
+    private var day: String { reached ? "" : " by \(goal.date.formatted(.dateTime.month(.abbreviated).day()))" }
+
+    private var now: String? { standing.latest.map { Format.short(scale.set($0.best)) + " now" } }
+
+    private var words: String { GoalStanding.words(standing.status, scale: scale, units: units, assisted: assisted) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            // A long name takes the line for itself.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    title.fixedSize()
+                    Spacer(minLength: 0)
+                    target.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    target
+                }
+            }
+            GoalBar(progress: standing.progress, reached: reached)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if let now {
+                        Text(now).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    Text(words).foregroundStyle(Theme.mid).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let now { Text(now) }
+                    Text(words).foregroundStyle(Theme.mid)
+                }
+            }
+            .font(.subheadline.weight(.medium).monospacedDigit())
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), goal \(asked.replacingOccurrences(of: "\u{00D7}", with: "for"))\(day)"
+                            + (now.map { ", \($0.replacingOccurrences(of: "\u{00D7}", with: "for"))" } ?? "")
+                            + ". \(words.replacingOccurrences(of: " \u{00B7}", with: ","))")
+    }
+
+    private var title: some View { Text(name).font(.body.weight(.semibold)) }
+
+    private var target: some View {
+        (Text(asked).foregroundStyle(Theme.text) + Text(day).foregroundStyle(Theme.mid))
+            .font(.subheadline.weight(.medium).monospacedDigit())
+    }
+}
+
+/// The heaviest weight done for at least 1 to 10 reps, a tile each. Orange: set in the last 30 days. A tap opens the
+/// day it was done.
+struct RepBestsCard: View {
+    let bests: [RepBest]
+    let scale: WeightScale
+    let units: String
+    let assisted: Bool
+    /// Tiles in a row at the usual text sizes.
+    let columns: Int
+    /// The day a log entry was done.
+    let date: (Int) -> Date?
+    let now: Date
+    let open: (Int) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func isNew(_ best: RepBest) -> Bool {
+        guard let day = date(best.entry),
+              let since = Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: now)) else { return false }
+        return day >= since
+    }
+
+    /// "315", or "0" for an assisted exercise done with no help.
+    private func number(_ best: RepBest) -> String { jsNumber(scale.shown(best.set.weight?.value ?? 0)) }
+
+    private var each: Bool { bests.contains { $0.set.pair } }
+
+    var body: some View {
+        let fresh = Set(bests.filter(isNew).map(\.reps))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(assisted ? "Least help for each rep count" : "Best for each rep count")
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text(each ? "\(units) each" : units)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : columns),
+                      spacing: 6) {
+                ForEach(bests, id: \.reps) { best in
+                    Button { open(best.entry) } label: { tile(best, new: fresh.contains(best.reps)) }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel(spoken(best, new: fresh.contains(best.reps)))
+                        .accessibilityHint("Opens that workout in History")
+                        .accessibilityIdentifier("progress.repbest")
+                        .transition(Theme.grow())
+                }
+            }
+            if !fresh.isEmpty {
+                Text("Orange: set in the last 30 days")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 2)
+                    .transition(Theme.unfold)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+        .animation(Theme.snappy, value: bests)
+        .animation(Theme.snappy, value: units)
+    }
+
+    private func tile(_ best: RepBest, new: Bool) -> some View {
+        VStack(spacing: 1) {
+            Text(Format.reps(best.reps))
+                .font(.caption.weight(.medium))
+            Text(number(best))
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .picked(new, in: Theme.squircleSmall, off: Theme.text.opacity(0.1), fill: Theme.restOverFill, ink: Theme.finished)
+        .overlay {
+            if new { Theme.squircleSmall.strokeBorder(Theme.finished, lineWidth: 1.5).transition(Theme.sweep) }
+        }
+        .contentShape(Theme.squircleSmall)
+    }
+
+    private func spoken(_ best: RepBest, new: Bool) -> String {
+        let day = date(best.entry).map { ", \($0.formatted(.dateTime.month(.wide).day().year()))" } ?? ""
+        return "\(Format.reps(best.reps)), \(number(best)) \(units)\(best.set.pair ? " each" : "")\(day)\(new ? ", new" : "")"
+    }
+}

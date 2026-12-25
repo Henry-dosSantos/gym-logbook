@@ -1229,10 +1229,10 @@ extension SettingsScreen {
             }
             Divider()
             NavigationLink {
-                LogText(text: model.text)
+                LogPages(text: model.text)
             } label: {
                 SettingsRowLabel(title: "View log", systemImage: "text.alignleft",
-                                 detail: "Read all of it as plain text.")
+                                 detail: "Every workout, newest first.")
             }
             .buttonStyle(.press)
         }
@@ -1554,22 +1554,6 @@ private struct DayToggleStyle: ButtonStyle {
             .contentShape(Rectangle())
             .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
-    }
-}
-
-private struct LogText: View {
-    let text: String
-
-    var body: some View {
-        ScrollView {
-            Text(text.isEmpty ? "Nothing logged yet." : text)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-        }
-        .defaultScrollAnchor(.bottom)
-        .pageTitle("Log")
     }
 }
 

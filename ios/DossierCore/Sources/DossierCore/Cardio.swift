@@ -150,6 +150,30 @@ public struct CardioEntry: Codable, Equatable, Sendable {
 
     private static let mark = "{cardio}"
 
+    /// The bout in one system's units, for a form that opens on it: 3.4 mph logged before a change to metric is
+    /// 5.5 km/h. Speeds and distances to a tenth, paces to the second. What is in the right unit already stays as it is.
+    public func inUnits(metric: Bool) -> CardioEntry {
+        var out = self
+        let perMile = 1.609344
+        func tenth(_ n: Double) -> Double { (n * 10).rounded() / 10 }
+        if let speed, (speedUnit == "km/h") != metric {
+            out.speed = tenth(metric ? speed * perMile : speed / perMile)
+        }
+        if speed != nil { out.speedUnit = metric ? "km/h" : "mph" }
+        if let distance, (distanceUnit == "km") != metric {
+            out.distance = tenth(metric ? distance * perMile : distance / perMile)
+        }
+        if distance != nil { out.distanceUnit = metric ? "km" : "mi" }
+        if metric, let pace = milePaceSeconds {
+            out.kmPaceSeconds = kmPaceSeconds ?? Int((Double(pace) / perMile).rounded())
+            out.milePaceSeconds = nil
+        } else if !metric, let pace = kmPaceSeconds {
+            out.milePaceSeconds = milePaceSeconds ?? Int((Double(pace) * perMile).rounded())
+            out.kmPaceSeconds = nil
+        }
+        return out
+    }
+
     /// `text` (a whole log) with the heart rate taken off every cardio line, for copies that leave the device's own
     /// storage. Heart rate comes from Apple Health, and App Review Guideline 5.1.3(ii) says health data read from
     /// HealthKit may not be stored in iCloud. Every other line, and every cardio line without a heart rate, is left

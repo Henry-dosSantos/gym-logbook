@@ -1,5 +1,4 @@
 import Accessibility
-import Charts
 import DossierCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -55,7 +54,10 @@ extension Set where Element == ProgressFilter {
 /// Collapse the smaller arm groups for browsing. Filters still distinguish each muscle.
 private struct ProgressSection: Identifiable {
     let id: String
+    /// What is done now, or everything where nothing in the group is.
     let items: [ExerciseProgress]
+    /// Not done in the last months: folded away under the others.
+    var older: [ExerciseProgress] = []
 }
 
 private enum ProgressPanel: Identifiable {
@@ -144,6 +146,8 @@ struct ProgressScreen: View {
     /// A muscle group to reset, or "all groups".
     private struct GroupReset: Identifiable { let id: String }
     @State private var expanded: String?
+    /// The muscle groups whose older exercises are out.
+    @State private var olderOpen: Set<String> = []
     /// The row whose actions (Combine, Pin, Groups) are open under it.
     @State private var menuKey: String?
     /// The muscle group whose actions are open under its header (opened by holding the header).
@@ -285,9 +289,11 @@ struct ProgressScreen: View {
         }
         return ProgressOrganization.groups.compactMap { name in
             guard let lifts = groups[name] else { return nil }
-            return ProgressSection(id: name, items: lifts.stableSorted {
-                ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast)
-            })
+            let sorted = lifts.stableSorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
+            let split = currentAndOlder(sorted, in: items)
+            // One row takes no more room than the row that would hide it.
+            guard !split.current.isEmpty, split.older.count > 1 else { return ProgressSection(id: name, items: sorted) }
+            return ProgressSection(id: name, items: split.current, older: split.older)
         }
     }
 
@@ -342,6 +348,7 @@ struct ProgressScreen: View {
                     } else {
                         let groups = sections(all)
                         Group {
+                            goalsSection(all)
                             pinSection(all)
                             HStack {
                                 Text("By muscle group").font(.headline)
@@ -564,6 +571,44 @@ struct ProgressScreen: View {
         if drop { Haptics.success() }
     }
 
+    /// Every goal with how it is going, the next one due first and those reached last. A tap opens the exercise.
+    @ViewBuilder
+    private func goalsSection(_ all: [ExerciseProgress]) -> some View {
+        let rows = all.compactMap { item -> (item: ExerciseProgress, goal: Goal, standing: GoalStanding)? in
+            guard let goal = goals.goals[item.key] else { return nil }
+            let weighed = model.chart(for: item.key).weighed
+            guard !weighed.isEmpty else { return nil }
+            return (item, goal, GoalStanding(goal, measured: goalPoints(weighed, goal), assisted: isAssisted(item.key), now: model.now))
+        }.sorted { a, b in
+            let done = (a.standing.status == .reached, b.standing.status == .reached)
+            return done.0 != done.1 ? done.1 : a.goal.date != b.goal.date ? a.goal.date < b.goal.date : a.item.name < b.item.name
+        }
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Goals").font(.headline).frame(minHeight: 30)
+                VStack(spacing: 0) {
+                    ForEach(rows, id: \.item.key) { row in
+                        VStack(spacing: 0) {
+                            if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
+                            exerciseLink(row.item) {
+                                GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
+                                        scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
+                                        assisted: isAssisted(row.item.key))
+                            }
+                            .accessibilityIdentifier("progress.goal")
+                        }
+                        .background(isShown(row.item) ? Theme.text.opacity(0.08) : .clear)
+                        .transition(Theme.unfold)
+                    }
+                }
+                .background(Theme.tile)
+                .clipShape(Theme.squircleSmall)
+            }
+            .padding(.bottom, 4)
+            .transition(Theme.unfold)
+        }
+    }
+
     private func pinSection(_ all: [ExerciseProgress]) -> some View {
         let pinned = layout.pins.compactMap { key in all.first { $0.key == key } }
         return VStack(spacing: 8) {
@@ -684,12 +729,62 @@ struct ProgressScreen: View {
                 VStack(spacing: 0) {
                     Divider().padding(.leading, 16)
                     exerciseRows(group.items, lazy: false)
+                    if !group.older.isEmpty { olderRows(group) }
                 }
                 .transition(Theme.unfold)
             }
         }
         .background(Theme.tile, in: Theme.squircleSmall)
         .unfolds(in: Theme.squircleSmall)
+    }
+
+    /// The exercises of a group not done in the last months, behind one row that says when the last of them was.
+    @ViewBuilder
+    private func olderRows(_ group: ProgressSection) -> some View {
+        let open = olderOpen.contains(group.id)
+        let since = group.older.compactMap(\.lastDate).max().map(Self.lastDone)
+        VStack(spacing: 0) {
+            Divider().padding(.leading, 16)
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.move) {
+                    if open { olderOpen.remove(group.id) } else { olderOpen.insert(group.id) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("\(group.older.count) older").font(.body.weight(.semibold))
+                    Spacer(minLength: 8)
+                    if let since {
+                        Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityValue(open ? "expanded" : "collapsed")
+            .accessibilityIdentifier("progress.older.\(group.id)")
+            VStack(spacing: 0) {
+                if open {
+                    VStack(spacing: 0) {
+                        Divider().padding(.leading, 16)
+                        exerciseRows(group.older, lazy: false)
+                    }
+                    .transition(Theme.unfold)
+                }
+            }
+            .clipped()
+        }
+    }
+
+    /// "Not since September", with the year when it isn't this one.
+    private static func lastDone(_ date: Date) -> String {
+        let month = Date.FormatStyle.dateTime.month(.wide)
+        return "Not since " + date.formatted(Calendar.log.isDate(date, equalTo: .now, toGranularity: .year) ? month : month.year())
     }
 
     @ViewBuilder
@@ -828,6 +923,7 @@ struct ProgressScreen: View {
             key: key,
             name: items.first(where: { $0.key == key })?.name ?? key,
             points: model.chart(for: key).points,
+            weighed: model.chart(for: key).weighed,
             recent: model.chart(for: key).history,
             reps: model.chart(for: key).reps,
             firstDate: model.chart(for: key).firstDate,
@@ -1319,7 +1415,8 @@ private func changeText(_ change: Double?, _ tail: String, units: String, assist
     let shown = (abs(change) * 100).rounded() / 100
     if shown == 0 { return "Holding steady" }
     if assisted { return "\(jsNumber(shown)) \(units) \(change > 0 ? "less" : "more") help \(tail)" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
+    // Reps have no unit: the readout above says what they are.
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units.isEmpty ? "" : units + " ")\(tail)"
 }
 
 /// A lift's recent sessions, small, drawn like its big chart (`TrendPlot`): the soft fill under the line, and the
@@ -1453,6 +1550,8 @@ struct ExerciseDetail: View {
     let name: String
     /// The default line: full-effort gym sessions (or every session when there are none).
     let basePoints: [ProgressPoint]
+    /// The same without the sessions that only have the whole stack ("Max"): what a goal and the 1RM go by.
+    let baseWeighed: [ProgressPoint]
     let recent: [RecentSession]
     /// Bodyweight exercises (no 1RM): the most reps in a set per session, charted instead.
     let reps: [RepsPoint]
@@ -1475,7 +1574,6 @@ struct ExerciseDetail: View {
     @State private var period: ProgressPeriod
     @State private var showGoal = false
     @State private var showGroup = false
-    @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
     /// The places shown (any number of them). Nil: the default line (the gym, or every session for an exercise
@@ -1496,11 +1594,12 @@ struct ExerciseDetail: View {
     /// Beside the exercise list: the end of the page is on screen.
     @State private var ends = false
 
-    init(key: String, name: String, points: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
+    init(key: String, name: String, points: [ProgressPoint], weighed: [ProgressPoint], recent: [RecentSession], reps: [RepsPoint] = [],
          firstDate: Date?, showsCombine: Bool = true, scrolls: Bool = true, beside: Bool = false) {
         self.key = key
         self.name = name
         self.basePoints = points
+        self.baseWeighed = weighed
         self.recent = recent
         self.reps = reps
         self.firstDate = firstDate
@@ -1508,10 +1607,11 @@ struct ExerciseDetail: View {
         self.scrolls = scrolls
         self.beside = beside
         let now = Date()
-        let first = points.first?.date ?? firstDate
+        let dates = points.isEmpty ? reps.map(\.date) : points.map(\.date)
+        let first = dates.first ?? firstDate
         let start = periodStart(.threeMonths, now: now, first: first)
         let offered = availablePeriods(now: now, first: first).contains(.threeMonths)
-        _period = State(initialValue: offered && points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+        _period = State(initialValue: offered && dates.filter { $0 >= start }.count >= 2 ? .threeMonths : .all)
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -1539,17 +1639,22 @@ struct ExerciseDetail: View {
     private var shownPlaces: Set<Place> { placeFilter ?? [defaultPlace] }
 
     /// The sessions charted: every picked place's, oldest first, or the default line.
-    private var points: [ProgressPoint] {
-        guard let placeFilter, places.count > 1, placeFilter != [defaultPlace] else { return basePoints }
-        if placeFilter.count == 1, let only = placeFilter.first { return model.chartPoints(for: key, at: only) }
+    private var points: [ProgressPoint] { picked(basePoints, \.points) }
+    /// Those with a weight.
+    private var weighed: [ProgressPoint] { picked(baseWeighed, \.weighed) }
+
+    private func picked(_ base: [ProgressPoint],
+                        _ line: KeyPath<(points: [ProgressPoint], weighed: [ProgressPoint]), [ProgressPoint]>) -> [ProgressPoint] {
+        guard let placeFilter, places.count > 1, placeFilter != [defaultPlace] else { return base }
+        if placeFilter.count == 1, let only = placeFilter.first { return model.chartPoints(for: key, at: only)[keyPath: line] }
         return places.filter(placeFilter.contains)
-            .flatMap { model.chartPoints(for: key, at: $0) }
+            .flatMap { model.chartPoints(for: key, at: $0)[keyPath: line] }
             .sorted { $0.date < $1.date }
     }
 
     /// Where All starts: the first session the filter shows, never the log's first workout or another place's, or the
     /// line began after months of empty chart (Henry, build 29).
-    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? firstDate }
+    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? (points.isEmpty ? reps.first?.date : nil) ?? firstDate }
 
     /// The line the chart draws: its unit and its places.
     private var chartLine: String { units + places.filter(shownPlaces.contains).map(\.title).joined(separator: ",") }
@@ -1591,7 +1696,11 @@ struct ExerciseDetail: View {
 
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
-    private var displayedSeries: [ProgressPoint] {
+    private var displayedSeries: [ProgressPoint] { displayed(series) }
+    /// The sessions the goal goes by, in the units shown.
+    private var displayedMeasured: [ProgressPoint] { displayed(measured) }
+
+    private func displayed(_ series: [ProgressPoint]) -> [ProgressPoint] {
         let scale = model.progressScale(for: key)
         guard model.progressUnit(key) != model.prefs.logUnit else { return series }
         return series.map {
@@ -1607,7 +1716,16 @@ struct ExerciseDetail: View {
         return value
     }
 
-    private var series: [ProgressPoint] { goal.map { goalPoints(points, $0) } ?? points }
+    /// The sessions the goal goes by: those with a weight, on the goal's measure.
+    private var measured: [ProgressPoint] { goal.map { goalPoints(weighed, $0) } ?? weighed }
+    /// The sessions charted. With a goal, the ones it goes by and those with the whole stack.
+    private var series: [ProgressPoint] {
+        guard goal != nil else { return points }
+        let full = points.filter(\.isMax)
+        guard !full.isEmpty else { return measured }
+        let days = Set(full.map(\.date))
+        return (full + measured.filter { !days.contains($0.date) }).sorted { $0.date < $1.date }
+    }
 
     private var assisted: Bool { isAssisted(key) }
 
@@ -1627,9 +1745,9 @@ struct ExerciseDetail: View {
     }()
 
     /// The session cards under the chart: only the ones inside the chosen period (3M: the last 3 months; All:
-    /// every one). Bodyweight exercises have no period, so they list every session.
+    /// every one).
     private var shownRecent: [RecentSession] {
-        guard !points.isEmpty, period != .all else { return recent }
+        guard !points.isEmpty || !reps.isEmpty, period != .all else { return recent }
         let first = chartFirst
         // A period the log no longer offers shows as All on the chart, so it lists everything here too.
         guard availablePeriods(now: now, first: first).contains(period) else { return recent }
@@ -1715,7 +1833,8 @@ struct ExerciseDetail: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.group) {
                                 if model.showsOneRM(key) { oneRMSummary }
-                                goalSection
+                                if !weighed.isEmpty { goalSection }
+                                repBestsCard(columns: 5)
                                 recentTile(columns: 1)
                                 if showsCombine { combineButton }
                             }
@@ -1780,7 +1899,7 @@ struct ExerciseDetail: View {
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
         .cardCover(isPresented: $showGoal, tall: true) {
-            GoalSheet(key: key, name: name, points: points, model: model)
+            GoalSheet(key: key, name: name, points: weighed, model: model)
                 .environmentObject(model)
         }
         .cardCover(isPresented: $showGroup, tall: true) {
@@ -1814,10 +1933,17 @@ struct ExerciseDetail: View {
                             // The places drop over what is under the chart.
                             .zIndex(1)
                         if model.showsOneRM(key) { oneRMSummary }
-                        goalSection
+                        // A goal is a weight: not for a machine only ever done with its whole stack.
+                        if !weighed.isEmpty { goalSection }
+                        repBestsCard(columns: columns > 1 ? 10 : 5)
                         recentTile(columns: columns)
                     } else {
-                        if !reps.isEmpty { repsChart }
+                        if !reps.isEmpty {
+                            // Pull-ups, dips: no weight to chart, so the most reps in a set. Goals are weights, so none here.
+                            TrendExplorer(name: name, units: "", line: "reps", series: reps.map(\.charted), goal: nil,
+                                          assisted: false, first: chartFirst, now: now, height: chartHeight(available),
+                                          period: $period, focus: $focus, open: revealWorkout, order: orderText)
+                        }
                         recentTile(columns: columns)
                     }
                     // At the bottom: most people never need it.
@@ -1844,59 +1970,6 @@ struct ExerciseDetail: View {
         .buttonStyle(.fluid)
     }
 
-    // MARK: Bodyweight
-
-    /// Pull ups, dips: no 1RM, so the most reps in a set, per session.
-    private var repsChart: some View {
-        let latest = reps.last
-        let first = reps.first
-        return VStack(alignment: .leading, spacing: Theme.group) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(jsNumber(latest?.reps ?? 0))
-                        .font(Theme.number(readoutSize))
-                        .monospacedDigit()
-                    Text("best reps")
-                        .font(.headline)
-                }
-                if let latest, let first, reps.count > 1 {
-                    let delta = latest.reps - first.reps
-                    Text(delta == 0 ? "Holding steady"
-                         : "\(delta > 0 ? "↑" : "↓") \(jsNumber(abs(delta))) since \(first.date.dayAndYear)")
-                        .font(.headline)
-                }
-            }
-            Chart {
-                ForEach(Array(reps.enumerated()), id: \.offset) { _, p in
-                    LineMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        .foregroundStyle(Theme.text)
-                    PointMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
-                        .symbolSize(40)
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            .chartYScale(domain: .automatic(includesZero: false))
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading) { _ in
-                    AxisValueLabel().font(.footnote.weight(.semibold)).foregroundStyle(Theme.text)
-                }
-            }
-            .frame(height: 200)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(repsSummary)
-        }
-    }
-
-    private var repsSummary: String {
-        guard let first = reps.first, let last = reps.last else { return "" }
-        let sessions = reps.count == 1 ? "1 session on \(first.date.dayAndYear)"
-            : "\(reps.count) sessions from \(first.date.dayAndYear) to \(last.dayLabel)"
-        return "\(name) best reps chart, \(sessions). Latest \(jsNumber(last.reps)) reps"
-    }
-
     // MARK: Goal
 
     @ViewBuilder
@@ -1915,12 +1988,9 @@ struct ExerciseDetail: View {
     }
 
     private func goalCard(_ goal: Goal) -> some View {
-        let status = goalStatus(goal, series, now)
-        let latest = series.last?.load ?? 0
-        let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
-        let base = series.first(where: { $0.date >= since })?.load ?? series.first?.load ?? latest
-        let span = goal.load(assisted: assisted) - base
-        let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
+        let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+        let status = standing.status
+        let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
@@ -1984,12 +2054,12 @@ struct ExerciseDetail: View {
     /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
     /// the best by estimated 1RM otherwise), in the units shown. Nil before any session counts.
     private func goalCurrentText(_ goal: Goal) -> String? {
-        displayedSeries.last.map { Format.set($0.best, units: units) }
+        displayedMeasured.last.map { Format.set($0.best, units: units) }
     }
 
     /// "205" for the mark under the dot, or "225 × 3" when that set has other reps than the goal.
     private func goalNow(_ goal: SetInput) -> String? {
-        displayedSeries.last.map { point in
+        displayedMeasured.last.map { point in
             let set = point.best
             return set.countText == goal.countText ? set.weightText ?? Format.short(set) : Format.short(set)
         }
@@ -2013,12 +2083,8 @@ struct ExerciseDetail: View {
                 ReachedBadge(phase: badgePhase ?? 2, reduceMotion: reduceMotion)
                 Text("Reached")
             }
-        case .onPace:
-            Text("On pace")
-        case let .behind(perWeek):
-            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed")
-        case .noTrend:
-            Text("Not enough data yet")
+        default:
+            Text(GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted))
         }
     }
 
@@ -2027,7 +2093,7 @@ struct ExerciseDetail: View {
     /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
     @ViewBuilder
     private var oneRMSummary: some View {
-        let series = displayedSeries
+        let series = displayedMeasured
         if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
             let single = series.flatMap { point in
                 point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.date.dayAndYear) } }
@@ -2053,6 +2119,21 @@ struct ExerciseDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Rep bests
+
+    /// Every place counts, as it does for a record, until places are picked over the chart. With one workout they would
+    /// only repeat its card.
+    @ViewBuilder
+    private func repBestsCard(columns: Int) -> some View {
+        let sessions = placeFilter == nil ? recent : recent.filter { shownPlaces.contains($0.tags.place) }
+        let bests = recent.count > 1 ? repBests(sessions, assisted: assisted) : []
+        if !bests.isEmpty {
+            RepBestsCard(bests: bests, scale: model.progressScale(for: key), units: units, assisted: assisted, columns: columns,
+                         date: { model.entryDate($0) }, now: now, open: { openWorkout(entry: $0) })
+                .transition(Theme.unfold)
+        }
     }
 
     // MARK: Recent
@@ -2114,7 +2195,7 @@ struct ExerciseDetail: View {
     /// When the goal has just been reached and not celebrated before: the ring draws, the disc fills, the check
     /// draws, with the finish reward's haptics.
     private func startCelebration() {
-        guard let goal, goalStatus(goal, series, now) == .reached,
+        guard let goal, goalStatus(goal, measured, now) == .reached,
               model.goals.celebrated[key] != true else { return }
         badgePhase = 0
         model.goals.markCelebrated(key)
@@ -2148,17 +2229,19 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
     let name: String
     let units: String
     let points: [ProgressPoint]
+    let full: MaxScale?
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let values = points.map(\.load)
+        let values = points.map { $0.load(full) }
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
         let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
-        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
-            "\(jsNumber(abs($0.rounded()))) \(units)"
+        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units.isEmpty ? "reps" : units))", range: lo...hi, gridlinePositions: []) {
+            if let full, $0 >= full.base { return "Max" }
+            return "\(jsNumber(abs($0.rounded()))) \(units.isEmpty ? "reps" : units)"
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
-            AXDataPoint(x: $0.dayLabel, y: $0.load, label: Format.set($0.best, units: units))
+            AXDataPoint(x: $0.dayLabel, y: $0.load(full), label: Format.set($0.best, units: units))
         })
         return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
@@ -2199,7 +2282,7 @@ private struct ReachedBadge: View {
 }
 
 /// How far the lift is on its way to the goal: a bar with a dot where it stands.
-private struct GoalBar: View {
+struct GoalBar: View {
     static let dot: CGFloat = 14
     let progress: Double
     let reached: Bool
@@ -2410,6 +2493,9 @@ private struct TrendExplorer: View {
     @State private var zoomTrail: [ZoomWindow?] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Where the sessions with the whole stack stand: from the whole line, so a period never moves them.
+    private var full: MaxScale? { series.maxScale }
+
     private var target: Date? { goal.flatMap { $0.date > now ? $0.date : nil } }
 
     var body: some View {
@@ -2543,10 +2629,10 @@ private struct TrendExplorer: View {
                 // Another unit or place is another line: it takes over from the old one from left to right (a canvas
                 // can't bend between them).
                 ZStack {
-                    TrendPlot(series: series, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
+                    TrendPlot(series: series, full: full, endTime: end.timeIntervalSinceReferenceDate, logDuration: log(duration),
                               duration: duration, holdsSpot: zoomGlides,
                               goalShown: target == nil || zoom != nil ? 0 : 1,
-                              goalLoad: goal?.load(assisted: assisted) ?? series.last?.load ?? 0, inspecting: inspection != nil || held != nil,
+                              goalLoad: goal?.load(assisted: assisted) ?? series.last?.load(full) ?? 0, inspecting: inspection != nil || held != nil,
                               selected: shown?.date, goalSelected: onGoal, lead: lead)
                         .id(line)
                         .transition(Theme.sweep)
@@ -2576,7 +2662,7 @@ private struct TrendExplorer: View {
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)")
-                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible))
+                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, full: full))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
                 ViewThatFits(in: .horizontal) {
@@ -2901,10 +2987,19 @@ private struct TrendExplorer: View {
         if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
         if position != nil { return "\(points.count) sessions since \(start)" }
         if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
-        let change = shown.load - first.load
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
-        return changeText(change, tail, units: units, assisted: shown.assisted) ?? ""
+        switch (first.isMax, shown.isMax) {
+        case (false, true):
+            return "From \(Format.weight(first.best, units: units) ?? "") to Max \(tail)"
+        case (true, false):
+            return "From Max to \(Format.weight(shown.best, units: units) ?? "") \(tail)"
+        case (true, true):
+            let more = shown.best.count - first.best.count
+            return changeText(more, tail, units: abs(more) == 1 ? "rep" : "reps") ?? ""
+        case (false, false):
+            return changeText(shown.load - first.load, tail, units: units, assisted: shown.assisted) ?? ""
+        }
     }
 }
 
@@ -2916,16 +3011,26 @@ private extension Date {
     }
 }
 
-private extension ProgressPoint {
+extension ProgressPoint {
     /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
     var load: Double {
         if assisted { return 0 - (best.weight?.value ?? 0) }
         if let weight = best.weight?.value, weight > 0 { return weight }
         return best.count
     }
+
+    func load(_ full: MaxScale?) -> Double {
+        isMax ? full?.load(best.count) ?? 0 : load
+    }
 }
 
-private extension Goal {
+private extension [ProgressPoint] {
+    var maxScale: MaxScale? {
+        MaxScale(weights: filter { !$0.isMax }.map(\.load), reps: filter(\.isMax).map(\.best.count))
+    }
+}
+
+extension Goal {
     func load(assisted: Bool) -> Double {
         assisted ? 0 - weight : weight > 0 ? weight : Double(reps)
     }
@@ -2965,6 +3070,8 @@ private struct HoldRing: View {
 /// Off-screen extremes gradually lose influence on the vertical scale as they leave the plot.
 private struct TrendPlot: View, Animatable {
     let series: [ProgressPoint]
+    /// Where the sessions with the whole stack ("Max") stand. Nil without one.
+    let full: MaxScale?
     /// The right edge, as seconds since the reference date (so a zoom can glide it).
     var endTime: Double
     var logDuration: Double
@@ -3002,6 +3109,7 @@ private struct TrendPlot: View, Animatable {
         Canvas { context, size in
             guard !series.isEmpty else { return }
             let assisted = series[0].assisted
+            let loads = series.map { $0.load(full) }
             let seconds = holdsSpot ? max(1, duration) : exp(logDuration)
             let end = Date(timeIntervalSinceReferenceDate: endTime)
             let left = 10 + Double(lead)
@@ -3017,7 +3125,7 @@ private struct TrendPlot: View, Animatable {
             // crosses each edge on its way to a point off screen. Before, an off-screen neighbour far below (or
             // above) pulled the line out of the frame (2Y cut off the bottom). Where it crosses an edge moves
             // smoothly as the window moves, so the scale still glides while zooming.
-            let reference = series[fractions.lastIndex { $0 <= 1 } ?? 0].load
+            let reference = loads[fractions.lastIndex { $0 <= 1 } ?? 0]
             let target = reference + (goalLoad - reference) * shown
             var low = min(reference, target)
             var high = max(reference, target)
@@ -3026,20 +3134,22 @@ private struct TrendPlot: View, Animatable {
                 high = max(high, value)
             }
             for (i, fraction) in fractions.enumerated() {
-                if fraction >= 0, fraction <= 1 { include(series[i].load) }
+                if fraction >= 0, fraction <= 1 { include(loads[i]) }
                 guard i > 0 else { continue }
                 let a = fractions[i - 1], b = fraction
                 for edge in [0.0, 1.0] where a < edge && b > edge {
-                    include(Self.curveValue(at: edge, from: (a, series[i - 1].load), to: (b, series[i].load)))
+                    include(Self.curveValue(at: edge, from: (a, loads[i - 1]), to: (b, loads[i])))
                 }
             }
+            // Over the Max line, that line stays on screen: the reps above it mean nothing without it.
+            if let full, low > full.base { low = full.base }
             // Drawn: the points on screen and one past each edge, so the line runs off the sides.
             let first = max(0, (fractions.firstIndex { $0 >= -0.25 } ?? series.count) - 1)
             let last = min(series.count - 1, (fractions.lastIndex { $0 <= 1.25 } ?? -1) + 1)
             var samples: [(x: Double, value: Double, date: Date)] = []
             if first <= last {
                 for i in (first...last).reversed() {
-                    samples.append((left + width * fractions[i], series[i].load, series[i].date))
+                    samples.append((left + width * fractions[i], loads[i], series[i].date))
                 }
             }
             let pad = max((high - low) * 0.12, high * 0.02, 1)
@@ -3055,15 +3165,27 @@ private struct TrendPlot: View, Animatable {
             // session (only the one held or stopped on).
             var labels: [(text: GraphicsContext.ResolvedText, y: Double)] = []
             let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
-            for guide in Self.guides(from: lowShown, to: high + pad) {
-                let gy = y(guide)
-                guard gy > 18, gy < size.height - 4, !assisted || guide <= 0 else { continue }
+            func guide(_ value: Double, _ name: String, _ color: Color = Theme.text, dash: [CGFloat] = []) {
+                let gy = y(value)
+                // Weights, Max and reps share the height: none is written over another.
+                guard gy > 18, gy < size.height - 4, full == nil || labels.allSatisfy({ abs($0.y + 3 - gy) >= 20 }) else { return }
                 var rule = Path()
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
-                context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
-                labels.append((context.resolve(Text(jsNumber(abs(guide))).font(.caption2.weight(.semibold)).foregroundStyle(Theme.text)),
-                               gy - 3))
+                context.stroke(rule, with: .color(Theme.text.opacity(dash.isEmpty ? 0.12 : 0.2)),
+                               style: StrokeStyle(lineWidth: 1, dash: dash))
+                labels.append((context.resolve(Text(name).font(.caption2.weight(.semibold)).foregroundStyle(color)), gy - 3))
+            }
+            if let full, high >= full.base {
+                guide(full.base, "Max")
+                // Above it, the reps.
+                for reps in Self.guides(from: full.fewest, to: full.reps(high + pad)) where reps == reps.rounded() {
+                    guide(full.load(reps), "\u{00D7} \(jsNumber(reps))", Theme.mid, dash: [2, 5])
+                }
+            }
+            for value in Self.guides(from: lowShown, to: min(high + pad, full?.base ?? .infinity)) where !assisted || value <= 0 {
+                // A machine with nothing but Max has no weights to name.
+                if full?.base != 0 { guide(value, jsNumber(abs(value))) }
             }
 
             var path = Path()

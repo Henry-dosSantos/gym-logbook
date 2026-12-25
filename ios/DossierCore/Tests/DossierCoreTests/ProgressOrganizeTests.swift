@@ -173,6 +173,10 @@ final class ProgressOrganizeTests: XCTestCase {
             ("Rear delt fly", .shoulders), ("Romanian deadlift", .legs), ("Deadlift", .back),
             ("Hanging leg raises", .core), ("Lat pulldown", .back), ("Squat", .legs), ("Face pulls", .shoulders),
             ("Horizontal rows", .back), ("Upright row", .shoulders), ("Mystery", .other),
+            ("Close grip pull ups", .back), ("Wide grip pull ups", .back), ("Neutral grip chin ups", .back),
+            ("Wide grip pulldowns", .back), ("Close-grip bench", .triceps), ("Reverse grip curls", .biceps),
+            ("Close grip incline DB", .chest), ("Chest supported DB rows", .back), ("Curl ups", .core),
+            ("Grip", .forearms), ("Grippers", .forearms), ("Hammer curl", .biceps),
         ]
         for (name, part) in cases { XCTAssertEqual(bodyPart(name), part, name) }
         XCTAssertTrue(BodyPart.back.isUpper)

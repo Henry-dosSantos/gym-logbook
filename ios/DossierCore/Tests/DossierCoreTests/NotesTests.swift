@@ -102,4 +102,15 @@ final class NotesTests: XCTestCase {
         XCTAssertFalse(next.contains("Calf raise machine"), "\(next)")
         XCTAssertTrue(next.contains("Squat"), "\(next)")
     }
+
+    func testLastTimesNoteAndWorkoutsPerMonth() {
+        let doc = parseDoc("11/30/26\nPull\nCurls (old one)-60-8/\n\n12/2/26\nPull\nCurls (elbows in)-60-8/\nRows-100-8/\n\n"
+            + "12/2/26\nPush\nBench-135-5/\n\n12/5/26\nPull\nCurls-60-9/\n")
+        let days = workoutDays(doc, s, now)
+        XCTAssertEqual(lastExerciseNote(days, "curls", before: 3), "elbows in")
+        XCTAssertNil(lastExerciseNote(days, "curls"), "the last time had none")
+        XCTAssertNil(lastExerciseNote(days, "rows"))
+        XCTAssertNil(lastExerciseNote(days, "squats"))
+        XCTAssertEqual(workoutsPerMonth(days), [2026 * 12 + 10: 1, 2026 * 12 + 11: 3])
+    }
 }
