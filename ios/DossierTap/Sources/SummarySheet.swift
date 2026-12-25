@@ -363,7 +363,7 @@ private struct SummaryContent: View {
             if !recap.awards.isEmpty {
                 awards(density)
             }
-            if let insight = recap.insight, density == .spacious {
+            if let insight = recap.insight, density == .spacious || largeText {
                 Text(insight).font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .modifier(Arrival(ready: ready, delay: 0.31))
