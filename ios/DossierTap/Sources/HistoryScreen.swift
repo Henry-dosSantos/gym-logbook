@@ -175,7 +175,7 @@ struct HistoryScreen: View {
                 .scrollPosition($scrollPosition)
                 .modifier(ScrollWatch(spots: spots))
                 .pageBar { compact in
-                    PageBar(title: "History", compact: compact)
+                    PageBar(title: "History", compact: compact) { HistorySearchGlass(state: search) }
                         .padding(.horizontal, screen.margin)
                         .padding(.top, Theme.group)
                         .onChange(of: compact, initial: true) { _, down in search.compact = down }
