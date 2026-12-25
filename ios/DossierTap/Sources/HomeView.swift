@@ -1775,7 +1775,7 @@ struct HomeView: View {
                     .font(.title3.bold())
                     .foregroundStyle(Theme.finished)
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 12)
                     if !model.today.exercises.isEmpty {
                         Text(verbatim: countText(model.today.exercises.count, unit: unit))
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)

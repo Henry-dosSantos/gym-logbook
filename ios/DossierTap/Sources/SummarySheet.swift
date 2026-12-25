@@ -339,6 +339,8 @@ private struct SummaryContent: View {
         ScrollView {
             page(density, width: width)
         }
+        // The list stands inside the page's margin: the bar ran through the edge of its cards.
+        .scrollIndicators(.hidden)
         .softEdges()
         .scrollBounceBehavior(.basedOnSize)
     }

@@ -120,7 +120,7 @@ struct ChoiceBar<Value: Hashable>: View {
         .lineLimit(1)
         // "Apartment" beside two others on a small iPhone, at the largest standard text size.
         .minimumScaleFactor(wraps ? 0.5 : 0.6)
-        .padding(.horizontal, wraps ? 8 : 4)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
     }
 }
