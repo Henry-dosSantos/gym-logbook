@@ -10,15 +10,19 @@ struct SummarySheet: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var remove: FinishedExercise?
     @State private var cooldown = false
+    @State private var writing = false
     @State private var recap: Recap?
     @State private var started = false
+
+    /// Close, Add note and Share fill the line of a phone held upright.
+    private var narrow: Bool { hSize != .regular && !typeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
                     SummaryContent(recap: recap, size: geo.size, fold: Fold.of(geo), animate: celebrate && !reduceMotion,
-                                   started: started) { exercise in
+                                   started: started, onNote: { writing = true }) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
                         }
@@ -41,14 +45,28 @@ struct SummarySheet: View {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if model.prefs.cooldownButton {
+                // Its word goes where the round buttons beside Close leave no room for it.
+                if model.prefs.cooldownButton, !narrow {
                     Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
                         .buttonStyle(GlassCapsuleStyle(height: 56, fullWidth: true))
                 }
                 HStack(spacing: 12) {
+                    if model.prefs.cooldownButton, narrow {
+                        Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(GlassCircleStyle(size: 56))
+                    }
                     Button("Close") { dismiss() }
                         .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
                         .coachMark(.closeSummary, radius: 28)
+                    // The day's note, while it is fresh. Once written it stands on the card, and a tap there changes it.
+                    if let recap, recap.note == nil, !recap.steps.isEmpty, !model.isSample {
+                        Button { writing = true } label: { Image(systemName: "square.and.pencil") }
+                            .buttonStyle(GlassCircleStyle(size: 56))
+                            .accessibilityLabel("Add note")
+                            .accessibilityIdentifier("summary.note")
+                            .transition(Theme.grow(.trailing))
+                    }
                     // The walkthrough's workout is made up: nothing to send.
                     if let picture = recap?.picture, !model.isSample {
                         ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
@@ -78,6 +96,9 @@ struct SummarySheet: View {
                 }, cancel: { dismiss() })
             }
         }
+        .cardCover(isPresented: $writing, pageStays: true) {
+            NoteSheet(onSave: write).environmentObject(model)
+        }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
@@ -94,6 +115,24 @@ struct SummarySheet: View {
             }
         }
     }
+
+    /// The card says it at once and the log follows: saved first, the whole log was worked out again before anything
+    /// moved, and the card stood there for a while without the note.
+    private func write(_ text: String) {
+        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard var next = recap else { return model.saveNote(words) }
+        next.note = words.isEmpty ? nil : words
+        let shown = next
+        model.waitingNote = words
+        withAnimation(Theme.spring) { recap = shown } completion: {
+            model.saveWaitingNote()
+            // A note the log could not take does not stay on the card.
+            guard shown.note != model.note else { return }
+            var kept = recap ?? shown
+            kept.note = model.note
+            withAnimation(Theme.spring) { recap = kept }
+        }
+    }
 }
 
 // MARK: - Display values
@@ -102,6 +141,9 @@ private struct Recap {
     struct Metric {
         let value: Double
         let label: String
+        /// "1:12" for hours and minutes; the number itself when nil.
+        var words: String?
+        var text: String { words ?? jsNumber(value) }
     }
 
     struct Lift {
@@ -110,11 +152,16 @@ private struct Recap {
         let sets: [SetInput]
         let warmups: [SetInput]
         let bestIndex: Int?
+        /// What each set gained on the same set last time.
+        let gains: [SetGain?]
+
+        func gain(_ index: Int) -> SetGain? { gains.indices.contains(index) ? gains[index] : nil }
 
         var spoken: String {
             ([name] + warmups.map { "Warm-up " + Format.set($0, units: unit) }
              + sets.enumerated().map { index, set in
                  "Set \(index + 1), " + Format.set(set, units: unit) + (index == bestIndex ? ", personal best" : "")
+                     + (gain(index).map { ", " + $0.spoken } ?? "")
              }).joined(separator: ", ")
         }
     }
@@ -130,13 +177,17 @@ private struct Recap {
         let name: String
         let value: String
         let icon: String
+        /// By what it is about, so a line taken away goes itself and the others only move up.
+        var id: String { "\(isBest) \(name)" }
         /// A best that didn't reach a goal too.
         var isBest: Bool { title == "Personal best" }
     }
 
     let title: String
     let date: String
-    let note: String?
+    /// "6:12 to 7:04 PM". Nil when the start is not known, and for cardio and classes, which are logged after.
+    let times: String?
+    var note: String?
     let insight: String?
     let goals: [ReachedGoal]
     let awards: [Award]
@@ -160,7 +211,8 @@ private struct Recap {
                 let best = bests.first { model.key($0.name) == exercise.key }
                 return Lift(name: exercise.name, unit: model.unit(exercise.name),
                             sets: exercise.sets.map(scale.set), warmups: warmups.map(scale.set),
-                            bestIndex: best.flatMap { exercise.sets.firstIndex(of: $0.set) })
+                            bestIndex: best.flatMap { exercise.sets.firstIndex(of: $0.set) },
+                            gains: model.gains(exercise.name, exercise.sets))
             }
             return Step(id: step.id, lift: lift, bouts: step.bouts)
         }
@@ -188,11 +240,21 @@ private struct Recap {
         let bouts = steps.flatMap(\.bouts)
         let minutes = bouts.reduce(0) { $0 + $1.minutes }
         let warmups = lifts.reduce(0) { $0 + $1.warmups.count }
+        // A made-up workout took no time.
+        let span = sets > 0 && !model.isSample ? model.finishedTimes : nil
+        // The minutes between the two times as they are written.
+        let length = span.map { Int(($0.end.timeIntervalSince1970 / 60).rounded(.down) - ($0.start.timeIntervalSince1970 / 60).rounded(.down)) } ?? 0
+        times = length > 0 ? span.map { Self.clock($0.start, $0.end) } : nil
         var totals: [Metric] = []
         if sets > 0 {
             let exercises = lifts.filter { !$0.sets.isEmpty }.count
             totals.append(Metric(value: Double(exercises), label: exercises == 1 ? "Exercise" : "Exercises"))
             totals.append(Metric(value: Double(sets), label: sets == 1 ? "Set" : "Sets"))
+            if length >= 60 {
+                totals.append(Metric(value: Double(length), label: "Hours", words: String(format: "%d:%02d", length / 60, length % 60)))
+            } else if length > 0 {
+                totals.append(Metric(value: Double(length), label: length == 1 ? "Minute" : "Minutes"))
+            }
         } else if warmups > 0 {
             totals.append(Metric(value: Double(warmups), label: warmups == 1 ? "Warm-up set" : "Warm-up sets"))
         }
@@ -214,6 +276,16 @@ private struct Recap {
         // The generic "Push logged" line repeats the title and exercise count.
         let line = awards.isEmpty && sets > 0 ? model.insightHeadline : ""
         insight = line.isEmpty || line.hasPrefix("\(title) logged.") ? nil : line
+    }
+
+    /// "6:12 to 7:04 PM", "11:40 AM to 12:30 PM", "18:12 to 19:04".
+    private static func clock(_ start: Date, _ end: Date) -> String {
+        let from = start.formatted(date: .omitted, time: .shortened), to = end.formatted(date: .omitted, time: .shortened)
+        // Said once when it is the same for both.
+        for half in ["AM", "PM"] where from.hasSuffix(half) && to.hasSuffix(half) {
+            return "\(from.dropLast(2).trimmingCharacters(in: .whitespaces)) to \(to)"
+        }
+        return "\(from) to \(to)"
     }
 }
 
@@ -248,11 +320,37 @@ private struct SummaryContent: View {
     let fold: Fold
     let animate: Bool
     let started: Bool
+    let onNote: () -> Void
     let onDelete: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
+    /// How the page stood once it had come up. It stays so while exercises are deleted: with fewer of them a roomier
+    /// size fits, and the whole page changed to that in one frame.
+    private struct Opened {
+        let density: Density?
+        let steps: Int
+        let bestsGrouped: Bool
+        /// The room over a page that stands in the middle.
+        let top: CGFloat
+    }
+    @State private var pageHeight: CGFloat = 0
+    @State private var opened: Opened?
+    /// The size in use; nil for the page that scrolls.
+    @State private var density: Density?
+
+    /// The sizes to try, roomiest first. Once up, never a roomier one than it came with, but a smaller one when a note
+    /// written since takes more room than is left: held to its size, the page ran on under the buttons.
+    private var sizes: [Density?] {
+        let all: [Density?] = [.spacious, .standard, .compact, .tight, nil]
+        guard let opened else { return all }
+        return Array(all.drop { $0 != opened.density })
+    }
+
     private var ready: Bool { !animate || started }
+    private var plainBests: Int { recap.awards.filter(\.isBest).count }
+    /// Up to three exercises, however many are left of more.
+    private var short: Bool { (opened?.steps ?? recap.steps.count) <= 3 }
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
@@ -315,23 +413,38 @@ private struct SummaryContent: View {
         }
     }
 
-    @ViewBuilder
     private func fitted(width: CGFloat) -> some View {
+        fittedPage(width: width)
+            .task(id: [size.width, size.height, largeText ? 1 : 0]) {
+                opened = nil
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                opened = Opened(density: density, steps: recap.steps.count, bestsGrouped: plainBests > 1,
+                                top: recap.steps.count <= 3 ? max(0, (size.height - pageHeight) / 2) : 0)
+            }
+    }
+
+    @ViewBuilder
+    private func fittedPage(width: CGFloat) -> some View {
         if largeText {
             scrolling(.standard, width: width)
         } else {
             // Measure final-size content even while numbers roll in. Keep a full workout in
             // one screenshot when possible, with a readable scrolling fallback.
             ViewThatFits(in: .vertical) {
-                page(.spacious, width: width)
-                page(.standard, width: width)
-                page(.compact, width: width)
-                page(.tight, width: width)
-                scrolling(.standard, width: width)
+                ForEach(sizes, id: \.self) { size in
+                    Group {
+                        if let size { page(size, width: width) } else { scrolling(.standard, width: width) }
+                    }
+                    .onAppear { density = size }
+                }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
             // A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so
-            // the room left over is in one place.
-            .frame(maxHeight: .infinity, alignment: recap.steps.count <= 3 ? .center : .top)
+            // the room left over is in one place. Once up, a page in the middle keeps its top: as it closed up it slid
+            // down, over the words that were on their way out.
+            .padding(.top, opened?.top ?? 0)
+            .frame(maxHeight: .infinity, alignment: opened == nil && short ? .center : .top)
         }
     }
 
@@ -348,12 +461,15 @@ private struct SummaryContent: View {
     private func page(_ density: Density, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: density.spacing) {
             if !divided {
-                overview(density, stacked: density == .spacious && recap.steps.count <= 3)
+                overview(density, stacked: density == .spacious && short)
             }
             if !recap.steps.isEmpty { breakdown(density, width: width) }
         }
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // It moves as one: standing in the middle it goes up as a note comes in, and the note, already at its own
+        // place, ran through the line above it.
+        .geometryGroup()
     }
 
     private func overview(_ density: Density, stacked: Bool) -> some View {
@@ -363,18 +479,28 @@ private struct SummaryContent: View {
                 metrics(density)
             }
             if !recap.awards.isEmpty {
-                awards(density)
+                awards(density).transition(Theme.unfold)
             }
             if let insight = recap.insight, density == .spacious || largeText {
                 Text(insight).font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .modifier(Arrival(ready: ready, delay: 0.31))
+                    .transition(Theme.unfold)
             }
             if let note = recap.note {
-                Label(note, systemImage: "note.text")
-                    .font(density.dense ? .footnote : .body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(Arrival(ready: ready, delay: 0.32))
+                Button(action: onNote) {
+                    Label { Text(note).rolls(note, past: 60) } icon: { Image(systemName: "note.text") }
+                        .font(density.dense ? .footnote : .body)
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("Note: \(note)")
+                .accessibilityHint("Changes the note")
+                .modifier(Arrival(ready: ready, delay: 0.32))
+                .transition(Theme.unfold)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -397,11 +523,18 @@ private struct SummaryContent: View {
                     .foregroundStyle(reward)
                 WholeWords(text: recap.title, style: density.dense ? .title : .largeTitle)
                 if density == .tight {
-                    let counts = recap.metrics.map { "\(jsNumber($0.value)) \($0.label.lowercased())" }
+                    let counts = recap.metrics.map { "\($0.text) \($0.label.lowercased())" }
                     Text(([recap.date] + counts).joined(separator: " · ")).font(.caption.weight(.medium))
                 } else {
-                    Text(recap.date)
-                        .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                    // On one line, or the times under the date.
+                    ViewThatFits(in: .horizontal) {
+                        Text([recap.date, recap.times].compactMap { $0 }.joined(separator: ", ")).lineLimit(1)
+                        VStack(alignment: stacked ? .center : .leading, spacing: 1) {
+                            Text(recap.date)
+                            if let times = recap.times { Text(times) }
+                        }
+                    }
+                    .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 }
             }
             .multilineTextAlignment(stacked ? .center : .leading)
@@ -417,13 +550,14 @@ private struct SummaryContent: View {
         let vertical = typeSize.isAccessibilitySize
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
-            ForEach(Array(recap.metrics.enumerated()), id: \.element.label) { index, item in
+            // By place: "Exercises" that becomes "Exercise" is the same count.
+            ForEach(Array(recap.metrics.enumerated()), id: \.offset) { index, item in
                 if index > 0 && !vertical {
                     Divider().frame(height: density.dense ? 30 : 42)
                 }
                 let labels = vertical ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 1))
                 labels {
-                    let value = jsNumber(item.value)
+                    let value = item.text
                     Text(value)
                         .hidden()
                         .overlay {
@@ -436,12 +570,14 @@ private struct SummaryContent: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                     Text(item.label)
+                        .contentTransition(.numericText())
                         .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 }
                 .frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(jsNumber(item.value)) \(item.label)")
+                .accessibilityLabel("\(item.text) \(item.label)")
                 .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
+                .transition(Theme.sweep)
             }
         }
     }
@@ -449,10 +585,10 @@ private struct SummaryContent: View {
     /// Two or more plain bests share one heading; a goal keeps its own words.
     private func awards(_ density: Density) -> some View {
         let bests = recap.awards.filter(\.isBest)
-        let grouped = bests.count > 1
+        let grouped = bests.count > (opened?.bestsGrouped == true ? 0 : 1)
         return VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
-            if grouped { bestsList(bests, density) }
-            ForEach(Array(recap.awards.filter { !grouped || !$0.isBest }.enumerated()), id: \.offset) { _, award in
+            if grouped { bestsList(bests, density).transition(Theme.unfold) }
+            ForEach(recap.awards.filter { !grouped || !$0.isBest }, id: \.id) { award in
                 HStack(spacing: 12) {
                     Image(systemName: award.icon)
                         .font(density.dense ? .body.bold() : .title2.bold())
@@ -473,6 +609,7 @@ private struct SummaryContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 16)
@@ -490,13 +627,14 @@ private struct SummaryContent: View {
                 Image(systemName: "trophy.fill")
                     .font(density.dense ? .body.bold() : .title3.bold())
                     .accessibilityHidden(true)
-                Text("\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+                Text(bests.count == 1 ? "1 personal best" : "\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+                    .contentTransition(.numericText())
             }
             .foregroundStyle(reward)
             .padding(.vertical, gap)
             .accessibilityAddTraits(.isHeader)
-            ForEach(Array(bests.enumerated()), id: \.offset) { _, best in
-                Divider()
+            ForEach(bests, id: \.id) { best in
+                Divider().transition(Theme.unfold)
                 let layout = largeText || split
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -509,6 +647,7 @@ private struct SummaryContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, gap)
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
     }
@@ -525,7 +664,7 @@ private struct SummaryContent: View {
                 HStack(spacing: 0) {
                     Text("Exercise").frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(1...columns, id: \.self) { index in
-                        Text("Set \(index)").frame(width: cell)
+                        Text("Set \(index)").frame(width: cell).transition(Theme.unfold)
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -534,7 +673,7 @@ private struct SummaryContent: View {
                 Divider()
             }
             ForEach(Array(recap.steps.enumerated()), id: \.element.id) { index, step in
-                if index > 0 { Divider() }
+                if index > 0 { Divider().transition(Theme.unfold) }
                 VStack(alignment: .leading, spacing: 0) {
                     if let lift = step.lift {
                         liftRow(lift, density, cell: cell, table: table)
@@ -554,7 +693,11 @@ private struct SummaryContent: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                // One drawing: as the row came to rest, its name alone was drawn at the top of the card for a frame.
+                .compositingGroup()
                 .modifier(Arrival(ready: ready, delay: 0.32 + Double(min(index, 6)) * 0.026))
+                // Deleted: covered from its bottom edge as the card closes over it.
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, density.inset)
@@ -568,6 +711,8 @@ private struct SummaryContent: View {
         let paired = lift.sets.contains(where: \.pair)
         let grid = table && !lift.sets.isEmpty && (!paired || lift.sets.allSatisfy(\.pair))
         let shown = grid ? min(lift.sets.count, recap.columns) : 0
+        // With a gain on any set, every set keeps the line for one, so the weights stay side by side.
+        let gained = (0..<shown).contains { lift.gain($0) != nil }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -585,7 +730,8 @@ private struct SummaryContent: View {
                 if grid {
                     ForEach(0..<recap.columns, id: \.self) { index in
                         if index < shown {
-                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex, density)
+                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex,
+                                    gain: gained ? lift.gain(index)?.text ?? " " : nil, density)
                                 .frame(width: cell)
                         } else {
                             Color.clear.frame(width: cell, height: 1)
@@ -595,9 +741,11 @@ private struct SummaryContent: View {
             }
             // Never shorten a fifth set, a mixed dumbbell/barbell exercise, or large accessibility text.
             ForEach(shown..<lift.sets.count, id: \.self) { index in
-                Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))")
+                let gain = lift.gain(index).map { Text(" · \($0.text)").foregroundStyle(reward) } ?? Text("")
+                Text("\(Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))"))\(gain)")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(index == lift.bestIndex ? reward : Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if (!density.dense || lift.sets.isEmpty) && !lift.warmups.isEmpty {
                 let values = lift.warmups.map { Format.set($0, units: lift.unit) }.joined(separator: " · ")
@@ -607,7 +755,7 @@ private struct SummaryContent: View {
         }
     }
 
-    private func setCell(_ set: SetInput, unit: String, best: Bool, _ density: Density) -> some View {
+    private func setCell(_ set: SetInput, unit: String, best: Bool, gain: String?, _ density: Density) -> some View {
         VStack(spacing: 1) {
             switch set.weight {
             case let .number(value):
@@ -619,6 +767,7 @@ private struct SummaryContent: View {
                 Text("BW").font(density.weight)
             }
             Text(set.failure ? "Failure" : set.repsPhrase).font(density.detail.weight(.medium))
+            if let gain { Text(gain).font(density.detail.weight(.bold)).foregroundStyle(reward) }
         }
         .fontDesign(.rounded)
         .monospacedDigit()

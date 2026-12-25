@@ -55,17 +55,6 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: Dossier
             NSUbiquitousContainerSupportedFolderLevels: Any
-        # Long press on the Home Screen icon.
-        UIApplicationShortcutItems:
-          - UIApplicationShortcutItemType: start
-            UIApplicationShortcutItemTitle: Start workout
-            UIApplicationShortcutItemIconSymbolName: figure.strengthtraining.traditional
-          - UIApplicationShortcutItemType: history
-            UIApplicationShortcutItemTitle: History
-            UIApplicationShortcutItemIconSymbolName: calendar
-          - UIApplicationShortcutItemType: progress
-            UIApplicationShortcutItemTitle: Progress
-            UIApplicationShortcutItemIconSymbolName: chart.line.uptrend.xyaxis
     # The App Group the widgets read the app's snapshot from (WidgetSnapshot). Works with the free Personal Team;
     # if signing ever refuses it, delete this block and the one on DossierTapLive: only the widgets go blank.
     # HealthKit (HealthSync: finished workouts are written to Apple Health) also works with the free Personal Team.
@@ -137,7 +126,14 @@ targets:
     sources:
       - path: Watch/App
       - path: Watch/Resources
+      - path: Watch/Face/FaceViews.swift # drawn in the app too, only by tools/WatchQA
+    # The App Group its widget extension reads the last state from (DossierLink's WatchFace).
+    entitlements:
+      path: Watch/DossierWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.henrydossantos.dossier.tap]
     dependencies:
+      - target: DossierWatchFace
       - package: DossierCore
         product: DossierLink
     info:
@@ -155,6 +151,34 @@ targets:
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+  DossierWatchFace:
+    # The widget for watch faces and the Smart Stack: today's workout, the rest, what was done.
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: Watch/Face
+    dependencies:
+      - package: DossierCore
+        product: DossierLink
+    entitlements:
+      path: Watch/DossierWatchFace.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.henrydossantos.dossier.tap]
+    info:
+      path: Watch/Face-Info.plist
+      properties:
+        CFBundleDisplayName: Dossier
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.watchkitapp.face # must start with the watch app's id
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WATCH_FACE
+        TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
   LaunchTour:
     # CI's launch tour (tools/LaunchTour/run-ci.sh): opens every tab, Settings page and main card with a large log,

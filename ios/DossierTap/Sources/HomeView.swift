@@ -861,7 +861,7 @@ struct HomeView: View {
                          uniquingKeysWith: { first, _ in first })
             : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        let words = VStack(alignment: .leading, spacing: 0) {
+        let words = SharedStack {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
@@ -873,7 +873,7 @@ struct HomeView: View {
                     Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
-                        .rolls(title)
+                        .rolls(title, past: Theme.lines)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
@@ -894,7 +894,7 @@ struct HomeView: View {
             if gives { Give(6, 12) }
             // Another workout's exercises take over from the last one's, under a line that runs across. So do the words of a
             // workout without any: unfolding above the list, they lay over the exercises on their way out.
-            VStack(alignment: .leading, spacing: 0) {
+            SharedStack {
                 if exercises.isEmpty && !plan.isRest {
                     Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                          : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -1060,7 +1060,7 @@ struct HomeView: View {
             }
         } label: {
             OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
-                .rolls(words, alignment: .center)
+                .rolls(words, alignment: .center, past: 32)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .opensFromMark(radius: 30)
@@ -1722,14 +1722,11 @@ struct HomeView: View {
                 }
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
+                // One list of tries: with a second one beside it SwiftUI stopped the app as the card came up.
                 ViewThatFits(in: .vertical) {
-                    if !byRow {
-                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
-                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
-                    }
-                    // Exercises come closer together before one is left out.
-                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
+                    ForEach(finishedTries(byRow: byRow, total: total), id: \.self) { size in
+                        finishedCard(byRow: byRow, shown: size.shown, total: total, roomy: size.roomy, close: size.close,
+                                     brief: size.brief)
                     }
                 }
                 .padding(.top, 14)
@@ -1752,6 +1749,25 @@ struct HomeView: View {
         model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
     }
 
+    private struct FinishedTry: Hashable {
+        let shown: Int
+        var roomy = false
+        var close = true
+        var brief = false
+    }
+
+    /// The ways to draw the Completed card, fullest first. Exercises come closer together before one is left out; at
+    /// large text, where not one fits with its sets, their names do.
+    private func finishedTries(byRow: Bool, total: Int) -> [FinishedTry] {
+        let fewer = Array(stride(from: total, through: 1, by: -1))
+        var tries = fewer.map { FinishedTry(shown: $0) }
+        if !byRow {
+            tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
+                + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        }
+        return tries + [FinishedTry(shown: 0)]
+    }
+
     /// Set by set: every warm-up, set and cardio entry is one line of the card.
     private var recapLineCount: Int {
         model.loggedSteps.reduce(0) { sum, step in
@@ -1763,7 +1779,8 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
+                              brief: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
@@ -1795,7 +1812,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1805,7 +1822,9 @@ struct HomeView: View {
                 Button { openCompleted() } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                        let left = total - shown
+                        Text(verbatim: shown == 0 && !byRow ? "See \(left == 1 ? "the exercise" : "all \(left) exercises")"
+                             : byRow ? "+\(left) more" : "+\(left) more \(left == 1 ? "exercise" : "exercises")")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
@@ -1860,9 +1879,9 @@ struct HomeView: View {
         }
     }
 
-    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap. `brief`: without the pills.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool, brief: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1883,16 +1902,20 @@ struct HomeView: View {
                     }
                     .font(.subheadline)
                     .padding(.top, roomy ? 20 : close ? 9 : 13)
-                    PillFlow(spacing: roomy ? 10 : 8) {
-                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                    if brief {
+                        Color.clear.frame(height: 9)
+                    } else {
+                        PillFlow(spacing: roomy ? 10 : 8) {
+                            ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                            }
+                            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: Format.short(scale.set(set)), roomy: roomy)
+                            }
                         }
-                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: Format.short(scale.set(set)), roomy: roomy)
-                        }
+                        .padding(.top, roomy ? 13 : close ? 6 : 9)
+                        .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                     }
-                    .padding(.top, roomy ? 13 : close ? 6 : 9)
-                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -2350,8 +2373,8 @@ struct WorkoutList: View {
                 .foregroundStyle(Theme.mid)
                 .accessibilityLabel("Last changed \(clock)")
             // The time and the unit go to a second line together: "· lb" stood there alone.
-            return Text("\(Text(name))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
-        } ?? Text("\(Text(name))\(small(unit, after: "\u{2002}"))")
+            return Text("\(Text(properName(name)))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
+        } ?? Text("\(Text(properName(name)))\(small(unit, after: "\u{2002}"))")
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
@@ -2466,6 +2489,7 @@ private extension WorkoutList {
                 .transition(Theme.unfold)
             }
         }
+        .swept(units)
         .padding(.top, 3)
     }
 }
@@ -2824,13 +2848,19 @@ struct SetPill: View {
     /// A personal best: the finish summary's orange.
     var best = false
     let roomy: Bool
+    /// The words can change while the pill stays (Edit workout): the new ones roll in.
+    var changes = false
 
-    var body: some View {
+    private var words: some View {
         Text(text)
             .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+    }
+
+    var body: some View {
+        Group { if changes { words.rolls(text, alignment: .center) } else { words } }
             .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 4)
             .background { if !planned { Capsule().fill(best ? Theme.accent.opacity(0.14) : Theme.text.opacity(0.1)) } }
             .overlay {
@@ -2854,6 +2884,41 @@ private struct SetLine: View {
             Text(text).font(.subheadline.monospacedDigit())
         }
         .padding(.bottom, 6)
+    }
+}
+
+/// Rows under each other that first all get the height they need, then share what is left. A `VStack` offers every row
+/// the same height: on a small iPhone a row with one line of pills took spare room that a two-line row needed, and the
+/// plan's last exercise was cut off by the card's end.
+private struct SharedStack: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights(width: width, height: proposal.height, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (row, height) in zip(subviews, heights(width: bounds.width, height: bounds.height, subviews)) {
+            row.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(width: CGFloat, height: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard let height else { return heights }
+        var spare = height - heights.reduce(0, +)
+        guard spare > 0 else { return heights }
+        let room = zip(subviews, heights).map {
+            max(0, $0.sizeThatFits(ProposedViewSize(width: width, height: .infinity)).height - $1)
+        }
+        // Whoever can take least goes first, so what it leaves goes to the others.
+        for (turn, index) in room.indices.sorted(by: { room[$0] < room[$1] }).enumerated() {
+            let share = min(room[index], spare / CGFloat(room.count - turn))
+            heights[index] += share
+            spare -= share
+        }
+        return heights
     }
 }
 

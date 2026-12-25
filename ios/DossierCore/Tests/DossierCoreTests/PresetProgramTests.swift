@@ -17,12 +17,12 @@ final class PresetProgramTests: XCTestCase {
         XCTAssertTrue(PresetProgram.days(.custom).isEmpty)
     }
 
-    func testNonBeginnerNamesComeFromTheCatalog() {
-        let catalog = Set(exerciseCatalog.map { normName($0) })
-        for split in presets where split != .beginner && split != .pushPullLegs {
-            for (day, names) in PresetProgram.days(split) {
-                for name in names {
-                    XCTAssertTrue(catalog.contains(normName(name)), "\(name) on \(split) \(day) is not in the catalog")
+    /// A name of its own would be a second exercise beside the one the catalog offers.
+    func testNamesComeFromTheCatalog() {
+        for split in presets {
+            for day in split.days {
+                for name in PresetProgram.exercises(split, for: day) ?? [] {
+                    XCTAssertTrue(exerciseCatalog.contains(name), "\(name) on \(split) \(day) is not in the catalog")
                 }
             }
         }
@@ -41,16 +41,16 @@ final class PresetProgramTests: XCTestCase {
 
     func testPushPullLegsIsTheDevelopersDays() {
         XCTAssertEqual(PresetProgram.exercises(.pushPullLegs, for: "Pull"),
-                       ["Lat pulldowns", "Horizontal rows", "Hammer Curls", "Shrugs"])
+                       ["Lat Pulldown", "Seated Cable Row", "Hammer Curl", "Shrugs"])
         XCTAssertEqual(bodyPart("Shrugs"), .back)
     }
 
     func testStarterFollowsTheSplitUntilLogged() {
         let empty = parseDoc("")
         XCTAssertEqual(starterExercises(empty, dayKey: "upper a", split: .upperLowerAB),
-                       PresetProgram.upperLowerAB[1].exercises)
+                       PresetProgram.exercises(.upperLowerAB, for: "Upper A"))
         XCTAssertEqual(starterExercises(empty, dayKey: "push", split: .pushPullLegs),
-                       PresetProgram.pushPullLegs[0].exercises)
+                       PresetProgram.exercises(.pushPullLegs, for: "Push"))
         XCTAssertNil(starterExercises(empty, dayKey: "push", split: .auto))
         XCTAssertNil(starterExercises(empty, dayKey: "push", split: .upperLower))
         let done = parseDoc("12/1\nFull body\nSquat-135-5/\n")

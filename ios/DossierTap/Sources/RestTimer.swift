@@ -26,10 +26,25 @@ struct RestAlert: Equatable {
 extension AppModel {
     /// The next exercise and its first set, once the one on screen has its sets. Nil before that.
     var comingUp: (name: String, set: String?)? {
+        comingUpSet.map { next in (next.name, next.set.map { Format.times($0, units: unit(next.name)) }) }
+    }
+
+    /// The same with the set itself, in the unit it is shown in.
+    private var comingUpSet: (name: String, set: SetInput?)? {
         guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
-        let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
-            .map { Format.times(scale(for: name).set($0), units: unit(name)) }
-        return (name, set)
+        guard cardioSpec(name) == nil else { return (name, nil) }
+        let set = comingSet(name)
+        guard set.weight != nil || set.count > 0 || set.failure || set.measure != nil else { return (name, nil) }
+        return (name, scale(for: name).set(set))
+    }
+
+    /// What the voice says at the end of a rest: "Time's up. Bench. 275 for 5." (`RestSpeech.opening` first).
+    var restSpeech: String {
+        let opening = RestSpeech.opening
+        guard sessionActive, let current else { return restLine(opening: opening, exercise: nil, set: nil) }
+        if let next = comingUpSet { return restLine(opening: opening, exercise: next.name, set: next.set) }
+        let set = cardioSpec(current) != nil || needsWeight ? nil : displaySet(draft)
+        return restLine(opening: opening, exercise: current, set: set, warmup: warmupMode)
     }
 
     /// What the notification at the end of a rest says: the exercise, then "205 lb × 5 reps · Set 3". Once its sets
@@ -43,6 +58,21 @@ extension AppModel {
         let place = warmupMode ? "Warm-up \(currentWarmups.count + 1)" : "Set \(currentSets.count + 1)"
         return RestAlert(title: current, body: "\(Format.times(displaySet(draft), units: liftUnit)) \u{00B7} \(place)")
     }
+
+    /// The bar for the set after this rest: what comes off and goes on, from the sets logged so far. All of it stays
+    /// when the weight does, or with nothing logged yet. Nil when the set has no bar, or its plates don't make it.
+    var restPlates: PlateChange? {
+        guard let current, loadsPlates(current), cardioSpec(current) == nil,
+              // Its sets are done: the card names the next exercise.
+              warmupMode || !currentDone || workoutNextName == nil,
+              let next = barWeight(displaySet(draft)) else { return nil }
+        let done = currentWarmups + (warmupMode ? [] : currentSets)
+        return Plates.change(to: next, after: done.compactMap { barWeight(displaySet($0)) }, unit: liftUnit)
+            ?? Plates.change(to: next, after: [next], unit: liftUnit)
+    }
+
+    /// What a set loads on one bar. Nil for bodyweight, Max and a pair.
+    private func barWeight(_ set: SetInput) -> Double? { set.pair ? nil : set.weight?.value }
 }
 
 /// A ring that drains as the rest runs out. Redrawn every frame (every second under Reduce Motion), so it moves
@@ -115,7 +145,7 @@ private struct RestNext: View {
     @EnvironmentObject private var model: AppModel
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 38
 
-    private struct Next { let over: String; var place = ""; let big: String; var spoken: String; var plates: Double? }
+    private struct Next { let over: String; var place = ""; let big: String; var spoken: String; var plates: PlateChange? }
 
     private var next: Next? {
         guard let current = model.current else { return nil }
@@ -125,42 +155,95 @@ private struct RestNext: View {
         if cardioSpec(current) != nil { return Next(over: "Next", big: current, spoken: "Next, \(current)") }
         let set = model.displaySet(model.draft)
         let place = model.warmupMode ? "Warm-up \(model.currentWarmups.count + 1)" : "Set \(model.currentSets.count + 1)"
-        var plates: Double?
-        if case let .number(weight) = set.weight, !set.pair, loadsPlates(current), NextPlates.show(weight, model.liftUnit) {
-            plates = weight
-        }
+        let plates = model.restPlates
+        let words = plates.map { Self.words($0) } ?? []
         return Next(over: current, place: place, big: Format.short(set),
-                    spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))", plates: plates)
+                    spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))"
+                        + (words.isEmpty ? "" : ". Each side: " + words.joined(separator: ", ")), plates: plates)
+    }
+
+    /// "Take off 45", "Add 35 + 10". Empty when nothing changes.
+    private static func words(_ change: PlateChange, broken: Bool = false) -> [String] {
+        [("Take off", change.off), ("Add", change.on)].compactMap { word, plates in
+            plates.isEmpty ? nil : word + (broken ? "\n" : " ") + plates.map(jsNumber).joined(separator: " + ")
+        }
     }
 
     var body: some View {
         if let next {
-            HStack(spacing: Theme.group) {
-                VStack(alignment: .leading, spacing: 2) {
-                    // On one line, or a long name with the set's number under it.
-                    ViewThatFits(in: .horizontal) {
-                        Text(next.place.isEmpty ? next.over : "\(next.over) · \(next.place)").lineLimit(1)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(next.over).lineLimit(2).minimumScaleFactor(0.8)
-                            if !next.place.isEmpty { Text(next.place).lineLimit(1) }
+            VStack(spacing: 10) {
+                HStack(spacing: Theme.group) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // On one line, or a long name with the set's number under it.
+                        ViewThatFits(in: .horizontal) {
+                            Text(next.place.isEmpty ? next.over : "\(next.over) · \(next.place)").lineLimit(1)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(next.over).lineLimit(2).minimumScaleFactor(0.8)
+                                if !next.place.isEmpty { Text(next.place).lineLimit(1) }
+                            }
                         }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.mid)
+                        Text(next.big)
+                            .font(Theme.number(size))
+                            .monospacedDigit()
+                            .lineLimit(2).minimumScaleFactor(0.5)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    Text(next.big)
-                        .font(Theme.number(size))
-                        .monospacedDigit()
-                        .lineLimit(2).minimumScaleFactor(0.5)
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    if let plates = next.plates, !plates.changes, !plates.after.isEmpty {
+                        NextPlates(steps: plates.steps, unit: model.liftUnit)
+                            .transition(Theme.grow(.trailing))
+                    }
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
-                if let weight = next.plates { NextPlates(weight: weight, unit: model.liftUnit) }
+                if let plates = next.plates, plates.changes {
+                    change(plates)
+                        .transition(Theme.unfold)
+                }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
+            .animation(Theme.spring, value: next.plates)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(next.spoken)
+        }
+    }
+
+    /// What to do at the bar, and how it looks once done.
+    private func change(_ plates: PlateChange) -> some View {
+        VStack(spacing: 10) {
+            Divider()
+            // The bar is the point of it: before it goes, the words put their plates on a line of their own.
+            ViewThatFits(in: .horizontal) {
+                eachSide(plates, drawing: 0)
+                eachSide(plates, drawing: 1)
+                eachSide(plates, drawing: 2)
+                eachSide(plates, broken: true, drawing: 1)
+                eachSide(plates, broken: true, drawing: 2)
+                eachSide(plates)
+            }
+        }
+    }
+
+    /// `drawing`: the size of the bar beside the words. Nil: more plates than there is room for.
+    private func eachSide(_ plates: PlateChange, broken: Bool = false, drawing: Int? = nil) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Each side")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                ForEach(Self.words(plates, broken: broken), id: \.self) { line in
+                    Text(line)
+                        .font(.title3.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(Theme.restOver)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(Theme.unfold)
+                }
+            }
+            Spacer(minLength: drawing == nil ? 0 : Theme.group)
+            if let drawing { NextPlates(steps: plates.steps, unit: model.liftUnit, large: drawing) }
         }
     }
 }
@@ -205,7 +288,7 @@ struct RestTimerSheet: View {
         GeometryReader { geo in
             let horizontal = geo.size.width >= 540 && geo.size.width > geo.size.height && !typeSize.isAccessibilitySize
             let diameter = horizontal ? min(geo.size.width * 0.45, geo.size.height * 0.78)
-                : min(geo.size.width * 0.8, max(150, geo.size.height - 330))
+                : min(geo.size.width * 0.8, max(150, geo.size.height - (model.restPlates?.changes == true ? 440 : 330)))
             ScrollView {
                 content(ring: min(diameter, 360), horizontal: horizontal)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)

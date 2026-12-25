@@ -303,6 +303,8 @@ extension View {
 struct GlassSquircleStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var radius: CGFloat = Theme.radiusButton
+    /// The least room beside the label.
+    var inset: CGFloat = 16
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
@@ -313,7 +315,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular, in: shape)
@@ -379,6 +381,30 @@ extension ButtonStyle where Self == GlassSquircleStyle {
 
 extension ButtonStyle where Self == GlassCapsuleStyle {
     static var glassCapsule: GlassCapsuleStyle { GlassCapsuleStyle() }
+}
+
+/// A name offered under a list ("+ Calf raises"): outlined, as a planned set is, so it doesn't pass for one of the list's
+/// own cards. A long name shrinks to fit its line.
+struct ExtraPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.tap)
+            .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
+            .contentShape(Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
+            .modifier(PressHaptic(feedback: .impact(weight: .light), isPressed: configuration.isPressed))
+    }
+}
+
+extension ButtonStyle where Self == ExtraPillStyle {
+    static var extra: ExtraPillStyle { ExtraPillStyle() }
 }
 
 /// A button that shows nothing while pressed: no dimming, no haptic. For rows that are also held to reorder.

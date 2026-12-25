@@ -37,7 +37,7 @@ final class CooldownQA: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-qaCooldown"]
         app.launch()
-        let close = app.buttons["cooldown.close"]
+        let close = app.buttons["card.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 30))
         sleep(2)
         print("QA tapping Close at \(Date().timeIntervalSince1970)")

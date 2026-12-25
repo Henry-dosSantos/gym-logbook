@@ -119,6 +119,12 @@ public func customPlaces(_ doc: Doc) -> [Place] {
     }
 }
 
+/// Where the last workout was: a new day starts there. A class or a run says nothing about the place. The gym for an
+/// empty log.
+public func lastPlace(_ doc: Doc) -> Place {
+    doc.entries.last { !countingLines($0).isEmpty }.map { tagsOf($0).place } ?? .gym
+}
+
 /// How many workouts were done at `place`.
 public func workoutCount(_ doc: Doc, at place: Place) -> Int {
     doc.entries.reduce(0) { $0 + (tagsOf($1).place == place ? 1 : 0) }

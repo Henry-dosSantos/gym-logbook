@@ -373,17 +373,27 @@ public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String,
                               items: order.map { .init(name: names[$0]!, first: first[$0]) })
 }
 
-/// The exercises a workout called `day` lists before anything is logged: what it had last time, else the preset's
-/// `starter` list, else the list it had before it was renamed (`kept`), so a name never used before keeps it.
-/// A class or sport has no list to keep. A plank or a carry is left out (see `measuredLastTime`).
-public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, starter: [String]?,
-                        kept: [String], calendar: Calendar = .log) -> [String] {
+/// The exercises a workout called `day` lists before anything is logged: what the day usually holds at `place`
+/// (`routine`), else the preset's `starter` list, else the list it had before it was renamed (`kept`), so a name never
+/// used before keeps it. A class or sport has no list to keep. A plank or a carry is left out (see `measuredLastTime`).
+public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place = .gym,
+                        unavailable: Set<String> = [], starter: [String]?, kept: [String],
+                        calendar: Calendar = .log) -> [String] {
     if let day, let key = normalizeDay(day).key,
-       let names = lastSuggestable(doc, settings, dayKey: key, before: beforeIndex(doc, now, calendar)) {
-        return names
+       let usual = routine(doc, settings, dayKey: key, before: beforeIndex(doc, now, calendar), place: place,
+                           unavailable: unavailable) {
+        return usual.list
     }
     if let starter { return starter }
     return isActivityDay(day) ? [] : kept
+}
+
+/// What could be added to today's `day` at `place` with one tap: done lately, but not part of it.
+public func dayExtras(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place = .gym,
+                      unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
+    guard let day, let key = normalizeDay(day).key else { return [] }
+    return routine(doc, settings, dayKey: key, before: beforeIndex(doc, now, calendar), place: place,
+                   unavailable: unavailable)?.extras ?? []
 }
 
 /// Whether every set of the exercise's last session was a time or a distance ("60s", "40m"). A suggestion is a number
@@ -397,22 +407,6 @@ func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[Str
     return false
 }
 
-/// The exercises, in order, of the last session of a day type that has any to suggest: a Pull of planks alone doesn't
-/// hide the lifts of the one before. Empty when none of its last 12 has; nil when the day was never done.
-func lastSuggestable(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int) -> [String]? {
-    let sessions = doc.entries.prefix(before).filter { $0.dayKey == dayKey && !countingLines($0).isEmpty }.suffix(12)
-    guard !sessions.isEmpty else { return nil }
-    for session in sessions.reversed() {
-        var seen = Set<String>()
-        let names = countingLines(session).map { $0.name! }.filter {
-            let key = exerciseKey($0, settings.aliases)
-            return seen.insert(key).inserted && !measuredLastTime(doc, key, before, settings.aliases)
-        }
-        if !names.isEmpty { return names }
-    }
-    return []
-}
-
 /// The exercises of a session that count towards what its day usually holds: not the timed and measured ones.
 private func suggestable(_ entry: Entry) -> [Line] {
     countingLines(entry).filter { line in
@@ -422,18 +416,16 @@ private func suggestable(_ entry: Entry) -> [Line] {
 }
 
 /// What a workout called `day` lists at `place`, both on Today before it starts and on the workout screen through all of
-/// it: today's own sets don't change it. At the gym that is `dayTemplate`. Away from it a workout done before lists what
-/// usually fits there (`usualExercises`).
+/// it: today's own sets don't change it. A day whose workouts leave nothing to list there (only what the place can't do)
+/// gets what would fit it (`usualExercises`).
 public func workoutList(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place,
                         unavailable: Set<String>, starter: [String]?, kept: [String],
                         calendar: Calendar = .log) -> [String] {
-    let known = day.flatMap { normalizeDay($0).key }
-        .flatMap { lastSessionSummary(doc, settings, dayKey: $0, now, calendar: calendar) == nil ? nil : $0 }
-    if place == .gym || known == nil {
-        let list = dayTemplate(doc, settings, day: day, now, starter: starter, kept: kept, calendar: calendar)
-        if !list.isEmpty { return list }
-    }
-    guard let known else { return [] }
+    let list = dayTemplate(doc, settings, day: day, now, place: place, unavailable: unavailable, starter: starter,
+                           kept: kept, calendar: calendar)
+    if !list.isEmpty { return list }
+    guard let known = day.flatMap({ normalizeDay($0).key }),
+          lastSessionSummary(doc, settings, dayKey: known, now, calendar: calendar) != nil else { return [] }
     return usualExercises(doc, settings, now, dayKey: known, place: place, unavailable: unavailable, calendar: calendar)
 }
 
@@ -739,8 +731,13 @@ func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now
 func recentReferenceDays(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
                          calendar: Calendar = .log) -> [(sets: [SetInput], day: DayDate)] {
     let key = exerciseKey(name, settings.aliases)
-    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
-    return sessions.suffix(2).map { (sets: counted($0.sets.compactMap(SetInput.init)), day: loggedDay($0.entry, now, calendar)) }
+    return countedDays(referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place),
+                       now, calendar)
+}
+
+/// The last two of `sessions`, their sets with a rep count only.
+func countedDays(_ sessions: [Session], _ now: Date, _ calendar: Calendar) -> [(sets: [SetInput], day: DayDate)] {
+    sessions.suffix(2).map { (sets: counted($0.sets.compactMap(SetInput.init)), day: loggedDay($0.entry, now, calendar)) }
         .filter { !$0.sets.isEmpty }
 }
 
@@ -848,7 +845,7 @@ private func prefilled(_ doc: Doc, _ settings: Settings, _ name: String, _ sessi
     return SetInput(weight: fallback.weight, pair: fallback.pair, count: reps)
 }
 
-private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
+func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
 /// One set with its weight eased to about 85% (the light-day rule). Bodyweight and Max stay as they are.
 public func lightened(_ set: SetInput, step: Double, assisted: Bool = false) -> SetInput {
@@ -870,21 +867,6 @@ public func targetSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: 
                        place: Place = .gym, calendar: Calendar = .log) -> Int {
     let usual = lastTime(doc, settings, name, now, place: place, calendar: calendar)?.sets.count ?? 3
     return effort == .full ? usual : max(1, usual - 1)
-}
-
-/// Whether a logged set fell far short of the one suggested at the same or a higher weight: three or more reps
-/// under, or half the reps or fewer. The cue to offer a lighter day. For an assisted exercise: at the same or less help.
-public func missedBadly(suggested: SetInput, logged: SetInput, assisted: Bool = false) -> Bool {
-    let weightHeld: Bool
-    switch (suggested.weight, logged.weight) {
-    case let (s, l) where assisted:
-        weightHeld = (assistance(l) ?? .infinity) <= (assistance(s) ?? .infinity)
-    case let (.number(s)?, .number(l)?): weightHeld = l >= s
-    case (.number?, _): weightHeld = false
-    default: weightHeld = true
-    }
-    guard weightHeld, !logged.failure, !suggested.failure, logged.measure == nil, suggested.measure == nil else { return false }
-    return logged.count <= suggested.count - 3 || logged.count * 2 <= suggested.count
 }
 
 // MARK: - Breaks

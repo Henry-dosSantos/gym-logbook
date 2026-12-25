@@ -7,9 +7,7 @@ import SwiftUI
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    var isTab = false
     @EnvironmentObject private var model: AppModel
-    @CloseCard private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
@@ -19,13 +17,15 @@ struct SettingsScreen: View {
     @State private var editingList = false
     @State private var newDay = ""
     @State private var beginnerTips = false
+    /// A report being written from the Feedback page.
+    @State private var feedback: ShakeDraft?
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @ObservedObject private var cloud = CloudSync.shared
     @ObservedObject private var health = HealthSync.shared
     @AppStorage(HealthSync.enabledKey) private var healthOn = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
-    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
+    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultOpening
     @FocusState private var phraseFocused: Bool
     @FocusState private var searchFocused: Bool
     /// The keyboard is up for a field on the page, not for the search.
@@ -38,11 +38,11 @@ struct SettingsScreen: View {
     private static let restRange = 60...300
 
     /// To the next quarter minute that way, from whatever is set.
-    private func stepRest(_ way: Int) {
-        let now = model.prefs.restSeconds
+    private func stepRest(_ rest: Binding<Int>, _ way: Int) {
+        let now = rest.wrappedValue
         let next = way > 0 ? (now / 15 + 1) * 15 : ((now + 14) / 15 - 1) * 15
         let seconds = min(Self.restRange.upperBound, max(Self.restRange.lowerBound, next))
-        if seconds != now { model.setRestSeconds(seconds) }
+        if seconds != now { rest.wrappedValue = seconds }
     }
 
     // Preparing a share file should not run every time a set changes on another tab.
@@ -66,9 +66,8 @@ struct SettingsScreen: View {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
 
-    /// The bar's magnifying glass: back to the top, cursor in the search. Only the Settings tab has a search.
+    /// The bar's magnifying glass: back to the top, cursor in the search.
     private var openSearch: (@MainActor () -> Void)? {
-        guard isTab else { return nil }
         let focus = $searchFocused
         return { PageSearch.open(.settings) { focus.wrappedValue = true } }
     }
@@ -141,8 +140,8 @@ struct SettingsScreen: View {
         if healthMatch { healthCard }
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
-        if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
+        if matches("send feedback shake reports idea bug problem privacy policy support help contact") { feedbackCard }
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -163,26 +162,15 @@ struct SettingsScreen: View {
         .buttonStyle(.press)
     }
 
-    private var searching: Bool { isTab && !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func settingsBar(compact: Bool) -> some View {
         PageBar(title: "Settings", compact: compact,
                 openSearch: openSearch,
                 searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
-            if !isTab {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Close")
-            }
+            EmptyView()
         } search: {
-            if isTab { searchField }
+            searchField
         }
     }
 
@@ -223,7 +211,7 @@ struct SettingsScreen: View {
         NavigationStack {
             GeometryReader { page in
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
-                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                if screen.pairs(in: page) && !typeSize.isAccessibilitySize {
                     PairedPanes {
                         VStack(spacing: 14) {
                             PageBar(title: "Settings", compact: false)
@@ -271,6 +259,7 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $beginnerTips, tall: true) {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
+            .cardCover(item: $feedback, tall: true) { ShakeReportSheet(draft: $0).environmentObject(model) }
             .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
@@ -388,30 +377,30 @@ extension SettingsScreen {
 
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
-        let seconds = model.prefs.restSeconds
         let restTile = QuickTile(title: "Rest between sets", blurb: "The timer after each working set.") {
-            HStack(spacing: 6) {
-                Button { stepRest(-1) } label: { Image(systemName: "minus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds <= Self.restRange.lowerBound)
-                    .holdToRepeat { stepRest(-1) }
-                    .accessibilityLabel("Shorter rest")
-                Text(RestFormat.clock(seconds))
-                    .font(.title3.bold())
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity)
-                Button { stepRest(1) } label: { Image(systemName: "plus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds >= Self.restRange.upperBound)
-                    .holdToRepeat { stepRest(1) }
-                    .accessibilityLabel("Longer rest")
+            SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                let seconds = rest.wrappedValue
+                HStack(spacing: 6) {
+                    Button { stepRest(rest, -1) } label: { Image(systemName: "minus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds <= Self.restRange.lowerBound)
+                        .holdToRepeat { stepRest(rest, -1) }
+                        .accessibilityLabel("Shorter rest")
+                    Text(RestFormat.clock(seconds))
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .fixedSize()
+                        .frame(maxWidth: .infinity)
+                    Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds >= Self.restRange.upperBound)
+                        .holdToRepeat { stepRest(rest, 1) }
+                        .accessibilityLabel("Longer rest")
+                }
+                .animation(Theme.quick, value: seconds)
             }
-            .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -430,8 +419,8 @@ extension SettingsScreen {
             orderChoice
         }
         return VStack(alignment: .leading, spacing: 10) {
-            if typeSize.isAccessibilitySize {
-                // One tile per line at accessibility text sizes, so nothing is cut short.
+            if typeSize >= .xxLarge {
+                // One tile per line at large text sizes: half a small iPhone has no room for the time between − and +.
                 restTile
                 unitsTile
                 lookTile
@@ -454,7 +443,7 @@ extension SettingsScreen {
                         withAnimation(Theme.spring) { model.setRestTimer(on) }
                     }))
                 Divider()
-                SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
                         withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -523,9 +512,11 @@ private struct QuickTile<Content: View>: View {
 /// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
 private struct QuickStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall, inset: 4).makeBody(configuration: configuration)
             .font(.body.weight(.semibold))
             .frame(width: 40)
+            // Drawn 40 wide to leave the number room; touches just outside count too.
+            .contentShape(Rectangle().inset(by: -4))
     }
 }
 
@@ -543,7 +534,7 @@ extension SettingsScreen {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            withAnimation(Theme.quick) { exportURL = url }
+            exportURL = url
         } catch {
             exportURL = nil
         }
@@ -590,23 +581,27 @@ extension SettingsScreen {
         let units = model.prefs.units
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
-            StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.", value: jsNumber(rule.target),
-                       canDecrease: { topReps > 1 }, canIncrease: { topReps < 30 },
-                       decrease: { setRule(.target, topReps - 1) },
-                       increase: { setRule(.target, topReps + 1) })
+            SettledValue(value: rule.target, save: { setRule(.target, $0) }) { top in
+                StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.",
+                           value: jsNumber(top.wrappedValue),
+                           canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
+                           decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
+                    .animation(Theme.quick, value: top.wrappedValue)
+            }
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.", value: "\(jsNumber(increment)) \(units)",
-                       canDecrease: { addedWeight > model.step }, canIncrease: { addedWeight < 50 },
-                       decrease: { setRule(.increment, model.scale.stored(max(model.step, addedWeight - model.step))) },
-                       increase: { setRule(.increment, model.scale.stored(min(50, addedWeight + model.step))) })
+            SettledValue(value: increment, save: { setRule(.increment, model.scale.stored($0)) }) { added in
+                StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.",
+                           value: "\(jsNumber(added.wrappedValue)) \(units)",
+                           canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
+                           decrease: { added.wrappedValue = max(model.step, added.wrappedValue - model.step) },
+                           increase: { added.wrappedValue = min(50, added.wrappedValue + model.step) })
+                    .animation(Theme.quick, value: added.wrappedValue)
+            }
         }
     }
 
     /// The two progression values as they are now, for the steppers' holds and drags.
-    private var topReps: Double { globalRule(model.settings, units: model.prefs.logUnit).target }
-    private var addedWeight: Double { model.scale.shown(globalRule(model.settings, units: model.prefs.logUnit).increment) }
-
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
         SettingsCard(title: "Rep ranges") {
@@ -1070,9 +1065,7 @@ extension SettingsScreen {
         }
     }
 
-    @ViewBuilder
     fileprivate var restCard: some View {
-        let seconds = model.prefs.restSeconds
         SettingsCard(title: "Rest timer",
                      explain: "Counts down after each working set, so you know when to go again.") {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
@@ -1091,7 +1084,7 @@ extension SettingsScreen {
                             model.setRestNotify(on)
                         }
                     ))
-                    SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                    SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                         get: { speakWhenRestEnds },
                         set: { on in
                             withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -1106,9 +1099,9 @@ extension SettingsScreen {
                         VStack(alignment: .leading, spacing: Theme.group) {
                             // A labeled, outlined field with a pencil, so it reads as something to type in.
                             VStack(alignment: .leading, spacing: 6) {
-                                choiceTitle("What it says", "Tap the words to change them.")
+                                choiceTitle("What it says first", "Then comes your next set. Tap the words to change them.")
                                 HStack(spacing: 10) {
-                                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                    TextField(RestSpeech.defaultOpening, text: $restPhrase)
                                         .font(.body.weight(.semibold))
                                         .textInputAutocapitalization(.sentences)
                                         .submitLabel(.done)
@@ -1141,36 +1134,50 @@ extension SettingsScreen {
                                 RestSpeaker.shared.test()
                             }
                             .buttonStyle(GlassCapsuleStyle())
-                            .accessibilityHint("Speaks the phrase")
+                            .accessibilityHint("Speaks an example")
                         }
                         .transition(Theme.unfold)
                     }
                     Divider()
-                    StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: { model.prefs.restSeconds > Self.restRange.lowerBound },
-                               canIncrease: { model.prefs.restSeconds < Self.restRange.upperBound },
-                               decrease: { stepRest(-1) }, increase: { stepRest(1) })
+                    SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                        StepperRow(title: "Rest between sets", blurb: "How long the timer runs.",
+                                   value: RestFormat.clock(rest.wrappedValue),
+                                   canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
+                                   canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
+                                   decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
+                            .animation(Theme.quick, value: rest.wrappedValue)
+                    }
                 }
                 .transition(Theme.unfold)
             }
         }
     }
 
-    /// An empty phrase is put back to the default, so the cue always has something to say.
+    /// An empty field is put back to the default, so the cue always says that the rest is over.
     private func commitPhrase() {
         let trimmed = restPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
-        restPhrase = trimmed.isEmpty ? RestSpeech.defaultPhrase : trimmed
+        restPhrase = trimmed.isEmpty ? RestSpeech.defaultOpening : trimmed
     }
 
     fileprivate var warmupCard: some View {
         SettingsCard(title: "Warm-ups",
                      explain: "How long you rest after a warm-up set, when the rest timer is on. Working sets keep their own time.") {
-            WarmupDuration(seconds: Binding(get: { model.prefs.warmupSeconds }, set: model.setWarmupSeconds))
+            SettledValue(value: model.prefs.warmupSeconds, save: { model.setWarmupSeconds($0) }) { rest in
+                WarmupDuration(seconds: rest)
+            }
         }
     }
 
     fileprivate var feedbackCard: some View {
         SettingsCard(title: "Feedback", explain: "Tell us what went wrong, or get help.") {
+            Button {
+                feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
+            } label: {
+                SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil",
+                                 detail: "Write what went wrong, or what you'd like to see.")
+            }
+            .buttonStyle(.press)
+            Divider()
             SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }
@@ -1216,23 +1223,21 @@ extension SettingsScreen {
                                  detail: "Save a plain text copy.")
             }
             .buttonStyle(.press)
-            if let exportURL {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Divider()
-                    ShareLink(item: exportURL) {
-                        SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
+            Divider()
+            // In its place from the start; it opens once the summary is written, a moment after the page.
+            let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
                                          detail: "Share a readable training summary.")
-                    }
-                    .buttonStyle(.press)
-                }
-                .transition(Theme.unfold)
+            if let exportURL {
+                ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
+            } else {
+                forAI
             }
             Divider()
             NavigationLink {
-                LogText(text: model.text)
+                LogPages(text: model.text)
             } label: {
                 SettingsRowLabel(title: "View log", systemImage: "text.alignleft",
-                                 detail: "Read all of it as plain text.")
+                                 detail: "Every workout, newest first.")
             }
             .buttonStyle(.press)
         }
@@ -1307,7 +1312,7 @@ extension SettingsScreen {
             case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
             case .on, .off:
                 if let error = health.lastError {
-                    Text(error).rolls(error).font(.subheadline).transition(Theme.unfold)
+                    Text(error).rolls(error, past: Theme.lines).font(.subheadline).transition(Theme.unfold)
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                         .transition(Theme.unfold)
@@ -1554,22 +1559,6 @@ private struct DayToggleStyle: ButtonStyle {
             .contentShape(Rectangle())
             .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
-    }
-}
-
-private struct LogText: View {
-    let text: String
-
-    var body: some View {
-        ScrollView {
-            Text(text.isEmpty ? "Nothing logged yet." : text)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-        }
-        .defaultScrollAnchor(.bottom)
-        .pageTitle("Log")
     }
 }
 

@@ -1,3 +1,4 @@
+import CoreSpotlight
 import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
@@ -36,10 +37,15 @@ struct DossierApp: App {
                 .preferredColorScheme(scheme)
                 // Widgets link in with dossier:// (see AppRoute).
                 .onOpenURL { route.open($0) }
+                // An exercise tapped in the iPhone's search (see PhoneSearch).
+                .onContinueUserActivity(CSSearchableItemActionType) { found in
+                    if let key = found.userInfo?[CSSearchableItemActivityIdentifier] as? String { route.openFound(key) }
+                }
                 .task {
                     // The rest's end as a local notification, so it still buzzes with the screen off.
                     RestNotifications.observe(model)
                     WidgetPublisher.shared.attach(model)
+                    PhoneSearch.shared.attach(model)
                     await LiveWorkoutController.shared.attach(model)
                 }
         }
@@ -146,6 +152,13 @@ struct RootView: View {
                    swipeAnywhere: false) { target in
             WorkoutProgressCard(name: target.name)
                 .environmentObject(model)
+        }
+        .cardCover(isPresented: Bindable(route).logsCardio, tall: true) {
+            CardioCard { entry in
+                withAnimation(Theme.spring) { model.logCardio(entry) }
+                route.logsCardio = false
+            }
+            .environmentObject(model)
         }
         // The guided walkthrough, once, over the app it is about.
         .task(id: tourIsDue) {
@@ -481,13 +494,13 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             return !model.sessionActive
         }
         tabs.makeWorkout = { [workout] in
-            host(PageHost(content: workout), .workout, "Workout", "figure.strengthtraining.traditional")
+            host(PageHost(content: workout), .workout, RestTab.title, RestTab.symbol)
         }
         tabs.install([
             (.today, host(PageHost(content: today), .today, "Today", "house")),
             (.history, host(HistoryScreen(initialModel: model), .history, "History", "calendar")),
             (.progress, host(ProgressScreen(), .progress, "Progress", "chart.line.uptrend.xyaxis")),
-            (.settings, host(SettingsScreen(isTab: true), .settings, "Settings", "gearshape"))
+            (.settings, host(SettingsScreen(), .settings, "Settings", "gearshape"))
         ])
         tabs.delegate = tabs
         return tabs
@@ -497,6 +510,9 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
         tabs.covered = covered
         tabs.setWorkout(sessionActive)
         tabs.show(route.tab)
+        let rest = RestTab.Rest(ends: model.restEnds, total: model.restTotal, overSince: model.restOverSince)
+        let counts = route.tab != .workout && sessionActive && (rest.ends != nil || rest.overSince != nil)
+        tabs.showRest(counts ? rest : nil)
     }
 }
 
@@ -589,6 +605,19 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var catchUp: UIViewPropertyAnimator?
     /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
+
+    private let restTab = RestTab()
+
+    /// The rest being counted, on the Workout item. Nil: the item as it always is.
+    func showRest(_ rest: RestTab.Rest?) {
+        guard let item = workoutPage?.tabBarItem else { return }
+        restTab.busy = { [weak self] in
+            guard let self else { return false }
+            return self.tapSlide != nil || self.transition != nil || self.settling || self.barChanging
+                || self.transitionCoordinator != nil || self.catchUp != nil
+        }
+        restTab.show(rest, on: item, in: tabBar)
+    }
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
@@ -1007,7 +1036,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard let current = selectedViewController, current !== target, view.window != nil,
               let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
               let old = current.viewIfLoaded, old.window != nil else {
-            UIView.performWithoutAnimation { selectedViewController = target }
+            select(target)
             return
         }
         let picture = old.snapshotView(afterScreenUpdates: false)
@@ -1019,10 +1048,30 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // iOS 26 fades to a page selected in code, over half a second, and puts it in place only after this: there was
         // nothing to slide yet, and the fade was all that showed. (iOS 27 does neither.)
-        UIView.performWithoutAnimation { selectedViewController = target }
+        select(target)
         view.layoutIfNeeded()
         guard let picture else { return }
         glide(target, over: picture, at: oldFrame, forward: to > from)
+    }
+
+    private func select(_ page: UIViewController) {
+        if #available(iOS 27, *) { selectedViewController = page; return }
+        // The bar's highlight stops moving along with the fade: whatever in the bar changed places glides there from
+        // where it was, with the page. (After a tap the bar has moved it already, and nothing does.)
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let before = all(tabBar).map { ($0, $0.layer.position) }
+        UIView.performWithoutAnimation {
+            selectedViewController = page
+            tabBar.layoutIfNeeded()
+        }
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        for (part, was) in before where part.layer.position != was && part.isDescendant(of: tabBar) {
+            let glide = CASpringAnimation(perceptualDuration: Slide.duration, bounce: 0)
+            glide.keyPath = "position"
+            glide.fromValue = was
+            glide.duration = glide.settlingDuration
+            part.layer.add(glide, forKey: "select")
+        }
     }
 
     /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced.

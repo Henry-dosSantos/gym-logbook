@@ -117,6 +117,9 @@ private struct Shown: Equatable {
 
     var isSet: Bool { place == .both || place == .one }
 
+    /// Undo is the iPhone's to do: not without it, nor for a set it has not got yet.
+    var canUndo: Bool { place == .rest && reachable && waiting == 0 && state.undo != nil }
+
     /// Another day is another page: its lines are not the ones before with other words in them.
     func isSamePage(as other: Shown) -> Bool {
         place == other.place && (place != .day || (state.plan?.kind == other.state.plan?.kind
@@ -193,8 +196,11 @@ struct WatchRoot: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     let set = shown.last { $0.isSet } ?? live
-                    SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
-                             page: set.id, shows: shown.last?.isSet == true)
+                    ZStack(alignment: .leading) {
+                        SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
+                                 page: set.id, shows: shown.last?.isSet == true)
+                        UndoButton(shows: shown.last?.canUndo == true) { link.send(.undo) }
+                    }
                 }
             }
         }
@@ -616,16 +622,6 @@ private struct ExerciseName: View {
 /// Sets kept on the watch until the iPhone has them.
 private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" : "\(count) sets to send" }
 
-private extension WatchState {
-    var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
-
-    /// The set being built as the phone's pills write it: "205 × 5", "60s × 10" for a pair, "12 reps" for bodyweight.
-    var shortSet: String {
-        guard !needsWeight, weight != "BW" else { return failure ? "Failure" : "\(reps) \(repsUnit)" }
-        return "\(weight)\(unit.hasSuffix(" each") ? "s" : "") \u{00D7} \(failure ? "F" : reps)"
-    }
-}
-
 /// "Set 3 of 4" beside the clock, "Warm-up 2" while the phone is on warm-ups, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
@@ -670,6 +666,26 @@ private struct SetTitle: View {
         if let warmup = state.warmup { return "Warm-up \(warmup)" }
         // An extra set past the plan is just "Set 5", never "Set 5 of 4".
         return state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
+    }
+}
+
+/// Beside the clock during a rest: takes back the set just logged. It comes down from above as the set count leaves
+/// under its line, and goes back up as the count returns, so one follows the other.
+private struct UndoButton: View {
+    let shows: Bool
+    let action: () -> Void
+
+    private static let size: CGFloat = 30
+
+    var body: some View {
+        RoundButton(symbol: "arrow.uturn.backward", size: Self.size, reach: 7, action: action)
+            .accessibilityLabel("Undo last set")
+            .offset(y: shows ? 0 : -60)
+            .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+            .allowsHitTesting(shows)
+            .accessibilityHidden(!shows)
+            // Level with the time, as the set count is.
+            .offset(y: -9)
     }
 }
 
@@ -746,6 +762,8 @@ private struct WideButton: View {
 private struct RoundButton: View {
     let symbol: String
     let size: CGFloat
+    /// How far around it a tap still counts.
+    var reach: CGFloat = 0
     let action: () -> Void
 
     var body: some View {
@@ -758,9 +776,11 @@ private struct RoundButton: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(buttonGray, in: Circle())
+                .padding(reach)
                 .contentShape(Circle())
         }
         .buttonStyle(WatchPress())
+        .padding(-reach)
     }
 }
 

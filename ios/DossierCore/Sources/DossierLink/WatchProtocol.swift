@@ -43,6 +43,9 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var othersLeft: Bool
     /// This exercise's planned sets are done: the one that comes next. Nil while it has sets left.
     public var upNext: String?
+    /// During a rest: names the set it follows, which Undo takes back. Nil when that set is gone or was changed, and from
+    /// an older iPhone app.
+    public var undo: String?
     /// Only on the watch (`WatchOutbox.shown`): this exercise's sets are kept here, and what comes next is not known
     /// until the phone answers.
     public var held: Bool
@@ -52,8 +55,8 @@ public struct WatchState: Codable, Equatable, Sendable {
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
-                movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, held: Bool = false,
-                plan: WatchPlan? = nil) {
+                movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
+                held: Bool = false, plan: WatchPlan? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -73,6 +76,7 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.movesOn = movesOn
         self.othersLeft = othersLeft
         self.upNext = upNext
+        self.undo = undo
         self.held = held
         self.plan = plan
     }
@@ -122,9 +126,19 @@ public struct WatchPlan: Codable, Equatable, Sendable {
     public var firstSet: String?
     /// Tomorrow's workout, or "Rest day". Only on a rest day or once today's is done; nil when nothing is planned.
     public var tomorrow: String?
+    /// The workout's exercises in one short line, for the watch face.
+    public var names: String?
+    /// The sets done, once today's workout is; `exercises` counts what was done then.
+    public var sets: Int?
+    /// The coming days by `dayKey`, each with the workout it holds when nothing is logged before it, or `restDay`. The
+    /// watch face goes by it on days the iPhone app is not opened.
+    public var days: [String: String]?
+
+    public static let restDay = "Rest day"
 
     public init(kind: Kind, date: String, name: String = "", exercises: Int = 0, first: String? = nil,
-                firstSet: String? = nil, tomorrow: String? = nil) {
+                firstSet: String? = nil, tomorrow: String? = nil, names: String? = nil, sets: Int? = nil,
+                days: [String: String]? = nil) {
         self.kind = kind
         self.date = date
         self.name = name
@@ -132,6 +146,9 @@ public struct WatchPlan: Codable, Equatable, Sendable {
         self.first = first
         self.firstSet = firstSet
         self.tomorrow = tomorrow
+        self.names = names
+        self.sets = sets
+        self.days = days
     }
 
     /// "2026-12-24", by the calendar on the wrist or in the pocket.
@@ -166,6 +183,8 @@ public enum WatchCommand: String, Codable, Sendable {
     /// Start today's workout. Carries the plan it was tapped on (`WatchKeys.plan`): the phone starts that one or, when
     /// the day holds something else by now, nothing.
     case start
+    /// Take back the set the rest follows. Carries its name (`WatchKeys.undo`): any other set stays.
+    case undo
     /// Ask for the current state (the watch app just opened).
     case refresh
 }
@@ -179,6 +198,8 @@ public enum WatchKeys {
     public static let sets = "sets"
     /// With `WatchCommand.start`: the workout's name and day, as `WatchPlan.ticket` writes them.
     public static let plan = "plan"
+    /// With `WatchCommand.undo`: `WatchState.undo` as it was on screen.
+    public static let undo = "undo"
     /// With every state: the ids of the last sets the phone has dealt with. The watch stops keeping those.
     public static let done = "done"
     /// In the reply to `WatchCommand.log`: the ids of sets that were not written, because the log already had one with

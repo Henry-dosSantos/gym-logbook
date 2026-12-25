@@ -53,6 +53,8 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(pts.map(\.reps), [10, 12])
         XCTAssertEqual(pts.map(\.dayLabel), ["Dec 1", "Dec 8"])
         XCTAssertEqual(repsPoints(doc, s, "rows", local(2026, 12, 20)), [])
+        XCTAssertEqual(pts.last?.charted.best.repsPhrase, "12 reps")
+        XCTAssertNil(pts.last?.charted.best.weight)
     }
 
     func testTrendOnACleanLine() throws {
@@ -73,9 +75,57 @@ final class GoalTests: XCTestCase {
         if case let .behind(needed) = goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), weekly, now) {
             XCTAssertEqual(needed, 85.0 / 3, accuracy: 0.01)
         } else { XCTFail("expected behind") }
-        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 11, 30)), weekly, now), .behind(perWeekNeeded: 85))
+        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 11, 30)), weekly, now), .past(toGo: 85))
+        XCTAssertEqual(goalStatus(Goal(weight: 210, reps: 1, date: local(2026, 11, 30)), weekly, now), .reached)
+        XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 11, 30)), [], now), .past(toGo: nil))
         XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), Array(weekly.prefix(2)), now), .noTrend)
         XCTAssertEqual(goalStatus(Goal(weight: 300, reps: 1, date: local(2026, 12, 22)), [], now), .noTrend)
+    }
+
+    func testAGoalsOwnDayIsNotPast() {
+        let goal = Goal(weight: 225, reps: 1, date: local(2026, 12, 1))
+        XCTAssertEqual(goalStatus(goal, weekly, local(2026, 12, 1, 21)), .behind(perWeekNeeded: 10))
+        XCTAssertEqual(goalStatus(goal, weekly, local(2026, 12, 2, 0)), .past(toGo: 10))
+    }
+
+    func testPastEstimatedGoalSaysWhatIsLeftAtItsReps() throws {
+        let goal = Goal(weight: 200, reps: 5, date: local(2026, 11, 30))
+        guard case let .past(toGo?) = goalStatus(goal, weekly, now) else { return XCTFail("expected past") }
+        let left = try XCTUnwrap(GoalPath(goal, weekly, now: now).toGo)
+        XCTAssertEqual(toGo, left, accuracy: 0.001)
+        XCTAssertLessThan(toGo, goal.oneRm - 215)
+    }
+
+    func testNextGoalIsTheNextStepNotReached() {
+        let lb = WeightScale(from: "lb", to: "lb")
+        let reached = Goal(weight: 210, reps: 1, date: local(2026, 11, 20), reachedOn: local(2026, 11, 17))
+        // 215 was already done.
+        XCTAssertEqual(nextGoal(after: reached, weekly, scale: lb, units: "lb", now),
+                       Goal(weight: 220, reps: 1, date: local(2027, 2, 23)))
+        let odd = Goal(weight: 216, reps: 1, date: local(2026, 11, 20), mode: .actual)
+        XCTAssertEqual(nextGoal(after: odd, weekly, scale: lb, units: "lb", now)?.weight, 220)
+        XCTAssertEqual(nextGoal(after: odd, weekly, scale: lb, units: "lb", now)?.mode, .actual)
+    }
+
+    func testNextGoalStepsInTheUnitShown() throws {
+        let kg = WeightScale(from: "lb", to: "kg")
+        let goal = Goal(weight: kg.stored(100), reps: 1, date: local(2026, 11, 20))
+        let next = try XCTUnwrap(nextGoal(after: goal, weekly, scale: kg, units: "kg", now))
+        XCTAssertEqual(kg.shown(next.weight), 102.5)
+    }
+
+    func testNextAssistedGoalTakesLessHelpThenOneMoreRep() throws {
+        let lb = WeightScale(from: "lb", to: "lb")
+        func done(_ help: Double) -> [ProgressPoint] {
+            let set = SetInput(weight: .number(help), reps: 8)
+            return [ProgressPoint(date: local(2026, 11, 24), oneRm: -help, best: set, setsText: "", dayLabel: "",
+                                  sets: [set], assisted: true)]
+        }
+        let less = try XCTUnwrap(nextGoal(after: Goal(weight: 20, reps: 8, date: now), done(20), scale: lb, units: "lb", now))
+        XCTAssertEqual([less.weight, Double(less.reps)], [15, 8])
+        let more = try XCTUnwrap(nextGoal(after: Goal(weight: 0, reps: 8, date: now), done(0), scale: lb, units: "lb", now))
+        XCTAssertEqual([more.weight, Double(more.reps)], [0, 9])
+        XCTAssertNil(nextGoal(after: Goal(weight: 0, reps: 30, date: now), done(0), scale: lb, units: "lb", now))
     }
 
     func testChangeSince() {

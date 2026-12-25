@@ -51,6 +51,25 @@ extension AppModel {
         return true
     }
 
+    /// The Log set button in Control Center, on the Lock Screen or on the Action button. A second tap right after the
+    /// first is the same tap: the button there says nothing back for a moment.
+    func logFromControl() -> Bool {
+        if let last = lastSetAt, Date.now.timeIntervalSince(last) < 1.5 { return true }
+        return logRemotely(advancing: true)
+    }
+
+    /// There was nothing to log from outside: the workout, or the one to start.
+    @MainActor func showForControl() {
+        guard let url = URL(string: workoutFinished ? "dossier://today" : "dossier://start") else { return }
+        route.open(url)
+    }
+
+    /// The set a tap on that button logs: "Chin ups, 180 × 4". Nil when it would open the app instead.
+    var controlLine: String? {
+        guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return nil }
+        return "\(properName(current)), \(warmupMode ? "warm-up " : "")\(Format.short(displaySet(draft)))"
+    }
+
     /// A tap from the watch or a Shortcut can reach an app that last ran yesterday, with yesterday's workout still
     /// in memory: pick up the new day first, by the log's own rule (a session past midnight goes on until 4 AM).
     func wakeIfDayChanged() {

@@ -1,5 +1,6 @@
 import Combine
 import DossierCore
+import DossierLink
 import Foundation
 import WidgetKit
 
@@ -11,6 +12,7 @@ final class WidgetPublisher {
 
     private var watching: AnyCancellable?
     private var lastWritten: WidgetSnapshot?
+    private var lastControl: LogSetState?
     private let writer = DispatchQueue(label: "widget-snapshot", qos: .utility)
 
     func attach(_ model: AppModel) {
@@ -33,6 +35,8 @@ final class WidgetPublisher {
     /// `wait`: iOS may stop the app any moment, so the file is written before this returns. While the app is in use it
     /// is written off the main thread, where it stopped whatever was moving a second after a change.
     func publish(_ model: AppModel, wait: Bool = true) {
+        publishControl(model, wait: wait)
+        QuickActions.publish(model)
         var snapshot = Self.snapshot(of: model)
         // Compare without the time stamp, so an unchanged snapshot is not rewritten.
         snapshot.updated = lastWritten?.updated ?? .distantPast
@@ -43,6 +47,8 @@ final class WidgetPublisher {
         }
         snapshot.updated = .now
         lastWritten = snapshot
+        // The watch face goes by the coming days too.
+        WatchLink.shared.push()
         let ready = snapshot
         let write: @Sendable () -> Void = {
             if ready.save() {
@@ -50,6 +56,29 @@ final class WidgetPublisher {
             } else {
                 Task { @MainActor in WidgetPublisher.shared.notWritten(ready) }
             }
+        }
+        if wait { writer.sync(execute: write) } else { writer.async(execute: write) }
+    }
+
+    /// The coming days for the watch face (`WatchPlan.days`).
+    var comingDays: [String: String]? {
+        guard let days = lastWritten?.unopened else { return nil }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: .now)
+        return (1...6).reduce(into: [:]) { out, offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start),
+                  let name = days[WidgetSnapshot.dayKey(date)]?.first, name != "Unplanned" else { return }
+            out[WatchPlan.dayKey(date)] = isRestDay(name) ? WatchPlan.restDay : name
+        }
+    }
+
+    /// The set the Log set control would log now.
+    private func publishControl(_ model: AppModel, wait: Bool) {
+        let state = LogSetState(line: model.controlLine)
+        guard state != lastControl else { return }
+        lastControl = state
+        let write: @Sendable () -> Void = {
+            if state.save() { ControlCenter.shared.reloadControls(ofKind: LogSetState.kind) }
         }
         if wait { writer.sync(execute: write) } else { writer.async(execute: write) }
     }
@@ -128,7 +157,7 @@ final class WidgetPublisher {
         }
         s.schedule = schedule
         // A workout skipped while the app is closed is still the next one.
-        s.unopened = (1...3).reduce(into: [:]) { out, offset in
+        s.unopened = (1...6).reduce(into: [:]) { out, offset in
             let date = today.adding(days: offset)
             out[WidgetSnapshot.dayKey(date.date())] = model.daysIfNothingLogged(by: date).map {
                 $0.map { isRestDay($0) ? restDayName : $0 } ?? "Unplanned"

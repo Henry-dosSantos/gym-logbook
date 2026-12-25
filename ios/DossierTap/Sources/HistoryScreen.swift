@@ -14,7 +14,6 @@ struct HistoryScreen: View {
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
-    @Namespace private var marks
     /// The same for the day under the calendar.
     @State private var dayWay = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
@@ -37,6 +36,7 @@ struct HistoryScreen: View {
     @State private var editingWorkout: WorkoutEditTarget?
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
+    @State private var search = HistorySearchState()
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -135,11 +135,15 @@ struct HistoryScreen: View {
                             let above = Fold.of(page).above
                             monthCard(days, byDate: byDate, today: today, available: above ?? page.size.height,
                                       leastRow: above == nil ? Theme.tap : 40)
+                                .modifier(MakesRoomForSearch(state: search))
                         }
                     }
                     .softEdges()
                     .scrollBounceBehavior(.basedOnSize)
                     .returnToTop(on: .history)
+                    .overlay {
+                        HistorySearch(state: search, margin: 0, top: 0, stays: true, pick: openFound)
+                    }
                     .paneInset()
                 } secondary: {
                     ScrollView {
@@ -165,13 +169,18 @@ struct HistoryScreen: View {
                     .padding(.bottom, switcherRoom)
                     .scrollTargetLayout()
                     .padding(.horizontal, screen.margin)
+                    .modifier(MakesRoomForSearch(state: search))
                 }
                 .scrollPosition($scrollPosition)
                 .modifier(ScrollWatch(spots: spots))
                 .pageBar { compact in
-                    PageBar(title: "History", compact: compact)
+                    PageBar(title: "History", compact: compact) { HistorySearchGlass(state: search) }
                         .padding(.horizontal, screen.margin)
                         .padding(.top, Theme.group)
+                        .onChange(of: compact, initial: true) { _, down in search.compact = down }
+                }
+                .overlay {
+                    HistorySearch(state: search, margin: screen.margin, top: Theme.group, pick: openFound)
                 }
             }
         }
@@ -183,8 +192,12 @@ struct HistoryScreen: View {
             monthHeader(days)
             ZStack(alignment: .top) {
                 if jumping {
+                    // On the tile's own color and over the days: where it is the taller of the two, its last line ran
+                    // across the weekdays.
                     jumpPanel(days)
+                        .background(Theme.tile)
                         .transition(Theme.slide(.top))
+                        .zIndex(1)
                 } else {
                     grid(byDate, today: today, available: available, leastRow: leastRow)
                         .transition(Theme.slide(.bottom))
@@ -240,6 +253,13 @@ struct HistoryScreen: View {
         year = today.year
         month = today.month
         selected = today
+    }
+
+    /// A day found by the search: the month turns to it, and the workout stands under the title.
+    private func openFound(_ day: DayDate, _ entry: Int) {
+        route.historyExercise = nil
+        route.historyEntry = entry
+        route.historyDay = day
     }
 
     /// A tap on Home should reveal the workout even if History was scrolled elsewhere.
@@ -332,6 +352,7 @@ struct HistoryScreen: View {
                 .contentShape(Rectangle())
             }
             .accessibilityHint(jumping ? "Back to the days" : "Choose a year and month")
+            .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
@@ -375,11 +396,14 @@ struct HistoryScreen: View {
 
     // MARK: Jump
 
-    /// Years along the top (from the first logged one), months under them. A dot marks a month with workouts.
+    /// Years along the top (from the first logged one), months under them, each with how many workouts it had: the more,
+    /// the brighter. Shaded against the fullest month of the whole log, so the years compare too.
     private func jumpPanel(_ days: [WorkoutDay]) -> some View {
         let range = bounds(days)
         let years = Array(range.lowerBound / 12...range.upperBound / 12)
-        let logged = Set(days.map { $0.year * 12 + ($0.month - 1) })
+        let counts = workoutsPerMonth(days)
+        let most = max(counts.values.max() ?? 1, 1)
+        let total = (0..<12).reduce(0) { $0 + (counts[jumpYear * 12 + $1] ?? 0) }
         let loggedYears = Set(days.map(\.year))
         let names = calendar.shortStandaloneMonthSymbols
         let now = model.todayDate
@@ -395,17 +419,10 @@ struct HistoryScreen: View {
                             } label: {
                                 Text(String(y))
                                     .font(.headline).fontDesign(.rounded).monospacedDigit()
-                                    .foregroundStyle(chosen ? Theme.onText : loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
-                                    .background {
-                                        if chosen {
-                                            Capsule().fill(Theme.text)
-                                                .matchedGeometryEffect(id: "year", in: marks)
-                                                .transition(Theme.transition(.identity))
-                                        }
-                                    }
-                                    .frame(minHeight: Theme.tap)
+                                    .picked(chosen, in: Capsule(), off: .clear,
+                                            offInk: loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.press)
@@ -427,37 +444,51 @@ struct HistoryScreen: View {
                     let index = jumpYear * 12 + m
                     let shown = index == monthIndex
                     let isNow = jumpYear == now.year && m + 1 == now.month
+                    let count = counts[index] ?? 0
+                    let cell = RoundedRectangle(cornerRadius: 14, style: .continuous)
                     Button { jump(to: index, days) } label: {
-                        Text(names[m])
-                            .font(.body.weight(logged.contains(index) || isNow ? .bold : .regular))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(logged.contains(index) || isNow ? Theme.text : Theme.mid)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                            .overlay(alignment: .bottom) {
-                                if logged.contains(index) {
-                                    Circle().fill(Theme.text).frame(width: 4, height: 4).padding(.bottom, 5)
-                                        .transition(Theme.grow())
-                                }
+                        VStack(spacing: 0) {
+                            Text(names[m])
+                                .font(.subheadline.weight(isNow ? .bold : .medium))
+                            Text(count == 0 ? "\u{2013}" : String(count))
+                                .font(.headline).monospacedDigit()
+                                .contentTransition(.numericText(value: Double(count)))
+                        }
+                        .fontDesign(.rounded)
+                        .foregroundStyle(count > 0 || isNow ? Theme.text : Theme.mid)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Theme.text.opacity(Self.shade(count, of: most)), in: cell)
+                        .overlay {
+                            if shown {
+                                cell.strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow())
                             }
-                            .background {
-                                if shown {
-                                    Capsule().strokeBorder(Theme.text, lineWidth: 2.5).padding(.horizontal, 6)
-                                        .transition(Theme.grow())
-                                }
-                            }
-                            .contentShape(Rectangle())
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
                     .disabled(!range.contains(index))
                     .opacity(range.contains(index) ? 1 : 0.35)
-                    .accessibilityLabel("\(names[m]) \(String(jumpYear))")
+                    .accessibilityLabel("\(names[m]) \(String(jumpYear)), \(Self.workouts(count))")
                     .accessibilityAddTraits(shown ? .isSelected : [])
                 }
             }
+            Text("\(Self.workouts(total)) in \(String(jumpYear))")
+                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .foregroundStyle(Theme.mid)
+                .rolls(jumpYear, alignment: .center)
+                .padding(.bottom, 4)
         }
         .padding(.top, 2)
         .sensoryFeedback(.selection, trigger: jumpYear)
     }
+
+    /// Squared, so 24 workouts and 15 read as different at a glance; in proportion most months looked the same.
+    private static func shade(_ count: Int, of most: Int) -> Double {
+        let part = Double(count) / Double(most)
+        return count == 0 ? 0 : 0.05 + 0.27 * part * part
+    }
+
+    private static func workouts(_ count: Int) -> String { count == 1 ? "1 workout" : "\(count) workouts" }
 
     /// Shows that month's days with its first workout selected (today, for this month; else the 1st).
     private func jump(to index: Int, _ days: [WorkoutDay]) {
@@ -719,7 +750,7 @@ struct HistoryScreen: View {
                         else { openSwitcher(day) }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(rest ? "Rest day" : name)
+                            .rolls(rest ? "Rest day" : name, past: Theme.lines)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -885,6 +916,10 @@ struct HistoryScreen: View {
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 cardioRow(bout.name, detail: bout.summary)
+            }
+            if let note = PeekDay.note(workout.entry, model) {
+                exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: true)
+                    .accessibilityElement(children: .combine)
             }
             // Adding, removing and deleting all live in one place.
             Button("Edit workout", systemImage: "square.and.pencil") {

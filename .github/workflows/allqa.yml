@@ -1,0 +1,63 @@
+name: All rounds together (temporary)
+on:
+  push:
+    branches: [claude/project-thread-85x36m-off]
+concurrency: {group: "allqa-${{ github.sha }}", cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/run-ci.sh
+        env: {LOOK_BUILD_ONLY: 1, QA_STACK_FLAGS: "-Wl,-stack_size,0x100000"}
+      - run: tar -czf /tmp/products.tgz -C /tmp/lookqa/dd/Build Products
+      - uses: actions/upload-artifact@v4
+        with: {name: products, path: /tmp/products.tgz, retention-days: 2, compression-level: 0}
+  look:
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runs:
+          - "se:se-light:light:large:testRound8:longfilm"
+          - "se:se-xxxl:dark:extra-extra-extra-large:testRound8:adv"
+          - "max:max-long:dark:large:testRound6,testRound6Settings,testRound6Workout:longfilm"
+          - "max:max-long:dark:large:testRound9,testRound9Search:longfilm"
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - uses: actions/download-artifact@v4
+        with: {name: products, path: /tmp}
+      - run: mkdir -p /tmp/lookqa/dd/Build && tar -xzf /tmp/products.tgz -C /tmp/lookqa/dd/Build
+      - run: bash tools/LookQA/run-ci.sh
+        env: {LOOK_BUILT: 1, LOOK_SKIP_OPENING: 1, LOOK_SAMPLE: 5, LOOK_RUNS: "${{ matrix.runs }}"}
+  watch:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/WatchQA/checks.sh
+      - if: always()
+        run: xcrun simctl list runtimes available | grep -q watchOS || xcodebuild -downloadPlatform watchOS | tail -2
+      - if: always()
+        run: STATES="face face,two face,long face,long,two one rest push rest,long rest,max rest,warmup rest,next rest,nophone" SIZES="40mm 42mm 46mm 49mm" bash tools/WatchQA/run.sh
+      - if: always()
+        run: |
+          for f in /tmp/watchqa/shots/*.png; do b=$(basename $f .png); sips -s format jpeg -s formatOptions 60 $f --out /tmp/$b.jpg >/dev/null; echo "QA IMG $b.jpg BEGIN"; base64 -i /tmp/$b.jpg | tr -d '\n'; echo; echo "QA IMG $b.jpg END"; done
+  opening:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/launch-films.sh
+        env: {SLOW: 10, FILMS: "se:class se:light se:dark max:dark"}

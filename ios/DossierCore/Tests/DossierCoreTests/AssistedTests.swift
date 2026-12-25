@@ -64,12 +64,6 @@ final class AssistedTests: XCTestCase {
         XCTAssertEqual(prefill(log(["42-10", "52-10", "52-10"]), settings, lift, today: [], now).weight, .number(42))
     }
 
-    func testMissedBadly() {
-        XCTAssertTrue(missedBadly(suggested: set(50, 10), logged: set(45, 6), assisted: true))
-        XCTAssertTrue(missedBadly(suggested: set(50, 10), logged: set(nil, 4), assisted: true))
-        XCTAssertFalse(missedBadly(suggested: set(50, 10), logged: set(60, 6), assisted: true))
-    }
-
     func testRecords() {
         func starred(_ sessions: [String]) -> [Int: Int] {
             Dictionary(uniqueKeysWithValues: recordStars(log(sessions), settings).map { ($0.key.entry, $0.value) })

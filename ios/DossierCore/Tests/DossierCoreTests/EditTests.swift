@@ -173,6 +173,15 @@ final class EditTests: XCTestCase {
         XCTAssertTrue(exerciseCatalog.allSatisfy { cleanExerciseName($0) == $0 }, "names the log can hold as is")
     }
 
+    func testCatalogGroupsMatchProgress() {
+        let parts: [String: Set<BodyPart>] = ["Arms": [.biceps, .triceps, .forearms], "Legs": [.legs], "Back": [.back],
+                                              "Chest": [.chest], "Shoulders": [.shoulders], "Core": [.core]]
+        for group in catalogGroups {
+            guard let own = parts[group.title] else { XCTAssertEqual(group.title, "Full Body"); continue }
+            for name in group.names { XCTAssertTrue(own.contains(bodyPart(name)), "\(name) in \(group.title)") }
+        }
+    }
+
     func testProperName() {
         XCTAssertEqual(properName("bench press"), "Bench Press")
         XCTAssertEqual(properName("db  row with pause"), "DB Row with Pause")
