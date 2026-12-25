@@ -836,7 +836,6 @@ struct PlanEditor: View {
         let index = row.sets.firstIndex { $0.id == pick.set }
         let sets = index.map { [row.sets[$0].value] } ?? row.sets.map(\.value)
         let every = pick.set == nil
-        let supportsEach = memo.fact("each " + row.name) { DossierCore.supportsEach(row.name, doc: model.doc, model.settings) }
         let pair = sets.first?.pair ?? false
         let range = range(row.name)
         let weight = boxWeight(sets, row.name), reps = boxReps(sets)
@@ -859,14 +858,12 @@ struct PlanEditor: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             HStack(spacing: Theme.group) {
                 ValueTile(
-                    label: unit(row.name), value: weight.text, numeric: weight.numeric,
-                    labelAction: supportsEach ? { togglePair(row.id, to: !pair) } : nil,
+                    label: pair ? "\(unit(row.name)) each" : unit(row.name), value: weight.text, numeric: weight.numeric,
+                    labelAction: nil,
                     tap: { typing = Typing(pick: pick, weight: true) },
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
-                    noun: "weight", spoken: weight.spoken, tapHint: "Type the weight",
-                    switchTitle: supportsEach ? (pair ? "Each" : "Total") : nil,
-                    unitAction: { switchUnit(row.name) },
+                    noun: "weight", spoken: weight.spoken, tapHint: "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
                     platesAction: loadsPlates(row.name) && !pair ? { typing = Typing(pick: pick, weight: true) } : nil
@@ -1139,6 +1136,10 @@ struct PlanEditor: View {
         }
     }
 
+    private func supportsEach(_ name: String) -> Bool {
+        memo.fact("each " + name) { DossierCore.supportsEach(name, doc: model.doc, model.settings) }
+    }
+
     private func switchUnit(_ name: String) {
         change(nil, Theme.quick) { $0.units[model.key(name)] = unit(name) == "lb" ? "kg" : "lb" }
     }
@@ -1155,7 +1156,9 @@ struct PlanEditor: View {
         let first = scale(name).set((index.flatMap { row?.sets[$0] } ?? row?.sets.first)?.value ?? SetInput(weight: nil, reps: 8))
         return PlanNumberCard(weight: typing.weight, set: first, name: name, unit: unit(name),
                               which: index.map { "Set \($0 + 1)" } ?? "All sets",
-                              allowsBodyweight: allowsBodyweight(name)) { new in
+                              allowsBodyweight: allowsBodyweight(name), pair: supportsEach(name) ? first.pair : nil,
+                              switchUnit: { switchUnit(name) },
+                              switchPair: { togglePair(typing.pick.row, to: !first.pair) }) { new in
             let scale = scale(name)
             set(typing.pick, nil) { set, _ in
                 switch new {
@@ -1624,10 +1627,17 @@ private struct PlanNumberCard: View {
     /// "Set 1", "All sets".
     let which: String
     let allowsBodyweight: Bool
+    /// Nil when the exercise is never done with one in each hand.
+    let pair: Bool?
+    let switchUnit: () -> Void
+    let switchPair: () -> Void
     let save: (Change) -> Void
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
     @State private var text = ""
+    @State private var fill: NumberField.Fill?
+    /// The weight in the field before anything is typed.
+    @State private var shown = ""
     @FocusState private var focused: Bool
 
     private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
@@ -1647,11 +1657,15 @@ private struct PlanNumberCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(label: weight ? "Weight" : "Reps", text: $text,
                             start: weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText,
-                            decimal: weight, size: 56, onSubmit: confirm)
+                            decimal: weight, size: 56, fill: fill, onSubmit: confirm)
                     .focused($focused)
-                Text(weight ? (set.pair ? "\(unit) each" : unit) : "reps")
-                    .font(.title3.weight(.semibold))
-                    .fixedSize()
+                if weight {
+                    WeightSwitches(unit: unit, pair: pair, switchUnit: switchUnit, switchPair: switchPair)
+                } else {
+                    Text("reps")
+                        .font(.title3.weight(.semibold))
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -1670,6 +1684,13 @@ private struct PlanNumberCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        // The weight as it was turns into the other unit; a number typed here stays as typed.
+        .onChange(of: unit) {
+            guard weight, text == shown else { return }
+            shown = NumberField.weightText(set.weight)
+            fill = NumberField.Fill(text: shown, count: (fill?.count ?? 0) + 1)
+        }
+        .onAppear { shown = NumberField.weightText(set.weight) }
         .opensKeypad($focused)
         .ridesKeyboard()
     }

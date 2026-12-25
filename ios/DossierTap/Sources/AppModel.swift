@@ -28,8 +28,6 @@ struct Prefs: Codable, Equatable {
     var logUnit: String { baseUnits ?? units }
     /// The effort last chosen on Home, offered again next time.
     var effort: Effort = .full
-    /// The date ("12/2") the "Tough day?" prompt was dismissed, so it stays away for the rest of the day.
-    var lightPromptDismissed: String?
     /// The user's other sport (their own word, e.g. "BJJ"), the weekday numbers (1 Sunday ... 7 Saturday) they
     /// train it, and the effort to lift at on those days.
     var additionalTraining: [ExtraTraining] = []
@@ -54,8 +52,8 @@ struct Prefs: Codable, Equatable {
     var sportName: String = ""
     var sportDays: [Int] = []
     var sportEffort: Effort = .maintain
-    /// The date ("12/2") a place other than the gym was picked on Home before the day started. It only counts on
-    /// that date, so it resets every day. (Named for the apartment, the first such place.)
+    /// The date ("12/2") a place was picked on Home before the day started. It only counts on that date: other days
+    /// start where the last workout was. (Named for the apartment, the first such place.)
     var apartmentDate: String?
     /// The place picked on `apartmentDate`. Older files only had the apartment.
     var placeChoice: Place = .apartment
@@ -237,7 +235,6 @@ struct Prefs: Codable, Equatable {
         units = try c.decodeIfPresent(String.self, forKey: .units) ?? "lb"
         baseUnits = try c.decodeIfPresent(String.self, forKey: .baseUnits)
         effort = try c.decodeIfPresent(Effort.self, forKey: .effort) ?? .full
-        lightPromptDismissed = try c.decodeIfPresent(String.self, forKey: .lightPromptDismissed)
         // Older files called these bjjDays and bjjEffort.
         let old = try decoder.container(keyedBy: LegacyKeys.self)
         exerciseUnits = try c.decodeIfPresent([String: String].self, forKey: .exerciseUnits) ?? [:]
@@ -309,7 +306,7 @@ struct Prefs: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, lightPromptDismissed, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
+        case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
@@ -336,7 +333,7 @@ struct Prefs: Codable, Equatable {
             // Setup itself is each phone's own.
             case .onboarded, .setupDone: return false
             // The workout or the day under way.
-            case .lightPromptDismissed, .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
+            case .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
             case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .keptList, .keptSupersets, .keptDate: return false
             case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
             }
@@ -424,6 +421,8 @@ final class AppModel: ObservableObject {
         let offered = prefs.placeList.offered(logged: loggedPlaces)
         return offered.contains(place) ? offered : offered + [place]
     }
+    /// Where a day starts unless another place is picked.
+    private(set) var usualPlace: Place = .gym
     @Published private(set) var note: String?
     /// The schedule worked out from the log; used until the user picks one.
     @Published private(set) var inferredSchedule = Schedule()
@@ -500,8 +499,6 @@ final class AppModel: ObservableObject {
     static let restOverLimit: TimeInterval = 10 * 60
     private var restTask: Task<Void, Never>?
 
-    /// "Tough day?" is on screen: the last set fell well short of the suggestion on a full day.
-    @Published private(set) var showLightPrompt = false
     /// The set the buttons were prefilled with, to compare with what was logged.
     private var suggested: SetInput?
     /// What `fill` last put on the tiles: the suggestion with the exercise's own each/total. Anything else there now
@@ -959,7 +956,6 @@ final class AppModel: ObservableObject {
         if let current, key(current) == gone {
             skipRest()
             lastSetAt = nil
-            showLightPrompt = false
             self.current = nil
             let steps = workoutSteps
             if today.started, let place, !steps.isEmpty {
@@ -1175,7 +1171,6 @@ final class AppModel: ObservableObject {
         }
         skipRest()
         lastSetAt = nil
-        showLightPrompt = false
         saveTask?.cancel()
         saveNow()
         if atHome { leaveWorkout() }
@@ -1342,15 +1337,7 @@ final class AppModel: ObservableObject {
     /// Switches today's effort mid-workout and fills the current set again to match.
     func changeEffort(_ new: Effort) {
         changeHeader(setEffort(text, new, now))
-        showLightPrompt = false
         refill()
-    }
-
-    func acceptLight() { changeEffort(.light) }
-
-    func dismissLightPrompt() {
-        showLightPrompt = false
-        setPrefs { $0.lightPromptDismissed = today.date }
     }
 
     func setApartment(_ on: Bool) { setPlace(on ? .apartment : .gym) }
@@ -1362,8 +1349,8 @@ final class AppModel: ObservableObject {
             refill()
         } else {
             setPrefs {
-                $0.apartmentDate = new == .gym ? nil : today.date
-                if new != .gym { $0.placeChoice = new }
+                $0.apartmentDate = today.date
+                $0.placeChoice = new
             }
             refreshAll()
         }
@@ -2027,7 +2014,6 @@ final class AppModel: ObservableObject {
         if today {
             skipRest()
             lastSetAt = nil
-            showLightPrompt = false
         }
         refill()
     }
@@ -2163,7 +2149,6 @@ final class AppModel: ObservableObject {
         if today.started, hasSessionOrder, prefs.selectedLift != selected {
             setPrefs { $0.selectedLift = selected }
         }
-        showLightPrompt = false
         refreshCurrent()
         if cardioSpec(name) == nil {
             draft = fill(name)
@@ -2263,7 +2248,6 @@ final class AppModel: ObservableObject {
         // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
         if warmupMode { logWarmupDraft(); return }
         guard let current, cardioSpec(current) == nil else { return }
-        let missed = todayEffort == .full && suggested.map { missedBadly(suggested: $0, logged: draft, assisted: currentAssisted) } == true
         let group = superset(of: current)
         apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group))
         draftRPE = nil
@@ -2287,7 +2271,6 @@ final class AppModel: ObservableObject {
             break
         }
         if prefs.restTimer && rests { startRest() }
-        if missed && prefs.lightPromptDismissed != today.date { showLightPrompt = true }
     }
 
     // MARK: Supersets
@@ -2535,7 +2518,6 @@ final class AppModel: ObservableObject {
         // Back to the set that was taken back, ready to fix and log again.
         draft = removed
         suggested = nil
-        showLightPrompt = false
         skipRest()
         if currentSets.isEmpty { lastSetAt = nil }
     }
@@ -2943,6 +2925,15 @@ final class AppModel: ObservableObject {
     var todayList: [String] {
         workoutList(doc, settings, day: today.day, now, place: place, unavailable: unavailable,
                     starter: starterNames(today.day, during: true), kept: keptToday)
+    }
+
+    /// Offered under the list with one tap: done on this day lately, but not part of it (`dayExtras`). Not what is
+    /// already listed, or was taken off today.
+    var listExtras: [String] {
+        guard today.started else { return [] }
+        let hidden = Set(workoutSteps.map { key($0.name) } + removedToday)
+        return dayExtras(doc, settings, day: today.day, now, place: place, unavailable: unavailable)
+            .filter { !hidden.contains(key($0)) }.map(properName)
     }
 
     /// The list this session had before it was renamed, or that Today showed for a workout never done before.
@@ -3650,9 +3641,10 @@ final class AppModel: ObservableObject {
         let entry = todayEntry(doc, now)
         let tags = entry.map(tagsOf)
         todayEffort = tags?.effort ?? .full
-        place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : .gym)
         let logged = customPlaces(doc)
         if logged.map(\.title) != loggedPlaces.map(\.title) { loggedPlaces = logged }
+        usualPlace = startingPlace()
+        place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : usualPlace)
         note = workoutNote(doc, now)
         choices = listedChoices(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays)
         inferredSchedule = inferSchedule(doc, settings, now)
@@ -3678,6 +3670,12 @@ final class AppModel: ObservableObject {
             choices = planFirst(choices, PlannedWorkout(date: todayDate, dayName: name, exercises: []))
         }
         refreshNext(now)
+    }
+
+    /// Where a new day starts: where the last workout was, unless that place was taken off the list since.
+    private func startingPlace() -> Place {
+        let last = lastPlace(doc)
+        return prefs.placeList.offered(logged: loggedPlaces).contains(last) ? last : .gym
     }
 
     /// Up next, and the set each of those would start with.

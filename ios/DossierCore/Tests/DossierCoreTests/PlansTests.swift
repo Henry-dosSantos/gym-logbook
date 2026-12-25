@@ -178,10 +178,10 @@ final class SuggestedWorkoutTests: XCTestCase {
     }
 }
 
-final class SuggestedFromLastSessionTests: XCTestCase {
-    func testIsTheLastSessionInItsOwnOrderNotTheUsualMix() {
+final class SuggestedFromUsualListTests: XCTestCase {
+    func testOneOddWorkoutChangesNothingButTheOrder() {
         let now = local(2026, 12, 14, 9)
-        // Bench, incline and pushdowns are the usual push; the last one was Dips, then Bench, then a one-off.
+        // Bench, incline and pushdowns are the usual push; the last one was an odd one: Dips, then Bench, then flys.
         let text = """
         11/20/26
         Push
@@ -202,7 +202,7 @@ final class SuggestedFromLastSessionTests: XCTestCase {
         Cable fly-40-12/
         """
         let w = suggestedWorkout(parseDoc(text), s, dayName: "Push", on: DayDate(year: 2026, month: 12, day: 15), now)
-        XCTAssertEqual(w.exercises.map(\.name), ["Dips", "Bench", "Cable Fly"])
+        XCTAssertEqual(w.exercises.map(\.name), ["Bench", "Incline DB", "Tricep Pushdowns"])
     }
 }
 

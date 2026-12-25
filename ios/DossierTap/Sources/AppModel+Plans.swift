@@ -211,7 +211,7 @@ extension AppModel {
 
     /// Where a day's workout is suggested for: today's place (the apartment is only ever picked for today), else
     /// the gym.
-    func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : .gym }
+    func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : usualPlace }
 
     func removePlan(on day: DayDate) throws {
         try plans.remove(on: day)

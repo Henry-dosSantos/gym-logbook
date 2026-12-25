@@ -179,8 +179,6 @@ struct WorkoutView: View {
             }
             .onChange(of: model.restFinished) { Haptics.restOver() }
             .sensoryFeedback(.warning, trigger: cover?.id) { (_: String?, new: String?) -> Bool in new == "finish" }
-            // A gentle tap when the "Tough day?" banner springs in.
-            .sensoryFeedback(.impact(weight: .light), trigger: model.showLightPrompt) { _, new in new }
     }
 
     /// The set just logged earned the star. In a superset the screen has already moved on to the next exercise.
@@ -329,6 +327,7 @@ struct WorkoutView: View {
                 if model.current != nil { todaysSets }
                 saveProblem
                 doneToday
+                extras
                 if !emptyWorkout { addExercise }
             }
             .padding(.horizontal, screen.margin)
@@ -506,6 +505,31 @@ struct WorkoutView: View {
     /// would only repeat it.
     private var emptyWorkout: Bool { model.current == nil && model.workoutNextName == nil }
 
+    /// Under the list: what this day also has now and then, one tap each. Never in the list until it is done.
+    @ViewBuilder
+    private var extras: some View {
+        let names = model.listExtras
+        if !emptyWorkout, !names.isEmpty {
+            PillFlow(spacing: 8, centered: true) {
+                ForEach(names, id: \.self) { name in
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.snappy) {
+                            model.select(name)
+                            scrollPosition.scrollTo(edge: .top)
+                        }
+                    } label: {
+                        Label(name, systemImage: "plus")
+                    }
+                    .buttonStyle(.extra)
+                    .accessibilityLabel("Add \(name)")
+                    .accessibilityHint("Often part of this workout")
+                    .transition(Theme.grow())
+                }
+            }
+            .transition(Theme.unfold)
+        }
+    }
+
     /// Another exercise, from your list, the catalog or a new name.
     private var addExercise: some View {
         Button {
@@ -540,20 +564,11 @@ struct WorkoutView: View {
         }
     }
 
-    /// The Tough day banner (when offered) above the action buttons. One glass container for all of it, so the
-    /// banner's buttons and the action buttons render together and morph as they come and go.
+    /// The action buttons, in one glass container so they render together and morph as they come and go.
     private var bottomArea: some View {
         GlassEffectContainer(spacing: Theme.group) {
-            VStack(spacing: Theme.group) {
-                if model.showLightPrompt {
-                    // Out of the button under it: sliding down would carry its glass buttons across that one.
-                    lightPrompt
-                        .transition(Theme.grow(.bottom))
-                }
-                actions
-            }
+            actions
         }
-        .animation(Theme.spring, value: model.showLightPrompt)
         .animation(Theme.spring, value: model.currentDone)
         .animation(Theme.spring, value: model.warmupMode)
     }
@@ -1288,40 +1303,6 @@ struct WorkoutView: View {
         withAnimation(reduceMotion ? nil : Theme.spring) { model.pageWorkout(forward: forward) }
     }
 
-    /// Offered after a set falls well short on a full day: switch the rest of the day to Light.
-    private var lightPrompt: some View {
-        HStack(spacing: Theme.group) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Tough day?")
-                    .font(.headline)
-                // What Go light does, in one line: an outcome, not a tip.
-                Text("Lighter weights for the rest of today")
-                    .font(.footnote.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, 8)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            Button("Go light") {
-                withAnimation(Theme.spring) { model.acceptLight() }
-            }
-            .buttonStyle(.glassCapsule)
-            .glassEffectID("goLight", in: glass)
-            .glassEffectTransition(.identity)
-            Button {
-                withAnimation(Theme.spring) { model.dismissLightPrompt() }
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(GlassCircleStyle())
-            .glassEffectID("dismissLight", in: glass)
-            .glassEffectTransition(.identity)
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(8)
-        .background(Theme.tile, in: Theme.squircle)
-    }
-
     /// What the same set was last time, with the rep range card under it. The card brings its own gap, so nothing jumps
     /// as it starts to open.
     private var lastTime: some View {
@@ -1575,19 +1556,17 @@ struct WorkoutView: View {
     private var tiles: some View {
         HStack(spacing: Theme.group) {
             ValueTile(
-                label: model.liftUnit,
+                label: model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit,
                 // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
                 value: model.needsWeight ? "\u{2013}" : Format.weight(model.displayWeight(model.draft.weight)),
                 numeric: model.displayWeight(model.draft.weight)?.value ?? 0,
-                labelAction: model.currentSupportsEach ? { withAnimation(Theme.quick) { model.togglePair() } } : nil,
+                labelAction: nil,
                 tap: { cover = .wheel(.weight) },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: "weight",
                 spoken: spokenWeight,
-                tapHint: "Type the weight",
-                switchTitle: model.currentSupportsEach ? (model.draft.pair ? "Each" : "Total") : nil,
-                unitAction: { withAnimation(Theme.quick) { model.toggleLiftUnit() } },
+                tapHint: "Type the weight, or change its unit",
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
@@ -2309,12 +2288,10 @@ struct ValueTile: View {
     var spoken: String?
     /// What tapping the number does, for VoiceOver.
     var tapHint = "Type the value"
-    /// When set, the label is a Total / Each switch with this title.
+    /// The words on the label when it is a button, what it does, for VoiceOver, and its colour.
     var switchTitle: String? = nil
-    /// What the switch does, for VoiceOver, and its colour.
-    var labelHint = "Switches between the total weight and the weight in each hand"
+    var labelHint = ""
     var labelFill: Color = Theme.tile
-    var unitAction: (() -> Void)? = nil
     /// Hold and drag the number: capture the start (false = not now), then show the value n steps from it.
     var dragBegin: (() -> Bool)? = nil
     var dragApply: ((Int) -> Void)? = nil
@@ -2336,22 +2313,7 @@ struct ValueTile: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 5) {
-                if let unitAction {
-                    Button(action: unitAction) {
-                        HStack(spacing: 4) {
-                            Text(label).rolls(label, alignment: .center)
-                            Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 48, minHeight: Theme.tap)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Switch between pounds and kilograms")
-                    .accessibilityValue(label)
-                }
                 if let labelAction {
-                    // A swap icon so it reads as a switch, not a caption: the only way to log a dumbbell pair.
                     Button(action: labelAction) {
                         Text(switchTitle ?? label)
                             .font(.subheadline.weight(.semibold))
@@ -2366,9 +2328,11 @@ struct ValueTile: View {
                     .transition(Theme.grow())
                     .accessibilityLabel(switchTitle ?? label)
                     .accessibilityHint(labelHint)
-                } else if unitAction == nil {
+                } else {
+                    // Just the words: the unit is changed on the Weight card (`WeightSwitches`), away from stray taps.
+                    // A unit keeps its small letters.
                     Text(label)
-                        .textCase(.uppercase)
+                        .textCase(noun == "weight" ? nil : .uppercase)
                         .rolls(label, alignment: .center)
                 }
                 if let platesAction {
@@ -2621,9 +2585,10 @@ struct WeightEntrySheet: View {
                 NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.displayWeight(model.draft.weight)),
                             size: 56, fill: fill, onSubmit: save)
                     .focused($focused)
-                Text(model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize()
+                WeightSwitches(unit: model.liftUnit, pair: model.currentSupportsEach ? model.draft.pair : nil,
+                               switchUnit: switchUnit) {
+                    withAnimation(Theme.quick) { model.togglePair() }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -2652,6 +2617,14 @@ struct WeightEntrySheet: View {
         .ridesKeyboard()
     }
 
+    /// The weight as it was turns into the other unit; a number typed here stays as typed.
+    private func switchUnit() {
+        let before = NumberField.weightText(model.displayWeight(model.draft.weight))
+        withAnimation(Theme.quick) { model.toggleLiftUnit() }
+        guard text == before else { return }
+        fill = NumberField.Fill(text: NumberField.weightText(model.displayWeight(model.draft.weight)), count: (fill?.count ?? 0) + 1)
+    }
+
     private func save() {
         // 0 means bodyweight, only for an exercise that can be done that way.
         if let weight = NumberField.typedWeight(text), weight != nil || model.bodyweightOK {
@@ -2667,6 +2640,49 @@ struct WeightEntrySheet: View {
         } else {
             dismiss()
         }
+    }
+}
+
+/// Beside the number on a Weight card: pounds or kilograms and, for dumbbells, the weight in each hand or in all.
+/// They act at once, like Max, and hold for the exercise.
+struct WeightSwitches: View {
+    let unit: String
+    /// Nil when the exercise is never done with one in each hand.
+    let pair: Bool?
+    let switchUnit: () -> Void
+    let switchPair: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            pill(unit, action: switchUnit)
+                .accessibilityLabel("Switch between pounds and kilograms")
+                .accessibilityValue(unit)
+            if let pair {
+                pill(pair ? "Each" : "Total", action: switchPair)
+                    .accessibilityLabel(pair ? "Each" : "Total")
+                    .accessibilityHint("Switches between the total weight and the weight in each hand")
+            }
+        }
+        // The number keeps its size, and gets what is left of the line.
+        .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func pill(_ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(words).rolls(words, alignment: .center)
+                Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
+            }
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10)
+            .frame(minHeight: Theme.tap)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
     }
 }
 

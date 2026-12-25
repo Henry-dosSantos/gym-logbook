@@ -10,15 +10,19 @@ struct SummarySheet: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var remove: FinishedExercise?
     @State private var cooldown = false
+    @State private var writing = false
     @State private var recap: Recap?
     @State private var started = false
+
+    /// Close, Add note and Share fill the line of a phone held upright.
+    private var narrow: Bool { hSize != .regular && !typeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
                     SummaryContent(recap: recap, size: geo.size, fold: Fold.of(geo), animate: celebrate && !reduceMotion,
-                                   started: started) { exercise in
+                                   started: started, onNote: { writing = true }) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
                         }
@@ -41,14 +45,28 @@ struct SummarySheet: View {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if model.prefs.cooldownButton {
+                // Its word goes where the round buttons beside Close leave no room for it.
+                if model.prefs.cooldownButton, !narrow {
                     Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
                         .buttonStyle(GlassCapsuleStyle(height: 56, fullWidth: true))
                 }
                 HStack(spacing: 12) {
+                    if model.prefs.cooldownButton, narrow {
+                        Button("Cooldown", systemImage: "figure.cooldown") { cooldown = true }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(GlassCircleStyle(size: 56))
+                    }
                     Button("Close") { dismiss() }
                         .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
                         .coachMark(.closeSummary, radius: 28)
+                    // The day's note, while it is fresh. Once written it stands on the card, and a tap there changes it.
+                    if let recap, recap.note == nil, !recap.steps.isEmpty, !model.isSample {
+                        Button { writing = true } label: { Image(systemName: "square.and.pencil") }
+                            .buttonStyle(GlassCircleStyle(size: 56))
+                            .accessibilityLabel("Add note")
+                            .accessibilityIdentifier("summary.note")
+                            .transition(Theme.grow(.trailing))
+                    }
                     // The walkthrough's workout is made up: nothing to send.
                     if let picture = recap?.picture, !model.isSample {
                         ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
@@ -77,6 +95,9 @@ struct SummarySheet: View {
                     }
                 }, cancel: { dismiss() })
             }
+        }
+        .cardCover(isPresented: $writing) {
+            NoteSheet().environmentObject(model)
         }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
@@ -279,6 +300,7 @@ private struct SummaryContent: View {
     let fold: Fold
     let animate: Bool
     let started: Bool
+    let onNote: () -> Void
     let onDelete: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
@@ -402,10 +424,18 @@ private struct SummaryContent: View {
                     .modifier(Arrival(ready: ready, delay: 0.31))
             }
             if let note = recap.note {
-                Label(note, systemImage: "note.text")
-                    .font(density.dense ? .footnote : .body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(Arrival(ready: ready, delay: 0.32))
+                Button(action: onNote) {
+                    Label(note, systemImage: "note.text")
+                        .font(density.dense ? .footnote : .body)
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .accessibilityLabel("Note: \(note)")
+                .accessibilityHint("Changes the note")
+                .modifier(Arrival(ready: ready, delay: 0.32))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

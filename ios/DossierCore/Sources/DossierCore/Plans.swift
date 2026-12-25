@@ -323,16 +323,15 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
     return out
 }
 
-/// What a day of type `dayName` would hold if it were done now: the exercises of its last session in order (six
+/// What a day of type `dayName` would hold if it were done now: the exercises it usually has (`routine`; six
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
 /// prefill it at full effort. A plank or a carry is left out (see `measuredLastTime`).
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
-    // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
-    // A day type never done has no last session: six that fit it.
-    let names = key.flatMap { lastSuggestable(doc, settings, dayKey: $0, before: doc.entries.count) }
+    // A day type never done has no list: six that fit it.
+    let names = key.flatMap { routine(doc, settings, dayKey: $0, before: doc.entries.count, place: place)?.list }
         ?? Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     let exercises = names.map { name -> PlannedExercise in
         PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,

@@ -124,16 +124,18 @@ app's own list of workouts. Effort is remembered for next time:
   back in." under it.
 - **Missed reps** (any mode). If the set before fell 2 or more reps short of the reference's same set, the next
   prefilled weight drops one step.
-- **"Tough day?"** On a Full day, a set at or above the suggested weight that comes in 3+ reps short (or at half the
-  reps or less) shows a banner with Go light and a dismiss button. Dismissing hides it for the rest of the day.
 
 **Other sport.** Settings > Other training: type your sport (any word; nothing says BJJ unless you typed it), pick the
 weekdays you train it and whether those days start on Maintain or Light (never heavier than what you last chose).
 Home then shows why ("Soccer today. Keeping it light."; "Training today..." with no name). Older files with
 `bjjDays` / `bjjEffort` still load.
 
-**Apartment.** On for today only (it resets each day), or tagged on the day line as `(apartment)`. Suggestions,
-"Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
+**What a workout lists.** What the day usually holds at that place, learned from the log (`routine`, core Routine.swift),
+with no exercise or split built in. Two in a row change it: skipped once stays, skipped twice leaves; done once is
+offered under the list, done twice joins it. Someone who alternates versions of a day gets the one whose turn it is.
+
+**Apartment.** A day starts at the place of the last workout; picked on Today for one day, or tagged on the day line as
+`(apartment)`. Suggestions, "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
 apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
 **Places.** Settings > Places adds the user's own places beside Gym, Apartment and Home (`PlaceList`, core Places.swift).
@@ -241,7 +243,6 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | Toolbar buttons, exercise name, number tile        | Light impact when the sheet opens                        |
 | Effort picker, day capsules, exercise switch, draft changes | Selection tick                                  |
 | A set logged                                       | Success, after the press impact                          |
-| "Tough day?" banner                                | Light impact as it springs in                            |
 | Finish reward                                      | Success when the checkmark lands (`Haptics.swift`) |
 
 ## Files
@@ -267,7 +268,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `IntroView.swift`       | Half-plate launch animation and setup mark                              |
 
 The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with tests in `WorkoutTests.swift`:
-`todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`, `missedBadly`,
+`todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`,
 `daysOff`, `startingEffort`, and the edits `startDay`, `logSet`, `undoSet`, `setDay`, `setEffort`.
 
 ## Lightweight
