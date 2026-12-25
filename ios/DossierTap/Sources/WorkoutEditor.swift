@@ -335,6 +335,8 @@ struct WorkoutEditor: View {
                     model.addToWorkout(entry: target.entry, [PlannedExercise(name: exercise.name, sets: [next])])
                 }
             })
+            // As far from the card's edge as on the other side: the padding under it leaves room for the minus only.
+            .padding(.trailing, 8)
         }
         // The minus and the pills bring some of their own room.
         .padding(EdgeInsets(top: 8, leading: 16, bottom: 11, trailing: 8))
