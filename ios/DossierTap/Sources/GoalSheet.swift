@@ -38,7 +38,9 @@ struct GoalSheet: View {
         if let goal = model.goals.goals[key] {
             weight = scale.shown(goal.weight)
             reps = goal.reps
-            date = max(goal.date, tomorrow)
+            // Overdue: four more weeks, like the button beside this card's; tomorrow asked for all of it in a day.
+            let today = calendar.startOfDay(for: Date())
+            date = goal.date < today ? calendar.date(byAdding: .weekOfYear, value: 4, to: today) ?? tomorrow : max(goal.date, tomorrow)
             _mode = State(initialValue: goal.mode)
         } else {
             let latest = points.last
@@ -270,29 +272,26 @@ struct GoalSheet: View {
                 .font(.title3.bold())
                 .rolls(date)
                 .animation(Theme.quick, value: date)
-            ScrollView(.horizontal) {
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(quickDates.enumerated()), id: \.offset) { _, quick in
-                            let selected = calendar.isDate(quick.1, inSameDayAs: date)
-                            Button {
-                                pick(quick.1)
-                            } label: {
-                                Text(quick.0)
-                                    .font(.subheadline.weight(.semibold))
-                                    .fontDesign(.rounded)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: Theme.tap)
-                                    .contentShape(Capsule())
-                                    .picked(selected, in: Capsule())
-                            }
-                            .buttonStyle(.glassPress)
+            // Wraps on a small iPhone or with large text, so no date is cut off at the edge.
+            GlassEffectContainer(spacing: 8) {
+                PillFlow(spacing: 8) {
+                    ForEach(Array(quickDates.enumerated()), id: \.offset) { _, quick in
+                        let selected = calendar.isDate(quick.1, inSameDayAs: date)
+                        Button {
+                            pick(quick.1)
+                        } label: {
+                            Text(quick.0)
+                                .font(.subheadline.weight(.semibold))
+                                .fontDesign(.rounded)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.tap)
+                                .contentShape(Capsule())
+                                .picked(selected, in: Capsule())
                         }
+                        .buttonStyle(.glassPress)
                     }
-                    .padding(.vertical, 2)
                 }
             }
-            .scrollIndicators(.hidden)
             MonthGrid(month: $month, selected: date, earliest: tomorrow, onPick: pick)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)

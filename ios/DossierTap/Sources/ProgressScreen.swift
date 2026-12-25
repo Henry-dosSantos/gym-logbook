@@ -891,35 +891,31 @@ struct ProgressScreen: View {
 
     /// What holding a group's header opens under it. `button`: where on it they come out.
     private func groupActions(_ group: String, from button: CGPoint) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                Button("Add exercises", systemImage: "plus") {
-                    withAnimation(motion) { groupMenu = nil }
-                    panel = .group(group)
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Edit pins", systemImage: "pin") {
-                    withAnimation(motion) { groupMenu = nil }
-                    panel = .pins
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
-                    withAnimation(motion) { groupMenu = nil }
-                    resetGroup = GroupReset(id: group)
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Reset all groups", systemImage: "arrow.counterclockwise") {
-                    withAnimation(motion) { groupMenu = nil }
-                    resetGroup = GroupReset(id: "all groups")
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+        // In rows that wrap: in one line that scrolled sideways, "Reset" was cut off at the edge of every iPhone.
+        PillFlow(spacing: 8) {
+            Button("Add exercises", systemImage: "plus") {
+                withAnimation(motion) { groupMenu = nil }
+                panel = .group(group)
             }
-            .buttonStyle(GlassCapsuleStyle(height: 40))
-            .padding(.horizontal, 12)
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Edit pins", systemImage: "pin") {
+                withAnimation(motion) { groupMenu = nil }
+                panel = .pins
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                withAnimation(motion) { groupMenu = nil }
+                resetGroup = GroupReset(id: group)
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Reset all groups", systemImage: "arrow.counterclockwise") {
+                withAnimation(motion) { groupMenu = nil }
+                resetGroup = GroupReset(id: "all groups")
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
         }
-        // They come from the header above it.
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
+        .buttonStyle(GlassCapsuleStyle(height: 40))
+        .padding(.horizontal, 12)
         .padding(.bottom, 12)
     }
 
