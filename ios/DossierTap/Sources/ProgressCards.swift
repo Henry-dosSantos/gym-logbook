@@ -138,6 +138,12 @@ struct RepBestsCard: View {
 
     private var each: Bool { bests.contains { $0.set.pair } }
 
+    /// More than one row's worth is split evenly: six tiles stand three and three, not five and one.
+    private var inARow: Int {
+        if typeSize.isAccessibilitySize { return 2 }
+        return bests.count > columns ? (bests.count + 1) / 2 : columns
+    }
+
     var body: some View {
         let fresh = Set(bests.filter(isNew).map(\.reps))
         VStack(alignment: .leading, spacing: 12) {
@@ -152,7 +158,7 @@ struct RepBestsCard: View {
                     .fixedSize()
             }
             .padding(.horizontal, 2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : columns),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: inARow),
                       spacing: 6) {
                 ForEach(bests, id: \.reps) { best in
                     Button { open(best.entry) } label: { tile(best, new: fresh.contains(best.reps)) }

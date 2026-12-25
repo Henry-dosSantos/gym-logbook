@@ -41,6 +41,13 @@ final class WatchGlanceTests: XCTestCase {
         XCTAssertEqual(WatchGlance.timeline(.idle(plan), made: at(25), now: at(27)).first?.title, "Pull")
     }
 
+    func testAShortLineForTheSmallestWatch() {
+        let named = WatchPlan(kind: .workout, date: "2026-12-25", name: "Push", exercises: 4, names: "Bench, Incline DB and 2 more")
+        let glance = WatchGlance.timeline(.idle(named), made: at(25), now: at(25))[0]
+        XCTAssertEqual(glance.detail, "Bench, Incline DB and 2 more")
+        XCTAssertEqual(glance.brief, "4 exercises")
+    }
+
     func testWhatWakesTheWatch() {
         var lighter = active()
         lighter.weight = "270"
