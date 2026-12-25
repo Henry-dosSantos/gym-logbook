@@ -27,9 +27,10 @@ extension AppModel {
     /// The next exercise and its first set, once the one on screen has its sets. Nil before that.
     var comingUp: (name: String, set: String?)? {
         guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
-        let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
-            .map { Format.times(scale(for: name).set($0), units: unit(name)) }
-        return (name, set)
+        guard cardioSpec(name) == nil else { return (name, nil) }
+        let set = comingSet(name)
+        guard set.weight != nil || set.count > 0 || set.failure || set.measure != nil else { return (name, nil) }
+        return (name, Format.times(scale(for: name).set(set), units: unit(name)))
     }
 
     /// What the notification at the end of a rest says: the exercise, then "205 lb × 5 reps · Set 3". Once its sets
