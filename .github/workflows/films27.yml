@@ -14,8 +14,8 @@ jobs:
         runs:
           - "se:se-light:light:large:testFlight10,testRound7,testRound8:longfilm"
           - "max:max-long:dark:large:testFlight10,testRound7,testRound8:longfilm"
-          - "se:se-light:light:large:testRound11,testRound9:longfilm"
-          - "max:max-long:dark:large:testRound11,testRound6:longfilm"
+          - "se:se-light:light:large:testRound12,testRound11,testRound9:longfilm"
+          - "max:max-long:dark:large:testRound12,testRound11,testRound6:longfilm"
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
