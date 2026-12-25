@@ -87,6 +87,38 @@ enum AppTab: String, Hashable {
         }
     }
 
+    /// An exercise tapped in the iPhone's search: its chart, over whatever is on screen.
+    func openFound(_ key: String) {
+        leaveTour()
+        search?.cancel()
+        search = Task { @MainActor in
+            await LaunchGate.opened()
+            let model = self.model
+            guard model.prefs.setupDone, !model.hasUnreadFiles, !Task.isCancelled else { return }
+            // Combined with another one, renamed or deleted since the iPhone was told: the list of them all.
+            guard let name = model.progressExercises.first(where: { $0.key == model.key(key) })?.name else {
+                tab = .progress
+                return
+            }
+            // A chart already open turns into this one. Any other card goes first; one with something to lose asks, and
+            // is waited for.
+            if progressExercise == nil {
+                var asked = 0
+                for _ in 0..<80 where CardStack.isUp {
+                    if CardStack.count != asked {
+                        asked = CardStack.count
+                        NotificationCenter.default.post(name: .closeTopCard, object: nil)
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Task.isCancelled { return }
+                }
+                guard !CardStack.isUp else { return }
+            }
+            progressExercise = name
+        }
+    }
+    @ObservationIgnored private var search: Task<Void, Never>?
+
     /// Today, in the workout: back into it when one is going, otherwise start the day Home suggests. After Finish
     /// it only shows Today (Home has Keep going).
     func startWorkout() {

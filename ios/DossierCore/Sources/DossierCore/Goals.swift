@@ -435,6 +435,35 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
     }
 }
 
+/// What a search outside the app says about an exercise.
+public struct ExerciseFact: Equatable, Sendable {
+    public let key: String
+    public let name: String
+    /// The set with the highest estimated 1RM of all time (assisted: the least help), else the one with the most reps.
+    public let best: SetInput?
+    /// The last session's best set, else its last one.
+    public let last: SetInput?
+    public let lastDate: Date?
+}
+
+public func exerciseFacts(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> [ExerciseFact] {
+    let dates = entryDates(doc, now, calendar: calendar)
+    return exerciseList(doc, settings.aliases).map { ex in
+        let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
+        let assisted = isAssisted(ex.key)
+        // The whole stack ("Max") stands over every weight, as on the chart.
+        func top(_ sets: [SetEntry]) -> SetInput? {
+            assisted ? leastAssisted(sets)?.set : bestMax(sets) ?? bestEstimate(sets)?.set
+        }
+        let last = sessions.last
+        return ExerciseFact(key: ex.key, name: ex.name,
+                            best: top(sessions.flatMap(\.sets))
+                                ?? setInputs(sessions.flatMap(\.sets)).filter { $0.weight == nil }.max { $0.count < $1.count },
+                            last: last.flatMap { top($0.sets) ?? setInputs($0.sets).last },
+                            lastDate: last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil })
+    }
+}
+
 private func sparkLoads(_ points: [ProgressPoint]) -> [Double] {
     let scale = MaxScale(weights: points.filter { !$0.isMax }.map(\.oneRm), reps: points.filter(\.isMax).map(\.best.count))
     return points.map { $0.isMax ? scale?.load($0.best.count) ?? 0 : $0.oneRm }
