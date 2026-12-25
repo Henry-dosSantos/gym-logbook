@@ -606,7 +606,11 @@ final class LookQA: XCTestCase {
             if tap(["Switch between"], wait: 1) { move("\(name)-kg"); shot("\(name)-card-kg") }
             if tap(["Each", "Total"], wait: 1) { move("\(name)-each"); shot("\(name)-card-each"); _ = tap(["Each", "Total"], wait: 1) }
             _ = tap(["Switch between"], wait: 1); shot("\(name)-card-back")
-            for key in ["1", "4", "5"] where app.keyboards.keys[key].exists { app.keyboards.keys[key].tap() }
+            for key in ["1", "4", "5"] {
+                // A slow Mac can take the keypad away for a moment.
+                if app.keyboards.keys[key].waitForExistence(timeout: 5) { app.keyboards.keys[key].tap() }
+                else { print("QA no key \(key) \(name)"); shot("\(name)-no-key") }
+            }
             _ = tap(["Switch between"], wait: 1); shot("\(name)-typed-switched"); _ = tap(["Switch between"], wait: 1)
             _ = tap(["Done"], wait: 1); sleep(1); shot("\(name)-done")
             print("QA WEIGHT \(name) \(tile("Weight")?.value ?? "none")")
@@ -632,7 +636,7 @@ final class LookQA: XCTestCase {
         let before = app.buttons["Log set"].firstMatch.frame
         _ = tap(["Log set"]); sleep(1); shot("short-set")
         print("QA LOGSET \(before) then \(app.buttons["Log set"].firstMatch.frame) banner \(app.staticTexts["Tough day?"].exists)")
-        let extras = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label != 'Add exercise' AND label != 'Add note' AND NOT (label CONTAINS 'warm-up')"))
+        let extras = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label != 'Add exercise' AND NOT (label BEGINSWITH 'Add a note') AND label != 'Add note' AND NOT (label CONTAINS 'warm-up')"))
         print("QA EXTRAS \(extras.allElementsBoundByIndex.map(\.label))")
         scroll(up: true); scroll(up: true); shot("extras")
         if let one = extras.allElementsBoundByIndex.first(where: { $0.isHittable }) {
