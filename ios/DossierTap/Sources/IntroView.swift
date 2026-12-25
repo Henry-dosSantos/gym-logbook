@@ -54,7 +54,8 @@ final class OpeningSpot {
         var type = DynamicTypeSize.large
     }
     static let shared = OpeningSpot()
-    var button = Button(), screen = CGRect.zero
+    var button = Button()
+    var screen = CGRect.zero
     /// The opening is playing on Today.
     var inFlight = false
 
@@ -91,13 +92,14 @@ struct OpeningLabel: View {
     }
 }
 
-/// The opening draws the button until the mark has landed on it: the button itself, or on iOS 26 only the shadow of its
-/// glass, would stand there waiting. Not quite gone, so that it takes a tap from the start.
+/// The opening draws the button until the mark has landed on it. On iOS 26 the real one stays out of sight until then: the
+/// shadow of its glass would stand there waiting, round an empty shape. Not quite gone, so that it takes a tap from the
+/// start. iOS 27's glass has no such shadow, and covering it is enough.
 private struct OpensFromMark: ViewModifier {
     let radius: CGFloat
 
     func body(content: Content) -> some View {
-        let flying = OpeningSpot.shared.landing != nil
+        let flying = OpeningGlass.current.shadow > 0 && OpeningSpot.shared.landing != nil
         content
             .opacity(flying ? 0.001 : 1)
             .animation(nil, value: flying)
@@ -111,6 +113,16 @@ private struct OpensFromMark: ViewModifier {
 extension View {
     /// The button the opening's mark turns into. Its label is an `OpeningLabel`.
     func opensFromMark(radius: CGFloat) -> some View { modifier(OpensFromMark(radius: radius)) }
+}
+
+/// What the main button's tinted glass comes out as, read off films: its white in Dark, its black in Light, and how dark
+/// its shadow is there.
+private struct OpeningGlass {
+    let white: Double, black: Double, shadow: Double
+    static let current: OpeningGlass = {
+        if #available(iOS 27, *) { return OpeningGlass(white: 249, black: 14, shadow: 0) }
+        return OpeningGlass(white: 244, black: 26, shadow: 0.075)
+    }()
 }
 
 // MARK: - Drawing it
@@ -133,7 +145,7 @@ private struct Opening: View, Animatable {
         let button = OpeningSpot.shared.landing
         Canvas { canvas, size in
             let now = OpeningMoment(time: time, still: still, screen: size, button: button)
-            if button != nil { draw(now, in: canvas, size) } else { drawAlone(now, in: canvas, size) }
+            if let button { draw(button, now, in: canvas, size) } else { drawAlone(now, in: canvas, size) }
         } symbols: {
             if let button {
                 Text(button.text)
@@ -158,14 +170,13 @@ private struct Opening: View, Animatable {
         outside.fill(now.lines, with: .color(.white))
     }
 
-    /// What the button's tinted glass comes out as, read off films: its white in Dark, its black in Light, and how dark
-    /// its shadow is there.
-    private static let glass: (white: Double, black: Double, shadow: Double) = {
-        if #available(iOS 27, *) { return (249, 14, 0) }
-        return (244, 26, 0.075)
-    }()
-
-    private func draw(_ now: OpeningMoment, in canvas: GraphicsContext, _ size: CGSize) {
+    private func draw(_ button: OpeningSpot.Button, _ now: OpeningMoment, in canvas: GraphicsContext, _ size: CGSize) {
+        let glass = OpeningGlass.current
+        if glass.shadow == 0 {
+            // The real button stands under all this. Its place stays empty until the one drawn here has reached it.
+            canvas.fill(Path(roundedRect: button.frame.insetBy(dx: -3, dy: -3), cornerRadius: button.radius + 3, style: .continuous),
+                        with: .color(Theme.background))
+        }
         var cover = canvas
         cover.clip(to: now.hole, options: .inverse)
         cover.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -173,7 +184,7 @@ private struct Opening: View, Animatable {
         // In Light the black around the mark is what turns into the button; in Dark a white button spreads under the
         // mark, whose lines go black on it.
         let dark = colorScheme == .dark
-        let fill = Color(white: (dark ? Self.glass.white : Self.glass.black * now.risen) / 255)
+        let fill = Color(white: (dark ? glass.white : glass.black * now.risen) / 255)
         let plate = dark ? Color.black : fill
         let spreads = now.pill.height > 0.5
         let shape = spreads ? Path(roundedRect: now.pill, cornerRadius: now.pillRadius, style: .continuous) : Path()
@@ -185,7 +196,7 @@ private struct Opening: View, Animatable {
         if !dark, spreads {
             clearEdge()
             var raised = canvas
-            if Self.glass.shadow > 0 { raised.addFilter(.shadow(color: .black.opacity(Self.glass.shadow), radius: 9, y: 4)) }
+            if glass.shadow > 0 { raised.addFilter(.shadow(color: .black.opacity(glass.shadow), radius: 9, y: 4)) }
             raised.fill(shape, with: .color(fill))
         }
         // Solid between the lines and a little around them, so the app's words never show through the mark.
