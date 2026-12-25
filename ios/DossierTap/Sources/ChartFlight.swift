@@ -553,10 +553,14 @@ private struct FlightCard: View, Animatable {
 
     /// Where the parts that fly stood in the row's picture.
     private func blanks(_ card: CGRect, _ flying: Set<FlightPart>) -> some View {
-        ForEach([FlightPart.name, .value, .line], id: \.self) { part in
-            if flying.contains(part), let rect = scene.from[part].map(place) {
-                Theme.tile.frame(width: rect.width + 2, height: rect.height + 2)
-                    .offset(x: rect.minX - card.minX - 1, y: rect.minY - card.minY - 1)
+        // Each from the card's corner: an overlay centers several views on the largest, and pieces of the words stood beside
+        // the ones that fly.
+        ZStack(alignment: .topLeading) {
+            ForEach([FlightPart.name, .value, .line], id: \.self) { part in
+                if flying.contains(part), let rect = scene.from[part].map(place) {
+                    Theme.tile.frame(width: rect.width + 2, height: rect.height + 2)
+                        .offset(x: rect.minX - card.minX - 1, y: rect.minY - card.minY - 1)
+                }
             }
         }
     }
