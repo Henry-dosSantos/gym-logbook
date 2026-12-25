@@ -138,9 +138,18 @@ private struct PushStep: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        // The clip is the name's own place, which the offset doesn't move. In its place nothing is cut.
-        content.offset(x: side * width)
-            .clipShape(Rectangle().inset(by: side == 0 ? -400 : 0))
+        content.offset(x: side * width).clipShape(NameRoom(moves: side != 0))
+    }
+}
+
+/// What a name on its way may cover: from past the screen's left edge to its own right end, where the buttons begin, a
+/// place the offset doesn't move. In its place nothing is cut. Not animated: an inset that grew with the slide let the
+/// leaving name run over the buttons and cut the first letters of the one coming back.
+private struct NameRoom: Shape {
+    let moves: Bool
+    func path(in rect: CGRect) -> Path {
+        guard moves else { return Path(rect.insetBy(dx: -400, dy: -400)) }
+        return Path(CGRect(x: rect.minX - 60, y: rect.minY, width: rect.width + 60, height: rect.height))
     }
 }
 
