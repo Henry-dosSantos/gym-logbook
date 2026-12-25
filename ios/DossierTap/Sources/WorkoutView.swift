@@ -1271,9 +1271,22 @@ struct WorkoutView: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
+    /// What the same set was last time, with the rep range card under it. The card brings its own gap, so nothing jumps
+    /// as it starts to open.
+    private var lastTime: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            lastRow
+            if rangeOpen, !model.warmupMode, let name = model.current {
+                AnyView(rangeCard(name))
+                    .modifier(RangeFold(place: rangePlace, gap: rangeGap))
+                    .transition(Theme.unfold)
+            }
+        }
+    }
+
     /// What the same set was last time, the number to lift against.
     @ViewBuilder
-    private var lastTime: some View {
+    private var lastRow: some View {
         let number = model.currentSets.count + 1
         let last = model.last
         let previous = last.flatMap { number <= $0.sets.count ? shortSet($0.sets[number - 1]) : nil }
@@ -1315,7 +1328,7 @@ struct WorkoutView: View {
                 // The rep range, changed right here: tap to open its steppers under this row.
                 let range = model.repRange(name)
                 Button {
-                    if rangeOpen { closeRange() } else { openRange() }
+                    if rangePlace.opens { closeRange() } else { openRange() }
                 } label: {
                     VStack(spacing: 3) {
                         Text("Range").font(.subheadline.weight(.medium))
@@ -1364,41 +1377,42 @@ struct WorkoutView: View {
                     .accessibilityHidden(true)
             }
         }
-        if rangeOpen, !model.warmupMode, let name = model.current {
-            rangeCard(name)
-                .transition(Theme.unfold)
-        }
     }
+
+    /// Between the row with the range in it and the card, like every other gap on the page.
+    private var rangeGap: CGFloat { snug ? 7 : Theme.group }
 
     /// Opens the rep range under its row. Where the card would stand behind the tab bar (a long name on a small iPhone),
     /// the page moves up with it until the weight and reps are right under the top bar, so both show.
     private func openRange() {
         let place = rangePlace
         place.turn += 1
-        place.home = nil
-        let bottom = place.row + Theme.group + place.card + 8
-        let end = place.end + Theme.group + place.card
-        let target = min(max(0, place.tiles - 8), max(0, end - place.height))
+        place.opens = true
+        // Half closed: it turns round where it is.
+        guard !place.moves else { return moveRange() }
+        let full = rangeGap + place.card
+        let bottom = place.row + full + 8
+        let target = min(max(0, place.tiles - 8), max(0, place.end + full - place.height)).rounded(.down)
         let fits = place.tiles >= place.y - 1 && bottom <= place.y + place.height
-        guard !fits, place.height > 0, abs(target - place.y) > 1 else {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen = true }
-            return
-        }
-        place.home = max(0, place.y)
+        let glides = !fits && place.height > 0 && abs(target - place.y) > 1
+        let start = max(0, place.y)
+        place.home = glides ? start : nil
         place.on = model.current
+        place.full = full
+        place.grown = 0
+        // The card is laid out first, still closed, and so is the room for the page to move up in: a page that all fits
+        // the screen can't be scrolled, and one scrolled to an edge would hold on to that edge as it grows.
+        rangeOpen = true
+        if glides {
+            rangeRoom = full
+            scrollPosition.scrollTo(y: start)
+        }
         let turn = place.turn
-        // A page that all fits the screen drops a scroll asked for while it grows, so the room comes two frames ahead
-        // (as in History's `openSwitcher`).
-        rangeRoom = Theme.group + place.card
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(34))
             guard place.turn == turn else { return }
-            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                rangeOpen = true
-                scrollPosition.scrollTo(y: target)
-            }
-            try? await Task.sleep(for: .milliseconds(700))
-            if place.turn == turn { rangeRoom = 0 }
+            place.glide(from: start, to: glides ? target : start)
+            moveRange()
         }
     }
 
@@ -1406,22 +1420,32 @@ struct WorkoutView: View {
     private func closeRange() {
         let place = rangePlace
         place.turn += 1
-        guard let home = place.home, place.on == model.current, place.y > home + 1 else {
-            place.home = nil
+        place.opens = false
+        guard !place.moves else { return moveRange() }
+        let full = rangeGap + place.card
+        let now = place.y
+        // Back to where it was, or as far as the shorter page reaches.
+        var home = max(0, place.end - (place.grown ?? full) - place.height)
+        if place.on == model.current, let before = place.home { home = min(home, before) }
+        place.full = full
+        if place.grown == nil { place.grown = full }
+        if now > home + 1 {
+            rangeRoom = full
+            place.glide(from: home.rounded(), to: now)
+        } else {
+            place.glide(from: now, to: now)
+        }
+        moveRange()
+    }
+
+    private func moveRange() {
+        let shown = model.current
+        rangePlace.move(at: reduceMotion, while: { model.current == shown }) { open in
             rangeRoom = 0
-            withAnimation(reduceMotion ? nil : Theme.snappy) { rangeOpen = false }
-            return
-        }
-        place.home = nil
-        let turn = place.turn
-        rangeRoom = Theme.group + place.card
-        withAnimation(reduceMotion ? nil : Theme.snappy) {
-            rangeOpen = false
-            scrollPosition.scrollTo(y: home)
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(700))
-            if place.turn == turn { rangeRoom = 0 }
+            if !open {
+                rangeOpen = false
+                rangePlace.home = nil
+            }
         }
     }
 
@@ -2970,21 +2994,176 @@ private struct PlaceButton: View {
 }
 
 /// Where the weight and reps, the row under them and the rep range card stand on the workout page, and how far it is
-/// scrolled. Not observed: it is only read as the range is opened or closed.
-@MainActor private final class RangePlace {
+/// scrolled. And what opens and closes the card: one number, stepped once a frame, sets the card's height and the page's
+/// scroll together. Animated each by itself, they ran on two clocks, and Log set under the card shook up and down by the
+/// difference. Only `grown` is observed, by the card alone.
+@MainActor @Observable private final class RangePlace: NSObject {
     static let space = "rangePage"
     /// The top of the weight and reps, the bottom of the row with the range in it, and the card's height.
-    var tiles: CGFloat = 0
-    var row: CGFloat = 0
-    var card: CGFloat = 0
+    @ObservationIgnored var tiles: CGFloat = 0
+    @ObservationIgnored var row: CGFloat = 0
+    @ObservationIgnored var card: CGFloat = 0
     /// The page: what stands right under the top bar, how much shows between the bars, and where it ends.
-    var y: CGFloat = 0
-    var height: CGFloat = 0
-    var end: CGFloat = 0
+    @ObservationIgnored var y: CGFloat = 0
+    @ObservationIgnored var height: CGFloat = 0
+    @ObservationIgnored var end: CGFloat = 0
     /// Where the page was before it moved up for the card, and the exercise that was on it.
-    var home: CGFloat?
-    var on: String?
-    var turn = 0
+    @ObservationIgnored var home: CGFloat?
+    @ObservationIgnored var on: String?
+    @ObservationIgnored var turn = 0
+    /// The card is open, or on its way there.
+    @ObservationIgnored var opens = false
+    /// The room the open card takes, its gap included.
+    @ObservationIgnored var full: CGFloat = 0
+    /// The room it takes now. Nil when it stands open and has the height it needs.
+    var grown: CGFloat?
+
+    /// Something in the page, to find its scroll view by.
+    @ObservationIgnored weak var mark: UIView?
+    @ObservationIgnored private weak var page: UIScrollView?
+    /// The page's offset with the card closed, and how much further it is with the card open.
+    @ObservationIgnored private var closed: CGFloat = 0
+    @ObservationIgnored private var shift: CGFloat = 0
+    /// 0 closed, 1 open.
+    @ObservationIgnored private var share: CGFloat = 0
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval?
+    @ObservationIgnored private var time: TimeInterval = 0
+    @ObservationIgnored private var start: CGFloat = 0
+    @ObservationIgnored private var speed: CGFloat = 0
+    @ObservationIgnored private var pace: CGFloat = 0
+    @ObservationIgnored private var stays: () -> Bool = { true }
+    @ObservationIgnored private var done: (Bool) -> Void = { _ in }
+    private static let spring = Spring(duration: 0.34, bounce: 0)
+
+    var moves: Bool { link != nil }
+
+    /// Where the page stands with the card closed and with it open. The same for both: the page stays where it is.
+    func glide(from: CGFloat, to: CGFloat) {
+        page = nil
+        shift = 0
+        guard from != to else { return }
+        var next = mark?.superview
+        while let view = next, page == nil {
+            page = view as? UIScrollView
+            next = view.superview
+        }
+        guard let page else { return }
+        closed = page.contentOffset.y - y + from
+        shift = to - from
+    }
+
+    /// Goes to open or closed from wherever it is, at the speed it has.
+    func move(at once: Bool, while stays: @escaping () -> Bool, done: @escaping (Bool) -> Void) {
+        self.stays = stays
+        self.done = done
+        if link == nil {
+            share = opens ? 0 : min(1, (grown ?? full) / max(1, full))
+            pace = 0
+        }
+        speed = pace
+        start = share
+        time = 0
+        if once || share == (opens ? 1 : 0) {
+            share = opens ? 1 : 0
+            return finish()
+        }
+        guard link == nil else { return }
+        last = nil
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        // A late frame holds it up, and never makes it jump.
+        time += min(link.targetTimestamp - (last ?? link.timestamp), 1 / 30)
+        last = link.targetTimestamp
+        let goal: CGFloat = opens ? 1 : 0, way = goal - start
+        // `speed` is the one it turned round with; `pace` the one it has now.
+        share = min(1, max(0, start + Self.spring.value(target: way, initialVelocity: speed, time: time)))
+        pace = Self.spring.velocity(target: way, initialVelocity: speed, time: time)
+        if abs(goal - share) * max(full, abs(shift)) < 0.3 {
+            share = goal
+            finish()
+        } else {
+            place()
+        }
+    }
+
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        place()
+        page = nil
+        if opens { grown = nil }
+        done(opens)
+    }
+
+    /// The scroll and what is left of the card's room are rounded each by itself to whole pixels, and the room is their
+    /// sum: so what stands under the card only ever goes one way.
+    private func place() {
+        // Another exercise, or a finger on the page: it goes where they take it.
+        if let page, !stays() || page.isDragging || page.isDecelerating { self.page = nil }
+        let pixel = max(1, page?.traitCollection.displayScale ?? mark?.traitCollection.displayScale ?? 2)
+        let up = (shift * share * pixel).rounded() / pixel
+        let room = min(full, max(0, up + ((full - shift) * share * pixel).rounded() / pixel))
+        page?.contentOffset.y = closed + up
+        withTransaction(Transaction(animation: nil)) { grown = room }
+    }
+}
+
+/// The card as far as it has opened: cut off at its lower edge, with round corners all the way, over the gap above it.
+private struct RangeFold: ViewModifier {
+    let place: RangePlace
+    let gap: CGFloat
+    func body(content: Content) -> some View {
+        let grown = place.grown
+        // The gap opens in step with the card.
+        let above = grown.map { gap * min(1, $0 / max(1, place.full)) } ?? gap
+        FoldLayout(grown: grown, above: above) { content }
+            .clipShape(BelowGap(gap: above, cuts: grown != nil))
+    }
+}
+
+private struct FoldLayout: Layout {
+    let grown: CGFloat?
+    let above: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let card = subviews.first else { return .zero }
+        let size = card.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: grown ?? above + size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.minY + above),
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+private struct BelowGap: Shape {
+    let gap: CGFloat
+    /// Standing open, nothing is cut: a pressed button may swell past the edge.
+    let cuts: Bool
+    func path(in rect: CGRect) -> Path {
+        guard cuts else { return Path(rect.insetBy(dx: -400, dy: -400)) }
+        return Theme.squircleSmall.path(in: CGRect(x: rect.minX, y: rect.minY + gap, width: rect.width,
+                                                   height: max(0, rect.height - gap)))
+    }
+}
+
+/// An empty view in the page, for `RangePlace.glide`.
+private struct RangeMark: UIViewRepresentable {
+    let place: RangePlace
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.mark = view
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) { place.mark = view }
 }
 
 /// Tells where a part of the page stands in it.
@@ -3004,6 +3183,7 @@ private struct RangePage: ViewModifier {
         content
             .coordinateSpace(.named(RangePlace.space))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { place.end = $0 }
+            .background { RangeMark(place: place) }
             .padding(.bottom, room)
     }
 }
