@@ -1720,22 +1720,12 @@ struct HomeView: View {
                 }
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
+                // One list of tries: with a second one beside it SwiftUI stopped the app as the card came up.
                 ViewThatFits(in: .vertical) {
-                    if !byRow {
-                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
-                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
+                    ForEach(finishedTries(byRow: byRow, total: total), id: \.self) { size in
+                        finishedCard(byRow: byRow, shown: size.shown, total: total, roomy: size.roomy, close: size.close,
+                                     brief: size.brief)
                     }
-                    // Exercises come closer together before one is left out.
-                    ForEach(Array(stride(from: total, through: 1, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
-                    }
-                    // Large text and a long name: not one exercise fits with its sets, but names do.
-                    if !byRow {
-                        ForEach(Array(stride(from: total, through: 1, by: -1)), id: \.self) { shown in
-                            finishedCard(byRow: false, shown: shown, total: total, roomy: false, close: true, brief: true)
-                        }
-                    }
-                    finishedCard(byRow: byRow, shown: 0, total: total, roomy: false, close: true)
                 }
                 .padding(.top, 14)
                 Spacer(minLength: 14)
@@ -1755,6 +1745,25 @@ struct HomeView: View {
 
     private func warmups(_ name: String) -> [SetInput] {
         model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
+    }
+
+    private struct FinishedTry: Hashable {
+        let shown: Int
+        var roomy = false
+        var close = true
+        var brief = false
+    }
+
+    /// The ways to draw the Completed card, fullest first. Exercises come closer together before one is left out; at
+    /// large text, where not one fits with its sets, their names do.
+    private func finishedTries(byRow: Bool, total: Int) -> [FinishedTry] {
+        let fewer = Array(stride(from: total, through: 1, by: -1))
+        var tries = fewer.map { FinishedTry(shown: $0) }
+        if !byRow {
+            tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
+                + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        }
+        return tries + [FinishedTry(shown: 0)]
     }
 
     /// Set by set: every warm-up, set and cardio entry is one line of the card.
