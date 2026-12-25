@@ -6,17 +6,20 @@ import SwiftUI
 /// Orange of the phone's rest timer (LivePalette.timer).
 private let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 
-/// The logo: a half plate with its orange groove.
+/// The logo: the white half plate with its hub ring, the bands of design/app-icon/AppIcon-4B.svg filling the height.
 private struct Mark: View {
     var body: some View {
         GeometryReader { room in
-            let size = min(room.size.width, room.size.height)
-            ZStack {
-                Circle().strokeBorder(.white, lineWidth: size * 0.24)
-                Circle().strokeBorder(orange, lineWidth: size * 0.06).padding(size * 0.27)
+            // 340 units of its 1024 are the plate's radius; it is half as wide as it is tall.
+            let unit = min(room.size.height / 680, room.size.width / 340)
+            let hub = CGPoint(x: room.size.width / 2 - 170 * unit, y: room.size.height / 2)
+            ForEach([44...110, 126...254, 270...340] as [ClosedRange<CGFloat>], id: \.self) { band in
+                Path { path in
+                    path.addArc(center: hub, radius: (band.lowerBound + band.upperBound) / 2 * unit,
+                                startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+                }
+                .stroke(.white, lineWidth: (band.upperBound - band.lowerBound) * unit)
             }
-            .frame(width: size, height: size)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

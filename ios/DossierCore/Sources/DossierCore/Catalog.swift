@@ -4,35 +4,54 @@ import Foundation
 // compared by their exercise key (case and spacing ignored), so a catalog name and the same name in the log are
 // one exercise.
 
-/// Common exercises, grouped loosely by body part, title-cased (`properName`).
-public let exerciseCatalog: [String] = catalogSource.map(properName)
+/// One body part's names in the catalog, title-cased (`properName`).
+public struct CatalogGroup: Equatable, Sendable {
+    public let title: String
+    public let names: [String]
 
-private let catalogSource: [String] = [
-    // Chest
-    "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
-    "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
-    // Back
-    "Deadlift", "Romanian deadlift", "Pull ups", "Chin ups", "Lat pulldown", "Close grip lat pulldown",
-    "Barbell row", "Dumbbell row", "Seated cable row", "T bar row", "Chest supported row", "Machine row",
-    "Straight arm pulldown", "Face pulls", "Shrugs", "Back extension",
-    // Shoulders
-    "Overhead press", "Dumbbell shoulder press", "Machine shoulder press", "Arnold press", "Lateral raises",
-    "Cable lateral raises", "Front raises", "Rear delt fly", "Reverse pec deck", "Upright row",
-    // Arms
-    "Barbell curl", "Dumbbell curl", "Hammer curl", "Preacher curl", "Incline dumbbell curl", "Cable curl",
-    "Concentration curl", "Tricep pushdowns", "Rope pushdowns", "Overhead tricep extension", "Skull crushers",
-    "Close grip bench press", "Tricep dips", "Wrist curls",
-    // Legs
-    "Squat", "Front squat", "Hack squat", "Leg press", "Bulgarian split squat", "Lunges", "Walking lunges",
-    "Goblet squat", "Leg extension", "Lying leg curl", "Seated leg curl", "Hip thrust", "Glute bridge",
-    "Standing calf raises", "Seated calf raises", "Hip abduction", "Hip adduction", "Step ups", "Good mornings",
-    "Sumo deadlift", "Trap bar deadlift",
-    // Core
-    "Plank", "Hanging leg raises", "Cable crunch", "Ab wheel", "Sit ups", "Crunches", "Russian twists",
-    "Pallof press", "Decline sit ups",
-    // Full body and conditioning
-    "Power clean", "Kettlebell swings", "Farmer's carry", "Sled push", "Burpees", "Box jumps",
+    public init(_ title: String, _ names: [String]) {
+        self.title = title
+        self.names = names.map(properName)
+    }
+}
+
+/// Common exercises by body part, in the order the picker shows them. Each stands where Progress puts it (`bodyPart`).
+public let catalogGroups: [CatalogGroup] = [
+    CatalogGroup("Chest", [
+        "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
+        "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
+    ]),
+    CatalogGroup("Back", [
+        "Deadlift", "Sumo deadlift", "Trap bar deadlift", "Pull ups", "Chin ups", "Lat pulldown",
+        "Close grip lat pulldown", "Barbell row", "Dumbbell row", "Seated cable row", "T bar row", "Chest supported row",
+        "Machine row", "Straight arm pulldown", "Shrugs", "Back extension",
+    ]),
+    CatalogGroup("Shoulders", [
+        "Overhead press", "Dumbbell shoulder press", "Machine shoulder press", "Arnold press", "Lateral raises",
+        "Cable lateral raises", "Front raises", "Rear delt fly", "Reverse pec deck", "Face pulls", "Upright row",
+    ]),
+    CatalogGroup("Arms", [
+        "Barbell curl", "Dumbbell curl", "Hammer curl", "Preacher curl", "Incline dumbbell curl", "Cable curl",
+        "Concentration curl", "Tricep pushdowns", "Rope pushdowns", "Overhead tricep extension", "Skull crushers",
+        "Close grip bench press", "Tricep dips", "Wrist curls",
+    ]),
+    CatalogGroup("Legs", [
+        "Squat", "Front squat", "Hack squat", "Leg press", "Bulgarian split squat", "Lunges", "Walking lunges",
+        "Goblet squat", "Romanian deadlift", "Leg extension", "Lying leg curl", "Seated leg curl",
+        "Hip thrust", "Glute bridge", "Standing calf raises", "Seated calf raises", "Hip abduction", "Hip adduction",
+        "Step ups", "Good mornings",
+    ]),
+    CatalogGroup("Core", [
+        "Plank", "Hanging leg raises", "Cable crunch", "Ab wheel", "Sit ups", "Crunches", "Russian twists",
+        "Pallof press", "Decline sit ups",
+    ]),
+    CatalogGroup("Full Body", [
+        "Power clean", "Kettlebell swings", "Farmer's carry", "Sled push", "Burpees", "Box jumps",
+    ]),
 ]
+
+/// The same names in one list.
+public let exerciseCatalog: [String] = catalogGroups.flatMap(\.names)
 
 /// The closest name to `typed` among `names` when `typed` looks like a typo of it: within one edit for a short
 /// name, two for a medium one, three for a long one, spaces ignored ("Pullups" matches "Pull ups"). Nil when the

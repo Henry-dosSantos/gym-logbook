@@ -500,7 +500,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             (.today, host(PageHost(content: today), .today, "Today", "house")),
             (.history, host(HistoryScreen(initialModel: model), .history, "History", "calendar")),
             (.progress, host(ProgressScreen(), .progress, "Progress", "chart.line.uptrend.xyaxis")),
-            (.settings, host(SettingsScreen(isTab: true), .settings, "Settings", "gearshape"))
+            (.settings, host(SettingsScreen(), .settings, "Settings", "gearshape"))
         ])
         tabs.delegate = tabs
         return tabs

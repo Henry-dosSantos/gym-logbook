@@ -309,13 +309,9 @@ struct HistorySearch: View {
         .accessibilityHint("Opens that day")
     }
 
-    /// What stands at the end of a row, and the arrow.
+    /// What stands at the end of a row.
     private func side(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Text(text).font(.subheadline).multilineTextAlignment(.trailing)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-        }
-        .foregroundStyle(Theme.mid)
+        Text(text).font(.subheadline).multilineTextAlignment(.trailing).foregroundStyle(Theme.mid)
     }
 
     private func go(_ day: DayDate, _ entry: Int) {

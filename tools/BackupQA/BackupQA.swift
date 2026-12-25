@@ -64,11 +64,11 @@ final class BackupQA: XCTestCase {
         start()
         XCTAssert(app.buttons["Continue"].waitForExistence(timeout: 120))
         sleep(6)
-        for i in 1...7 {
+        for i in 1...3 {
             shot("setup-\(i)")
             app.buttons["Continue"].tap(); usleep(1_500_000)
         }
-        shot("setup-8")
+        shot("setup-4")
         if env["BACKUP_TOUR"] != "keep" { tap("Skip the tour") }
         app.buttons["Start"].tap(); sleep(4)
         shot("today")

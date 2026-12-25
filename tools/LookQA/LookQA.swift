@@ -322,12 +322,12 @@ final class LookQA: XCTestCase {
         tab("progress")
         if reach(["Bench", "Incline DB", "Overhead", "Single Arm"], swipes: 3) {
             if reach(["Set a goal"], swipes: 4) {
-                shot("goal-sheet"); _ = tap(["Save"]); shot("goal-estimated")
-                if reach(["Goal:"], swipes: 2) { _ = tap(["Actual lift"]); _ = tap(["Save"]); shot("goal-actual") }
+                shot("goal-sheet"); _ = tap(["Done"]); shot("goal-estimated")
+                if reach(["Goal:"], swipes: 2) { _ = tap(["Actual lift"]); _ = tap(["Done"]); shot("goal-actual") }
                 if reach(["Goal:"], swipes: 2) {
                     let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'More weight'")).firstMatch
                     for _ in 0..<10 where more.isHittable { more.tap() }
-                    _ = tap(["Save"]); shot("goal-far")
+                    _ = tap(["Done"]); shot("goal-far")
                 }
             }
             back()
@@ -658,18 +658,18 @@ final class LookQA: XCTestCase {
         app.launch()
         _ = app.buttons["Continue"].waitForExistence(timeout: 120)
         sleep(3)
-        for i in 1...8 {
+        for i in 1...4 {
             shot("setup-\(i)")
             scroll(up: true); shot("setup-\(i)-down1")
             if app.buttons["Start"].exists, app.buttons["Start"].isHittable, !app.buttons["Continue"].exists { break }
-            // Past the import page: the choice that goes on through setup.
-            if i == 2, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch.exists {
+            // Past the import: the choice that goes on through setup.
+            if i == 1, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch.exists {
                 for _ in 0..<4 {
                     let fresh = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start fresh'")).firstMatch
                     if fresh.isHittable { fresh.tap(); usleep(500_000); break }
                     scroll(up: true)
                 }
-                shot("setup-2-fresh")
+                shot("setup-1-fresh")
             }
             app.buttons["Continue"].tap(); sleep(1)
         }

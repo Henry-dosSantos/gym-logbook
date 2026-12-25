@@ -95,16 +95,7 @@ struct GoalSheet: View {
     // MARK: Header
 
     private var header: some View {
-        HStack {
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.glassCapsule)
-            Spacer()
-            Text("Goal").font(.headline)
-            Spacer()
-            Button("Save") { save() }
-                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: nil, fullWidth: false, radius: Theme.tap / 2))
-                .disabled(weight <= 0 && !assisted)
-        }
+        CardBar(title: "Goal", closeLabel: "Cancel", close: { dismiss() }, confirmEnabled: weight > 0 || assisted, confirm: save)
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
         .padding(.bottom, 12)
@@ -266,10 +257,11 @@ struct GoalSheet: View {
         var out = [("4 weeks", add(.weekOfYear, 4)), ("8 weeks", add(.weekOfYear, 8)), ("12 weeks", add(.weekOfYear, 12)),
                    ("6 months", add(.month, 6))]
         let year = calendar.component(.year, from: today)
-        if let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31)), end >= tomorrow {
+        // Only while it is further off than the shortest pick: in December it was a goal for a few days from now.
+        if let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31)), end > out[0].1 {
             out.append(("End of year", end))
         }
-        return out
+        return out.sorted { $0.1 < $1.1 }
     }
 
     private var dates: some View {
@@ -335,7 +327,6 @@ struct GoalSheet: View {
 
     private func save() {
         guard weight > 0 || assisted else { return }
-        Haptics.success()
         dismiss { [current] in withAnimation(Theme.spring) { model.goals.set(current, for: key) } }
     }
 }

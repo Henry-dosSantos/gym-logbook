@@ -856,48 +856,72 @@ extension View {
     }
 }
 
-/// A short card with a title in the middle, Cancel on the left and the confirming button on the right: what
-/// the number pad cards and the note cards are built on. It is as tall as its contents, so it sits right on
-/// top of the keyboard.
-struct SheetCard<Content: View>: View {
+/// The line at the top of every card: the X that closes it at the left, its title in the middle, and Done at the right
+/// only where that saves something. A card that only shows things, or saves as it goes, has the X alone.
+struct CardBar: View {
     let title: String
+    /// A line over the title ("Combine into").
+    var over: String?
+    /// Said by VoiceOver. "Cancel" beside a Done: what was changed is not kept.
+    var closeLabel = "Close"
+    let close: () -> Void
     var confirmTitle = "Done"
-    /// Nil for no Cancel button (the grabber and a tap outside still close it).
-    var onCancel: (() -> Void)? = nil
-    let onConfirm: () -> Void
-    @ViewBuilder var content: () -> Content
+    var confirmEnabled = true
+    var confirm: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: Theme.group) {
-            ZStack {
+        ZStack {
+            VStack(spacing: 2) {
+                if let over { Text(over).font(.subheadline.weight(.semibold)) }
                 Text(title)
                     .font(.headline)
                     .fontDesign(.rounded)
-                    .lineLimit(1)
+                    // A name stands on as many lines as it needs. Beside Done a card's title is a word or two, and the
+                    // card has only one line to spare over its keypad.
+                    .lineLimit(confirm == nil ? 4 : 1)
                     .minimumScaleFactor(0.8)
-                    // Centred between Cancel and the button. With no Cancel it starts at the left edge: centred, a long
-                    // title ran up against Done with the whole left side empty.
-                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 72)
-                    .padding(.trailing, Theme.tap + 72)
-                    .frame(maxWidth: .infinity, alignment: onCancel == nil ? .leading : .center)
-                    .accessibilityAddTraits(.isHeader)
-                HStack {
-                    if let onCancel {
-                        Button(action: onCancel) { Image(systemName: "xmark") }
-                            .buttonStyle(GlassCircleStyle())
-                            .accessibilityLabel("Cancel")
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: onConfirm) {
+            }
+            .multilineTextAlignment(.center)
+            // As much room on both sides, so it stands in the middle of the card.
+            .padding(.horizontal, confirm == nil ? Theme.tap + 12 : Theme.tap + 72)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel(closeLabel)
+                    .accessibilityIdentifier("card.close")
+                Spacer(minLength: 0)
+                if let confirm {
+                    Button(action: confirm) {
                         Label(confirmTitle, systemImage: "checkmark")
                             .font(.subheadline.weight(.bold))
                     }
                     .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+                    .disabled(!confirmEnabled)
                 }
             }
-            // The title and its button share a line, and the card shares the screen with a keypad: larger text
-            // covered the one and ran behind the other.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        }
+        // The title and its buttons share a line: larger text covered the one and ran behind the other.
+        .dynamicTypeSize(...(confirm == nil ? DynamicTypeSize.xxxLarge : .xLarge))
+    }
+}
+
+/// A short card with its `CardBar` on top: what the number pad cards and the note cards are built on. It is as tall as
+/// its contents, so it sits right on top of the keyboard.
+struct SheetCard<Content: View>: View {
+    let title: String
+    var confirmTitle = "Done"
+    let onCancel: () -> Void
+    /// Nil where nothing is saved.
+    var onConfirm: (() -> Void)?
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: Theme.group) {
+            CardBar(title: title, closeLabel: onConfirm == nil ? "Close" : "Cancel", close: onCancel,
+                    confirmTitle: confirmTitle, confirm: onConfirm)
             content()
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }

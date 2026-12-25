@@ -1051,20 +1051,7 @@ private struct ProgressOrganizer: View {
     }
 
     private var header: some View {
-        ZStack {
-            Text(title)
-                .font(.headline)
-                .fontDesign(.rounded)
-                .lineLimit(2).minimumScaleFactor(0.7)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 88)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Button("Close") { dismiss() }
-                    .buttonStyle(.glassCapsule)
-                Spacer()
-            }
-        }
+        CardBar(title: title, close: { dismiss() })
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
         .padding(.bottom, 12)
@@ -2017,10 +2004,16 @@ struct ExerciseDetail: View {
     @ViewBuilder
     private var goalSection: some View {
         if let goal {
-            Button { showGoal = true } label: { goalCard(goal) }
-                .buttonStyle(.fluid)
-                .transition(Theme.unfold)
-                .accessibilityHint("Edit the goal")
+            let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+            VStack(spacing: 0) {
+                Button { showGoal = true } label: { goalCard(goal, standing) }
+                    .buttonStyle(.fluid)
+                    .accessibilityHint("Edit the goal")
+                goalStep(goal, standing.status)
+            }
+            .background(Theme.tile, in: Theme.squircle)
+            .unfolds(in: Theme.squircle)
+            .transition(Theme.unfold)
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
@@ -2029,8 +2022,57 @@ struct ExerciseDetail: View {
         }
     }
 
-    private func goalCard(_ goal: Goal) -> some View {
-        let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+    /// What comes after a goal: the next one once it is reached, more time once its day has gone.
+    @ViewBuilder
+    private func goalStep(_ goal: Goal, _ status: GoalStatus) -> some View {
+        switch status {
+        case .reached:
+            if let next = nextGoal(after: goal, baseWeighed, scale: model.progressScale(for: key), units: units, now) {
+                goalButtons {
+                    Button("Next: \(goalWords(next)) by \(next.date.formatted(.dateTime.month(.abbreviated).day()))") {
+                        setGoal(next)
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
+                }
+            }
+        case .past:
+            goalButtons {
+                Button("Four more weeks") {
+                    var longer = goal
+                    longer.date = Calendar.current.date(byAdding: .day, value: 28, to: Calendar.current.startOfDay(for: now)) ?? now
+                    setGoal(longer)
+                }
+                .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
+                Button("Change goal") { showGoal = true }
+                    .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    /// Side by side; one under the other at accessibility text sizes.
+    private func goalButtons<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(spacing: 16) {
+            Divider()
+            layout { buttons() }
+        }
+        .padding([.horizontal, .bottom], 20)
+        .transition(Theme.unfold)
+    }
+
+    /// "305 \u{00D7} 3"; "10 reps, no help" for an assisted goal that asks for none.
+    private func goalWords(_ goal: Goal) -> String {
+        let set = model.progressScale(for: key).set(goal.set(assisted: assisted))
+        return assisted && goal.weight <= 0 ? "\(set.repsPhrase), no help" : Format.short(set)
+    }
+
+    private func setGoal(_ goal: Goal) {
+        withAnimation(reduceMotion ? nil : Theme.spring) { goals.set(goal, for: key) }
+    }
+
+    private func goalCard(_ goal: Goal, _ standing: GoalStanding) -> some View {
         let status = standing.status
         let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
@@ -2086,8 +2128,7 @@ struct ExerciseDetail: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Theme.tile, in: Theme.squircle)
-        .contentShape(Theme.squircle)
+        .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
@@ -2113,6 +2154,7 @@ struct ExerciseDetail: View {
         case .onPace: return "On pace."
         case let .behind(perWeek):
             return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
+        case .past: return GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted)
         case .noTrend: return "Not enough data yet."
         }
     }

@@ -265,7 +265,7 @@ struct OneRMCalculator: View {
 
     var body: some View {
         let units = unit ?? model.prefs.units
-        SheetCard(title: "1RM calculator", confirmTitle: "Done", onCancel: nil, onConfirm: { dismiss() }) {
+        SheetCard(title: "1RM calculator", onCancel: { dismiss() }) {
             HStack(spacing: Theme.group) {
                 box(units, .weight) {
                     NumberField(label: "Weight", text: $weight, start: startWeight.map { jsNumber($0) } ?? "",

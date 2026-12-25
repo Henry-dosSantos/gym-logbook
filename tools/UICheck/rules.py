@@ -24,6 +24,9 @@ RULES = [
      r"\.truncationMode", {}),
     ("an exercise name does not fit a short card's title line beside its button: put it in the card, on lines of its own",
      r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
+    ("every card closes the same way: CardBar, the X at the left and Done at the right only where something is saved",
+     r'Button\("(Close|Cancel)"\) \{ dismiss\(\) \}',
+     {"SummarySheet.swift": 1}),  # the finish summary keeps its Close
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
     ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "

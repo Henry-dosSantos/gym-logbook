@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case settings, options, picker, rest, note, rename, session, calculator
+    case options, picker, rest, note, rename, session, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
@@ -11,7 +11,6 @@ private enum WorkoutCover: Identifiable {
 
     var id: String {
         switch self {
-        case .settings: return "settings"
         case .options: return "options"
         case .picker: return "picker"
         case .rest: return "rest"
@@ -28,7 +27,7 @@ private enum WorkoutCover: Identifiable {
 
     var tall: Bool {
         switch self {
-        case .settings, .picker, .rest: return true
+        case .picker, .rest: return true
         default: return false
         }
     }
@@ -642,8 +641,6 @@ struct WorkoutView: View {
     @ViewBuilder
     private func coverBody(_ item: WorkoutCover) -> some View {
         switch item {
-        case .settings:
-            SettingsScreen().environmentObject(model)
         case .calculator:
             let set = model.displaySet(model.draft)
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
@@ -2943,7 +2940,7 @@ struct SetEditSheet: View {
     private enum Field { case weight, reps, note }
 
     var body: some View {
-        SheetCard(title: "\(kind) \(index + 1)", confirmTitle: "Save", onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: "\(kind) \(index + 1)", onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
                 box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
                     NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
@@ -3650,8 +3647,9 @@ private struct PlaceChoices: View {
     }
 }
 
-/// What the workout title opens: a short card in the app's own controls. Effort and place as glass choice bars,
-/// the rest timer as one switch, then Rename, Add workout and Settings as three big glass buttons.
+/// What the workout title opens: a short card with what belongs to this workout alone. Effort as a glass choice bar,
+/// the rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
+/// beside the title.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
@@ -3670,17 +3668,7 @@ private struct WorkoutOptionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            HStack(spacing: Theme.group) {
-                Text(model.today.day ?? "Workout")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                Button { cover = nil } label: { Image(systemName: "xmark") }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Close")
-            }
+            CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Effort").font(.subheadline.weight(.semibold))
@@ -3692,17 +3680,6 @@ private struct WorkoutOptionsSheet: View {
                     .font(.footnote)
                     .rolls(effortLine)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Place").font(.subheadline.weight(.semibold))
-                ChoiceBar(options: model.places.map { ($0.title, $0) },
-                          selection: Binding(get: { model.place },
-                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
-                          symbol: { $0.symbol }, wraps: true)
-                Text("Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.")
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
@@ -3726,7 +3703,6 @@ private struct WorkoutOptionsSheet: View {
                     sessionName = ""
                     cover = .session
                 }
-                action("Settings", "gearshape") { cover = .settings }
             }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
@@ -3769,17 +3745,7 @@ struct WorkoutProgressCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
         VStack(spacing: Theme.group) {
-            HStack(alignment: .center, spacing: Theme.group) {
-                Text(name)
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                    .lineLimit(4).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Close progress")
-            }
+            CardBar(title: name, closeLabel: "Close progress", close: { dismiss() })
             .padding(.horizontal, 20)
             .padding(.top, 22)
             // The first that fits: everything at its own height, or else the scrolling version, full height.

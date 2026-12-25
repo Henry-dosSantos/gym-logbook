@@ -54,7 +54,7 @@ extension LaunchTour {
         allowNotifications()
         workoutTop()
         let set1 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1, '")).firstMatch
-        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Save"]) }
+        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Done"]) }
         recover("set card")
         tab("settings")
         if step("Settings Rest timer", ["Rest timer"], scroll: true) {
@@ -366,7 +366,7 @@ extension LaunchTour {
             keys("set weight", "95")
             if let r = field("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
             shot("set card typed")
-            step("close set card saved", ["Save"])
+            step("close set card saved", ["Done"])
             shot("set saved")
             if set1.exists, set1.isHittable {
                 tapMarked("set card opens again", set1)
@@ -510,7 +510,7 @@ extension LaunchTour {
                     shot("minutes card")
                     keys("minutes", "32")
                     shot("minutes typed")
-                    step("close minutes card", ["Save"])
+                    step("close minutes card", ["Done"])
                     shot("minutes on the form")
                 }
                 if let logIt = exact("Log") { tapMarked("morph cardio saved", logIt) }
@@ -565,7 +565,7 @@ extension LaunchTour {
                 tapMarked("edit set card opens", set)
                 keys("edit set weight", "150")
                 shot("edit set typed")
-                step("close edit set saved", ["Save"])
+                step("close edit set saved", ["Done"])
             }
             step("morph edit set added", ["Add set"])
             shot("edit set added")
@@ -682,12 +682,12 @@ extension LaunchTour {
             }
             step("morph goal more reps", ["More reps"])
             step("morph goal actual", ["Actual lift"])
-            step("close goal saved", ["Save"])
+            step("close goal saved", ["Done"])
             shot("goal on chart")
             // More reps than any set has: the chart says so instead of standing empty.
             if step("goal card for reps", ["Goal:", "Edit the goal"]) {
                 if let more = exact("More reps") { for _ in 0..<14 { more.tap() }; pause(0.6) }
-                step("close goal of many reps", ["Save"])
+                step("close goal of many reps", ["Done"])
                 recover("goal of many reps")
                 shot("goal no set reaches")
                 if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
@@ -760,10 +760,10 @@ extension LaunchTour {
                 for i in 1...4 where exact("Next", wait: 1) != nil { step("swipe tutorial \(i)", ["Next"]); shot("tutorial \(i)") }
                 step("close tutorial", ["Start logging", "Skip"])
             }
-            if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Done"]) }
+            if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Close"]) }
             if step("morph setup again", ["Set up again"]) {
                 shot("setup welcome")
-                for i in 1...7 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
+                for i in 1...3 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
                 step("setup back", ["Back"])
                 step("setup page again", ["Continue"])
                 step("morph setup skip tour", ["Skip the tour"])
