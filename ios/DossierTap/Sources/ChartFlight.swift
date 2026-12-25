@@ -231,6 +231,21 @@ final class ChartFlight {
         return FlightWord.lay(text, in: mark.rect, mark.face)
     }
 
+    /// Where the parts are once they stand still: a page that was just put up moves by its bar for a frame or two.
+    @discardableResult
+    private func settled(_ owner: String, for frames: Int, _ ready: ([FlightPart: CGRect]) -> Bool) async -> [FlightPart: CGRect] {
+        var last: [FlightPart: CGRect] = [:]
+        var still = 0
+        for _ in 0..<frames {
+            await frame()
+            let now = rects(owner)
+            still = now == last && ready(now) ? still + 1 : 0
+            if still == 2 { break }
+            last = now
+        }
+        return last
+    }
+
     private func frame() async { try? await Task.sleep(for: .milliseconds(18)) }
 
     private func picture(_ view: UIView, updated: Bool) -> UIImage {
@@ -276,13 +291,7 @@ final class ChartFlight {
                 scene?.small = FlightValue.size(value, width: rect.width, page: false)
             }
             unanimated(show)
-            var page: [FlightPart: CGRect] = [:]
-            for _ in 0..<40 {
-                await frame()
-                page = rects("page")
-                if page[.name] != nil, !flown.contains(.line) || (page[.line] != nil && !line.points.isEmpty) { break }
-            }
-            await frame()
+            await settled("page", for: 40) { $0[.name] != nil && (!flown.contains(.line) || ($0[.line] != nil && !line.points.isEmpty)) }
             guard scene != nil else { return PageGesture.release() }
             land(page: picture(view, updated: true), whole)
             // Both pictures are on screen before anything moves: the first frame that has them takes longest.
@@ -323,12 +332,7 @@ final class ChartFlight {
             let whole = view.convert(view.bounds, to: nil)
             land(page: picture(view, updated: true), whole)
             unanimated(leave)
-            var from: [FlightPart: CGRect] = [:]
-            for _ in 0..<20 {
-                await frame()
-                from = rects(row)
-                if from[.card] != nil { break }
-            }
+            var from = await settled(row, for: 20) { $0[.card] != nil }
             // The row is gone from the list, or scrolled out of it: the page leaves downward.
             let away = CGRect(x: whole.minX, y: whole.maxY, width: whole.width, height: 60)
             if let card = from[.card], card.intersects(whole) {
