@@ -3322,17 +3322,29 @@ private struct BarName: View, Animatable {
             if word == "\u{00B7}", let last = words.popLast() { words.append(last + " " + word) } else { words.append(word) }
         }
         if words.isEmpty { words = [name] }
-        var best: BarNameFit?, score: CGFloat = 0
-        for count in 1...min(3, words.count) {
-            let lines = split(words, into: count, large)
-            let compact = size(lines, upTo: low, room: small, inset: inset)
-            let fit = BarNameFit(lines: lines.joined(separator: "\n"), full: size(lines, upTo: large, room: full),
-                                 small: compact, inset: ends(lines, compact, atLeast: inset))
-            let now = min(fit.full / large, fit.small / low)
-            // Another line only where it makes the name clearly larger.
-            if best == nil || now > score * 1.08 { (best, score) = (fit, now) }
+        var fit = BarNameFit(lines: name, full: large, small: low, inset: inset)
+        // A name of many words has no room for all of them, on a small phone above all: it wants letters too small to
+        // read, or a bar wider than the screen, with Finish off its edge. The last words go then, whole ones and with no
+        // dots; the options the name opens show all of it, as Today and History do.
+        while true {
+            var best: BarNameFit?, score: CGFloat = 0
+            for count in 1...min(3, words.count) {
+                let lines = split(words, into: count, large)
+                let compact = size(lines, upTo: low, room: small, inset: inset)
+                let next = BarNameFit(lines: lines.joined(separator: "\n"), full: size(lines, upTo: large, room: full),
+                                      small: compact, inset: ends(lines, compact, atLeast: inset))
+                let now = min(next.full / large, next.small / low)
+                // Another line only where it makes the name clearly larger.
+                if best == nil || now > score * 1.08 { (best, score) = (next, now) }
+            }
+            if let best { fit = best }
+            guard words.count > 1, min(fit.full, fit.small) < 8.5 else { break }
+            words.removeLast()
+            while words.count > 1, let last = words.last, ["and", "with", "&", "+", "-", "of", "for"].contains(last.lowercased()) {
+                words.removeLast()
+            }
+            if let last = words.last, last.hasSuffix(" \u{00B7}") { words[words.count - 1] = String(last.dropLast(2)) }
         }
-        let fit = best ?? BarNameFit(lines: name, full: large, small: low, inset: inset)
         if known.count > 40 { known = [:] }
         known[ask] = fit
         return fit
@@ -3365,7 +3377,7 @@ private struct BarName: View, Animatable {
     /// the glass's round ends are in that room too.
     private static func size(_ lines: [String], upTo usual: CGFloat, room: CGFloat, inset: CGFloat? = nil) -> CGFloat {
         var size = usual
-        while size > usual * 0.5 {
+        while size > 4 {
             let height = UIFont.systemFont(ofSize: size, weight: .semibold).lineHeight * CGFloat(lines.count)
             if height <= 44, (lines.map { width($0, size) }.max() ?? 0) + (inset.map { 2 * ends(lines, size, atLeast: $0) } ?? 0) <= room { break }
             size -= 0.25
@@ -3453,8 +3465,7 @@ private struct WorkoutOptionsSheet: View {
                 Text(model.today.day ?? "Workout")
                     .font(.title2.bold())
                     .fontDesign(.rounded)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 Button { cover = nil } label: { Image(systemName: "xmark") }
