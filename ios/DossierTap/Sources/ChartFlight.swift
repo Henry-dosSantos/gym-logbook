@@ -1,3 +1,4 @@
+import CoreText
 import DossierCore
 import SwiftUI
 import UIKit
@@ -16,6 +17,7 @@ enum FlightPart: String { case card, name, value, line }
 private final class FlightMark: UIView {
     static let marks = NSHashTable<FlightMark>.weakObjects()
     var id = ""
+    var face = FlightFace()
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -38,18 +40,27 @@ private final class FlightMark: UIView {
     }
 }
 
+/// The letters of a name that flies, in points as shown.
+struct FlightFace: Equatable {
+    var size: CGFloat = 17
+    var bold = false
+    var centered = false
+}
+
 private struct FlightMarker: UIViewRepresentable {
     let id: String
+    var face = FlightFace()
 
     func makeUIView(context: Context) -> FlightMark {
         let view = FlightMark()
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
         view.id = id
+        view.face = face
         return view
     }
 
-    func updateUIView(_ view: FlightMark, context: Context) { view.id = id }
+    func updateUIView(_ view: FlightMark, context: Context) { (view.id, view.face) = (id, face) }
 }
 
 /// The big chart's line as it was last drawn, in the chart's own space (`TrendPlot`).
@@ -61,7 +72,6 @@ final class FlightLine: @unchecked Sendable {
     var left: CGFloat = 0
     /// The words over the chart: another workout's, in orange, while one is picked on the line.
     var words = ""
-    var size: CGFloat = 40
     var picked = false
 
     /// Evenly spread over the line, for bending one into another.
@@ -93,6 +103,69 @@ enum FlightCourse {
     }
 }
 
+/// One word of a name and where it stands. A name can take one line in the row and two on the page, so each word goes to
+/// its own place.
+private struct FlightWord {
+    let text: String
+    let center: CGPoint
+    let size: CGFloat
+
+    func moved(by y: CGFloat) -> FlightWord {
+        FlightWord(text: text, center: CGPoint(x: center.x, y: center.y + y), size: size)
+    }
+
+    /// The words of `text` as they stand in `rect`, set in `face`.
+    static func lay(_ text: String, in rect: CGRect, _ face: FlightFace) -> [FlightWord] {
+        var size = face.size
+        while true {
+            let style = NSMutableParagraphStyle()
+            style.alignment = face.centered ? .center : .natural
+            let font = UIFont.systemFont(ofSize: size, weight: face.bold ? .bold : .semibold)
+            let storage = NSTextStorage(string: text, attributes: [.font: font, .paragraphStyle: style])
+            let layout = NSLayoutManager()
+            let box = NSTextContainer(size: CGSize(width: rect.width + 1, height: .greatestFiniteMagnitude))
+            box.lineFragmentPadding = 0
+            layout.addTextContainer(box)
+            storage.addLayoutManager(layout)
+            layout.ensureLayout(for: box)
+            let height = layout.usedRect(for: box).height
+            // Smaller where the title is (`minimumScaleFactor`).
+            if height > rect.height + size * 0.6, size > face.size * 0.8 { size *= 0.97; continue }
+            let whole = text as NSString
+            var out: [FlightWord] = []
+            var at = 0
+            for word in text.components(separatedBy: " ") {
+                let length = (word as NSString).length
+                defer { at += length + 1 }
+                guard length > 0, at + length <= whole.length else { continue }
+                let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: at, length: length), actualCharacterRange: nil)
+                let place = layout.boundingRect(forGlyphRange: glyphs, in: box)
+                out.append(FlightWord(text: word, center: CGPoint(x: rect.minX + place.midX, y: rect.midY - height / 2 + place.midY),
+                                      size: size))
+            }
+            return out
+        }
+    }
+}
+
+/// A value's letters: the row's plain ones grow heavier on the way to the page's.
+private enum FlightValue {
+    static func font(_ size: CGFloat, at: CGFloat) -> Font {
+        let weight: Font.Weight = at < 0.12 ? .regular : at < 0.3 ? .medium : at < 0.55 ? .semibold : .bold
+        return .system(size: size, weight: weight, design: at < 0.3 ? .default : .rounded).monospacedDigit()
+    }
+
+    /// The size at which `text` is `width` wide, in the row's letters or the page's.
+    static func size(_ text: String, width: CGFloat, page: Bool) -> CGFloat {
+        var face = UIFont.systemFont(ofSize: 100, weight: page ? .bold : .regular).fontDescriptor
+        if page { face = face.withDesign(.rounded) ?? face }
+        face = face.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                                                          UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]])
+        let wide = (text as NSString).size(withAttributes: [.font: UIFont(descriptor: face, size: 100)]).width
+        return wide > 0 ? width / wide * 100 : 15
+    }
+}
+
 @MainActor @Observable
 final class ChartFlight {
     static let shared = ChartFlight()
@@ -121,8 +194,12 @@ final class ChartFlight {
         let content: Content
         /// What the value says now: the page's words on the way back, until they turn into the row's.
         var value: String?
-        var size: CGFloat = 40
         var picked = false
+        /// Its size in the row and on the page.
+        var small: CGFloat = 15
+        var large: CGFloat = 40
+        fileprivate var nameFrom: [FlightWord] = []
+        fileprivate var nameTo: [FlightWord] = []
         /// The list, while the page is already open behind it. Nil on the way back: the list itself is there.
         var library: UIImage?
         var libraryRect: CGRect = .zero
@@ -147,6 +224,11 @@ final class ChartFlight {
             if let rect = FlightMark.find(owner + "/" + part.rawValue)?.rect, rect.width > 1, rect.height > 1 { out[part] = rect }
         }
         return out
+    }
+
+    private func name(_ text: String, of owner: String) -> [FlightWord] {
+        guard let mark = FlightMark.find(owner + "/name") else { return [] }
+        return FlightWord.lay(text, in: mark.rect, mark.face)
     }
 
     private func frame() async { try? await Task.sleep(for: .milliseconds(18)) }
@@ -189,6 +271,10 @@ final class ChartFlight {
             hidden = flown
             progress = 0
             scene = Scene(content: content, value: content.value, library: library, libraryRect: whole, row: crop(library, card, in: whole), from: from)
+            scene?.nameFrom = name(content.name, of: id)
+            if let value = content.value, let rect = from[.value] {
+                scene?.small = FlightValue.size(value, width: rect.width, page: false)
+            }
             unanimated(show)
             var page: [FlightPart: CGRect] = [:]
             for _ in 0..<40 {
@@ -199,7 +285,13 @@ final class ChartFlight {
             await frame()
             guard scene != nil else { return PageGesture.release() }
             land(page: picture(view, updated: true), whole)
-            withAnimation(Self.curve) { progress = 1 } completion: { self.finish() }
+            // Both pictures are on screen before anything moves: the first frame that has them takes longest.
+            await frame()
+            await frame()
+            withAnimation(Self.curve) {
+                progress = 1
+                if flown.contains(.value) { scene?.value = line.words }
+            } completion: { self.finish() }
         }
     }
 
@@ -216,10 +308,13 @@ final class ChartFlight {
         scene.to = page
         scene.course = line.course
         scene.dot = line.dot
-        scene.size = line.size
         scene.picked = line.picked
         scene.bare = true
         scene.value = line.words
+        scene.nameTo = name(content.name, of: "page")
+        scene.nameFrom = scene.nameTo
+        if let rect = page[.value] { scene.large = FlightValue.size(line.words, width: rect.width, page: true) }
+        scene.small = scene.large
         scene.libraryRect = view.convert(view.bounds, to: nil)
         self.scene = scene
         hidden = flown
@@ -242,8 +337,16 @@ final class ChartFlight {
             } else {
                 from = page.mapValues { $0.offsetBy(dx: 0, dy: whole.height) }
                 from[.card] = away
+                self.scene?.nameFrom = self.scene?.nameTo.map { $0.moved(by: whole.height) } ?? []
             }
             self.scene?.from = from
+            let place = name(content.name, of: row)
+            if from[.name] != nil, !place.isEmpty { self.scene?.nameFrom = place }
+            if let value = content.value, let rect = from[.value] {
+                self.scene?.small = FlightValue.size(value, width: rect.width, page: false)
+            }
+            await frame()
+            await frame()
             withAnimation(Self.curve) {
                 progress = 0
                 self.scene?.value = content.value
@@ -259,8 +362,9 @@ final class ChartFlight {
         scene?.to = rects("page")
         scene?.course = line.course
         scene?.dot = line.dot
-        scene?.size = line.size
         scene?.picked = line.picked
+        scene?.nameTo = name(scene?.content.name ?? "", of: "page")
+        if let rect = scene?.to[.value] { scene?.large = FlightValue.size(line.words, width: rect.width, page: true) }
         scene?.bare = false
     }
 
@@ -282,22 +386,35 @@ final class ChartFlight {
 private struct RowSpot: ViewModifier {
     let id: String
     let part: FlightPart
+    let bold: Bool
+    @ScaledMetric private var size: CGFloat
+
+    init(id: String, part: FlightPart, size: CGFloat, bold: Bool, style: Font.TextStyle) {
+        (self.id, self.part, self.bold) = (id, part, bold)
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+    }
 
     func body(content: Content) -> some View {
         let on = ChartFlight.shared.row == id
-        content.background { if on { FlightMarker(id: id + "/" + part.rawValue) } }
+        content.background { if on { FlightMarker(id: id + "/" + part.rawValue, face: FlightFace(size: size, bold: bold)) } }
     }
 }
 
 private struct PageSpot: ViewModifier {
     let part: FlightPart
+    @ScaledMetric private var size: CGFloat
     @Environment(\.chartFlies) private var flies
+
+    init(part: FlightPart, size: CGFloat, style: Font.TextStyle) {
+        self.part = part
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+    }
 
     func body(content: Content) -> some View {
         let out = flies && ChartFlight.shared.hidden.contains(part)
         content
             .foregroundStyle(out ? AnyShapeStyle(.clear) : AnyShapeStyle(.foreground))
-            .background { if flies { FlightMarker(id: "page/" + part.rawValue) } }
+            .background { if flies { FlightMarker(id: "page/" + part.rawValue, face: FlightFace(size: size, centered: true)) } }
     }
 }
 
@@ -307,10 +424,15 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// A part of a row that flies to the page. `row`: `ChartFlight.id`.
-    func fliesFrom(_ row: String, _ part: FlightPart) -> some View { modifier(RowSpot(id: row, part: part)) }
+    /// A part of a row that flies to the page. `row`: `ChartFlight.id`. The name says how it is written there.
+    func fliesFrom(_ row: String, _ part: FlightPart, size: CGFloat = 17, bold: Bool = false,
+                   style: Font.TextStyle = .body) -> some View {
+        modifier(RowSpot(id: row, part: part, size: size, bold: bold, style: style))
+    }
     /// Where that part lands. Its words are left out while they fly.
-    func fliesTo(_ part: FlightPart) -> some View { modifier(PageSpot(part: part)) }
+    func fliesTo(_ part: FlightPart, size: CGFloat = 17, style: Font.TextStyle = .headline) -> some View {
+        modifier(PageSpot(part: part, size: size, style: style))
+    }
     /// The bar's back button folds the page into its row; the swipe back stays the system's.
     func foldsBack(_ fold: @escaping () -> Bool) -> some View { background { BackFold(fold: fold) } }
 }
@@ -378,7 +500,6 @@ private struct FlightCard: View, Animatable {
     let scene: ChartFlight.Scene
     let corner: CGPoint
     var at: CGFloat
-    @Environment(\.colorScheme) private var scheme
 
     var animatableData: CGFloat {
         get { at }
@@ -394,83 +515,69 @@ private struct FlightCard: View, Animatable {
         let end = place(scene.page == nil ? scene.libraryRect : scene.pageRect)
         let card = CGRect(x: mix(start.minX, end.minX), y: mix(start.minY, end.minY),
                           width: mix(start.width, end.width), height: mix(start.height, end.height))
-        // Round while it is on its way, and square where it ends at the edges of the display.
-        let radius = mix(scene.content.radius, 0) + 34 * min(1, at * 4, (1 - at) * 4)
+        let flying = ChartFlight.shared.hidden
         ZStack(alignment: .topLeading) {
             if !scene.bare {
                 ZStack(alignment: .topLeading) {
-                    Theme.tile.mix(with: Theme.background, by: at)
+                    Theme.tile
                     if let row = scene.row {
                         // The rest of the row goes up and out as the page comes up from under it.
                         Image(uiImage: row)
-                            .overlay(alignment: .topLeading) { blanks(start) }
-                            .offset(x: start.minX, y: card.minY - start.height * at * 2.5)
+                            .overlay(alignment: .topLeading) { blanks(start, flying) }
+                            .offset(x: start.minX - card.minX, y: -start.height * at * 2.5)
                     }
                     if let page = scene.page {
-                        // The page's own black (white in Light) lets the card's color through until the two are one.
                         Image(uiImage: page)
-                            .offset(x: end.minX, y: mix(start.maxY, end.minY))
-                            .blendMode(scheme == .dark ? .screen : .multiply)
+                            .offset(x: end.minX - card.minX, y: mix(start.maxY, end.minY) - card.minY)
                     }
                 }
-                .compositingGroup()
+                .frame(width: max(0, card.width), height: max(0, card.height), alignment: .topLeading)
+                // Round while it is on its way, and square where it ends at the edges of the display.
+                .clipShape(RoundedRectangle(cornerRadius: mix(scene.content.radius, 0) + 34 * max(0, min(1, at * 4, (1 - at) * 4)),
+                                            style: .continuous))
+                .offset(x: card.minX, y: card.minY)
             }
-            if ChartFlight.shared.hidden.contains(.line) { FlightCurve(scene: scene, corner: corner, at: at) }
-            words(.name, scene.content.name)
-            if let value = scene.value { words(.value, value) }
+            if flying.contains(.line) { FlightCurve(scene: scene, corner: corner, at: at) }
+            if flying.contains(.name) { name }
+            if flying.contains(.value) { value }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipShape(CardShape(rect: card, radius: radius))
     }
 
     /// Where the parts that fly stood in the row's picture.
-    private func blanks(_ card: CGRect) -> some View {
+    private func blanks(_ card: CGRect, _ flying: Set<FlightPart>) -> some View {
         ForEach([FlightPart.name, .value, .line], id: \.self) { part in
-            if ChartFlight.shared.hidden.contains(part), let rect = scene.from[part].map(place) {
+            if flying.contains(part), let rect = scene.from[part].map(place) {
                 Theme.tile.frame(width: rect.width + 2, height: rect.height + 2)
                     .offset(x: rect.minX - card.minX - 1, y: rect.minY - card.minY - 1)
             }
         }
     }
 
-    /// The page's words from the start, as small as the row's, growing into their place.
-    @ViewBuilder private func words(_ part: FlightPart, _ text: String) -> some View {
-        if ChartFlight.shared.hidden.contains(part), let from = scene.from[part].map(place) {
-            let to = scene.to[part].map(place) ?? from
-            // By the width where both are one line; a name on two lines goes by the size of its letters.
-            let small = part == .name ? 17 / PageTitleFont.size(text) : min(1, from.width / max(1, to.width))
-            let size = mix(small, 1)
-            FlightWords(part: part, text: text, size: scene.size)
-                .foregroundStyle(part == .value ? Theme.mid.mix(with: scene.picked ? Theme.accent : Theme.text, by: at) : Theme.text)
-                .frame(width: scene.to[part] == nil ? from.width : to.width + 1, height: scene.to[part] == nil ? nil : to.height + 1,
-                       alignment: part == .name ? .center : .leading)
-                .scaleEffect(size, anchor: .topLeading)
-                .offset(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY))
+    /// Every word of the name on its way from its place in the row to its place in the title.
+    private var name: some View {
+        let from = scene.nameFrom
+        let to = scene.nameTo.count == from.count ? scene.nameTo : from
+        return ForEach(from.indices, id: \.self) { i in
+            Text(from[i].text)
+                .font(.system(size: mix(from[i].size, to[i].size), weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .fixedSize()
+                .frame(width: 0, height: 0)
+                .offset(x: mix(from[i].center.x, to[i].center.x) - corner.x, y: mix(from[i].center.y, to[i].center.y) - corner.y)
         }
     }
 
-    private struct CardShape: Shape {
-        let rect: CGRect
-        let radius: CGFloat
-        func path(in _: CGRect) -> Path {
-            Path(roundedRect: rect, cornerRadius: max(0, min(radius, rect.height / 2)), style: .continuous)
-        }
-    }
-}
-
-/// The exercise page's title and readout, as they are written there.
-private struct FlightWords: View {
-    let part: FlightPart
-    let text: String
-    let size: CGFloat
-
-    var body: some View {
-        if part == .name {
-            Text(text).font(PageTitleFont.font(text)).multilineTextAlignment(.center)
-                .lineLimit(PageTitleFont.lines(text)).minimumScaleFactor(0.8)
-        } else {
-            Text(text).font(Theme.number(size)).monospacedDigit().contentTransition(.numericText())
-                .lineLimit(1).minimumScaleFactor(0.46)
+    @ViewBuilder private var value: some View {
+        if let text = scene.value, let from = scene.from[.value].map(place) {
+            let to = scene.to[.value].map(place) ?? from
+            Text(text)
+                .font(FlightValue.font(mix(scene.small, scene.large), at: at))
+                .contentTransition(.numericText())
+                .foregroundStyle(Theme.mid.mix(with: scene.picked ? Theme.accent : Theme.text, by: at))
+                .fixedSize()
+                .frame(width: 0, height: 0, alignment: .leading)
+                .offset(x: mix(from.minX, to.minX), y: mix(from.midY, to.midY))
         }
     }
 }

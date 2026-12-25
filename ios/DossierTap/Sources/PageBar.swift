@@ -301,7 +301,7 @@ private struct PageTitle: ViewModifier {
                         .multilineTextAlignment(.center)
                         .lineLimit(PageTitleFont.lines(title))
                         .minimumScaleFactor(0.8)
-                        .fliesTo(.name)
+                        .fliesTo(.name, size: PageTitleFont.size(title), style: PageTitleFont.style(title))
                         .foregroundStyle(Theme.text)
                         // The bar's own room does not hand this down.
                         .environment(\.chartFlies, flies)
@@ -320,6 +320,7 @@ enum PageTitleFont {
     private static func long(_ title: String) -> Bool { title.count > 24 }
     static func font(_ title: String) -> Font { long(title) ? .footnote.weight(.semibold) : .headline }
     static func lines(_ title: String) -> Int { long(title) ? 2 : 1 }
+    static func style(_ title: String) -> Font.TextStyle { long(title) ? .footnote : .headline }
     /// In points, at the usual text size.
     static func size(_ title: String) -> CGFloat { long(title) ? 13 : 17 }
 }
