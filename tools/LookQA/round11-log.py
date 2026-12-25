@@ -19,6 +19,9 @@ for i in range(len(blocks) - 1, -1, -1):
         if re.search(r"-.*/", l) and name(l) not in names: names.append(name(l))
     drop = set(names[1:2]) | (set(names[3:]) if k == 1 else set())
     lines = lines[:2] + [l for l in lines[2:] if name(l) not in drop and "uperset" not in l]
+    # A dumbbell exercise, for the Each switch.
+    if day == "Legs":
+        lines += ["DB Lunges-50s-10/50s-10/45s-9/"]
     if last:
         lines[1] += " (home)"
         last = False
