@@ -24,14 +24,20 @@ struct RestAlert: Equatable {
 }
 
 extension AppModel {
+    /// The next exercise and its first set, once the one on screen has its sets. Nil before that.
+    var comingUp: (name: String, set: String?)? {
+        guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
+        let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
+            .map { Format.times(scale(for: name).set($0), units: unit(name)) }
+        return (name, set)
+    }
+
     /// What the notification at the end of a rest says: the exercise, then "205 lb × 5 reps · Set 3". Once its sets
     /// are done, the next exercise and its first set.
     var restAlert: RestAlert {
         guard let current else { return RestAlert(title: "Rest over", body: "Time for the next set") }
-        if currentDone, !warmupMode, let name = workoutNextName {
-            let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
-                .map { Format.times(scale(for: name).set($0), units: unit(name)) }
-            return RestAlert(title: name, body: "Next exercise" + (set.map { " \u{00B7} \($0)" } ?? ""))
+        if let next = comingUp {
+            return RestAlert(title: next.name, body: "Next exercise" + (next.set.map { " \u{00B7} \($0)" } ?? ""))
         }
         if cardioSpec(current) != nil { return RestAlert(title: current, body: "Rest over") }
         let place = warmupMode ? "Warm-up \(currentWarmups.count + 1)" : "Set \(currentSets.count + 1)"

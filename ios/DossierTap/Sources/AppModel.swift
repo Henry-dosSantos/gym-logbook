@@ -1782,7 +1782,9 @@ final class AppModel: ObservableObject {
 
     /// Turns working set `index` of `name` in workout `entry` into its last warm-up (any workout, today included).
     func makeWarmup(entry: Int, _ name: String, at index: Int) {
+        let before = text
         applyRemoval(DossierCore.makeWarmup(text, entry: entry, name, index, settings))
+        if entry == todayIndex, text != before { switched = (before, text, name) }
         afterSwitch(entry: entry, name)
     }
 
@@ -1799,9 +1801,15 @@ final class AppModel: ObservableObject {
             // The warm-up being changed on the tiles is gone: back to logging a new one.
             warmupEditing = index == warmupEditing ? nil : warmupEditing.map { $0 > index ? $0 - 1 : $0 }
         }
+        let before = text
         apply(revised)
+        if entry == todayIndex, text != before { switched = (before, text, name) }
         afterSwitch(entry: entry, name)
     }
+
+    /// The set of today that last changed sides, warm-up to regular or back, with the log before and after it. The Undo
+    /// under the sets puts it back as long as nothing else changed: it took the set out of the log for good.
+    private var switched: (before: String, after: String, name: String)?
 
     /// Fixes warm-up `index` of `name` in any workout (nil deletes it), from Edit workout.
     func editWarmup(entry: Int, _ name: String, at index: Int, to set: SetInput?) {
@@ -2463,6 +2471,13 @@ final class AppModel: ObservableObject {
             select(from)
         }
         arrivedFrom = nil
+        if let last = switched, last.after == text, let current, key(current) == key(last.name) {
+            switched = nil
+            setWarmupMode(false)
+            apply(last.before)
+            afterSwitch(entry: todayIndex ?? 0, last.name)
+            return
+        }
         // Undo takes back a working set, so the tiles go back to working sets with it.
         setWarmupMode(false)
         guard let current, let removed = currentSets.last else { return }

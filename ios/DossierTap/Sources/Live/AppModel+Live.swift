@@ -78,11 +78,15 @@ extension AppModel {
             let text = Format.times(shown, units: liftUnit)
             weight = warmupMode ? "Warm-up: \(text)" : text
         }
+        // Its sets done, the rest is for the next exercise, as the app's rest card and the notification say: the banner
+        // at zero named the set just finished.
+        let ahead = comingUp
+        let done = ahead.flatMap { next in today.exercises.first { $0.key == key(next.name) } }?.sets.count ?? 0
         return WorkoutActivityAttributes.ContentState(
-            exercise: current,
-            setNumber: currentSets.count + 1,
+            exercise: ahead?.name ?? current,
+            setNumber: (ahead == nil ? currentSets.count : done) + 1,
             targetSets: target,
-            weight: weight,
+            weight: ahead.map { $0.set ?? "" } ?? weight,
             reps: draft.reps,
             previous: livePrevious,
             next: liveNext,
@@ -90,6 +94,6 @@ extension AppModel {
             restTotal: end == nil ? 0 : restTotal,
             units: liftUnit,
             setsLogged: today.setCount,
-            justLogged: false, lockScreen: prefs.lockScreen, island: prefs.island, cardio: cardio)
+            justLogged: false, lockScreen: prefs.lockScreen, island: prefs.island, cardio: ahead.map { cardioSpec($0.name) != nil } ?? cardio)
     }
 }
