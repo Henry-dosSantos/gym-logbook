@@ -364,17 +364,18 @@ struct HistorySearchGlass: View {
 
     var body: some View {
         Button {
+            guard !state.isOpen else { return }
             state.inRow = state.compact
             // iOS builds the first keyboard on the main thread: asked for on the way, the field stood still half open.
             withAnimation(reduceMotion ? Theme.fade : SearchFold.motion) { state.isOpen = true } completion: { state.landed += 1 }
         } label: {
             Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
         }
+        // Never turned off while the search is open, only deaf: turned off, it stayed off after the first search (iOS 27.2,
+        // filmed), and a tap on the glass picked the day under it.
         .buttonStyle(.plain)
-        .allowsHitTesting(!state.isOpen)
         .accessibilityLabel("Search")
         .accessibilityHint("Finds exercises, workouts and notes")
-        .accessibilityHidden(state.isOpen)
         .accessibilityIdentifier("history.search")
     }
 }
