@@ -302,9 +302,10 @@ private struct OpeningMoment {
         var path = Path()
         for (index, line) in DossierPlate.lines.enumerated() where drawn[index] > 0 {
             let outer = line.upperBound / edge
-            let inner = mix(line.lowerBound / edge, index == 0 ? 0 : DossierPlate.lines[index - 1].upperBound / edge, closed)
+            // Closed, each reaches a little under the next one in: edge to edge, a hairline showed between them.
+            let inner = mix(line.lowerBound / edge, index == 0 ? 0 : DossierPlate.lines[index - 1].upperBound / edge - 0.04, closed)
             // The middle line draws in from the other end.
-            let from = index == 1 ? Double.pi / 2 : -Double.pi / 2, turn = (index == 1 ? -1 : 1) * Double.pi * drawn[index]
+            let turn = Double.pi * drawn[index], from = index == 1 ? Double.pi / 2 - turn : -Double.pi / 2
             let angles = (0...steps).map { from + turn * Double($0) / Double(steps) }
             path.addLines(angles.map { point(outer, $0) } + angles.reversed().map { point(inner, $0) })
             path.closeSubpath()
