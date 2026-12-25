@@ -835,17 +835,17 @@ struct WorkoutView: View {
         return BarNameFit.width(text, UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize)
     }
 
-    /// The date without its weekday: beside a long name, and on a small phone beside any name that would have to get
-    /// smaller for "Thu". "Push" stood there at half its size.
+    /// The date without its weekday: beside a long name, on a small phone, and beside any name that would have to get
+    /// smaller for "Thu". "Push" stood on a small phone at half its size.
     private var shortDate: Bool {
-        if longTitle { return true }
+        if longTitle || (barWidth < 380 && !buttonsOnSide) { return true }
         let date = barWords(model.sessionDate.date().formatted(Self.weekdayMonthDay), .subheadline) + 28
         return barWords(titleText, .headline) > nameRoom(beside: date)
     }
 
     /// What the top of the page leaves the name next to a pill this wide: without the gaps, the place icon and its gap.
     private func nameRoom(beside pill: CGFloat) -> CGFloat {
-        barWidth - 2 * screen.margin - max(90, pill) - barButtonsRoom - 24 - 50 - 4
+        barWidth - 2 * screen.margin - max(90, pill) - barButtonsRoom - 24 - 50 - 8
     }
 
     /// The name's lines and its two sizes, for the room this bar leaves it at the top of the page and scrolled down.
