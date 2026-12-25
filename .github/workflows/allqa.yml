@@ -59,3 +59,12 @@ jobs:
       - if: always()
         run: |
           for f in /tmp/watchqa/shots/*.png; do b=$(basename $f .png); sips -s format jpeg -s formatOptions 60 $f --out /tmp/$b.jpg >/dev/null; echo "QA IMG $b.jpg BEGIN"; base64 -i /tmp/$b.jpg | tr -d '\n'; echo; echo "QA IMG $b.jpg END"; done
+  opening:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/launch-films.sh
+        env: {SLOW: 10, FILMS: "se:class se:light se:dark max:dark"}
