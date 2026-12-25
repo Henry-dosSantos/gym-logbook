@@ -587,6 +587,92 @@ final class LookQA: XCTestCase {
         shot("end")
     }
 
+    func testRound9() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let late = "/tmp/dossier-late"
+        try? FileManager.default.removeItem(atPath: late)
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func log(_ name: String) {
+            if !app.buttons["Log set"].firstMatch.isHittable { scroll(up: false) }
+            _ = tap(["Log set"], wait: 1)
+            let allow = home.alerts.buttons["Allow"]
+            if n < 12, allow.waitForExistence(timeout: 2) { allow.tap(); sleep(1) }
+            shot(name)
+        }
+        func rest(_ name: String) {
+            guard tap(["Rest timer"]) else { shot("no-\(name)"); return }
+            move(name); shot(name)
+        }
+        func shorten() {
+            for _ in 0..<14 {
+                let left = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Rest'")).firstMatch.value as? String ?? ""
+                if !left.contains("minute"), let n = Int(left.split(separator: " ").first ?? "99"), n <= 32 { break }
+                if !tap(["15 seconds less"], wait: 1) { break }
+            }
+        }
+        start()
+        if tap(["Change workout"]) { shot("names"); _ = tap(["Legs"]) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        if tap(["Warm-up", "Do my own"], wait: 1) {
+            shot("warmup"); log("warm-1"); rest("rest-warm"); close(); log("warm-2"); rest("rest-warm-2"); close()
+            _ = reach(["Done warming up"], swipes: 2); tab("workout"); rest("rest-after-warm"); close()
+        }
+        log("set-1"); rest("rest-same"); close()
+        for _ in 0..<2 { _ = tap(["Increase weight"], wait: 1) }
+        rest("rest-add"); close(); log("set-2")
+        for _ in 0..<9 { _ = tap(["Decrease weight"], wait: 1) }
+        rest("rest-both"); scroll(up: true); shot("rest-both-down"); close()
+        for _ in 0..<8 { _ = tap(["Decrease weight"], wait: 1) }
+        rest("rest-off"); shorten(); shot("rest-short"); close()
+
+        // The rest on the other tabs, until it is over.
+        move("tab-history"); tab("history"); shot("tab-rest")
+        move("tab-progress"); app.buttons["tab.progress"].tap(); usleep(400_000); app.buttons["tab.settings"].tap(); sleep(2); shot("tab-settings")
+        move("swipe")
+        let mid = CGVector(dx: 0.2, dy: 0.5), far = CGVector(dx: 0.9, dy: 0.5)
+        app.coordinate(withNormalizedOffset: mid).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: far)); sleep(2); shot("tab-swiped")
+        sleep(25); shot("tab-over"); sleep(2); shot("tab-over-2")
+        move("tab-back"); tab("workout"); sleep(1); shot("tab-workout")
+        move("tab-today-over"); tab("today"); sleep(1); shot("today-over"); tab("workout")
+        log("set-3"); move("fast"); for id in ["history", "workout", "progress", "workout", "today"] { app.buttons["tab.\(id)"].tap(); usleep(180_000) }
+        sleep(2); shot("tab-fast"); tab("workout"); sleep(1)
+        for _ in 0..<2 { if !tap(["Next: ", "Next"], wait: 1) { break }; log("next"); log("next-2"); rest("rest-next"); close() }
+
+        move("finish"); if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary"); scroll(up: true); shot("summary-down"); close() }
+        shot("finished")
+        if tap(["Continue workout", "Back to workout"]) {
+            FileManager.default.createFile(atPath: late, contents: nil)
+            sleep(1); log("late")
+            if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary-hours"); close() }
+            try? FileManager.default.removeItem(atPath: late)
+        }
+
+        // The iPhone's own search: the app open, with a card up, and not running.
+        func find(_ words: String, _ name: String) {
+            XCUIDevice.shared.press(.home); sleep(2)
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+            sleep(3)
+            let search = XCUIApplication(bundleIdentifier: "com.apple.Spotlight")
+            let field = search.textFields.firstMatch
+            let typed = field.waitForExistence(timeout: 5) ? field : home.searchFields.firstMatch
+            guard typed.exists else { print("QA no search field"); shot("\(name)-no-field"); return }
+            if let old = typed.value as? String, !old.isEmpty { typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
+            typed.typeText(words); sleep(5); shot("\(name)-found")
+            let hit = search.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Best '")).allElementsBoundByIndex
+            print("QA SEARCH \(name) \(hit.prefix(6).map { "\($0.elementType.rawValue) \($0.label)" })")
+            guard let row = hit.last(where: { $0.isHittable }) else { return }
+            move(name); row.tap(); sleep(4); shot("\(name)-opened")
+        }
+        tab("today"); sleep(9)
+        find("squats", "search-open")
+        close(); tab("settings"); if reach(["Rest timer"]) { sleep(1) }
+        tab("today"); if tap(["Change workout", "Log cardio"], wait: 1) { shot("search-card-before") }
+        find("rdls", "search-card"); close(); close()
+        app.terminate(); sleep(1)
+        find("leg press", "search-cold"); sleep(4); shot("search-cold-later")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
