@@ -1912,6 +1912,10 @@ struct ExerciseDetail: View {
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
                             .scrollIndicators(.visible, axes: .vertical)
+                            // As on Today. Left open out of sight above, the places took the first tap on a card below.
+                            .onScrollPhaseChange { _, phase in
+                                if phase.isScrolling, placeMenu.open != nil { placeMenu.open = nil }
+                            }
                             .modifier(BackToTop(margin: screen.margin, reveal: reveal, proxy: proxy))
                     }
                 }
