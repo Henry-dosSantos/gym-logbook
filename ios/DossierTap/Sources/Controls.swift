@@ -480,25 +480,36 @@ struct StepperRow: View {
 /// Keeps a number that is being stepped to itself, and saves it once it has rested: a save on every step of a hold
 /// redraws the whole page, and the number stutters.
 struct SettledValue<Number: Equatable & Sendable, Content: View>: View {
-    let value: Number
-    let save: (Number) -> Void
-    @ViewBuilder let content: (Binding<Number>) -> Content
+    private let value: Number
+    private let save: (Number) -> Void
+    private let content: (Binding<Number>) -> Content
     @Environment(\.scenePhase) private var scenePhase
-    @State private var draft: Number?
+    /// What stands on screen. The binding reads only this: a hold keeps the binding it began with, and `value` in there
+    /// is the number from before the hold.
+    @State private var shown: Number
+    /// Stepped, and not saved yet.
+    @State private var pending = false
+
+    init(value: Number, save: @escaping (Number) -> Void, @ViewBuilder content: @escaping (Binding<Number>) -> Content) {
+        self.value = value
+        self.save = save
+        self.content = content
+        _shown = State(initialValue: value)
+    }
 
     private func settle() {
-        guard let number = draft else { return }
-        if number != value { save(number) }
-        draft = nil
+        guard pending else { return }
+        pending = false
+        if shown != value { save(shown) }
     }
 
     var body: some View {
-        content(Binding(get: { draft ?? value }, set: { draft = $0 }))
-            .task(id: draft) {
-                guard draft != nil else { return }
+        content(Binding(get: { shown }, set: { if $0 != shown { shown = $0; pending = true } }))
+            .task(id: shown) {
                 try? await Task.sleep(for: .milliseconds(400))
                 if !Task.isCancelled { settle() }
             }
+            .onChange(of: value) { if !pending { shown = value } }
             .onChange(of: scenePhase) { _, phase in if phase != .active { settle() } }
             .onDisappear(perform: settle)
     }
