@@ -37,10 +37,26 @@ import SwiftUI
         // Within the tap's own animation, as the model's change is.
         if shown { news &+= 1; return }
         behind = true
+        wait(1.2)
+    }
+
+    /// The last time a page out of sight was drawn.
+    private static var lastTurn: TimeInterval = 0
+
+    /// Catches up in `time`, or once nobody has touched the screen for a moment. One page at a time: all of them at once
+    /// took up to 100 ms, and one such block landed on the next Log set (recorded on an iPhone 16 Pro, build 36).
+    private func wait(_ time: TimeInterval) {
         wait?.invalidate()
         // In the default mode only: never under a finger that scrolls, nor while a list still runs on.
-        wait = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.catchUp() }
+        wait = Timer.scheduledTimer(withTimeInterval: time, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - FullRate.lastTouch < 1.2 { return self.wait(0.4) }
+                if now - Self.lastTurn < 0.1 { return self.wait(0.12) }
+                self.catchUp()
+                Self.lastTurn = ProcessInfo.processInfo.systemUptime
+            }
         }
     }
 

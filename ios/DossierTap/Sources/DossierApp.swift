@@ -458,19 +458,33 @@ private protocol SteadySides: UIViewController {
     let view: UIView
     private let style: UIUserInterfaceStyle
     private let news: Int?
+    private let workout: WorkoutMark?
 
-    init?(_ page: SteadySides) {
+    /// `workout`: what the Workout page showed.
+    init?(_ page: SteadySides, workout: WorkoutMark? = nil) {
         guard let shown = page.viewIfLoaded, shown.window != nil,
               let view = shown.snapshotView(afterScreenUpdates: false) else { return nil }
         self.view = view
         style = shown.traitCollection.userInterfaceStyle
         news = page.life?.mark
+        self.workout = workout
     }
 
     /// Still fits. `exactly`: and nothing it shows has changed since.
     func fits(_ size: CGSize, _ traits: UITraitCollection, exactly page: SteadySides?) -> Bool {
         view.bounds.size == size && style == traits.userInterfaceStyle && (page.map { $0.life?.mark == news } ?? true)
     }
+
+    /// The same for the Workout page, which may have been made anew since.
+    func fits(_ size: CGSize, _ traits: UITraitCollection, workout now: WorkoutMark?) -> Bool {
+        workout != nil && workout == now && fits(size, traits, exactly: nil)
+    }
+}
+
+/// Differs once the Workout page would look different. (Comparing a log with itself costs nothing.)
+private struct WorkoutMark: Equatable {
+    let text: String
+    let exercise: String?
 }
 
 private final class PageController<Content: View>: UIHostingController<Content>, SteadySides {
@@ -539,6 +553,13 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             model.leftWorkoutTab()
             return !model.sessionActive
         }
+        tabs.workoutNow = { [weak model] in
+            guard let model, model.sessionActive || model.resumesHere else { return nil }
+            return WorkoutMark(text: model.text, exercise: model.current)
+        }
+        route.leadIn = { [weak tabs] change in
+            if let tabs { tabs.openWorkout(change) } else { change() }
+        }
         tabs.makeWorkout = { [workout] in
             host(PageHost(content: workout), .workout, RestTab.title, RestTab.symbol)
         }
@@ -554,6 +575,8 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
 
     func updateUIViewController(_ tabs: PhoneTabs, context: Context) {
         tabs.covered = covered
+        // Kept as it was while the workout went on: Finish and Discard change it before the page has gone.
+        if sessionActive { tabs.workoutSeen = WorkoutMark(text: model.text, exercise: model.current) }
         tabs.setWorkout(sessionActive)
         tabs.show(route.tab)
         let rest = RestTab.Rest(ends: model.restEnds, total: model.restTotal, overSince: model.restOverSince)
@@ -618,8 +641,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     var makeWorkout: (() -> UIViewController)?
     /// Ends a workout with nothing logged as its tab is left; true when it did.
     var endUntouched: (() -> Bool)?
+    /// What the workout is now, and what its page last showed.
+    var workoutNow: (() -> WorkoutMark?)?
+    var workoutSeen: WorkoutMark?
     private var fixed: [(AppTab, UIViewController)] = []
     private var workoutPage: UIViewController?
+    /// The Workout page as it was when it went, for Continue.
+    private var workoutLook: PageLook?
+    /// Both pages on their way as pictures.
+    private struct Lead {
+        let holder: UIView
+        let picture: UIView
+        let start: CFTimeInterval
+    }
+    /// The one a button began (`openWorkout`), until the Workout page is there to take over.
+    private var ahead: Lead?
+    /// The page that button is on. Its picture is taken already.
+    private weak var leftEarly: UIViewController?
     private var pendingWorkout: Bool?
     /// Nothing the bar does shows now: a picture of the workout is over it until the summary is up.
     var covered = false
@@ -723,6 +761,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             guard let page = makeWorkout?() else { return }
             workoutPage = page
         } else {
+            if let page = workoutPage as? SteadySides {
+                // Made anew it stands at its top.
+                let look = selected === page ? self.look(of: page) : page.look
+                workoutLook = Self.atTop(page.view) ? look : nil
+            }
             workoutPage = nil
         }
         var list = fixed.map(\.1)
@@ -863,6 +906,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         updateTabTraits()
+        if let window = view.window { FullRate.install(in: window) }
     }
 
     override func viewDidLayoutSubviews() {
@@ -1085,10 +1129,14 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             select(target)
             return
         }
-        let picture = old.snapshotView(afterScreenUpdates: false)
+        let begun = target === workoutPage ? ahead : nil
+        if begun == nil { dropLead() }
+        ahead = nil
+        let picture = begun?.picture ?? old.snapshotView(afterScreenUpdates: false)
         let oldFrame = old.convert(old.bounds, to: view)
-        let ahead = tapped ? picture.flatMap { lead(to: target, over: $0, at: oldFrame, forward: to > from) } : nil
-        if let current = current as? SteadySides { current.look = PageLook(current) }
+        let lead = begun ?? (tapped ? picture.flatMap { self.lead(to: target, over: $0, at: oldFrame, forward: to > from) } : nil)
+        if let current = current as? SteadySides, current !== leftEarly { current.look = look(of: current) }
+        leftEarly = nil
         going()
         // Before the page comes in, so Today slides in without the workout. Its item leaves the bar once all stands.
         if tapped, current === workoutPage, !workoutLeaving, endUntouched?() == true {
@@ -1100,18 +1148,69 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         select(target)
         view.layoutIfNeeded()
         // The page itself takes over from its picture, in the same place at the same speed.
-        defer { ahead?.holder.removeFromSuperview() }
+        defer { lead?.holder.removeFromSuperview() }
         guard let picture else { return }
-        glide(target, over: picture, at: oldFrame, forward: to > from, since: ahead?.start)
+        glide(target, over: picture, at: oldFrame, forward: to > from, since: lead?.start)
+    }
+
+    /// A button on Today opens the workout with `change`, which takes up to a quarter of a second with the page it opens
+    /// (recorded on an iPhone 16 Pro, build 36). Both pages move off first, as pictures, when there is one of the
+    /// workout as it still is; and the page that is left no longer draws what the change does to it.
+    func openWorkout(_ change: () -> Void) {
+        guard let current = selectedViewController as? SteadySides, current !== workoutPage,
+              let old = current.viewIfLoaded, old.window != nil, transition == nil, !settling, !barChanging,
+              !workoutLeaving, tapSlide == nil, transitionCoordinator == nil, ahead == nil else { return change() }
+        current.look = look(of: current)
+        leftEarly = current
+        let frame = old.convert(old.bounds, to: view)
+        if let look = workoutPage.map({ ($0 as? SteadySides)?.look }) ?? workoutLook,
+           look.fits(frame.size, view.traitCollection, workout: workoutNow?()),
+           let picture = old.snapshotView(afterScreenUpdates: false) {
+            ahead = lead(with: look, over: picture, at: frame, forward: current === page(for: .today))
+        }
+        current.life?.show(false)
+        change()
+        func undone() {
+            guard selectedViewController === current else { return }
+            dropLead()
+            leftEarly = nil
+            current.life?.show(true)
+        }
+        // It opened nothing after all.
+        if route.tab != .workout { undone() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: undone) }
+    }
+
+    private func dropLead() {
+        ahead?.holder.removeFromSuperview()
+        ahead = nil
+    }
+
+    private func look(of page: SteadySides) -> PageLook? {
+        PageLook(page, workout: page === workoutPage ? workoutSeen : nil)
+    }
+
+    /// No list in it is scrolled down.
+    private static func atTop(_ view: UIView) -> Bool {
+        if let list = view as? UIScrollView, list.bounds.height > 200, list.contentOffset.y + list.adjustedContentInset.top > 2 {
+            return false
+        }
+        return view.subviews.allSatisfy(atTop)
+    }
+
+    /// The same for a tapped tab. Nil without a picture that will do.
+    private func lead(to target: UIViewController, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard let page = target as? SteadySides, let look = page.look else { return nil }
+        // Today turns into another page when a workout starts or ends: only as it still is. So does the workout.
+        let fits = page === workoutPage
+            ? look.fits(frame.size, view.traitCollection, workout: workoutNow?())
+            : look.fits(frame.size, view.traitCollection, exactly: tab(of: target) == .today ? page : nil)
+        return fits ? lead(with: look, over: picture, at: frame, forward: forward) : nil
     }
 
     /// Both pages move off as pictures, under the bar, and are on screen before the new page is laid out: what moves is
-    /// drawn outside the app, which can then be busy. Nil without a picture that will do.
-    private func lead(to target: UIViewController, over picture: UIView, at frame: CGRect,
-                      forward: Bool) -> (holder: UIView, start: CFTimeInterval)? {
-        // Today turns into another page when a workout starts or ends: only as it still is.
-        guard catchUp == nil, let page = target as? SteadySides, let look = page.look,
-              look.fits(frame.size, view.traitCollection, exactly: tab(of: target) == .today ? page : nil) else { return nil }
+    /// drawn outside the app, which can then be busy.
+    private func lead(with look: PageLook, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard catchUp == nil else { return nil }
         var bar: UIView = tabBar
         while let next = bar.superview, next !== view { bar = next }
         guard bar.superview === view else { return nil }
@@ -1129,7 +1228,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         TapSlide.move(picture, from: 0, to: -shift, since: start)
         TapSlide.move(look.view, from: shift, to: 0, since: start)
         CATransaction.flush()
-        return (holder, start)
+        return Lead(holder: holder, picture: picture, start: start)
     }
 
     private func select(_ page: UIViewController) {
@@ -1280,7 +1379,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
                 page.transform = .identity
             }
             if (viewControllers ?? []).indices.contains(startIndex + direction) {
-                if let page = selectedViewController as? SteadySides { page.look = PageLook(page) }
+                if let page = selectedViewController as? SteadySides { page.look = look(of: page) }
                 transition = PageInteraction()
                 selectedIndex = startIndex + direction
             } else {

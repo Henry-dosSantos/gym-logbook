@@ -123,6 +123,7 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
+    @State private var leavingCards = LeavingCards()
     /// The exercise just switched for another, for Undo.
     @State private var switchedExercise: SwitchedExercise?
     /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
@@ -1353,10 +1354,23 @@ struct WorkoutView: View {
     }
 
     private func deleteExercise(_ name: String) {
-        withAnimation(Theme.spring) {
-            guard let deleted = model.deleteExerciseForUndo(name) else { return }
-            deletedExercise = deleted
-            switchedExercise = nil
+        let key = model.key(name)
+        guard !leavingCards.keys.contains(key) else { return }
+        // The list closes first (or the card that asked goes down). The rest takes several frames and waits for that.
+        let time = reduceMotion ? 0 : 0.24
+        withAnimation(reduceMotion ? nil : .smooth(duration: time)) { _ = leavingCards.keys.insert(key) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + time + 0.02) {
+            var gone = false
+            withAnimation(Theme.spring) {
+                guard let deleted = model.deleteExerciseForUndo(name) else { return }
+                gone = true
+                deletedExercise = deleted
+                switchedExercise = nil
+            }
+            // Once its row has left, or at once if it stays after all.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (gone ? 0.6 : 0)) {
+                withAnimation(reduceMotion ? nil : Theme.spring) { _ = leavingCards.keys.remove(key) }
+            }
         }
     }
 
@@ -1376,6 +1390,7 @@ struct WorkoutView: View {
                 UndoBar(text: "\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)", id: deleted.id,
                         seconds: 6, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
+                        leavingCards.keys.remove(model.key(deleted.name))
                         model.undoDeleteExercise(deleted)
                         deletedExercise = nil
                     }
@@ -2213,7 +2228,7 @@ struct WorkoutView: View {
                         },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
-                        onRegroup: { droppedSupersets = $0 }) { name in
+                        onRegroup: { droppedSupersets = $0 }, leaving: leavingCards) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
                     scrollPosition.scrollTo(edge: .top)
