@@ -273,14 +273,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .font(.title3.weight(.semibold))
-            .fontDesign(.rounded)
-            .foregroundStyle(Theme.onText)
-            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
-            // workout name shrinks further: at 0.85 it ended in dots.
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.5)
+            .primaryWords()
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
@@ -292,10 +285,26 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// How the main button sets its words. The opening draws them the same way.
+    func primaryWords() -> some View {
+        font(.title3.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.onText)
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
+            // workout name shrinks further: at 0.85 it ended in dots.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
+    }
+}
+
 /// A secondary control: glass in a squircle (steppers, wide secondary buttons) that swells when pressed.
 struct GlassSquircleStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var radius: CGFloat = Theme.radiusButton
+    /// The least room beside the label.
+    var inset: CGFloat = 16
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
@@ -306,7 +315,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular, in: shape)

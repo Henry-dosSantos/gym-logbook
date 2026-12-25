@@ -26,19 +26,22 @@ public struct WatchGlance: Equatable, Sendable {
     public var title: String
     /// "Bench, Incline DB and 2 more", "275 × 5".
     public var detail: String
+    /// What stands in for `detail` where it has no room: "4 exercises". Never a cut line.
+    public var brief: String?
     /// The number in the round one: the set being done.
     public var number: Int?
     public var end: Date?
     /// The whole rest in seconds, for the ring.
     public var total: Double
 
-    public init(date: Date, kind: Kind, label: String, title: String, detail: String = "", number: Int? = nil,
-                end: Date? = nil, total: Double = 0) {
+    public init(date: Date, kind: Kind, label: String, title: String, detail: String = "", brief: String? = nil,
+                number: Int? = nil, end: Date? = nil, total: Double = 0) {
         self.date = date
         self.kind = kind
         self.label = label
         self.title = title
         self.detail = detail
+        self.brief = brief
         self.number = number
         self.end = end
         self.total = total
@@ -104,7 +107,7 @@ private extension WatchPlan {
         case .workout:
             let count = exercises == 1 ? "1 exercise" : "\(exercises) exercises"
             return WatchGlance(date: date, kind: .workout, label: "Today", title: name,
-                               detail: names ?? (exercises > 0 ? count : "Tap to open"))
+                               detail: names ?? (exercises > 0 ? count : "Tap to open"), brief: names == nil ? nil : count)
         case .activity: return WatchGlance(date: date, kind: .workout, label: "Today", title: name, detail: "Tap to open")
         case .rest: return off(date)
         case .done:

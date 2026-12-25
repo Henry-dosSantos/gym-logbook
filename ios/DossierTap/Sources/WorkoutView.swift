@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case settings, options, picker, rest, note, rename, session, calculator
+    case options, picker, rest, note, rename, session, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
@@ -11,7 +11,6 @@ private enum WorkoutCover: Identifiable {
 
     var id: String {
         switch self {
-        case .settings: return "settings"
         case .options: return "options"
         case .picker: return "picker"
         case .rest: return "rest"
@@ -28,7 +27,7 @@ private enum WorkoutCover: Identifiable {
 
     var tall: Bool {
         switch self {
-        case .settings, .picker, .rest: return true
+        case .picker, .rest: return true
         default: return false
         }
     }
@@ -59,6 +58,8 @@ struct WorkoutView: View {
     @State private var slim = false
     /// A short phone (iPhone SE): a cardio's tiles are lower, so Log stands above the tab bar.
     @State private var lowPage = false
+    /// The exercise whose note from last time is open, where it is folded away (see `NoteSpot`).
+    @State private var noteOpen: String?
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     @State private var newDay = ""
@@ -265,24 +266,72 @@ struct WorkoutView: View {
     /// or Log set reached in under the tab bar.
     private var snug: Bool { lowPage && !columns && typeSize > .large }
 
+    /// A short phone with no room under Log set for it to grow: a name this long can take three lines.
+    private var filled: Bool { snug || lowPage && !columns && (model.current?.count ?? 0) > 18 }
+
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
     /// Where last time's note stands: under the name. A short phone has no point to spare above Log set, so there a
-    /// short one shares the line with "2 of 5" and a longer one goes under Log set.
-    private enum NoteSpot { case underName, onCount, underLog }
+    /// short one shares the line with "2 of 5", and a longer one opens from a word on that line.
+    private enum NoteSpot { case underName, onCount, folded, underLog }
 
     private var noteSpot: NoteSpot {
         guard lowPage, !columns else { return .underName }
+        guard model.workoutSteps.count > 1 else { return .underLog }
         let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 34
-        return short && typeSize <= .large && model.workoutSteps.count > 1 ? .onCount : .underLog
+        return short && typeSize <= .large ? .onCount : .folded
+    }
+
+    /// Beside "2 of 5" on a short phone: last time's note, or a cardio's last numbers.
+    @ViewBuilder
+    private var besideCount: some View {
+        if lowPage, !columns, let name = model.current {
+            Group {
+                if cardioSpec(name) != nil {
+                    if typeSize <= .xLarge, let last = model.lastBout(name, before: model.currentEntry) {
+                        Text("Last: \(last.entry.summary)")
+                            .foregroundStyle(Theme.mid).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                } else if let note = model.lastNote(name) {
+                    let mark = Text(Image(systemName: "note.text")).foregroundStyle(Theme.finished)
+                    if noteSpot == .onCount {
+                        Text("\(mark) \(note)")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .accessibilityLabel("Note from last time: \(note)")
+                    } else {
+                        let open = noteOpen == name
+                        Button {
+                            withAnimation(Theme.spring) { noteOpen = open ? nil : name }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("\(mark) Last time's note").fontWeight(.semibold)
+                                Image(systemName: "chevron.down").font(.caption.bold())
+                                    .rotationEffect(.degrees(open ? 180 : 0))
+                            }
+                            .foregroundStyle(Theme.finished)
+                            .fixedSize()
+                            // As tall to a finger as any button, on a line no taller than its words.
+                            .padding(12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .padding(-12)
+                        .accessibilityHint(open ? "Closes it" : "Opens it")
+                    }
+                }
+            }
+            .id("beside-" + name)
+            .transition(Theme.transition(.push(way)))
+        }
     }
 
     /// What was written on this exercise the last time it was done.
     @ViewBuilder
     private var lastNote: some View {
         if let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
-            let mark = Text("\(Image(systemName: "pencil.line")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
+            let mark = Text("\(Image(systemName: "note.text")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
             Text("\(mark)  \(note)")
                 .font(.subheadline)
                 .foregroundStyle(Theme.text)
@@ -291,7 +340,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Note from last time: \(note)")
                 .id("note-" + name)
-                .transition(Theme.transition(.push(way)))
+                .transition(noteSpot == .folded ? Theme.unfold : Theme.transition(.push(way)))
         }
     }
 
@@ -304,7 +353,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: pageGap) {
                 VStack(alignment: .leading, spacing: 4) {
                     AnyView(pager)
-                    if noteSpot == .underName { AnyView(lastNote) }
+                    if noteSpot == .underName || noteSpot == .folded && noteOpen == model.current { AnyView(lastNote) }
                 }
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
@@ -595,8 +644,6 @@ struct WorkoutView: View {
     @ViewBuilder
     private func coverBody(_ item: WorkoutCover) -> some View {
         switch item {
-        case .settings:
-            SettingsScreen().environmentObject(model)
         case .calculator:
             let set = model.displaySet(model.draft)
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
@@ -985,7 +1032,9 @@ struct WorkoutView: View {
                 .transition(Theme.unfold)
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
-                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) }, last: model.lastBout(name)) { entry in
+                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
+                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name),
+                       saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -1004,13 +1053,7 @@ struct WorkoutView: View {
                         .animation(reduceMotion ? nil : Theme.snappy, value: index)
                         .fixedSize()
                         .accessibilityHidden(true)
-                    if noteSpot == .onCount, let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
-                        Text("\(Text(Image(systemName: "pencil.line")).foregroundStyle(Theme.finished)) \(note)")
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .accessibilityLabel("Note from last time: \(note)")
-                            .id("note-" + name)
-                            .transition(Theme.transition(.push(way)))
-                    }
+                    AnyView(besideCount)
                 }
                 .font(.subheadline)
                 .transition(Theme.unfold)
@@ -1254,7 +1297,7 @@ struct WorkoutView: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     // Another one before this is gone: its words roll in.
-                    .rolls(text)
+                    .rolls(text, past: Theme.lines)
             } icon: {
                 Image(systemName: icon)
             }
@@ -1640,7 +1683,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !onRow { HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -2138,10 +2181,10 @@ struct WorkoutView: View {
         return VStack(spacing: Theme.group) {
             HStack(spacing: Theme.group) {
                 Button { press(main) } label: {
-                    Text(words(main)).rolls(words(main), alignment: .center)
+                    Text(words(main)).rolls(words(main), alignment: .center, past: 32)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
+                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !filled ? Theme.actionHeight + 20 : Theme.actionHeight,
                                                 haptic: logs ? nil : .impact(weight: .medium),
                                                 tint: warmsUp ? Theme.warmup : Theme.text))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
@@ -2188,15 +2231,22 @@ struct WorkoutView: View {
                 .zIndex(1)
                 .transition(Theme.sweep)
             } else if case .next = main {
-                Button("One more set") {
+                Button {
                     if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
+                } label: {
+                    Text("One more set")
+                        .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: Theme.tap)
+                        // On the app's tile like Warm-up in the same place, not glass: beside Log set's, glass was
+                        // gone at once as Undo took this away, and before that it melted into Log set.
+                        .background(Theme.tile, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 // No press tap: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(GlassCapsuleStyle(haptic: nil))
-                .glassEffectID("secondary", in: glass)
-                // Shrinks where it stands. The default melts it into the white button above as it goes (Undo
-                // taking the exercise back under its target did that), which left a white blob on Log set.
-                .glassEffectTransition(.identity)
+                .buttonStyle(.press)
                 .transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
                 // The suggestion opens here once Undo has gone.
@@ -2903,7 +2953,7 @@ struct SetEditSheet: View {
     private enum Field { case weight, reps, note }
 
     var body: some View {
-        SheetCard(title: "\(kind) \(index + 1)", confirmTitle: "Save", onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: "\(kind) \(index + 1)", onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
                 box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
                     NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
@@ -3614,8 +3664,9 @@ private struct PlaceChoices: View {
     }
 }
 
-/// What the workout title opens: a short card in the app's own controls. Effort and place as glass choice bars,
-/// the rest timer as one switch, then Rename, Add workout and Settings as three big glass buttons.
+/// What the workout title opens: a short card with what belongs to this workout alone. Effort as a glass choice bar,
+/// the rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
+/// beside the title.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
@@ -3634,17 +3685,7 @@ private struct WorkoutOptionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            HStack(spacing: Theme.group) {
-                Text(model.today.day ?? "Workout")
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                Button { cover = nil } label: { Image(systemName: "xmark") }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Close")
-            }
+            CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Effort").font(.subheadline.weight(.semibold))
@@ -3654,19 +3695,8 @@ private struct WorkoutOptionsSheet: View {
                           symbol: { $0.symbol })
                 Text(effortLine)
                     .font(.footnote)
-                    .rolls(effortLine)
+                    .rolls(effortLine, past: Theme.lines)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Place").font(.subheadline.weight(.semibold))
-                ChoiceBar(options: model.places.map { ($0.title, $0) },
-                          selection: Binding(get: { model.place },
-                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.setPlace(new) } }),
-                          symbol: { $0.symbol }, wraps: true)
-                Text("Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.")
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
@@ -3690,7 +3720,6 @@ private struct WorkoutOptionsSheet: View {
                     sessionName = ""
                     cover = .session
                 }
-                action("Settings", "gearshape") { cover = .settings }
             }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
@@ -3733,17 +3762,7 @@ struct WorkoutProgressCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
         VStack(spacing: Theme.group) {
-            HStack(alignment: .center, spacing: Theme.group) {
-                Text(name)
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                    .lineLimit(4).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(GlassCircleStyle())
-                    .accessibilityLabel("Close progress")
-            }
+            CardBar(title: name, closeLabel: "Close progress", close: { dismiss() })
             .padding(.horizontal, 20)
             .padding(.top, 22)
             // The first that fits: everything at its own height, or else the scrolling version, full height.

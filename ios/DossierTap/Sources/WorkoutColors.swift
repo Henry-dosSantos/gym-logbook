@@ -110,7 +110,7 @@ extension Color {
 
 /// The user's own week, as Today draws it, over the palettes and a pill per workout: each pick shows on it at once. The
 /// workout that is on has its eight colors under the pills. Picking a color another day has swaps the two. Used in
-/// Settings and in setup's look page.
+/// Settings.
 struct WorkoutColorPicker: View {
     @EnvironmentObject private var model: AppModel
     /// The key of the workout whose colors show; the first one until another is tapped.
@@ -125,7 +125,9 @@ struct WorkoutColorPicker: View {
                     WeekCell(day: day, todayName: nil, tight: true, colors: colors)
                 }
             }
-            .padding(.top, 6)
+            // On the page's own ground, as on Today: on the card its days had no tiles.
+            .padding(8)
+            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusSmall + 8, style: .continuous))
             .accessibilityHidden(true)
             PillFlow(spacing: 8) {
                 ForEach(DayPalette.all) { palette in

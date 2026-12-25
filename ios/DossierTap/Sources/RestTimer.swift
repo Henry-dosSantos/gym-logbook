@@ -32,8 +32,10 @@ extension AppModel {
     /// The same with the set itself, in the unit it is shown in.
     private var comingUpSet: (name: String, set: SetInput?)? {
         guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
-        let set = plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set
-        return (name, set.map(scale(for: name).set))
+        guard cardioSpec(name) == nil else { return (name, nil) }
+        let set = comingSet(name)
+        guard set.weight != nil || set.count > 0 || set.failure || set.measure != nil else { return (name, nil) }
+        return (name, scale(for: name).set(set))
     }
 
     /// What the voice says at the end of a rest: "Time's up. Bench. 275 for 5." (`RestSpeech.opening` first).

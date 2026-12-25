@@ -59,4 +59,39 @@ final class MaxChartTests: XCTestCase {
         XCTAssertEqual(split.older.map(\.key), ["c", "d"])
         XCTAssertEqual(currentAndOlder([all[3]], in: [all[3]]).current.count, 1)
     }
+
+    // MARK: What the iPhone's search says
+
+    func testExerciseFacts() throws {
+        let doc = parseDoc(log + """
+
+        12/14/26
+        Pull
+        Bench-300-1/225-8/
+        Pull ups-8/12/
+
+        12/19/26
+        Pull
+        Bench-225-3/
+        Pull ups-9/7/
+        Assisted Dips-60-8/40-6/
+
+        """)
+        let facts = exerciseFacts(doc, defaultSettings, now)
+        func fact(_ name: String) throws -> ExerciseFact { try XCTUnwrap(facts.first { $0.name.lowercased() == name }) }
+        let bench = try fact("bench")
+        XCTAssertEqual(bench.best?.weight, .number(300))
+        XCTAssertEqual(bench.last?.weight, .number(225))
+        XCTAssertEqual(bench.last?.count, 3)
+        XCTAssertEqual(bench.lastDate.map { Calendar.log.component(.day, from: $0) }, 19)
+        let machine = try fact("leg extensions")
+        XCTAssertEqual(machine.best?.weight, .max)
+        XCTAssertEqual(machine.best?.count, 10)
+        let pullUps = try fact("pull ups")
+        XCTAssertNil(pullUps.best?.weight)
+        XCTAssertEqual(pullUps.best?.count, 12)
+        XCTAssertEqual(pullUps.last?.count, 7)
+        // Less help is better.
+        XCTAssertEqual(try fact("assisted dips").best?.weight, .number(40))
+    }
 }

@@ -6,17 +6,20 @@ import SwiftUI
 /// Orange of the phone's rest timer (LivePalette.timer).
 private let orange = Color(red: 1, green: 159 / 255, blue: 10 / 255)
 
-/// The logo: a half plate with its orange groove.
+/// The logo: the white half plate with its hub ring, the bands of design/app-icon/AppIcon-4B.svg filling the height.
 private struct Mark: View {
     var body: some View {
         GeometryReader { room in
-            let size = min(room.size.width, room.size.height)
-            ZStack {
-                Circle().strokeBorder(.white, lineWidth: size * 0.24)
-                Circle().strokeBorder(orange, lineWidth: size * 0.06).padding(size * 0.27)
+            // 340 units of its 1024 are the plate's radius; it is half as wide as it is tall.
+            let unit = min(room.size.height / 680, room.size.width / 340)
+            let hub = CGPoint(x: room.size.width / 2 - 170 * unit, y: room.size.height / 2)
+            ForEach([44...110, 126...254, 270...340] as [ClosedRange<CGFloat>], id: \.self) { band in
+                Path { path in
+                    path.addArc(center: hub, radius: (band.lowerBound + band.upperBound) / 2 * unit,
+                                startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+                }
+                .stroke(.white, lineWidth: (band.upperBound - band.lowerBound) * unit)
             }
-            .frame(width: size, height: size)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -35,7 +38,18 @@ struct RectangleFace: View {
     let glance: WatchGlance
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        // The smallest watch gives two lines of a name and the line under it less height than they ask for.
+        ViewThatFits(in: .vertical) {
+            lines(spacing: 1, long: .footnote.weight(.semibold), under: .caption).padding(.vertical, 4)
+            lines(spacing: 0, long: .system(size: 11, weight: .semibold), under: .system(size: 12))
+            lines(spacing: 0, long: .system(size: 10, weight: .semibold), under: .system(size: 11))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func lines(spacing: CGFloat, long: Font, under: Font) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
             HStack(spacing: 4) {
                 Text(glance.label.uppercased())
                 if glance.kind == .rest { Countdown(glance: glance) }
@@ -46,18 +60,18 @@ struct RectangleFace: View {
             // A long exercise name takes two smaller lines, never a cut one.
             ViewThatFits(in: .horizontal) {
                 Text(glance.title).font(.headline).lineLimit(1).fixedSize()
-                Text(glance.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(glance.title).font(long).lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
             }
             if !glance.detail.isEmpty {
-                Text(glance.detail)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                ViewThatFits(in: .horizontal) {
+                    Text(glance.detail).lineLimit(1).fixedSize()
+                    Text(glance.detail).font(.system(size: 11)).lineLimit(1).fixedSize()
+                    Text(glance.brief ?? glance.detail).lineLimit(1).minimumScaleFactor(0.5)
+                }
+                .font(under.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.72))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -74,7 +88,9 @@ struct CircleFace: View {
                     let start = min(glance.date, end.addingTimeInterval(-max(glance.total, 1)))
                     ProgressView(timerInterval: start...end, countsDown: true) { EmptyView() } currentValueLabel: {
                         Countdown(glance: glance)
-                            .font(.system(.footnote, design: .rounded, weight: .bold))
+                            // Four digits stood on the ring in the size three have room for.
+                            .font(end.timeIntervalSince(glance.date) >= 600 ? .system(size: 10, weight: .bold, design: .rounded)
+                                  : .system(.footnote, design: .rounded, weight: .bold))
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
@@ -134,7 +150,7 @@ struct FaceSamples: View {
         let lift = long ? "Single Arm Cable Lateral Raises" : "Bench"
         let all: [WatchGlance] = [
             WatchGlance(date: now, kind: .workout, label: "Today", title: long ? "Shoulders and Arms" : "Push",
-                        detail: "Bench, Incline DB and 2 more"),
+                        detail: "Bench, Incline DB and 2 more", brief: "4 exercises"),
             WatchGlance(date: now, kind: .rest, label: "Rest", title: lift, detail: "Set 2 \u{00B7} 275 \u{00D7} 5",
                         end: now.addingTimeInterval(long ? 615 : 72), total: long ? 720 : 120),
             WatchGlance(date: now, kind: .set, label: "Set 2 of 4", title: lift, detail: "275 \u{00D7} 5", number: 2),

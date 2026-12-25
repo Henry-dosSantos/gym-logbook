@@ -29,6 +29,8 @@ struct ExercisePicker: View {
     /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
     /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
     @State private var atClose: Shown?
+    /// The body part open in the catalog, one at a time as on Progress.
+    @State private var openGroup: String?
     @FocusState private var searching: Bool
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -221,19 +223,7 @@ struct ExercisePicker: View {
 
     private var header: some View {
         VStack(spacing: Theme.group) {
-            HStack {
-                Text("Exercise")
-                    .font(.largeTitle.bold())
-                    .fontDesign(.rounded)
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(GlassCircleStyle())
-                .accessibilityLabel("Close")
-            }
+            CardBar(title: "Exercise", close: { dismiss() })
             searchField
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -381,33 +371,87 @@ struct ExercisePicker: View {
         }
     }
 
-    @ViewBuilder
+    /// By body part, folded; what a search finds slides up over them in one list.
     private var catalogList: some View {
+        let mine = Set(yourNames.map { model.key($0) })
+        return ZStack(alignment: .top) {
+            if query.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(catalogGroups + [.cardio], id: \.title) { catalogGroup($0, mine: mine) }
+                }
+                .staysUnderResults()
+            } else {
+                catalogResults(mine).risesOver()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func catalogResults(_ mine: Set<String>) -> some View {
         let cardio = cardioCatalog.filter(matches)
-        if catalog.isEmpty && cardio.isEmpty {
-            Text("Nothing in the catalog matches.")
-                .font(.body)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            let mine = Set(yourNames.map { model.key($0) })
-            VStack(spacing: 8) {
-                if !cardio.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Cardio").font(.headline)
-                        ForEach(cardio, id: \.self) { name in
-                            row(name, icon: nil, owned: false)
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            if catalog.isEmpty && cardio.isEmpty {
+                Text("Nothing in the catalog matches.")
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .slidesOver(gap: 8)
+            }
+            if !cardio.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Cardio").font(.headline)
+                    ForEach(cardio, id: \.self) { name in
+                        row(name, icon: nil, owned: false)
                     }
                 }
-                exerciseGrid {
-                    ForEach(catalog, id: \.self) { name in
-                        // Already yours: shows your spelling, logs under it.
-                        let yoursToo = mine.contains(model.key(name))
-                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
-                    }
+                .slidesOver(gap: 8)
+            }
+            exerciseGrid {
+                ForEach(catalog, id: \.self) { name in
+                    // Already yours: shows your spelling, logs under it.
+                    let yoursToo = mine.contains(model.key(name))
+                    row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
                 }
             }
         }
+        .clipped()
+    }
+
+    /// One body part of the catalog: its name and how many it holds, and its exercises under it once tapped.
+    private func catalogGroup(_ group: CatalogGroup, mine: Set<String>) -> some View {
+        let open = openGroup == group.title
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.move) { openGroup = open ? nil : group.title }
+            } label: {
+                HStack {
+                    Text(group.title).font(.body.weight(.semibold))
+                    Spacer()
+                    Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(group.title)
+            .accessibilityValue("\(group.names.count), \(open ? "expanded" : "collapsed")")
+            if open {
+                VStack(spacing: 0) {
+                    ForEach(group.names, id: \.self) { name in
+                        Divider().padding(.leading, 16)
+                        let yoursToo = mine.contains(model.key(name))
+                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo, inGroup: true)
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+        }
+        .background(Theme.tile, in: Theme.squircleSmall)
+        .unfolds(in: Theme.squircleSmall)
     }
 
     @ViewBuilder
@@ -427,6 +471,7 @@ struct ExercisePicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Preserve reading order and give long names one column as text grows.
     @ViewBuilder
@@ -444,7 +489,7 @@ struct ExercisePicker: View {
 
     // MARK: Rows
 
-    private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false) -> some View {
+    private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false, inGroup: Bool = false) -> some View {
         Button {
             if !HoldGate.justHeld { choose(name) }
         } label: {
@@ -467,7 +512,8 @@ struct ExercisePicker: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(Theme.tile, in: Theme.squircleSmall)
+            // In a body part of the catalog the rows stand on that part's own tile.
+            .background(inGroup ? Color.clear : Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
@@ -475,7 +521,7 @@ struct ExercisePicker: View {
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
         .menuSource(name, in: menuSources)
         .accessibilityAction(named: "Options") { if owned { optionsFor = name } }
-        .slidesOver(gap: 8)
+        .slidesOver(gap: 8, fill: inGroup ? .clear : Theme.background)
     }
 
     private func options(_ name: String) -> OptionsMenu {
@@ -522,6 +568,11 @@ struct ExercisePicker: View {
             dismiss()
         }
     }
+}
+
+private extension CatalogGroup {
+    /// Last in the picker's catalog: most who open it are after a lift.
+    static let cardio = CatalogGroup("Cardio", cardioCatalog)
 }
 
 /// Hold for options only where there are options to show (a catalog name has none).

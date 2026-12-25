@@ -36,6 +36,8 @@ struct CardioForm: View {
     /// What this cardio was last time: the form opens on it, and once a number is moved, orange marks where it was.
     /// Kept as it was when the form opened, so logging this bout doesn't move the marks.
     @State private var last: LastBout?
+    /// False where the page already says it, beside the name.
+    let saysLast: Bool
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -77,7 +79,7 @@ struct CardioForm: View {
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
          skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
-         last: LastBout? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+         last: LastBout? = nil, saysLast: Bool = true, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
         self.title = title
@@ -92,6 +94,7 @@ struct CardioForm: View {
         place = spec.place
         let treadmill = spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog)
         _last = State(initialValue: last)
+        self.saysLast = saysLast
         let before = last?.entry
         _incline = State(initialValue: before?.incline ?? (treadmill ? 1 : 0))
         _speed = State(initialValue: before.flatMap(Self.speed))
@@ -157,7 +160,7 @@ struct CardioForm: View {
     }
 
     @ViewBuilder private var lastLine: some View {
-        if let last {
+        if saysLast, let last {
             ViewThatFits(in: .horizontal) {
                 Text(last.line(dated: true)).lineLimit(1)
                 Text(last.line(dated: false)).fixedSize(horizontal: false, vertical: true)
@@ -179,13 +182,8 @@ struct CardioForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title ?? name)
-                        .font(.title2.bold())
-                        .fontDesign(.rounded)
-                        .accessibilityAddTraits(.isHeader)
-                    lastLine
-                }
+                CardBar(title: title ?? name, close: { dismiss() })
+                lastLine
             } else if !tight {
                 lastLine
             }
@@ -234,10 +232,6 @@ struct CardioForm: View {
             }
             // Under Log on a short phone, which has no height to spare above it.
             if tight, !standalone { lastLine }
-            if standalone {
-                Button("Close") { dismiss() }
-                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-            }
         }
         .padding(standalone ? 20 : 0)
         .frame(maxWidth: .infinity, maxHeight: standalone ? .infinity : nil, alignment: .topLeading)
@@ -251,11 +245,7 @@ struct CardioForm: View {
     /// Speed and pace are one number shown two ways: switching converts, so the slider stays put in meaning.
     private func switchRate(_ mode: String) {
         guard mode != rateMode else { return }
-        if mode == "pace" {
-            pace = paceValue
-        } else if let pace {
-            speed = ((3600 / max(pace, 60)) * 10).rounded() / 10
-        }
+        if mode == "pace" { pace = paceValue }
         rateMode = mode
     }
 
@@ -518,7 +508,15 @@ struct CardioForm: View {
         case .start: startClock = v.rounded()
         case .minutes: minutes = clean
         case .incline: incline = clean
-        case .speed: if paceMode { pace = v.rounded() } else { speed = clean }
+        case .speed:
+            // The other one follows, or a switch between them brought back the number from before.
+            if paceMode {
+                pace = v.rounded()
+                speed = (36000 / max(v, 60)).rounded() / 10
+            } else {
+                speed = clean
+                pace = nil
+            }
         case .distance: distance = clean
         case .pace: rowPace = v.rounded()
         case .resistance: resistance = v.rounded()
@@ -672,7 +670,7 @@ private struct TypeValueCard: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        SheetCard(title: title, confirmTitle: "Save", onCancel: cancel, onConfirm: { save(text) }) {
+        SheetCard(title: title, onCancel: cancel, onConfirm: { save(text) }) {
             NumberField(label: title, text: $text, start: start, keyboard: keyboard, size: 56, onSubmit: { save(text) })
                 .focused($focused)
                 .padding(.horizontal, 16)
@@ -749,7 +747,7 @@ struct CardioCard: View {
     private var list: some View {
         let recent = self.recent
         return VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Cardio").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+            CardBar(title: "Cardio", close: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     recents(recent)
@@ -758,8 +756,6 @@ struct CardioCard: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button("Close") { dismiss() }
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

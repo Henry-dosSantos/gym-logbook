@@ -14,7 +14,6 @@ struct HistoryScreen: View {
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
-    @Namespace private var marks
     /// The same for the day under the calendar.
     @State private var dayWay = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
@@ -175,13 +174,11 @@ struct HistoryScreen: View {
                 .scrollPosition($scrollPosition)
                 .modifier(ScrollWatch(spots: spots))
                 .pageBar { compact in
-                    PageBar(title: "History", compact: compact)
+                    PageBar(title: "History", compact: compact) { HistorySearchGlass(state: search) }
                         .padding(.horizontal, screen.margin)
                         .padding(.top, Theme.group)
                         .onChange(of: compact, initial: true) { _, down in search.compact = down }
                 }
-                // The search's keyboard comes up over the month, which stays as it is.
-                .ignoresSafeArea(.keyboard, edges: .bottom)
                 .overlay {
                     HistorySearch(state: search, margin: screen.margin, top: Theme.group, pick: openFound)
                 }
@@ -195,8 +192,12 @@ struct HistoryScreen: View {
             monthHeader(days)
             ZStack(alignment: .top) {
                 if jumping {
+                    // On the tile's own color and over the days: where it is the taller of the two, its last line ran
+                    // across the weekdays.
                     jumpPanel(days)
+                        .background(Theme.tile)
                         .transition(Theme.slide(.top))
+                        .zIndex(1)
                 } else {
                     grid(byDate, today: today, available: available, leastRow: leastRow)
                         .transition(Theme.slide(.bottom))
@@ -351,6 +352,7 @@ struct HistoryScreen: View {
                 .contentShape(Rectangle())
             }
             .accessibilityHint(jumping ? "Back to the days" : "Choose a year and month")
+            .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
@@ -417,17 +419,10 @@ struct HistoryScreen: View {
                             } label: {
                                 Text(String(y))
                                     .font(.headline).fontDesign(.rounded).monospacedDigit()
-                                    .foregroundStyle(chosen ? Theme.onText : loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
-                                    .background {
-                                        if chosen {
-                                            Capsule().fill(Theme.text)
-                                                .matchedGeometryEffect(id: "year", in: marks)
-                                                .transition(Theme.transition(.identity))
-                                        }
-                                    }
-                                    .frame(minHeight: Theme.tap)
+                                    .picked(chosen, in: Capsule(), off: .clear,
+                                            offInk: loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.press)
@@ -462,7 +457,7 @@ struct HistoryScreen: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(count > 0 || isNow ? Theme.text : Theme.mid)
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.text.opacity(count == 0 ? 0 : 0.06 + 0.22 * Double(count) / Double(most)), in: cell)
+                        .background(Theme.text.opacity(Self.shade(count, of: most)), in: cell)
                         .overlay {
                             if shown {
                                 cell.strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow())
@@ -480,11 +475,17 @@ struct HistoryScreen: View {
             Text("\(Self.workouts(total)) in \(String(jumpYear))")
                 .font(.subheadline.weight(.medium)).monospacedDigit()
                 .foregroundStyle(Theme.mid)
-                .contentTransition(.numericText(value: Double(total)))
+                .rolls(jumpYear, alignment: .center)
                 .padding(.bottom, 4)
         }
         .padding(.top, 2)
         .sensoryFeedback(.selection, trigger: jumpYear)
+    }
+
+    /// Squared, so 24 workouts and 15 read as different at a glance; in proportion most months looked the same.
+    private static func shade(_ count: Int, of most: Int) -> Double {
+        let part = Double(count) / Double(most)
+        return count == 0 ? 0 : 0.05 + 0.27 * part * part
     }
 
     private static func workouts(_ count: Int) -> String { count == 1 ? "1 workout" : "\(count) workouts" }
@@ -749,7 +750,7 @@ struct HistoryScreen: View {
                         else { openSwitcher(day) }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(rest ? "Rest day" : name)
+                            .rolls(rest ? "Rest day" : name, past: Theme.lines)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())

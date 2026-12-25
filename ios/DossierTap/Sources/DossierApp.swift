@@ -500,7 +500,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             (.today, host(PageHost(content: today), .today, "Today", "house")),
             (.history, host(HistoryScreen(initialModel: model), .history, "History", "calendar")),
             (.progress, host(ProgressScreen(), .progress, "Progress", "chart.line.uptrend.xyaxis")),
-            (.settings, host(SettingsScreen(isTab: true), .settings, "Settings", "gearshape"))
+            (.settings, host(SettingsScreen(), .settings, "Settings", "gearshape"))
         ])
         tabs.delegate = tabs
         return tabs
@@ -1055,8 +1055,23 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     private func select(_ page: UIViewController) {
-        if #available(iOS 27, *) { selectedViewController = page }
-        else { UIView.performWithoutAnimation { selectedViewController = page } }
+        if #available(iOS 27, *) { selectedViewController = page; return }
+        // The bar's highlight stops moving along with the fade: whatever in the bar changed places glides there from
+        // where it was, with the page. (After a tap the bar has moved it already, and nothing does.)
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let before = all(tabBar).map { ($0, $0.layer.position) }
+        UIView.performWithoutAnimation {
+            selectedViewController = page
+            tabBar.layoutIfNeeded()
+        }
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        for (part, was) in before where part.layer.position != was && part.isDescendant(of: tabBar) {
+            let glide = CASpringAnimation(perceptualDuration: Slide.duration, bounce: 0)
+            glide.keyPath = "position"
+            glide.fromValue = was
+            glide.duration = glide.settlingDuration
+            part.layer.add(glide, forKey: "select")
+        }
     }
 
     /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced.

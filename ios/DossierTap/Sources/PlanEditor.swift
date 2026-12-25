@@ -564,7 +564,7 @@ struct PlanEditor: View {
             }
             if let line = underTitle {
                 Text(line)
-                    .rolls(line)
+                    .rolls(line, past: Theme.lines)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Theme.unfold)
@@ -844,7 +844,7 @@ struct PlanEditor: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(properName(row.name))
-                        .rolls(row.id)
+                        .rolls(row.id, past: Theme.lines)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
@@ -1236,12 +1236,7 @@ struct PlanEditor: View {
     /// What a card brings in is put on the page once the card is gone (`CloseCard`).
     private func exercisePicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            HStack {
-                Text("Add exercise").font(.title2.bold())
-                Spacer()
-                Button("Close", systemImage: "xmark") { close() }
-                    .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
-            }
+            CardBar(title: "Add exercise", close: { close() })
             ScrollView {
                 ExercisePicker(onPick: { name in close { add(name) } }, inline: true,
                                excludedKeys: Set(draft.rows.map { model.key($0.name) }))
@@ -1405,7 +1400,7 @@ struct PlanEditor: View {
 
     private func dayPicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Workout").font(.title2.bold())
+            CardBar(title: "Workout", close: { close() })
             HStack {
                 TextField("Custom workout name", text: $customDay)
                     .textInputAutocapitalization(.words)
@@ -1439,17 +1434,14 @@ struct PlanEditor: View {
                 }
             }
             .frame(maxHeight: 320)
-            HStack {
-                Button("Cancel") { close() }.buttonStyle(.glassCapsule)
-                Spacer(minLength: 8)
-                // Takes the day's own plan back out.
-                if (saved != nil || !steps.isEmpty) && !draft.follows {
-                    Button("Reset this day", systemImage: "arrow.counterclockwise") {
-                        close { followSchedule() }
-                    }
-                    .buttonStyle(.glassCapsule)
-                    .accessibilityHint("Puts back the workout your schedule has for this day")
+            // Takes the day's own plan back out.
+            if (saved != nil || !steps.isEmpty) && !draft.follows {
+                Button("Reset this day", systemImage: "arrow.counterclockwise") {
+                    close { followSchedule() }
                 }
+                .buttonStyle(.glassCapsule)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityHint("Puts back the workout your schedule has for this day")
             }
         }
         .padding(20)

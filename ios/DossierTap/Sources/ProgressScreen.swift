@@ -638,7 +638,7 @@ struct ProgressScreen: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(item.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                                        .fliesFrom(spot, .name)
+                                        .fliesFrom(spot, .name, size: 15, bold: true, style: .subheadline)
                                     if goals.goals[item.key] != nil { Spacer(minLength: 0); GoalTarget() }
                                 }
                                 if let set = latest(item) {
@@ -891,35 +891,31 @@ struct ProgressScreen: View {
 
     /// What holding a group's header opens under it. `button`: where on it they come out.
     private func groupActions(_ group: String, from button: CGPoint) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                Button("Add exercises", systemImage: "plus") {
-                    withAnimation(motion) { groupMenu = nil }
-                    panel = .group(group)
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Edit pins", systemImage: "pin") {
-                    withAnimation(motion) { groupMenu = nil }
-                    panel = .pins
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
-                    withAnimation(motion) { groupMenu = nil }
-                    resetGroup = GroupReset(id: group)
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-                Button("Reset all groups", systemImage: "arrow.counterclockwise") {
-                    withAnimation(motion) { groupMenu = nil }
-                    resetGroup = GroupReset(id: "all groups")
-                }
-                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+        // In rows that wrap: in one line that scrolled sideways, "Reset" was cut off at the edge of every iPhone.
+        PillFlow(spacing: 8) {
+            Button("Add exercises", systemImage: "plus") {
+                withAnimation(motion) { groupMenu = nil }
+                panel = .group(group)
             }
-            .buttonStyle(GlassCapsuleStyle(height: 40))
-            .padding(.horizontal, 12)
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Edit pins", systemImage: "pin") {
+                withAnimation(motion) { groupMenu = nil }
+                panel = .pins
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                withAnimation(motion) { groupMenu = nil }
+                resetGroup = GroupReset(id: group)
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            Button("Reset all groups", systemImage: "arrow.counterclockwise") {
+                withAnimation(motion) { groupMenu = nil }
+                resetGroup = GroupReset(id: "all groups")
+            }
+            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
         }
-        // They come from the header above it.
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
+        .buttonStyle(GlassCapsuleStyle(height: 40))
+        .padding(.horizontal, 12)
         .padding(.bottom, 12)
     }
 
@@ -1051,20 +1047,7 @@ private struct ProgressOrganizer: View {
     }
 
     private var header: some View {
-        ZStack {
-            Text(title)
-                .font(.headline)
-                .fontDesign(.rounded)
-                .lineLimit(2).minimumScaleFactor(0.7)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 88)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Button("Close") { dismiss() }
-                    .buttonStyle(.glassCapsule)
-                Spacer()
-            }
-        }
+        CardBar(title: title, close: { dismiss() })
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
         .padding(.bottom, 12)
@@ -1273,8 +1256,9 @@ private struct SearchRow: View {
         row {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
-                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
+                // The narrow column beside the chart has room for "Search" only, and so has a small iPhone with large
+                // words; the full prompt was cut with "…".
+                TextField("Search exercises", text: $query, prompt: Text(splits || typeSize > .xLarge ? "Search" : "Search exercises"))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused(searching)
@@ -2017,10 +2001,16 @@ struct ExerciseDetail: View {
     @ViewBuilder
     private var goalSection: some View {
         if let goal {
-            Button { showGoal = true } label: { goalCard(goal) }
-                .buttonStyle(.fluid)
-                .transition(Theme.unfold)
-                .accessibilityHint("Edit the goal")
+            let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+            VStack(spacing: 0) {
+                Button { showGoal = true } label: { goalCard(goal, standing) }
+                    .buttonStyle(.fluid)
+                    .accessibilityHint("Edit the goal")
+                goalStep(goal, standing.status)
+            }
+            .background(Theme.tile, in: Theme.squircle)
+            .unfolds(in: Theme.squircle)
+            .transition(Theme.unfold)
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
@@ -2029,8 +2019,65 @@ struct ExerciseDetail: View {
         }
     }
 
-    private func goalCard(_ goal: Goal) -> some View {
-        let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+    /// What comes after a goal: the next one once it is reached, more time once its day has gone.
+    @ViewBuilder
+    private func goalStep(_ goal: Goal, _ status: GoalStatus) -> some View {
+        switch status {
+        case .reached:
+            if let next = nextGoal(after: goal, baseWeighed, scale: model.progressScale(for: key), units: units, now) {
+                goalButtons { oneLine in
+                    Button { setGoal(next) } label: {
+                        Text("Next: \(goalWords(next)) by \(next.date.formatted(.dateTime.month(.abbreviated).day()))")
+                            .font(.headline)
+                            .fixedSize(horizontal: oneLine, vertical: false)
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
+                }
+            }
+        case .past:
+            goalButtons { oneLine in
+                Button {
+                    var longer = goal
+                    longer.date = Calendar.current.date(byAdding: .day, value: 28, to: Calendar.current.startOfDay(for: now)) ?? now
+                    setGoal(longer)
+                } label: {
+                    Text("Four more weeks").font(.headline).fixedSize(horizontal: oneLine, vertical: false)
+                }
+                .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
+                Button { showGoal = true } label: {
+                    Text("Change goal").fixedSize(horizontal: oneLine, vertical: false)
+                }
+                    .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    /// Side by side when each fits on one line; else one under the other (a small iPhone, large text).
+    private func goalButtons<Buttons: View>(@ViewBuilder _ buttons: (_ oneLine: Bool) -> Buttons) -> some View {
+        VStack(spacing: 16) {
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons(true) }
+                VStack(spacing: 8) { buttons(false) }
+            }
+        }
+        .padding([.horizontal, .bottom], 20)
+        .transition(Theme.unfold)
+    }
+
+    /// "305 \u{00D7} 3"; "10 reps, no help" for an assisted goal that asks for none.
+    private func goalWords(_ goal: Goal) -> String {
+        let set = model.progressScale(for: key).set(goal.set(assisted: assisted))
+        return assisted && goal.weight <= 0 ? "\(set.repsPhrase), no help" : Format.short(set)
+    }
+
+    private func setGoal(_ goal: Goal) {
+        withAnimation(reduceMotion ? nil : Theme.spring) { goals.set(goal, for: key) }
+    }
+
+    private func goalCard(_ goal: Goal, _ standing: GoalStanding) -> some View {
         let status = standing.status
         let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
@@ -2041,7 +2088,9 @@ struct ExerciseDetail: View {
         let beside = reached || status == .onPace && progress >= (typeSize > .xLarge ? 0.5 : 0.32)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
+                // Digits of one width: with their own, the words after a changed number were drawn twice as they moved.
                 Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
+                    .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
@@ -2078,7 +2127,7 @@ struct ExerciseDetail: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(statusSentence(status))
+                        .rolls(statusSentence(status), past: Theme.lines)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(Theme.unfold)
                 }
@@ -2086,8 +2135,7 @@ struct ExerciseDetail: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Theme.tile, in: Theme.squircle)
-        .contentShape(Theme.squircle)
+        .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
@@ -2113,6 +2161,7 @@ struct ExerciseDetail: View {
         case .onPace: return "On pace."
         case let .behind(perWeek):
             return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
+        case .past: return GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted)
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -2597,6 +2646,10 @@ private struct TrendExplorer: View {
             return oneDay ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
+        if flies {
+            let line = ChartFlight.shared.line
+            (line.words, line.picked) = (readout, held != nil || onGoal)
+        }
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
                 Button {

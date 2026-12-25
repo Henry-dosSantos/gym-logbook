@@ -31,6 +31,15 @@ final class NextSetTests: XCTestCase {
         XCTAssertEqual(next("62.5-5/60-5", [n(65, 5)], units: "kg"), n(62.5, 5))
     }
 
+    func testAfterASetToFailureLastTime() {
+        // It counts as one more set like the one before it: the third and fourth set here have none of their own.
+        XCTAssertEqual(next("200-8/180-8/180-failure", [n(200, 9), n(180, 9)]), n(180, 9))
+        XCTAssertEqual(next("200-8/180-8/180-failure", [n(200, 9), n(190, 8)]), n(190, 8))
+        XCTAssertEqual(next("200-8/180-8/180-failure/180-failure", [n(200, 9), n(180, 9), n(190, 8)]), n(190, 8))
+        XCTAssertNil(next("200-8/180-8/180-failure", [n(200, 9), n(190, 8)], effort: .maintain))
+        XCTAssertNil(next("200-8/180-8/180-failure", [n(200, 9), n(190, 8), n(190, 8)]))
+    }
+
     func testAlreadyMovedOnIsNotMovedTwice() {
         // 10 reps twice in a row: every set goes up 5, and today's first did.
         let doc = parseDoc("12/1/26\nPush\nBench-135-10/135-10/\n\n12/8/26\nPush\nBench-135-10/135-10/\n")

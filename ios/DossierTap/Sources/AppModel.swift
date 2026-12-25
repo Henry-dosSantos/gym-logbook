@@ -757,10 +757,10 @@ final class AppModel: ObservableObject {
     }
 
     /// The last bout of this cardio, in the units on now, for the form that logs the next one. Nil for a class, whose
-    /// length comes with the class picked.
-    func lastBout(_ name: String) -> LastBout? {
+    /// length comes with the class picked. `before`: only in workouts before that entry.
+    func lastBout(_ name: String, before entry: Int? = nil) -> LastBout? {
         guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
-        for day in history.reversed().prefix(400) {
+        for day in history.reversed().prefix(400) where day.entry < entry ?? .max {
             guard var bout = cardio(on: day.entry).last(where: { $0.activity == spec.activity && $0.place == spec.place })
             else { continue }
             bout.avgHeartRate = nil
@@ -3758,9 +3758,28 @@ final class AppModel: ObservableObject {
     private func refreshNext(_ now: Date) {
         next = nextUp(now)
         upNextPlan = next.map { name in
-            PlanItem(name: name, set: prefill(doc, settings, name, today: [], now, effort: todayEffort,
-                                              place: place, units: prefs.logUnit))
+            PlanItem(name: name, set: comingSet(name))
         }
+    }
+
+    /// The set the tiles will hold once `name` is on screen, in the order `fill` looks: changed there before, planned,
+    /// predicted, then worked out.
+    func comingSet(_ name: String) -> SetInput {
+        let done = today.started ? today.exercises.first { $0.key == key(name) }?.sets ?? [] : []
+        if let kept = editedDrafts[key(name)], kept.index == done.count { return kept.draft }
+        var set: SetInput
+        if let planned = plannedSets(name), done.count < planned.count {
+            set = planned[done.count]
+        } else if let predicted = predictedNextSet(doc, settings, name, today: done, now, effort: todayEffort,
+                                                   place: place, units: prefs.logUnit) {
+            set = predicted
+        } else {
+            set = prefill(doc, settings, name, today: done, now, effort: todayEffort, place: place, units: prefs.logUnit)
+        }
+        if done.isEmpty, let saved = settings.exercises[key(name)]?.each { set.pair = saved }
+        // Reads the whole log, so asked only about a pair.
+        if set.pair, !supportsEach(name, doc: doc, settings) { set.pair = false }
+        return set
     }
 
     private func nextUp(_ now: Date) -> [String] {

@@ -298,6 +298,8 @@ public enum GoalStatus: Equatable, Sendable {
     case onPace
     /// The estimated 1RM to gain each week from now to reach the goal on time.
     case behind(perWeekNeeded: Double)
+    /// The goal's day is over and it was not reached: what is left at the goal's reps, nil with nothing to measure.
+    case past(toGo: Double?)
     case noTrend
 }
 
@@ -334,17 +336,45 @@ public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoin
 
 /// `points` are on the goal's measure (`goalPoints`). An estimated goal is reached when the latest estimate is at
 /// or past it; a real-set goal as soon as any session has the set.
-public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date) -> GoalStatus {
+public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date, calendar: Calendar = .log) -> GoalStatus {
     if goal.reachedOn != nil { return .reached }
-    guard let latest = points.last else { return .noTrend }
+    // The goal's own day still counts.
+    let past = calendar.startOfDay(for: now) > calendar.startOfDay(for: goal.date)
+    guard let latest = points.last else { return past ? .past(toGo: nil) : .noTrend }
     let (target, estimated) = target(goal, points)
     if estimated ? latest.oneRm >= target : points.contains(where: { $0.oneRm >= target }) { return .reached }
-    guard trendPerWeek(points) != nil else { return .noTrend }
     let gap = target - latest.oneRm
+    // An estimate says what is missing at one rep; the goal's own reps ask for less.
+    if past { return .past(toGo: estimated && target > 0 ? gap * goal.weight / target : gap) }
+    guard trendPerWeek(points) != nil else { return .noTrend }
     let weeksLeft = goal.date.timeIntervalSince(now) / week
-    if weeksLeft <= 0 { return .behind(perWeekNeeded: gap) }
     if let projected = projectedOneRm(points, on: goal.date), projected >= target { return .onPace }
-    return .behind(perWeekNeeded: gap / weeksLeft)
+    return .behind(perWeekNeeded: gap / max(1, weeksLeft))
+}
+
+/// The goal to offer once `goal` is reached: the next step up that `points` (every session, as charted) has not
+/// reached yet, for the same reps on the same measure, 12 weeks from now. An assisted goal takes a step less help,
+/// and one more rep once it asks for none. Steps are whole in the unit shown: 5 lb or 2.5 kg.
+public func nextGoal(after goal: Goal, _ points: [ProgressPoint], scale: WeightScale, units: String, _ now: Date,
+                     calendar: Calendar = .log) -> Goal? {
+    let step = units == "kg" ? 2.5 : 5.0
+    let assisted = points.last?.assisted == true
+    guard let date = calendar.date(byAdding: .day, value: 84, to: calendar.startOfDay(for: now)) else { return nil }
+    var next = Goal(weight: goal.weight, reps: goal.reps, date: date, mode: goal.mode)
+    var shown = scale.shown(goal.weight)
+    for _ in 0..<400 {
+        if !assisted {
+            shown = ((shown / step + 0.001).rounded(.down) + 1) * step
+        } else if shown > 0 {
+            shown = max(0, ((shown / step - 0.001).rounded(.up) - 1) * step)
+        } else {
+            next.reps += 1
+        }
+        guard next.reps <= 30 else { return nil }
+        next.weight = scale.stored(shown)
+        if goalStatus(next, goalPoints(points, next), now, calendar: calendar) != .reached { return next }
+    }
+    return nil
 }
 
 /// The day `points` (on the goal's measure, `goalPoints`) first reached `goal`, for goals not yet marked reached.

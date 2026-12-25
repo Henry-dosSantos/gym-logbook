@@ -10,6 +10,8 @@ import SwiftUI
     /// under it has to move.
     var inRow = false
     var query = ""
+    /// Goes up as the field has finished opening: time for the keyboard.
+    var landed = 0
     /// The page is scrolled down (its bar's own word for it).
     @ObservationIgnored var compact = false
 
@@ -63,47 +65,54 @@ struct HistorySearch: View {
                 .padding(.horizontal, margin)
                 .padding(.top, top + SearchPlace.row + SearchPlace.gap)
                 .zIndex(2)
-            glass
-                .padding(.trailing, margin)
-                .padding(.top, top + (SearchPlace.row - SearchFold.size) / 2)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .zIndex(3)
+            if stays {
+                // The title scrolls with the month there, and its row with it: the glass stays.
+                HistorySearchGlass(state: state)
+                    .padding(.top, top + (SearchPlace.row - SearchFold.size) / 2)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .zIndex(3)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityAction(.escape) { if state.isOpen { clear() } }
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             if event.object as? String == AppTab.history.rawValue, state.isOpen { close() }
         }
+        // With words still in it from the last time, their results are what was wanted, not the keyboard.
+        .onChange(of: state.landed) { _, _ in if state.isOpen, !state.hasWords { focused = true } }
         .task(id: IndexKey(open: state.isOpen, log: model.text)) { await read() }
     }
 
-    // MARK: The glass and the field
-
-    /// The touch and the name of the closed search. What shows is the field itself, folded into its glass.
-    private var glass: some View {
-        Button { open() } label: {
-            Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(!state.isOpen)
-        .accessibilityLabel("Search")
-        .accessibilityHint("Finds exercises, workouts and notes")
-        .accessibilityHidden(state.isOpen)
-        .accessibilityIdentifier("history.search")
-    }
+    // MARK: The field
 
     private var bar: some View {
         @Bindable var state = state
         return HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                TextField("Search", text: $state.query, prompt: Text("Search").foregroundStyle(Theme.mid))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focused)
-                    .submitLabel(.search)
-                    .onSubmit { focused = false }
-                    .accessibilityLabel("Search exercises, workouts and notes")
+                // Only its words while closed: the system's own field, folded away beside the glass, was still there for
+                // VoiceOver, half off the screen.
+                if state.isOpen {
+                    TextField("Search", text: $state.query, prompt: Text("Search").foregroundStyle(Theme.mid))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focused)
+                        .submitLabel(.search)
+                        .onSubmit { focused = false }
+                        .accessibilityLabel("Search exercises, workouts and notes")
+                        .transition(.identity)
+                } else {
+                    // Too long for the field, they run out of it as they do in the system's own.
+                    Text(" ")
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .leading) {
+                            Text(state.query.isEmpty ? "Search" : state.query)
+                                .foregroundStyle(state.query.isEmpty ? Theme.mid : Theme.text)
+                                .fixedSize()
+                        }
+                        .clipped()
+                        .transition(.identity)
+                }
             }
             // The glass stands in the middle of the circle the field folds into.
             .padding(.horizontal, 14)
@@ -127,15 +136,6 @@ struct HistorySearch: View {
         .environment(\.searchFolded, !state.isOpen)
         .allowsHitTesting(state.isOpen)
         .accessibilityHidden(!state.isOpen)
-    }
-
-    private func open() {
-        state.inRow = state.compact
-        withAnimation(motion) { state.isOpen = true }
-        // With words still in it from the last time, their results are what was wanted, not the keyboard.
-        guard !state.hasWords else { return }
-        // Once the field is open: iOS builds the first keyboard on the main thread, and the field stood still for it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if state.isOpen { focused = true } }
     }
 
     /// The words stay for the next time: from one note's day to the next is two taps.
@@ -309,13 +309,9 @@ struct HistorySearch: View {
         .accessibilityHint("Opens that day")
     }
 
-    /// What stands at the end of a row, and the arrow.
+    /// What stands at the end of a row.
     private func side(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Text(text).font(.subheadline).multilineTextAlignment(.trailing)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-        }
-        .foregroundStyle(Theme.mid)
+        Text(text).font(.subheadline).multilineTextAlignment(.trailing).foregroundStyle(Theme.mid)
     }
 
     private func go(_ day: DayDate, _ entry: Int) {
@@ -353,6 +349,29 @@ struct HistorySearch: View {
 
     private func spoken(_ day: DayDate) -> String {
         day.date().formatted(.dateTime.month(.wide).day().year())
+    }
+}
+
+/// The touch and the name of the closed search, in the row of the title like the buttons of the other pages. What shows
+/// there is the field itself, folded into its glass (`HistorySearch`).
+struct HistorySearchGlass: View {
+    let state: HistorySearchState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            state.inRow = state.compact
+            // iOS builds the first keyboard on the main thread: asked for on the way, the field stood still half open.
+            withAnimation(reduceMotion ? Theme.fade : SearchFold.motion) { state.isOpen = true } completion: { state.landed += 1 }
+        } label: {
+            Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!state.isOpen)
+        .accessibilityLabel("Search")
+        .accessibilityHint("Finds exercises, workouts and notes")
+        .accessibilityHidden(state.isOpen)
+        .accessibilityIdentifier("history.search")
     }
 }
 

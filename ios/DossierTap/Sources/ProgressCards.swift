@@ -29,6 +29,12 @@ struct GoalStanding {
         case .onPace: return "On pace"
         case let .behind(perWeek):
             return "Behind \u{00B7} \(jsNumber(max(1, scale.shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed"
+        case let .past(toGo):
+            guard let toGo else { return "The date has passed." }
+            // Whole pounds or half kilos, and never "0 to go".
+            let step = units == "kg" ? 0.5 : 1
+            let left = max(step, (scale.shown(toGo) / step).rounded() * step)
+            return "\(jsNumber(left)) \(units) \(assisted ? "less help" : "to go"). The date has passed."
         case .noTrend: return "Not enough data yet"
         }
     }
@@ -132,6 +138,16 @@ struct RepBestsCard: View {
 
     private var each: Bool { bests.contains { $0.set.pair } }
 
+    /// More than one row's worth is split evenly: six tiles stand three and three, not five and one. With large words a
+    /// number like 156.49 needs a wider tile than a fifth.
+    private var inARow: Int {
+        if typeSize.isAccessibilitySize { return 2 }
+        let most = typeSize > .xLarge && bests.contains { number($0).count > 4 } ? min(columns, 4) : columns
+        guard bests.count > most else { return most }
+        let rows = (bests.count + most - 1) / most
+        return (bests.count + rows - 1) / rows
+    }
+
     var body: some View {
         let fresh = Set(bests.filter(isNew).map(\.reps))
         VStack(alignment: .leading, spacing: 12) {
@@ -146,7 +162,7 @@ struct RepBestsCard: View {
                     .fixedSize()
             }
             .padding(.horizontal, 2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : columns),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: inARow),
                       spacing: 6) {
                 ForEach(bests, id: \.reps) { best in
                     Button { open(best.entry) } label: { tile(best, new: fresh.contains(best.reps)) }
