@@ -2347,8 +2347,8 @@ struct WorkoutList: View {
                 .foregroundStyle(Theme.mid)
                 .accessibilityLabel("Last changed \(clock)")
             // The time and the unit go to a second line together: "· lb" stood there alone.
-            return Text("\(Text(name))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
-        } ?? Text("\(Text(name))\(small(unit, after: "\u{2002}"))")
+            return Text("\(Text(properName(name)))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
+        } ?? Text("\(Text(properName(name)))\(small(unit, after: "\u{2002}"))")
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {

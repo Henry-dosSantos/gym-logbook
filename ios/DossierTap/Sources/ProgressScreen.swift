@@ -1997,12 +1997,18 @@ struct ExerciseDetail: View {
         }
     }
 
+    /// "3", or "under 1", as the goal's own sheet says it.
+    private func weekly(_ load: Double) -> String {
+        let shown = model.progressScale(for: key).shown(load)
+        return shown < 1 ? "under 1" : jsNumber(shown.rounded(.up))
+    }
+
     private func statusSentence(_ status: GoalStatus) -> String {
         switch status {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case let .behind(perWeek):
-            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
+            return "Behind, \(weekly(perWeek)) \(units) \(assisted ? "less " : "")a week needed."
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -2018,7 +2024,7 @@ struct ExerciseDetail: View {
         case .onPace:
             Text("On pace")
         case let .behind(perWeek):
-            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed")
+            Text("Behind · \(weekly(perWeek)) \(units) \(assisted ? "less " : "")a week needed")
         case .noTrend:
             Text("Not enough data yet")
         }
