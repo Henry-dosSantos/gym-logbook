@@ -25,7 +25,7 @@ struct SettingsScreen: View {
     @AppStorage(HealthSync.enabledKey) private var healthOn = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
-    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
+    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultOpening
     @FocusState private var phraseFocused: Bool
     @FocusState private var searchFocused: Bool
     /// The keyboard is up for a field on the page, not for the search.
@@ -454,7 +454,7 @@ extension SettingsScreen {
                         withAnimation(Theme.spring) { model.setRestTimer(on) }
                     }))
                 Divider()
-                SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
                         withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -1091,7 +1091,7 @@ extension SettingsScreen {
                             model.setRestNotify(on)
                         }
                     ))
-                    SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                    SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                         get: { speakWhenRestEnds },
                         set: { on in
                             withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -1106,9 +1106,9 @@ extension SettingsScreen {
                         VStack(alignment: .leading, spacing: Theme.group) {
                             // A labeled, outlined field with a pencil, so it reads as something to type in.
                             VStack(alignment: .leading, spacing: 6) {
-                                choiceTitle("What it says", "Tap the words to change them.")
+                                choiceTitle("What it says first", "Then comes your next set. Tap the words to change them.")
                                 HStack(spacing: 10) {
-                                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                    TextField(RestSpeech.defaultOpening, text: $restPhrase)
                                         .font(.body.weight(.semibold))
                                         .textInputAutocapitalization(.sentences)
                                         .submitLabel(.done)
@@ -1141,7 +1141,7 @@ extension SettingsScreen {
                                 RestSpeaker.shared.test()
                             }
                             .buttonStyle(GlassCapsuleStyle())
-                            .accessibilityHint("Speaks the phrase")
+                            .accessibilityHint("Speaks an example")
                         }
                         .transition(Theme.unfold)
                     }
@@ -1156,10 +1156,10 @@ extension SettingsScreen {
         }
     }
 
-    /// An empty phrase is put back to the default, so the cue always has something to say.
+    /// An empty field is put back to the default, so the cue always says that the rest is over.
     private func commitPhrase() {
         let trimmed = restPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
-        restPhrase = trimmed.isEmpty ? RestSpeech.defaultPhrase : trimmed
+        restPhrase = trimmed.isEmpty ? RestSpeech.defaultOpening : trimmed
     }
 
     fileprivate var warmupCard: some View {

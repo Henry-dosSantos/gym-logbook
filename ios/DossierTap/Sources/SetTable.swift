@@ -15,6 +15,9 @@ struct SessionPills: View {
     /// The RPE on each set, after its reps. Empty with RPE off.
     let rpes: [Double?]
     let showsOneRM: Bool
+    /// What was written about the exercise that day, then about single sets.
+    var note: String? = nil
+    var setNotes: [RecentSession.SetNote] = []
 
     /// The best estimate of the workout, once, in place of one on every set.
     private var oneRM: String? {
@@ -40,7 +43,8 @@ struct SessionPills: View {
          + sets.indices.map { i in
              Format.set(sets[i], units: units) + (rpes.indices.contains(i) ? rpes[i].map { ", RPE " + RPE.label($0) } ?? "" : "")
                  + (i == best ? ", personal best" : "")
-         } + [oneRM].compactMap { $0 }).joined(separator: ", ")
+         } + [oneRM, note.map { "Note: " + $0 }].compactMap { $0 }
+         + setNotes.map { "Note on \(Format.set($0.set, units: units)): \($0.note)" }).joined(separator: ", ")
     }
 
     var body: some View {
@@ -59,6 +63,19 @@ struct SessionPills: View {
             }
             if let oneRM {
                 Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+            }
+            if note != nil || !setNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let note { Text(note) }
+                    ForEach(setNotes.indices, id: \.self) { i in
+                        Text("\(Text(Format.short(setNotes[i].set)).fontWeight(.bold).monospacedDigit())  \(setNotes[i].note)")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

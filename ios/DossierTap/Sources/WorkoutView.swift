@@ -1321,15 +1321,20 @@ struct WorkoutView: View {
     private var lastRow: some View {
         let number = model.currentSets.count + 1
         let last = model.last
-        let previous = last.flatMap { number <= $0.sets.count ? shortSet($0.sets[number - 1]) : nil }
+        let before = last.flatMap { number <= $0.sets.count ? $0.sets[number - 1] : nil }
+        // At another weight than last time's, a set at that weight is the one to compare with, once there is one.
+        let best = before.flatMap { model.bestHere(than: $0) }
+        let previous = (best ?? before).map(shortSet)
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
             AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
             // The same words in each case, so they roll over in place. "To beat" is one line: the tiles above already
             // are this time, so only the number to beat is shown.
             let warmup = (model.warmupEditing ?? model.currentWarmups.count) + 1
-            comparison(model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)" : "Set \(number) \u{00B7} to beat",
-                       model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : previous ?? "First time")
+            comparison(model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)"
+                           : best.map { "Best at \(jsNumber(model.displayWeight($0.weight)?.value ?? 0))" } ?? "Set \(number) \u{00B7} to beat",
+                       model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : previous ?? "First time",
+                       is: !model.warmupMode && best != nil ? "best" : nil)
             // What stands beside it takes over in place too: a line runs across from one to the next.
             if model.warmupMode {
                 if let editing = model.warmupEditing {
@@ -1511,9 +1516,11 @@ struct WorkoutView: View {
         .background(Theme.tile, in: Theme.squircleSmall)
     }
 
-    private func comparison(_ label: String, _ value: String) -> some View {
+    /// `kind`: labels that say the same about another weight, and only roll their digits.
+    private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
+                .contentTransition(.numericText())
                 .minimumScaleFactor(0.9)
             Text(value).font(.headline)
                 // Another weight or unit for the same set rolls its digits.
@@ -1525,7 +1532,7 @@ struct WorkoutView: View {
         .accessibilityElement(children: .combine)
         // Another set takes over whole, by the same line that runs across what stands beside it. Rolled, the old words
         // could stay under the new ones until the move was over.
-        .id(label)
+        .id(kind ?? label)
         .transition(Theme.sweep)
     }
 

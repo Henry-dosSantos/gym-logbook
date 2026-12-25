@@ -26,10 +26,23 @@ struct RestAlert: Equatable {
 extension AppModel {
     /// The next exercise and its first set, once the one on screen has its sets. Nil before that.
     var comingUp: (name: String, set: String?)? {
+        comingUpSet.map { next in (next.name, next.set.map { Format.times($0, units: unit(next.name)) }) }
+    }
+
+    /// The same with the set itself, in the unit it is shown in.
+    private var comingUpSet: (name: String, set: SetInput?)? {
         guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
-        let set = (plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set)
-            .map { Format.times(scale(for: name).set($0), units: unit(name)) }
-        return (name, set)
+        let set = plannedSets(name)?.first ?? upNextPlan.first { key($0.name) == key(name) }?.set
+        return (name, set.map(scale(for: name).set))
+    }
+
+    /// What the voice says at the end of a rest: "Time's up. Bench. 275 for 5." (`RestSpeech.opening` first).
+    var restSpeech: String {
+        let opening = RestSpeech.opening
+        guard sessionActive, let current else { return restLine(opening: opening, exercise: nil, set: nil) }
+        if let next = comingUpSet { return restLine(opening: opening, exercise: next.name, set: next.set) }
+        let set = cardioSpec(current) != nil || needsWeight ? nil : displaySet(draft)
+        return restLine(opening: opening, exercise: current, set: set, warmup: warmupMode)
     }
 
     /// What the notification at the end of a rest says: the exercise, then "205 lb × 5 reps · Set 3". Once its sets
