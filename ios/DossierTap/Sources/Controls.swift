@@ -59,12 +59,12 @@ struct ChoiceBar<Value: Hashable>: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
-            row { i in
+            row { i, scale in
                 let value = options[i].1
                 Button {
                     withAnimation(Theme.snappy) { selection = value }
                 } label: {
-                    label(i)
+                    label(i, scale)
                         .foregroundStyle(Theme.text)
                         .contentShape(Capsule())
                         .glassEffect(.regular, in: Capsule())
@@ -78,7 +78,7 @@ struct ChoiceBar<Value: Hashable>: View {
         .overlayPreferenceValue(ChoicePlaces.self) { places in
             GeometryReader { bar in
                 if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
-                    row { label($0).foregroundStyle(Theme.onText) }
+                    row { label($0, $1).foregroundStyle(Theme.onText) }
                         .background(Theme.text)
                         .clipShape(PickedWindow(place: bar[place]))
                         // Under Reduce Motion it stands still: one pill for each choice.
@@ -93,19 +93,29 @@ struct ChoiceBar<Value: Hashable>: View {
     }
 
     /// At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
-    private func row(@ViewBuilder _ choice: @escaping (Int) -> some View) -> some View {
-        let two = wraps && (options.count > 3 || options.contains { $0.0.count > 10 })
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
-            : two ? AnyLayout(TwoPerLine(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout { ForEach(options.indices, id: \.self) { choice($0) } }
+    /// On one line all labels are one size, the largest at which they fit: "Apartment" alone shrank beside "Gym".
+    @ViewBuilder
+    private func row<Choice: View>(@ViewBuilder _ choice: @escaping (Int, CGFloat) -> Choice) -> some View {
+        let all = { (scale: CGFloat) in ForEach(options.indices, id: \.self) { choice($0, scale) } }
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 6) { all(1) }
+        } else if wraps && (options.count > 3 || options.contains { $0.0.count > 10 }) {
+            TwoPerLine(spacing: 6) { all(1) }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                ForEach([1, 0.92, 0.85, 0.78, 0.7, 0.6], id: \.self) { scale in OneLine(spacing: 6) { all(scale) } }
+            }
+        }
     }
 
-    private func label(_ i: Int) -> some View {
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 15
+
+    private func label(_ i: Int, _ scale: CGFloat) -> some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol(options[i].1)).imageScale(.small) }
             Text(options[i].0)
         }
-        .font(.subheadline.weight(.semibold))
+        .font(scale == 1 ? .subheadline.weight(.semibold) : .system(size: labelSize * scale, weight: .semibold))
         .fontDesign(.rounded)
         .lineLimit(1)
         // "Apartment" beside two others on a small iPhone, at the largest standard text size.
@@ -130,6 +140,74 @@ struct NoWider: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Equal parts of the width, or, when one needs more than its part, each its own width and an equal share of what is left.
+private struct OneLine: Layout {
+    let spacing: CGFloat
+
+    private func widths(_ subviews: Subviews, _ width: CGFloat?) -> [CGFloat] {
+        let own = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard let width, !own.isEmpty else { return own }
+        let room = width - spacing * CGFloat(own.count - 1), part = room / CGFloat(own.count)
+        if own.allSatisfy({ $0 <= part }) { return own.map { _ in part } }
+        let sum = own.reduce(0, +)
+        guard sum <= room else { return own.map { $0 * room / sum } }
+        return own.map { $0 + (room - sum) / CGFloat(own.count) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(subviews, proposal.width)
+        let height = zip(subviews, widths).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: widths.reduce(0, +) + spacing * CGFloat(max(0, widths.count - 1)), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(subviews, bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+}
+
+/// A title on as many lines as it needs, small enough that no word breaks inside: "Condition-ing" beside the badge.
+struct WholeWords: View {
+    let text: String
+    let style: Font.TextStyle
+    @ScaledMetric(relativeTo: .largeTitle) private var large: CGFloat = 34
+    @ScaledMetric(relativeTo: .title) private var medium: CGFloat = 28
+
+    var body: some View {
+        let longest = text.split(separator: " ").max { $0.count < $1.count }.map(String.init) ?? text
+        ViewThatFits(in: .horizontal) {
+            ForEach([1, 0.9, 0.8, 0.7, 0.6, 0.5], id: \.self) { scale in
+                WideAsWord {
+                    Text(text)
+                    Text(longest).lineLimit(1).hidden().accessibilityHidden(true)
+                }
+                .font(scale == 1 ? .system(style, design: .rounded).bold()
+                    : .system(size: (style == .title ? medium : large) * scale, weight: .bold, design: .rounded))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Asked how wide it would like to be, it answers with the second view, the longest word.
+    private struct WideAsWord: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let width = proposal.width else {
+                let word = subviews[1].sizeThatFits(.unspecified).width + 2
+                return CGSize(width: word, height: subviews[0].sizeThatFits(ProposedViewSize(width: word, height: nil)).height)
+            }
+            return subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            subviews[1].place(at: bounds.origin, proposal: .unspecified)
+        }
     }
 }
 

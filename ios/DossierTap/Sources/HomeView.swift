@@ -1649,6 +1649,7 @@ struct HomeView: View {
                             }
                         }
                         .foregroundStyle(Theme.text)
+                        .padding(.vertical, 5)
                         .frame(minHeight: tightRows ? 40 : 46)
                         .contentShape(Rectangle())
                     }
@@ -1769,14 +1770,16 @@ struct HomeView: View {
                 layout {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-                        Text("Completed")
+                        Text("Completed").lineLimit(1).minimumScaleFactor(0.5)
                     }
                     .font(.title3.bold())
                     .foregroundStyle(Theme.finished)
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                     Spacer(minLength: 4)
                     if !model.today.exercises.isEmpty {
                         Text(verbatim: countText(model.today.exercises.count, unit: unit))
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }
                 .contentShape(Rectangle())

@@ -276,10 +276,11 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.title3.weight(.semibold))
             .fontDesign(.rounded)
             .foregroundStyle(Theme.onText)
-            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes.
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
+            // workout name shrinks further: at 0.85 it ended in dots.
             .lineLimit(2)
             .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.5)
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)

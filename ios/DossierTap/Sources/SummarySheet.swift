@@ -393,10 +393,7 @@ private struct SummaryContent: View {
                 Text(recap.steps.isEmpty ? "No exercises logged" : "Workout complete")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(reward)
-                Text(recap.title)
-                    .font(density.dense ? .title.bold() : .largeTitle.bold())
-                    .fontDesign(.rounded)
-                    .fixedSize(horizontal: false, vertical: true)
+                WholeWords(text: recap.title, style: density.dense ? .title : .largeTitle)
                 if density == .tight {
                     let counts = recap.metrics.map { "\(jsNumber($0.value)) \($0.label.lowercased())" }
                     Text(([recap.date] + counts).joined(separator: " · ")).font(.caption.weight(.medium))
