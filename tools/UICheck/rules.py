@@ -81,6 +81,23 @@ for path in sorted(root.rglob("*.swift")):
                 found.append(f"{path.name}:{i}: one line with no way to shrink cuts long text off with \"...\": add "
                              "minimumScaleFactor, or allow more lines")
 
+# One hold or drag calls a stepper's closures many times while the row is not drawn again: a value read into a `let` as
+# the row was drawn moved it a single step.
+for path in sorted(root.rglob("*.swift")):
+    text = path.read_text(encoding="utf-8")
+    for call in re.finditer(r"(?<!struct )StepperRow\(", text):
+        depth, end = 1, call.end()
+        while depth and end < len(text):
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+        steps = text[call.start():end].partition("canDecrease:")[2]
+        start = max(text.rfind("\n    }\n", 0, call.start()), 0)
+        for name in set(re.findall(r"\blet (\w+)(?=\s*[:=])", text[start:call.start()])):
+            if re.search(r"(?<!\.)\b" + name + r"\b", steps):
+                line = text.count("\n", 0, call.start()) + 1
+                found.append(f"{path.name}:{line}: this StepperRow steps from `{name}`, read as the row was drawn: a hold "
+                             "or drag moves one step. Read the value inside its closures")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

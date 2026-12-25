@@ -22,7 +22,7 @@ final class WatchLink: NSObject {
         let session = WCSession.default
         session.delegate = self
         session.activate()
-        cancellable = model.objectWillChange
+        cancellable = model.changes
             .debounce(for: .milliseconds(80), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in self?.push() }

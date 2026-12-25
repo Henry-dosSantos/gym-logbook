@@ -205,10 +205,11 @@ private func stallLine(_ current: Entry, _ comparable: [Entry], _ settings: Sett
 
 private func missedLine(_ current: Entry, _ planned: [String], _ settings: Settings) -> Scored? {
     let done = Set(exercisesOf(current, settings).map(\.key))
-    guard let name = planned.first(where: { !done.contains(exerciseKey($0, settings.aliases)) && !cleanExerciseName($0).isEmpty }) else {
-        return nil
-    }
-    return Scored(score: 60, rank: 2, headline: "\(name) was on the plan and didn't get logged.")
+    let missed = planned.filter { !done.contains(exerciseKey($0, settings.aliases)) && !cleanExerciseName($0).isEmpty }
+    guard let name = missed.first else { return nil }
+    // One name alone read as if the others had been done.
+    let what = missed.count > 1 ? "\(name) and \(missed.count - 1) more were" : "\(name) was"
+    return Scored(score: 60, rank: 2, headline: "\(what) on the plan and didn't get logged.")
 }
 
 private func gapLine(_ currentDate: Date, _ comparable: [Entry], _ dates: [Date], _ label: String,

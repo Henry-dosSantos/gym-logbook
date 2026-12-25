@@ -413,7 +413,6 @@ struct DayEditor: View {
 
     private func save() {
         let kept = rows.filter { !$0.sets.isEmpty }
-        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {
         case .past:
             if resting {
@@ -421,7 +420,8 @@ struct DayEditor: View {
                     try model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
                 } catch { withAnimation(Theme.spring) { saveFailed = true }; return }
             } else {
-                model.logPastWorkout(on: target.date, dayName: name, kept, cardio: bouts)
+                let name = model.typedDay(dayName, renaming: target.start.dayName)
+                model.logPastWorkout(on: target.date, dayName: name.isEmpty ? "Workout" : name, kept, cardio: bouts)
             }
         case let .addTo(entry):
             model.addToWorkout(entry: entry, kept, cardio: bouts)
@@ -465,10 +465,10 @@ struct RepRangeSheet: View {
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
+                StepperRow(title: "From", value: Format.reps(low), canDecrease: { low > 1 }, canIncrease: { low < 30 },
                            decrease: { low -= 1 },
                            increase: { low += 1; high = max(low, high) })
-                StepperRow(title: "To", value: "\(high) reps", canDecrease: high > 1, canIncrease: high < 40,
+                StepperRow(title: "To", value: Format.reps(high), canDecrease: { high > 1 }, canIncrease: { high < 40 },
                            decrease: { high -= 1; low = min(low, high) },
                            increase: { high += 1 })
             }

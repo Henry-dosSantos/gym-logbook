@@ -102,12 +102,19 @@ import SwiftUI
         boxes.append(box)
     }
 
-    /// A box laid out for the first time starts to move; later its height only follows (another text size).
+    /// A box laid out for the first time starts to move; later its height only follows (another text size). It moves
+    /// once the screen has kept up with drawing it: begun in the same step, the first frames of the way went into
+    /// laying out and drawing the whole workout, and it jumped over them.
     func measured(_ box: Box, _ height: CGFloat) {
         guard height > 1, box.height != height else { return }
         let new = box.height == nil
         box.height = height
-        if new { bringOut(box) }
+        guard new else { return }
+        CalmFrame.run { [weak self] in
+            // Brought out, or gone, since.
+            guard let self, box.turn == 0, self.boxes.contains(where: { $0 === box }) else { return }
+            self.bringOut(box)
+        }
     }
 
     /// Far enough out that it slides aside. Before that it goes back into its day and the next comes out of its own.
@@ -495,7 +502,7 @@ private struct DayPeekLayer: View {
                     .zIndex(.greatestFiniteMagnitude)
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
-                .mask { PeekFloor(floor: week.floor, week: week.frame.maxY).padding(.trailing, -beside) }
+                .modifier(PeekFloor(floor: week.floor, week: week.frame.maxY, beside: beside))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape) { peek.close() }
@@ -520,20 +527,29 @@ private struct DayPeekLayer: View {
 }
 
 /// Where a long page ends above its pinned button, the tiles over it dissolve like the page's own (`fadesOutAtBottom`).
-private struct PeekFloor: View {
+private struct PeekFloor: ViewModifier {
     let floor: CGFloat?
     let week: CGFloat
+    /// The strip at the side that a box slides on under.
+    let beside: CGFloat
 
-    var body: some View {
+    func body(content: Content) -> some View {
         if let floor, week + 4 > floor {
-            VStack(spacing: 0) {
-                Rectangle().padding(.top, -300)
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+            content.mask {
+                VStack(spacing: 0) {
+                    Rectangle().padding(.top, -300)
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                }
+                .frame(height: max(14, floor))
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.trailing, -beside)
             }
-            .frame(height: max(14, floor))
-            .frame(maxHeight: .infinity, alignment: .top)
         } else {
-            Rectangle().padding(.vertical, -300)
+            // Nothing to dissolve: cut at the page's sides only. A mask has the whole screen drawn twice, every frame.
+            content
+                .padding(.vertical, 300).padding(.trailing, beside)
+                .clipped()
+                .padding(.trailing, -beside).padding(.vertical, -300)
         }
     }
 }
@@ -552,6 +568,7 @@ private struct PeekBox: View {
         PeekPage(day: box.day, box: box, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
                  tint: box.day.status == nil ? nil : model.dayColorsShown?.color(box.day.title),
                  under: fit.room(under: week.roof), room: fit.room()) { peek.measured(box, $0) } open: { openHistory() }
+            .equatable()
             .frame(width: fit.width)
             .modifier(PeekPiece(grown: box.grown, shift: box.shift, fit: fit))
             .opacity(box.shown)
@@ -724,7 +741,9 @@ private extension PeekFit.Moment {
 
 // MARK: - The workout in the box
 
-private struct PeekPage: View {
+/// Compared, so that a box that starts to move or to close never has its workout laid out again (`ViewThatFits` tries
+/// up to four sizes of all of it).
+private struct PeekPage: View, Equatable {
     let day: PeekDay
     let box: DayPeek.Box
     /// Settings > Finished workout: a line per set, or the sets of an exercise in one line of pills.
@@ -735,6 +754,11 @@ private struct PeekPage: View {
     let room: CGFloat
     let measured: (CGFloat) -> Void
     let open: () -> Void
+
+    /// `day` is the box's own and never changes.
+    nonisolated static func == (old: Self, new: Self) -> Bool {
+        old.box === new.box && old.byRow == new.byRow && old.tint == new.tint && old.under == new.under && old.room == new.room
+    }
 
     var body: some View {
         // Roomy, then closer together, then over the name on Today, then scrolling: always the whole workout.

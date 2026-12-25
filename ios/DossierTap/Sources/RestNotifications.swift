@@ -40,7 +40,7 @@ enum RestNotifications {
                 }
             }
         // The next set can change during the rest (another exercise, other numbers): the text follows.
-        watchingText = model.objectWillChange
+        watchingText = model.changes
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak model] _ in
                 guard let model, let waiting = pending, waiting.end.timeIntervalSinceNow > 1.5 else { return }

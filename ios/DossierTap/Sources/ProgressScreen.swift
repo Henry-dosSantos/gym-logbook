@@ -1374,7 +1374,7 @@ struct ChartPoint: Identifiable {
 
 // MARK: - Detail
 
-/// A filter icon; tapping it brings out Gym, Apartment and Home, each turned on or off on its own, so any mix of places
+/// A filter icon; tapping it brings out the places it was done at, each turned on or off on its own, so any mix of places
 /// shows on the chart and in the numbers. They come out from behind the icon and go back in like Place on Today.
 private struct PlaceFilter: View {
     let places: [Place]
@@ -1395,7 +1395,7 @@ private struct PlaceFilter: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
-                .animation(Theme.snappy, value: on)
+                .animation(MenuMotion.button(on), value: on)
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
@@ -1421,17 +1421,17 @@ private struct PlaceFilter: View {
         return Button { toggle(place) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").frame(width: 20).grown(on)
-                Text(place.title).lineLimit(1).minimumScaleFactor(0.8)
+                NoWider(most: NoWider.menuName) { Text(place.title).lineLimit(1).minimumScaleFactor(0.5) }
                 Image(systemName: place.symbol).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .dynamicTypeSize(...(place.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
             .padding(.leading, 12)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
             .menuCapsule(selected: on, from: .trailingCircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.menuChoice)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -3196,9 +3196,10 @@ struct WarmupLines: View {
     var body: some View {
         let scale = model.scale(for: name)
         let units = model.unit(name)
-        ForEach(sets.indices, id: \.self) { index in
-            Text("Warm-up · \(Format.set(scale.set(sets[index]), units: units))")
+        ForEach(numbered(sets, by: { "\($0)" })) { row in
+            Text("Warm-up · \(Format.set(scale.set(row.value), units: units))")
                 .font(.subheadline.monospacedDigit())
+                .transition(Theme.unfold)
         }
     }
 }

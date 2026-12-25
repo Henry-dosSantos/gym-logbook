@@ -19,6 +19,7 @@ extension LaunchTour {
         if part == "planner" { planReview() }
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "days" { finalDayList() }
+        if part == "places" { placesReview() }
         if part == "turns" { finalTurns(); finalSchedule() }
         if part == "digits" { finalDigits() }
         if part == "menus" { menuReview() }

@@ -715,6 +715,9 @@ struct CardioCard: View {
         }
     }
 
+    /// Room for two lines ("Stair Climber") at every text size, so the tiles of a row stay one height.
+    @ScaledMetric(relativeTo: .body) private var tileHeight: CGFloat = 56
+
     /// Indoor or Outdoor, two to a row, each just the activity ("Walk").
     @ViewBuilder
     private func group(_ title: String, _ names: [String]) -> some View {
@@ -735,8 +738,8 @@ struct CardioCard: View {
                                 Spacer(minLength: 0)
                             }
                             .foregroundStyle(Theme.text)
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .leading)
                             .background(Theme.tile, in: Theme.squircleSmall)
                             .contentShape(Theme.squircleSmall)
                         }
@@ -807,7 +810,7 @@ enum ClassTypes {
         guard let name = clean(name) else { return nil }
         var all = list(activity)
         if let same = all.first(where: { normName($0.name) == normName(name) }) { return same }
-        let new = StudioClass(name, max(minutes, 1))
+        let new = StudioClass(properName(name), max(minutes, 1))
         all.append(new)
         save(all, activity)
         return new
@@ -819,7 +822,7 @@ enum ClassTypes {
         var all = list(activity)
         guard let index = all.firstIndex(of: item),
               !all.contains(where: { $0 != item && normName($0.name) == normName(name) }) else { return nil }
-        all[index] = StudioClass(name, item.minutes)
+        all[index] = StudioClass(name == item.name ? name : properName(name), item.minutes)
         save(all, activity)
         return all[index]
     }

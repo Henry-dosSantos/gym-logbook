@@ -183,6 +183,44 @@ final class EditTests: XCTestCase {
         XCTAssertTrue(exerciseCatalog.contains("Bench Press"))
     }
 
+    func testNewNamesAreCapitalized() {
+        XCTAssertEqual(properName("super incline dumbbell press"), "Super Incline Dumbbell Press")
+        XCTAssertEqual(properName("Super Incline Press With Pause On Floor"), "Super Incline Press with Pause on Floor",
+                       "the keyboard capitalizes every word")
+        XCTAssertEqual(properName("press from behind the neck"), "Press from behind the Neck")
+        XCTAssertEqual(properName("behind the neck press"), "Behind the Neck Press")
+        XCTAssertEqual(properName("bent over row"), "Bent Over Row")
+        XCTAssertEqual(properName("RDLs with DB"), "RDLs with DB")
+        XCTAssertEqual(properName("upper a"), "Upper A")
+        XCTAssertEqual(properName("Upper A Heavy"), "Upper A Heavy")
+        XCTAssertEqual(properName("row With A Pause"), "Row with a Pause")
+        XCTAssertEqual(properName("push (heavy)"), "Push (Heavy)")
+        XCTAssertEqual(properName("core + obliques"), "Core + Obliques")
+        XCTAssertEqual(properName(""), "")
+        for name in ["super incline dumbbell press", "row With A Pause", "\u{e9}lev\u{e9} squat"] {
+            XCTAssertEqual(normName(properName(name)), normName(name), "still the same exercise")
+            XCTAssertEqual(properName(properName(name)), properName(name))
+        }
+    }
+
+    func testTypedDayName() {
+        let known = ["Full body", "Core class", "Push"]
+        XCTAssertEqual(typedDayName(" arms and  abs ", known: known), "Arms and Abs")
+        XCTAssertEqual(typedDayName("full body", known: known), "Full body", "the spelling you have")
+        XCTAssertEqual(typedDayName("Core Class", known: known), "Core class")
+        XCTAssertEqual(typedDayName("Full body", known: known, renaming: "Full body"), "Full body", "not touched")
+        XCTAssertEqual(typedDayName("super legs", known: ["super legs"], renaming: "super legs"), "super legs")
+        XCTAssertEqual(typedDayName("Super legs", known: ["super legs"], renaming: "super legs"), "Super Legs")
+        XCTAssertEqual(typedDayName("full body", known: known, renaming: "Legs"), "Full body", "joins the one you have")
+        XCTAssertEqual(typedDayName("   ", known: known), "")
+    }
+
+    func testRenameChangesOnlyCapitals() {
+        let text = "12/24/26\nPush\nSuper incline dumbbell press-80-8/\nBench-225-5/\n"
+        XCTAssertEqual(renameExercise(text, from: "Super Incline Dumbbell Press", to: "Super Incline Dumbbell Press", s),
+                       text.replacingOccurrences(of: "Super incline dumbbell press", with: "Super Incline Dumbbell Press"))
+    }
+
     func testBodyweightPossible() {
         let doc = parseDoc("11/30\nPush\nSissy squat-12/10/\nTricep extension-50-12/\n")
         XCTAssertTrue(bodyweightPossible(doc, s, "Pull ups"))

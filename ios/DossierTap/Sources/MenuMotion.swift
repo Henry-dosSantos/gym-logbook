@@ -14,6 +14,12 @@ enum MenuMotion {
     /// It has an end: a spring is still a point or two away when it says it is done.
     static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.18)
 
+    /// The fill of a menu's own button (`spreads`). It leaves at full speed: slowing down at the end, the last of it
+    /// stood as a dot on the icon.
+    static func button(_ isOpen: Bool) -> Animation? {
+        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: 0.18))
+    }
+
     /// What is drawn over a page or a tile: one step lighter than the tile.
     static let fill = Color(uiColor: .tertiarySystemBackground)
 }
@@ -149,11 +155,15 @@ struct MenuShape: InsettableShape {
     enum Start {
         /// A place in the menu's own coordinates; no height or no width for a button with no shape of its own.
         case at(CGRect)
-        /// The circle at the end of a capsule, as large as the capsule is high: a round button above it.
+        /// A circle at the end of a capsule, behind a round button as large as the capsule is high. It ends a little
+        /// smaller than the button (`tuck`): as large, its line and its fill showed around the button's edge, which
+        /// itself gives and bounces under the finger.
         case trailingCircle
         /// Nothing, in its own middle.
         case middle
     }
+
+    private static let tuck: CGFloat = 5
 
     var share: CGFloat
     let start: Start
@@ -170,7 +180,9 @@ struct MenuShape: InsettableShape {
         let from: CGRect
         switch start {
         case .at(let place): from = place.offsetBy(dx: rect.minX, dy: rect.minY)
-        case .trailingCircle: from = CGRect(x: rect.maxX - rect.height, y: rect.minY, width: rect.height, height: rect.height)
+        case .trailingCircle:
+            from = CGRect(x: rect.maxX - rect.height, y: rect.minY, width: rect.height, height: rect.height)
+                .insetBy(dx: Self.tuck, dy: Self.tuck)
         case .middle: from = CGRect(x: rect.midX, y: rect.midY, width: 0, height: 0)
         }
         let down = max(0, share), across = down < 1 ? pow(down, bend) : down

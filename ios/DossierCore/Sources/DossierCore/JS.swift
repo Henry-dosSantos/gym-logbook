@@ -26,14 +26,14 @@ struct Re: @unchecked Sendable {
 
     /// The whole match and its groups (nil for a group that took no part), like RegExp.prototype.exec.
     func exec(_ s: String) -> [String?]? {
-        let source = NSString(string: s)
+        let source = s.asNSString
         guard let m = regex.firstMatch(in: s, range: NSRange(location: 0, length: source.length)) else { return nil }
         return Re.groups(m, source)
     }
 
     /// Replaces the first match (or every match with `all`) with what `transform` returns for its groups.
     func replace(_ s: String, all: Bool = false, _ transform: ([String?]) -> String) -> String {
-        let source = NSString(string: s)
+        let source = s.asNSString
         let range = NSRange(location: 0, length: source.length)
         let matches: [NSTextCheckingResult]
         if all {
@@ -79,6 +79,15 @@ func isJSSpace(_ v: UInt32) -> Bool {
 }
 
 extension String {
+    /// This text for Foundation, every UTF-16 unit in its place. On Apple's systems `NSString(string:)` leaves out a
+    /// byte order mark at the start (pasted text can have one), and a slice to the end then reached past it and crashed.
+    var asNSString: NSString {
+        let made = NSString(string: self)
+        guard made.length != utf16.count else { return made }
+        let units = Array(utf16)
+        return NSString(characters: units, length: units.count)
+    }
+
     /// Length in UTF-16 code units, like String.prototype.length.
     var jsLength: Int { utf16.count }
 
@@ -89,18 +98,18 @@ extension String {
         let a = clamp(start)
         let b = clamp(end ?? len)
         guard a < b else { return "" }
-        return NSString(string: self).substring(with: NSRange(location: a, length: b - a))
+        return asNSString.substring(with: NSRange(location: a, length: b - a))
     }
 
     func jsIndexOf(_ needle: String) -> Int {
         if needle.isEmpty { return 0 }
-        let r = NSString(string: self).range(of: needle, options: .literal)
+        let r = asNSString.range(of: needle, options: .literal)
         return r.location == NSNotFound ? -1 : r.location
     }
 
     func jsLastIndexOf(_ needle: String) -> Int {
         if needle.isEmpty { return jsLength }
-        let r = NSString(string: self).range(of: needle, options: [.literal, .backwards])
+        let r = asNSString.range(of: needle, options: [.literal, .backwards])
         return r.location == NSNotFound ? -1 : r.location
     }
 

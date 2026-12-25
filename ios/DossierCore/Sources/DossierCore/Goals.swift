@@ -140,10 +140,11 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
                           plainPlace: place ?? .gym, assisted: isAssisted(key))
 }
 
-/// The places an exercise has been logged at, in Place order (Gym, Apartment, Home).
+/// The places an exercise has been logged at: Gym, Apartment, Home, then the user's own by name.
 public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [Place] {
     let used = Set(sessionsOf(doc, key, doc.entries.count, settings.aliases, true).map { tagsOf($0.entry).place })
-    return Place.allCases.filter(used.contains)
+    return Place.builtIn.filter(used.contains)
+        + used.filter { !$0.isBuiltIn }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 }
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).

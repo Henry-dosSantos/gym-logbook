@@ -138,14 +138,26 @@ private struct PushStep: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        // The clip is the name's own place, which the offset doesn't move. In its place nothing is cut.
-        content.offset(x: side * width)
-            .clipShape(Rectangle().inset(by: side == 0 ? -400 : 0))
+        content.offset(x: side * width).clipShape(NameRoom(moves: side != 0))
+    }
+}
+
+/// What a name on its way may cover: from past the screen's left edge to its own right end, where the buttons begin, a
+/// place the offset doesn't move. In its place nothing is cut. Not animated: an inset that grew with the slide let the
+/// leaving name run over the buttons and cut the first letters of the one coming back.
+private struct NameRoom: Shape {
+    let moves: Bool
+    func path(in rect: CGRect) -> Path {
+        guard moves else { return Path(rect.insetBy(dx: -400, dy: -400)) }
+        return Path(CGRect(x: rect.minX - 60, y: rect.minY, width: rect.width + 60, height: rect.height))
     }
 }
 
 extension AnyTransition {
-    @MainActor static func push(_ way: PageWay) -> AnyTransition { AnyTransition(PagePush(way: way)) }
+    /// Without the page's bounce: past its place, the new name's first letters were cut off at the edge for a moment.
+    @MainActor static func push(_ way: PageWay) -> AnyTransition {
+        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.38))
+    }
     @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }
 
@@ -264,10 +276,11 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.title3.weight(.semibold))
             .fontDesign(.rounded)
             .foregroundStyle(Theme.onText)
-            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes.
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
+            // workout name shrinks further: at 0.85 it ended in dots.
             .lineLimit(2)
             .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.5)
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
@@ -377,14 +390,18 @@ struct FluidButtonStyle: ButtonStyle {
     var haptic = true
     /// True for a bare word in a bar: see `wordReach`.
     var word = false
+    /// The part that stays in its place under the finger.
+    var anchor: UnitPoint = .center
+    /// False: comes back up without swinging past its size.
+    var bounces = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
-            .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
-                                               : .spring(response: 0.38, dampingFraction: 0.5),
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
+                                                           : .spring(response: 0.38, dampingFraction: 0.5),
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
@@ -395,6 +412,9 @@ extension ButtonStyle where Self == FluidButtonStyle {
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
+    /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
+    /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.
+    static var menuChoice: FluidButtonStyle { FluidButtonStyle(anchor: .trailing, bounces: false) }
 }
 
 extension View {
@@ -419,6 +439,7 @@ extension Place {
         case .gym: return "dumbbell"
         case .apartment: return "building.2"
         case .home: return "house"
+        default: return "mappin"
         }
     }
 }

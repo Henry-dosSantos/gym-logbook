@@ -263,10 +263,10 @@ extension AppModel {
         DossierCore.progressionHint(doc, settings, name, now, units: prefs.logUnit)?.displayed(scale(for: name))
     }
 
-    func repRange(_ name: String) -> ClosedRange<Int> { DossierCore.repRange(settings, name) }
-
-    func setRepRange(_ name: String, _ range: ClosedRange<Int>) {
-        updateSettings(settingRepRange(settings, name, range))
+    func repRange(_ name: String) -> ClosedRange<Int> {
+        // What shows a range is drawn again at each step of its − and +.
+        _ = rangeSteps.count
+        return DossierCore.repRange(settings, name)
     }
 
     /// "Same exercises as Dec 14": the session a suggestion is copied from. Nil's caller says nothing extra.
@@ -353,4 +353,22 @@ extension AppModel {
     func removeCardio(entry: Int, bout: Int) {
         apply(DossierCore.deleteCardio(text, entry: entry, bout: bout))
     }
+}
+
+/// A rep range being changed, one tap after the other: everything as it was before the first tap, and what the last
+/// one made of it, to tell whether anything else changed since.
+struct RangeRun {
+    let key: String
+    let day: DayDate
+    /// Sets logged so far.
+    let done: Int
+    var rule: ExerciseSetting?
+    var range: ClosedRange<Int>
+    var plans: [DayDate: PlannedWorkout]
+    var plansAfter: [DayDate: PlannedWorkout]
+    /// The numbers on the tiles, and whether they were changed by hand.
+    var byHand: Bool
+    var draft: SetInput?
+    var draftAfter: SetInput?
+    var draftRange: ClosedRange<Int>
 }

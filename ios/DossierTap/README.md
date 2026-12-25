@@ -136,6 +136,11 @@ Home then shows why ("Soccer today. Keeping it light."; "Training today..." with
 "Last time" and set counts then come from your apartment sessions first. In the exercise picker: Up next, At the
 apartment, All exercises; long-press a row for "Not available here" to hide equipment the apartment lacks from Up next.
 
+**Places.** Settings > Places adds the user's own places beside Gym, Apartment and Home (`PlaceList`, core Places.swift).
+One is written on the day line by name after a mark, `(light, place: Iron Temple)`, so the log reads the same whatever
+Settings lists. Removing one only takes it off the lists; renaming one rewrites that tag and nothing else. All but the
+gym follow the same rules as the apartment.
+
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
 your own ordered list. The day after the one you did most recently comes first.
 

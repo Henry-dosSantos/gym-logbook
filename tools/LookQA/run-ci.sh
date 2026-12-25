@@ -58,7 +58,7 @@ seed() {  # <udid> <look> [new]
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownButton\":true}}" \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
 
@@ -126,7 +126,7 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
     if [ -n "${LOOK_FILM:-}" ]; then
       kill -INT $film; wait $film 2>/dev/null
-      "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
+      "$qa/venv/bin/python" "$root/${LOOK_STRIPS:-tools/LookQA/strips.py}" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
       send "$qa"/shots/film-"$name-${t#test}"*.jpg
     fi
     send "$qa"/shots/"$name-${t#test}"-*.png

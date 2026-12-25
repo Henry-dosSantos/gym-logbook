@@ -70,7 +70,7 @@ final class LiveWorkoutController {
         RestNotifications.observe(model)
         lastLoggedAt = model.lastSetAt
         activity = Activity<WorkoutActivityAttributes>.activities.first
-        cancellable = model.objectWillChange
+        cancellable = model.changes
             .debounce(for: .milliseconds(80), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in await self?.sync() }

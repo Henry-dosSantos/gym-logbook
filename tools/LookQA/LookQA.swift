@@ -186,6 +186,39 @@ final class LookQA: XCTestCase {
         }
     }
 
+    /// Tapped tabs: each page slides in from its side, never a fade (iOS 26 fades on its own if it is let).
+    func testTabs() {
+        start()
+        for id in ["history", "progress", "settings", "today", "settings", "today"] { tab(id) }
+    }
+
+    /// Continue workout, then Finish, as Henry filmed it on Dec 24: Today's page from during the workout rode up over the
+    /// new one and stood under the clock. At once, after a while, after a set, and left by the Today tab.
+    func testContinue() {
+        func middle(_ e: XCUIElement) -> XCUICoordinate { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+        start()
+        guard tap(["Start ", "Train anyway"]) else { shot("no-start"); return }
+        _ = tap(["Log set"]); _ = tap(["Log set"])
+        let finish = app.buttons["Finish workout"].firstMatch
+        print("QA MOVE finish-after-sets"); finish.tap(); sleep(3)
+        if !app.buttons["tab.today"].isHittable { close() }
+        shot("finished")
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue workout'")).firstMatch
+        for i in 1...8 {
+            guard again.waitForExistence(timeout: 3) else { shot("no-continue"); return }
+            print("QA MOVE continue-\(i)"); middle(again).tap()
+            guard finish.waitForExistence(timeout: 5) else { shot("no-finish"); return }
+            if i > 2 { sleep(3) }
+            print("QA MOVE finish-\(i) \(Date().timeIntervalSince1970)"); middle(finish).tap(); sleep(3)
+            shot("continue-finish-\(i)")
+        }
+        // Left by the tab bar with nothing logged, then back and finished.
+        middle(again).tap(); sleep(3); tab("today"); sleep(2); shot("left-by-tab")
+        if tap(["Continue workout", "Back to workout"]) { sleep(2); if finish.exists { middle(finish).tap(); sleep(3) }; shot("left-then-finished") }
+        // With one more set.
+        if again.exists { middle(again).tap(); sleep(3); _ = tap(["Log set"]); middle(finish).tap(); sleep(3); shot("continue-set-finish") }
+    }
+
     /// A workout from Start to Today afterwards, with its cards.
     func testWorkout() {
         start()
@@ -512,6 +545,16 @@ final class LookQA: XCTestCase {
             _ = tap(["Increase weight"]); _ = tap(["Save warm-up"]); shot("pill-saved")
             pills.element(boundBy: 0).tap(); sleep(2)
             _ = tap(["Delete warm-up"]); shot("pill-deleted"); _ = tap(["Undo"]); shot("pill-back")
+            // Held and deleted: the first of two, its Undo, then both, so the last one left goes too, and its Undo.
+            func hold(_ i: Int) { pills.element(boundBy: i).press(forDuration: 0.9); sleep(1) }
+            hold(0); _ = tap(["Delete warm-up"]); shot("held-deleted"); _ = tap(["Undo"]); shot("held-back")
+            hold(1); _ = tap(["Delete warm-up"]); shot("second-deleted")
+            let undo = app.buttons["Undo"].firstMatch, bar = app.tabBars.firstMatch
+            if undo.exists, bar.exists { XCTAssertLessThan(undo.frame.midY, bar.frame.minY, "\(prefix) Undo is behind the tab bar") }
+            sleep(7); shot("second-gone")
+            hold(0); _ = tap(["Delete warm-up"]); shot("last-deleted"); _ = tap(["Undo"]); shot("last-back")
+            hold(0); _ = tap(["Delete warm-up"]); sleep(7); shot("last-gone")
+            _ = tap(["Fill all"]); sleep(7)
             pills.element(boundBy: 1).press(forDuration: 0.9); sleep(1); shot("pill-menu")
             _ = tap(["Make regular set"]); sleep(1); shot("pill-regular")
             _ = tap(["Undo last set"]); shot("pill-regular-undone")

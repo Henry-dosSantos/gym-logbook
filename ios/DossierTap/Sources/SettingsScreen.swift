@@ -103,6 +103,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
+        let places = matches("training places custom locations where gym home apartment add rename remove")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -118,6 +119,11 @@ struct SettingsScreen: View {
         if schedule {
             SettingsCard(title: "Workout setup") {
                 destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
+            }
+        }
+        if places {
+            SettingsCard(title: "Where you train") {
+                destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.") { PlacesList() }
             }
         }
         if units { unitsCard }
@@ -136,7 +142,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -274,7 +280,7 @@ struct SettingsScreen: View {
                     withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     addingDay = false
                 }, action: {
-                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    let day = model.typedDay(newDay)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
@@ -323,6 +329,9 @@ extension SettingsScreen {
     @ViewBuilder private var settingsGroups: some View {
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { dayListCard; splitCard; scheduleCard; sportCard }
+            rowDivider()
+            destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
+                        value: "\(model.places.count)") { PlacesList() }
             rowDivider()
             destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
             rowDivider()
@@ -392,7 +401,9 @@ extension SettingsScreen {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .fixedSize()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
                 Button { stepRest(1) } label: { Image(systemName: "plus") }
                     .buttonStyle(QuickStepStyle())
@@ -580,17 +591,21 @@ extension SettingsScreen {
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
             StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.", value: jsNumber(rule.target),
-                       canDecrease: rule.target > 1, canIncrease: rule.target < 30,
-                       decrease: { setRule(.target, rule.target - 1) },
-                       increase: { setRule(.target, rule.target + 1) })
+                       canDecrease: { topReps > 1 }, canIncrease: { topReps < 30 },
+                       decrease: { setRule(.target, topReps - 1) },
+                       increase: { setRule(.target, topReps + 1) })
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
             StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.", value: "\(jsNumber(increment)) \(units)",
-                       canDecrease: increment > model.step, canIncrease: increment < 50,
-                       decrease: { setRule(.increment, model.scale.stored(max(model.step, increment - model.step))) },
-                       increase: { setRule(.increment, model.scale.stored(min(50, increment + model.step))) })
+                       canDecrease: { addedWeight > model.step }, canIncrease: { addedWeight < 50 },
+                       decrease: { setRule(.increment, model.scale.stored(max(model.step, addedWeight - model.step))) },
+                       increase: { setRule(.increment, model.scale.stored(min(50, addedWeight + model.step))) })
         }
     }
+
+    /// The two progression values as they are now, for the steppers' holds and drags.
+    private var topReps: Double { globalRule(model.settings, units: model.prefs.logUnit).target }
+    private var addedWeight: Double { model.scale.shown(globalRule(model.settings, units: model.prefs.logUnit).increment) }
 
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
@@ -747,7 +762,9 @@ extension SettingsScreen {
                 model.setExtraTraining(model.prefs.additionalTraining.map { $0.id == value.id ? value : $0 })
             })
             SettingsCard(title: "Other training", explain: "Another activity, with its own days.") {
-                TextField("Activity, e.g. Swimming", text: binding.name).frame(minHeight: Theme.tap)
+                TextField("Activity, e.g. Swimming", text: binding.name)
+                    .textInputAutocapitalization(.words)
+                    .frame(minHeight: Theme.tap)
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
                         let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
@@ -799,7 +816,7 @@ extension SettingsScreen {
                 let every = schedule.restEvery
                 StepperRow(title: "Rest after every", blurb: "How many workout days come before a rest day.",
                            value: "\(every) workout \(every == 1 ? "day" : "days")",
-                           canDecrease: every > 1, canIncrease: every < 7,
+                           canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
                     .transition(Theme.swap(.leading))
@@ -1130,7 +1147,8 @@ extension SettingsScreen {
                     }
                     Divider()
                     StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: seconds > Self.restRange.lowerBound, canIncrease: seconds < Self.restRange.upperBound,
+                               canDecrease: { model.prefs.restSeconds > Self.restRange.lowerBound },
+                               canIncrease: { model.prefs.restSeconds < Self.restRange.upperBound },
                                decrease: { stepRest(-1) }, increase: { stepRest(1) })
                 }
                 .transition(Theme.unfold)
