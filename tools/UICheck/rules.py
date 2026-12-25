@@ -101,6 +101,14 @@ for path in sorted(root.rglob("*.swift")):
                 found.append(f"{path.name}:{line}: this StepperRow steps from `{name}`, read as the row was drawn: a hold "
                              "or drag moves one step. Read the value inside its closures")
 
+# `scene?.name = words(scene?.title)`: the right side reads what the left side is already changing, and Swift stops the app.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        m = re.match(r"\s*((?:\w+\.)*\w+)\?\.[\w.?]+\s*(?:[-+*/]?=)(?!=)(.*)", l)
+        if m and re.search(r"\b" + re.escape(m[1].split(".")[-1]) + r"\b[?!]?\.", m[2]):
+            found.append(f"{path.name}:{i}: reads `{m[1]}` inside its own change, which stops the app: work it out on the "
+                         "line before")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")
