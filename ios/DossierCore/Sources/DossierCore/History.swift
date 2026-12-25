@@ -116,6 +116,7 @@ final class DocCache: @unchecked Sendable {
     private var groups: [[[String]]: [String: [Group]]] = [:]
     private var spellings: [SpellingKey: SpellingIndex] = [:]
     private var cycles: [CycleKey: [String]] = [:]
+    private var dates: [DayDate: [DayDate: [String]]] = [:]
 
     /// Counting lines grouped by exercise key, then by entry, in log order.
     func groups(_ doc: Doc, _ aliases: [[String]]) -> [String: [Group]] {
@@ -145,6 +146,16 @@ final class DocCache: @unchecked Sendable {
         if let hit = cycles[key] { return hit }
         let made = make()
         cycles[key] = made
+        return made
+    }
+
+    /// The day types done on each date, by the day it is asked on (dates without a year are read from that).
+    func workoutDates(on today: DayDate, _ make: () -> [DayDate: [String]]) -> [DayDate: [String]] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = dates[today] { return hit }
+        let made = make()
+        dates[today] = made
         return made
     }
 

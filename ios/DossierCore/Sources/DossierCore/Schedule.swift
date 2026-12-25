@@ -104,6 +104,10 @@ private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [Str
 /// The day type keys of the workouts logged on each date, the one done most often in the log first: a second workout
 /// on a day (a core class after Push) must not hide the first one from the schedule.
 private func workoutDates(_ doc: Doc, _ now: Date, calendar: Calendar) -> [DayDate: [String]] {
+    doc.cache.workoutDates(on: DayDate(now, calendar: calendar)) { readWorkoutDates(doc, now, calendar: calendar) }
+}
+
+private func readWorkoutDates(_ doc: Doc, _ now: Date, calendar: Calendar) -> [DayDate: [String]] {
     let dates = entryDays(doc, now, calendar: calendar)
     var out: [DayDate: [String]] = [:]
     var times: [String: Int] = [:]
