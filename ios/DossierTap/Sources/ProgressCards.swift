@@ -132,10 +132,14 @@ struct RepBestsCard: View {
 
     private var each: Bool { bests.contains { $0.set.pair } }
 
-    /// More than one row's worth is split evenly: six tiles stand three and three, not five and one.
+    /// More than one row's worth is split evenly: six tiles stand three and three, not five and one. With large words a
+    /// number like 156.49 needs a wider tile than a fifth.
     private var inARow: Int {
         if typeSize.isAccessibilitySize { return 2 }
-        return bests.count > columns ? (bests.count + 1) / 2 : columns
+        let most = typeSize > .xLarge && bests.contains { number($0).count > 4 } ? min(columns, 4) : columns
+        guard bests.count > most else { return most }
+        let rows = (bests.count + most - 1) / most
+        return (bests.count + rows - 1) / rows
     }
 
     var body: some View {
