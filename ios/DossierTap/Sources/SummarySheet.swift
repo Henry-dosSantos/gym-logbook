@@ -336,10 +336,12 @@ private struct SummaryContent: View {
     /// The size in use; nil for the page that scrolls.
     @State private var density: Density?
 
-    /// The sizes to try, roomiest first.
+    /// The sizes to try, roomiest first. Once up, never a roomier one than it came with, but a smaller one when a note
+    /// written since takes more room than is left: held to its size, the page ran on under the buttons.
     private var sizes: [Density?] {
-        if let opened { return [opened.density] }
-        return [.spacious, .standard, .compact, .tight, nil]
+        let all: [Density?] = [.spacious, .standard, .compact, .tight, nil]
+        guard let opened else { return all }
+        return Array(all.drop { $0 != opened.density })
     }
 
     private var ready: Bool { !animate || started }
@@ -454,6 +456,9 @@ private struct SummaryContent: View {
         }
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // It moves as one: standing in the middle it goes up as a note comes in, and the note, already at its own
+        // place, ran through the line above it.
+        .geometryGroup()
     }
 
     private func overview(_ density: Density, stacked: Bool) -> some View {
