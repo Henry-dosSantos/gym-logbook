@@ -180,7 +180,7 @@ struct WholeWords: View {
     @ScaledMetric(relativeTo: .title) private var medium: CGFloat = 28
 
     var body: some View {
-        let longest = text.split(separator: " ").max { $0.count < $1.count }.map(String.init) ?? text
+        let longest = text.split(separator: " " as Character).max { $0.count < $1.count }.map { String($0) } ?? text
         ViewThatFits(in: .horizontal) {
             ForEach([1, 0.9, 0.8, 0.7, 0.6, 0.5], id: \.self) { scale in
                 WideAsWord {
