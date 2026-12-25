@@ -267,6 +267,9 @@ struct WorkoutView: View {
     /// or Log set reached in under the tab bar.
     private var snug: Bool { lowPage && !columns && typeSize > .large }
 
+    /// A short phone with no room under Log set for it to grow: a name this long can take three lines.
+    private var filled: Bool { snug || lowPage && !columns && (model.current?.count ?? 0) > 18 }
+
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
@@ -2155,7 +2158,7 @@ struct WorkoutView: View {
                     Text(words(main)).rolls(words(main), alignment: .center)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
+                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !filled ? Theme.actionHeight + 20 : Theme.actionHeight,
                                                 haptic: logs ? nil : .impact(weight: .medium),
                                                 tint: warmsUp ? Theme.warmup : Theme.text))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
