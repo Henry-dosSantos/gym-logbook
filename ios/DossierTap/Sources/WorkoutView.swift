@@ -654,10 +654,10 @@ struct WorkoutView: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 barLeading
-                if !barCompact { Spacer(minLength: 8) }
+                if !barCompact { Spacer(minLength: 0) }
                 // Before the empty space beside it, so a long name gets all the room there is.
                 barTitle.layoutPriority(1)
-                if !barCompact { Spacer(minLength: 8) }
+                if !barCompact { Spacer(minLength: 0) }
                 barTools
                 if !buttonsOnSide { barButtons }
                 if barCompact { Spacer(minLength: 0) }
@@ -762,8 +762,14 @@ struct WorkoutView: View {
     /// Counting on after a rest, until the next set is logged.
     private var restOver: Date? { model.prefs.restTimer ? model.restOverSince : nil }
 
-    /// Room for "Rest over" before the time: not in the compact bar, on a small phone or beside a longer name.
-    private var overWords: Bool { !barCompact && barWidth >= 380 && !longTitle && (titleText.count <= 10 || buttonsOnSide) }
+    /// "Rest over" before the time: only at the top of the page, and where the name keeps its size beside it.
+    private var overWords: Bool { !barCompact && roomForOverWords }
+
+    private var roomForOverWords: Bool {
+        !longTitle && barWords(titleText, .headline) * 0.92 <= nameRoom(beside: overWordsWidth)
+    }
+
+    private var overWordsWidth: CGFloat { barWords("Rest over", .subheadline) + 6 + barWords("+0:00", .subheadline) + 30 }
 
     private var barRest: some View {
         HStack(spacing: 8) {
@@ -784,14 +790,13 @@ struct WorkoutView: View {
     }
 
     private func barDate(_ date: Date) -> some View {
-        // A long workout name takes the weekday's room.
+        // A workout name that needs it takes the weekday's room.
         (barCompact ? ordinalDay(model.sessionDate.day)
-                    : Text(date.formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
-                                          : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())))
+                    : Text(date.formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)))
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .fixedSize()
-            .rolls(barCompact ? 1 : longTitle ? 2 : 3, alignment: .center)
+            .rolls(barCompact ? 1 : shortDate ? 2 : 3, alignment: .center)
             .padding(.horizontal, barCompact ? 8 : 14)
             .frame(minHeight: 44)
     }
@@ -819,26 +824,44 @@ struct WorkoutView: View {
 
     private var nameInset: CGFloat { longTitle ? (barWidth < 380 ? 8 : 11) : 14 }
 
+    private static let monthDay = Date.FormatStyle.dateTime.month(.abbreviated).day()
+    private static let weekdayMonthDay = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+
+    private var barButtonsRoom: CGFloat { buttonsOnSide ? 0 : 104 }
+
+    /// How wide `text` is in the bar, where words stop growing at the usual size.
+    private func barWords(_ text: String, _ style: UIFont.TextStyle) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(typeSize, .large)))
+        return BarNameFit.width(text, UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize)
+    }
+
+    /// The date without its weekday: beside a long name, and on a small phone beside any name that would have to get
+    /// smaller for "Thu". "Push" stood there at half its size.
+    private var shortDate: Bool {
+        if longTitle { return true }
+        let date = barWords(model.sessionDate.date().formatted(Self.weekdayMonthDay), .subheadline) + 28
+        return barWords(titleText, .headline) > nameRoom(beside: date)
+    }
+
+    /// What the top of the page leaves the name next to a pill this wide: without the gaps, the place icon and its gap.
+    private func nameRoom(beside pill: CGFloat) -> CGFloat {
+        barWidth - 2 * screen.margin - max(90, pill) - barButtonsRoom - 24 - 50 - 4
+    }
+
     /// The name's lines and its two sizes, for the room this bar leaves it at the top of the page and scrolled down.
     private var nameFit: BarNameFit {
+        func width(_ text: String) -> CGFloat { barWords(text, .subheadline) }
         let category = UIContentSizeCategory(min(typeSize, .large))
-        func width(_ text: String) -> CGFloat {
-            BarNameFit.width(text, UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize)
-        }
         let row = barWidth - 2 * screen.margin, over = restOver != nil, tiny = longTitle && barWidth < 380
-        let buttons: CGFloat = buttonsOnSide ? 0 : 104
         // The widest thing the pill at the start of the row shows, so a rest that starts or ends leaves the name alone.
-        let date = model.sessionDate.date().formatted(longTitle ? Date.FormatStyle.dateTime.month(.abbreviated).day()
-                                                      : Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let date = model.sessionDate.date().formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)
         // The words "Rest over" stand only at the top of the page, but the bar may be on its way there.
-        let words = over && barWidth >= 380 && !longTitle && (titleText.count <= 10 || buttonsOnSide)
-        let long = max(90, width(date) + 28, words ? width("Rest over +00:00") + 32 : 0)
+        let long = max(width(date) + 28, over && roomForOverWords ? overWordsWidth : 0)
         let short: CGFloat = over && !tiny ? 68 : 50
         return BarNameFit.of(titleText, category: category, tiny: tiny,
-                             // The gaps and empty space, the place icon and its gap.
-                             full: row - long - buttons - 40 - 50 - 4,
+                             full: nameRoom(beside: long),
                              // The gaps, the calculator and chart. The name's own glass is in it.
-                             small: row - short - buttons - 108 - 4, inset: nameInset)
+                             small: row - short - barButtonsRoom - 108 - 4, inset: nameInset)
     }
 
     /// The workout name and its place icon; compact, the two get a glass border of their own.
