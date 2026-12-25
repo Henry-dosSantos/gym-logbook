@@ -593,6 +593,80 @@ final class LookQA: XCTestCase {
         shot("end")
     }
 
+    /// Round ten: a row on Progress grows into its chart, and back.
+    func testFlight10() {
+        func row(_ name: String) -> XCUIElement? {
+            for _ in 0..<6 {
+                if let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).allElementsBoundByIndex.first(where: {
+                    $0.isHittable && $0.frame.midY > 110 && $0.frame.midY < app.frame.height - 120 && $0.frame.width > 120 }) { return b }
+                scroll(up: true)
+            }
+            print("QA no row \(name)"); return nil
+        }
+        func up() { for _ in 0..<4 { scroll(up: false, fast: true) } }
+        func there(_ name: String, _ words: String) {
+            sleep(2); shot(name)
+            print("QA FLIGHT \(name) bar=\(app.navigationBars.firstMatch.exists) title=\(app.staticTexts[words].exists)")
+        }
+        let long = "Single Arm Incline"
+        start(); tab("progress"); sleep(1); shot("list")
+        for name in ["Bench", long, "RDLs"] {
+            guard let b = row(name) else { continue }
+            shot("\(name.prefix(6))-before"); sleep(1)
+            b.tap(); there("\(name.prefix(6))-open", b.label)
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2); shot("\(name.prefix(6))-back")
+        }
+        up()
+        // Pinned: hold the row, then Pin.
+        for name in ["Bench", long] {
+            if let b = row(name) { b.press(forDuration: 0.8); sleep(1); _ = tap(["Pin"]); sleep(1) }
+        }
+        up(); shot("pins")
+        for name in ["Bench", long] {
+            guard let b = row(name) else { continue }
+            b.tap(); there("pin-\(name.prefix(5))", name)
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+        }
+        shot("pins-back")
+        // Back from further down the page, then by a swipe, then taps while it moves.
+        if let b = row("Bench") {
+            b.tap(); sleep(2); scroll(up: true); sleep(1); shot("scrolled"); app.navigationBars.buttons.firstMatch.tap(); sleep(2); shot("scrolled-back")
+            b.tap(); sleep(2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+            sleep(2); shot("swiped-back")
+            let spot = b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            spot.tap(); spot.tap(); sleep(3); shot("double-tap")
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(2) }
+            shot("after-double")
+            spot.tap(); sleep(2); tab("today"); tab("progress"); shot("tab-and-back")
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(2) }
+            shot("end")
+        }
+    }
+
+    /// Round ten: notes on the exercise page, the next set after a change, the best at a weight.
+    func testRound10() {
+        start(); tab("progress"); sleep(1)
+        if reach(["Bench"]) {
+            shot("chart")
+            for i in 1...4 { scroll(up: true); shot("notes-\(i)") }
+            back()
+        }
+        tab("today")
+        if tap(["Change workout"]) { _ = tap(["Push"]) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        _ = tap(["Skip warm", "Done warming up", "Working sets"], wait: 1)
+        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("to beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
+        shot("set-1"); line()
+        for i in 1...6 { _ = tap(["Decrease weight"], wait: 1); if i < 4 || i == 6 { shot("less-\(i)") }; line() }
+        for i in 1...10 { _ = tap(["Increase weight"], wait: 1); line(); if i > 6 { shot("more-\(i)") } }
+        _ = tap(["Log set"], wait: 1); sleep(1); shot("set-2"); line()
+        _ = tap(["Rest timer"], wait: 1); shot("rest"); close()
+        _ = tap(["Log set"], wait: 1); sleep(1); shot("set-3"); line()
+        _ = tap(["Undo"], wait: 1); sleep(1); shot("undone"); line()
+        tab("settings"); if reach(["Rest timer"]) { shot("voice"); scroll(up: true); shot("voice-down") }
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
