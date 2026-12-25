@@ -719,7 +719,7 @@ struct HistoryScreen: View {
                         else { openSwitcher(day) }
                     } label: {
                         Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(rest ? "Rest day" : name)
+                            .rolls(rest ? "Rest day" : name, past: Theme.lines)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())

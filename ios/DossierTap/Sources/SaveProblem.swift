@@ -33,7 +33,7 @@ struct SaveProblemCard: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
-                    .rolls(advice)
+                    .rolls(advice, past: Theme.lines)
             }
             buttons {
                 ShareLink(item: model.persistedText, preview: SharePreview("Dossier log")) { Text("Share a copy") }

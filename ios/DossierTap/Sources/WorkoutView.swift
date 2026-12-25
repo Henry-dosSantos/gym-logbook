@@ -1196,7 +1196,7 @@ struct WorkoutView: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     // Another one before this is gone: its words roll in.
-                    .rolls(text)
+                    .rolls(text, past: Theme.lines)
             } icon: {
                 Image(systemName: icon)
             }
@@ -1611,7 +1611,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !onRow { HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -2108,7 +2108,7 @@ struct WorkoutView: View {
         return VStack(spacing: Theme.group) {
             HStack(spacing: Theme.group) {
                 Button { press(main) } label: {
-                    Text(words(main)).rolls(words(main), alignment: .center)
+                    Text(words(main)).rolls(words(main), alignment: .center, past: 32)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !snug ? Theme.actionHeight + 20 : Theme.actionHeight,
@@ -3507,7 +3507,7 @@ private struct WorkoutOptionsSheet: View {
                           symbol: { $0.symbol })
                 Text(effortLine)
                     .font(.footnote)
-                    .rolls(effortLine)
+                    .rolls(effortLine, past: Theme.lines)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
 

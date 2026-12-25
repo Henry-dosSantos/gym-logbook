@@ -1929,7 +1929,9 @@ struct ExerciseDetail: View {
         let beside = reached || status == .onPace && progress >= (typeSize > .xLarge ? 0.5 : 0.32)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
+                // Digits of one width: with their own, the words after a changed number were drawn twice as they moved.
                 Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
+                    .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
@@ -1966,7 +1968,7 @@ struct ExerciseDetail: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(statusSentence(status))
+                        .rolls(statusSentence(status), past: Theme.lines)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(Theme.unfold)
                 }

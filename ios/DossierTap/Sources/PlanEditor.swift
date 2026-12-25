@@ -564,7 +564,7 @@ struct PlanEditor: View {
             }
             if let line = underTitle {
                 Text(line)
-                    .rolls(line)
+                    .rolls(line, past: Theme.lines)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Theme.unfold)
@@ -845,7 +845,7 @@ struct PlanEditor: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(properName(row.name))
-                        .rolls(row.id)
+                        .rolls(row.id, past: Theme.lines)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)

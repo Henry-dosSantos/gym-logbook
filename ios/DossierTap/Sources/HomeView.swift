@@ -873,7 +873,7 @@ struct HomeView: View {
                     Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
-                        .rolls(title)
+                        .rolls(title, past: Theme.lines)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
@@ -1060,7 +1060,7 @@ struct HomeView: View {
             }
         } label: {
             Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
-                .rolls(words, alignment: .center)
+                .rolls(words, alignment: .center, past: 32)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .coachMark(rests == nil ? .start : nil, radius: 30)

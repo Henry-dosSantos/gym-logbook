@@ -86,7 +86,7 @@ struct PlacesList: View {
                     Text(place.title).font(.body.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(place.title)
+                        .rolls(place.title, past: Theme.lines)
                     if listed, place != .gym {
                         Image(systemName: "pencil").font(.footnote.weight(.semibold)).transition(Theme.grow())
                     }

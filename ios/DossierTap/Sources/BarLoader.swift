@@ -105,7 +105,7 @@ struct BarLoader: View {
             Text(status)
                 .font(.body.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
-                .rolls(status)
+                .rolls(status, past: Theme.lines)
         }
         .multilineTextAlignment(centered ? .center : .leading)
         .frame(maxWidth: centered ? .infinity : nil)

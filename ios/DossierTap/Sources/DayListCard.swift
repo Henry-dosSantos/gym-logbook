@@ -147,7 +147,7 @@ struct DayListCard: View {
                     Text(row.name).font(.body.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(row.name)
+                        .rolls(row.name, past: Theme.lines)
                     if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)).transition(Theme.grow()) }
                     Spacer(minLength: 0)
                 }
