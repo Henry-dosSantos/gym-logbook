@@ -2597,6 +2597,10 @@ private struct TrendExplorer: View {
             return oneDay ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
+        if flies {
+            let line = ChartFlight.shared.line
+            (line.words, line.size, line.picked) = (readout, regular ? 40 : 30, held != nil || onGoal)
+        }
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
                 Button {

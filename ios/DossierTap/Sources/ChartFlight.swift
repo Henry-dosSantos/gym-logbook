@@ -59,6 +59,10 @@ final class FlightLine: @unchecked Sendable {
     var dot: CGPoint?
     /// Where the line is cut off at the left.
     var left: CGFloat = 0
+    /// The words over the chart: another workout's, in orange, while one is picked on the line.
+    var words = ""
+    var size: CGFloat = 40
+    var picked = false
 
     /// Evenly spread over the line, for bending one into another.
     var course: [CGPoint] { FlightCourse.along(points, from: left) }
@@ -115,6 +119,10 @@ final class ChartFlight {
 
     fileprivate struct Scene {
         let content: Content
+        /// What the value says now: the page's words on the way back, until they turn into the row's.
+        var value: String?
+        var size: CGFloat = 40
+        var picked = false
         /// The list, while the page is already open behind it. Nil on the way back: the list itself is there.
         var library: UIImage?
         var libraryRect: CGRect = .zero
@@ -180,7 +188,7 @@ final class ChartFlight {
             line.points = []
             hidden = flown
             progress = 0
-            scene = Scene(content: content, library: library, libraryRect: whole, row: crop(library, card, in: whole), from: from)
+            scene = Scene(content: content, value: content.value, library: library, libraryRect: whole, row: crop(library, card, in: whole), from: from)
             unanimated(show)
             var page: [FlightPart: CGRect] = [:]
             for _ in 0..<40 {
@@ -208,7 +216,10 @@ final class ChartFlight {
         scene.to = page
         scene.course = line.course
         scene.dot = line.dot
+        scene.size = line.size
+        scene.picked = line.picked
         scene.bare = true
+        scene.value = line.words
         scene.libraryRect = view.convert(view.bounds, to: nil)
         self.scene = scene
         hidden = flown
@@ -233,7 +244,10 @@ final class ChartFlight {
                 from[.card] = away
             }
             self.scene?.from = from
-            withAnimation(Self.curve) { progress = 0 } completion: { self.finish() }
+            withAnimation(Self.curve) {
+                progress = 0
+                self.scene?.value = content.value
+            } completion: { self.finish() }
         }
         return true
     }
@@ -245,6 +259,8 @@ final class ChartFlight {
         scene?.to = rects("page")
         scene?.course = line.course
         scene?.dot = line.dot
+        scene?.size = line.size
+        scene?.picked = line.picked
         scene?.bare = false
     }
 
@@ -401,7 +417,7 @@ private struct FlightCard: View, Animatable {
             }
             if ChartFlight.shared.hidden.contains(.line) { FlightCurve(scene: scene, corner: corner, at: at) }
             words(.name, scene.content.name)
-            if let value = scene.content.value { words(.value, value) }
+            if let value = scene.value { words(.value, value) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipShape(CardShape(rect: card, radius: radius))
@@ -424,8 +440,8 @@ private struct FlightCard: View, Animatable {
             // By the width where both are one line; a name on two lines goes by the size of its letters.
             let small = part == .name ? 17 / PageTitleFont.size(text) : min(1, from.width / max(1, to.width))
             let size = mix(small, 1)
-            FlightWords(part: part, text: text)
-                .foregroundStyle(part == .value ? Theme.mid.mix(with: Theme.text, by: at) : Theme.text)
+            FlightWords(part: part, text: text, size: scene.size)
+                .foregroundStyle(part == .value ? Theme.mid.mix(with: scene.picked ? Theme.accent : Theme.text, by: at) : Theme.text)
                 .frame(width: scene.to[part] == nil ? from.width : to.width + 1, height: scene.to[part] == nil ? nil : to.height + 1,
                        alignment: part == .name ? .center : .leading)
                 .scaleEffect(size, anchor: .topLeading)
@@ -446,13 +462,15 @@ private struct FlightCard: View, Animatable {
 private struct FlightWords: View {
     let part: FlightPart
     let text: String
+    let size: CGFloat
 
     var body: some View {
         if part == .name {
             Text(text).font(PageTitleFont.font(text)).multilineTextAlignment(.center)
                 .lineLimit(PageTitleFont.lines(text)).minimumScaleFactor(0.8)
         } else {
-            Text(text).font(Theme.number(40)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.3)
+            Text(text).font(Theme.number(size)).monospacedDigit().contentTransition(.numericText())
+                .lineLimit(1).minimumScaleFactor(0.46)
         }
     }
 }
