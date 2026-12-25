@@ -103,6 +103,7 @@ struct HistoryScreen: View {
                          allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
                 withAnimation(Theme.spring) {
                     model.editSet(entry: edit.entry, edit.name, at: edit.index, to: model.scale(for: edit.name).edit(set, original: edit.set))
+                    model.endIfNothingLeft()
                 }
             }
             .environmentObject(model)
@@ -117,6 +118,8 @@ struct HistoryScreen: View {
         .cardCover(item: $editingWorkout, tall: true, dragToClose: false) { target in
             WorkoutEditor(target: target).environmentObject(model)
         }
+        // Once it closes: until then exercises can still be added, or X puts back what was taken out.
+        .onChange(of: editingWorkout == nil) { _, closed in if closed { model.endIfNothingLeft() } }
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }

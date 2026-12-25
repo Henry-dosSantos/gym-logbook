@@ -1816,7 +1816,8 @@ struct HomeView: View {
             }
             if steps.isEmpty {
                 Divider()
-                Text("Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
+                // Only a note was written.
+                Text(model.note ?? "Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
             }
             if shown < total {
                 Button { openCompleted() } label: {

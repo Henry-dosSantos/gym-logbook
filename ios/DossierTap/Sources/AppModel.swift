@@ -777,7 +777,11 @@ final class AppModel: ObservableObject {
     var sessionActive: Bool { today.started && !workoutFinished }
 
     /// Started with nothing logged yet. Leaving the Workout tab ends a workout like this (`leftWorkoutTab`).
-    var sessionProvisional: Bool { opening?.newSession == true && today.started && !workoutFinished }
+    /// So does one with everything taken back, however long ago it was started.
+    var sessionProvisional: Bool { sessionActive && (opening?.newSession == true || nothingLeft) }
+
+    /// Today's workout is in the log with not one set, warm-up, bout or note in it.
+    private var nothingLeft: Bool { opening == nil && todayEntry(doc, now)?.isBare == true }
 
     /// Today's workout is done (Finish was tapped).
     var workoutFinished: Bool { opening == nil && today.started && prefs.finished == today.date }
@@ -1411,6 +1415,7 @@ final class AppModel: ObservableObject {
                               newSession: newSession)
         }
         if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
+        if newSession, !prefs.swaps.isEmpty { setPrefs { $0.swaps = [:] } }
         if newSession, !prefs.keptList.isEmpty { setPrefs { $0.keptList = [] } }
         if staged != text {
             selectedDayKey = nil
@@ -1462,12 +1467,12 @@ final class AppModel: ObservableObject {
     /// so Today looks as if it was never started, but what was changed stays: the order and the weight and reps on
     /// screen become today's plan, which the next Start uses.
     func leftWorkoutTab() {
-        guard let original = opening, original.newSession, today.started, !workoutFinished else { return }
+        guard sessionProvisional else { return }
         rememberDraft()
         var plan = provisionalPlan()
         plan?.chosen = true
         editedDrafts.removeAll()
-        leaveWorkout()
+        if !endIfNothingLeft() { leaveWorkout() }
         if let plan {
             do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
             selectDay(nil)
@@ -1505,6 +1510,42 @@ final class AppModel: ObservableObject {
             return PlannedExercise(name: name, sets: sets)
         }
         return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets) : nil
+    }
+
+    /// Everything in today's workout was taken back: it goes from the log, and Today is as it was before Start, with the
+    /// same workout planned. True when it did. An earlier workout of the day is the finished one again.
+    @discardableResult
+    func endIfNothingLeft() -> Bool {
+        guard logProblem == nil, nothingLeft, let entry = todayIndex else { return false }
+        let origin = undoOrigin.flatMap { $0.original.newSession ? $0 : nil }
+        setWarmupMode(false)
+        editedDrafts.removeAll()
+        removeToday(entry)
+        if let origin {
+            setPrefs {
+                $0.workoutOrder = origin.order
+                $0.workoutOrderDate = origin.orderDate
+                $0.completedKeys = origin.completed
+                $0.selectedLift = origin.selectedLift
+            }
+            cachedSteps = nil
+        }
+        selectedDayKey = origin?.original.selected
+        pickCurrent()
+        if route.tab == .workout { route.tab = .today }
+        return true
+    }
+
+    /// Takes today's workout out of the log. The one before it, if it now is the last, was over when this one began.
+    private func removeToday(_ entry: Int) {
+        skipRest()
+        lastSetAt = nil
+        apply(DossierCore.deleteWorkout(text, entry: entry))
+        undoOrigin = nil
+        finishedLate = nil
+        guard todayEntry(doc, now) != nil else { return }
+        setPrefs { $0.finished = today.date }
+        refreshAll()
     }
 
     /// Back to Home. A session with nothing logged yet is discarded; a logged one waits.
@@ -2232,12 +2273,10 @@ final class AppModel: ObservableObject {
 
     /// Removes a whole past workout, from the calendar.
     func deleteWorkout(entry: Int) {
-        let today = entry == currentEntry
-        apply(DossierCore.deleteWorkout(text, entry: entry))
-        // Today's workout is gone: nothing is left to rest from.
-        if today {
-            skipRest()
-            lastSetAt = nil
+        if entry == currentEntry {
+            removeToday(entry)
+        } else {
+            apply(DossierCore.deleteWorkout(text, entry: entry))
         }
         refill()
     }
@@ -3244,6 +3283,8 @@ final class AppModel: ObservableObject {
             leaveWorkout()
             return false
         }
+        // All of it taken back: nothing was completed, so no summary either.
+        if endIfNothingLeft() { return false }
         // Read before Finish ends the session (the start time belongs to the session underway).
         let finished = finishedWorkout(at: end)
         finishedTimes = finished.map { ($0.start, $0.end) }
@@ -3820,6 +3861,8 @@ final class AppModel: ObservableObject {
         }
         // Nothing logged and its day is over (4 am, as for a logged one): it quietly ends.
         if opening != nil, todayEntry(doc, now) == nil { leaveWorkout() }
+        // One finished with nothing in it. On another tab it may still be open in Edit workout.
+        if route.tab == .today { endIfNothingLeft() }
         onWake?()
         refresh()
         rerunStartingEffort()

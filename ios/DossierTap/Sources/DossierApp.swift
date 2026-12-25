@@ -192,7 +192,12 @@ struct RootView: View {
                 .environmentObject(model)
         }
         // Closed straight away: Today shows behind it, never the workout again.
-        .onChange(of: showSummary) { _, up in if !up { finishedScreen = nil } }
+        .onChange(of: showSummary) { _, up in
+            guard !up else { return }
+            finishedScreen = nil
+            // Every exercise was deleted on the summary.
+            withAnimation(Theme.spring) { _ = model.endIfNothingLeft() }
+        }
         .overlay(alignment: .top) {
             if model.saveBlocked == nil, let error = model.saveError ?? model.storageNote {
                 Text(error)

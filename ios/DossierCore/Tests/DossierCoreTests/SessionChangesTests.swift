@@ -77,6 +77,41 @@ final class SessionChangesTests: XCTestCase {
         XCTAssertEqual(RestSource.working.duration(enabled: true, working: 90, warmup: 75), 90)
     }
 
+    func testWorkoutWithEverythingTakenBackIsBare() {
+        let settings = defaultSettings
+        let now = local(2026, 8, 5, 18)
+        let before = "8/3/26\nPull\nRows-135-8/\n"
+        let set = SetInput(weight: .number(100), reps: 8)
+        func bare(_ text: String) -> Bool? { todayEntry(parseDoc(text), now)?.isBare }
+        let started = startDay(before, "Push", now, effort: .light)
+        XCTAssertEqual(bare(started), true)
+
+        // Sets, a superset and a warm-up, all taken back.
+        var text = logSet(started, "Bench Press", set, settings, now, superset: ["Bench Press", "Dips"])
+        text = logSet(text, "Dips", set, settings, now, superset: ["Bench Press", "Dips"])
+        XCTAssertEqual(bare(text), false)
+        text = undoSet(undoSet(text, "Dips", settings, now), "Bench Press", settings, now)
+        XCTAssertEqual(bare(text), true)
+        text = logWarmup(text, "Bench Press", set, settings, now)
+        XCTAssertEqual(bare(text), false, "warm-ups only")
+        text = deleteWarmup(text, entry: 1, "Bench Press", 0, settings)
+        XCTAssertEqual(bare(text), true)
+        text = deleteExercise(logSet(text, "Bench Press", set, settings, now), entry: 1, "Bench Press", settings)
+        XCTAssertEqual(bare(text), true)
+
+        XCTAssertEqual(bare(logCardio(started, CardioEntry(activity: .walk, place: .outdoor, minutes: 30), now)), false)
+        XCTAssertEqual(bare(setWorkoutNote(started, "Shoulder hurt", now)), false)
+        XCTAssertEqual(bare("8/5 Push\n"), true, "name on the date line")
+
+        // Out of the log, today is not started, and an earlier workout of the day is the last one again.
+        let gone = deleteWorkout(text, entry: 1)
+        XCTAssertFalse(todayState(parseDoc(gone), settings, now).started)
+        XCTAssertEqual(parseDoc(gone).entries.count, 1)
+        let second = startSession(logSet(started, "Dips", set, settings, now), "Arms", now)
+        XCTAssertEqual(bare(second), true)
+        XCTAssertEqual(todayState(parseDoc(deleteWorkout(second, entry: 2)), settings, now).day, "Push")
+    }
+
     func testEverySession() {
         var settings = defaultSettings
         settings.aliases = [["Bench Press", "BP"]]
