@@ -4,7 +4,7 @@
 #   bash tools/LookQA/launch-films.sh            FILMS="se:dark max:light" picks which
 #
 # dark, light and reduced (Reduce Motion) open on Today with a workout to start; finished on Today with one done today;
-# running inside a workout; setup on an app that was never opened.
+# class on Today with a class to log; running inside a workout; setup on an app that was never opened.
 #
 # For each: open-<name>.mp4 (60 frames a second, cut to the opening) and open-<name>.jpg (its frames side by side) in
 # $QA_DIR/shots, and both in base64 in the output.
@@ -70,6 +70,7 @@ for film in $films; do
     echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look\"}" > "$prefs"
   fi
   case $mode in running|finished) printf '%s\nPush\nBench-225-5/225-5/\nIncline DB-80s-8/\n\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt";; esac
+  [ "$mode" = class ] && sed -i '' 's|^{|{"schedule":{"mode":"weekly","weekly":["Solid Core","Solid Core","Solid Core","Solid Core","Solid Core","Solid Core","Solid Core"]},|' "$prefs"
   [ "$mode" = finished ] && sed -i '' "s|^{|{\"finished\":\"$(date +%-m/%-d)\",|" "$prefs"
   # Twice to fill the caches a first install fills, then the one that counts.
   for _ in $([ "$slow" = 1 ] && echo 1 2 || echo 1); do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep 12; xcrun simctl terminate "$u" "$bundle"; sleep 3; done
