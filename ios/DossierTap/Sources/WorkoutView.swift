@@ -2994,9 +2994,10 @@ private struct PlaceButton: View {
 }
 
 /// Where the weight and reps, the row under them and the rep range card stand on the workout page, and how far it is
-/// scrolled. And what opens and closes the card: one number, stepped once a frame, sets the card's height and the page's
-/// scroll together. Animated each by itself, they ran on two clocks, and Log set under the card shook up and down by the
-/// difference. Only `grown` is observed, by the card alone.
+/// scrolled. And what opens and closes the card: one number, stepped once a frame, sets the card's height, and the page is
+/// scrolled by the height the card really has (`FoldRuler`). Animated each by itself, they ran on two clocks, and Log set
+/// under the card shook up and down by the difference. Set side by side, the scroll landed at once and the height some
+/// frames one frame later. Only `grown` is observed, by the card alone.
 @MainActor @Observable private final class RangePlace: NSObject {
     static let space = "rangePage"
     /// The top of the weight and reps, the bottom of the row with the range in it, and the card's height.
@@ -3095,22 +3096,36 @@ private struct PlaceButton: View {
     private func finish() {
         link?.invalidate()
         link = nil
-        place()
-        page = nil
-        if opens { grown = nil }
-        done(opens)
+        if opens {
+            withTransaction(Transaction(animation: nil)) { grown = nil }
+        } else {
+            place()
+        }
+        // The card goes, and the room under the page, once the last height is on screen.
+        let turn = self.turn
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard self.turn == turn, self.link == nil else { return }
+            self.follow(self.opens ? self.full : 0)
+            self.page = nil
+            self.done(self.opens)
+        }
     }
 
-    /// The scroll and what is left of the card's room are rounded each by itself to whole pixels, and the room is their
-    /// sum: so what stands under the card only ever goes one way.
     private func place() {
-        // Another exercise, or a finger on the page: it goes where they take it.
-        if let page, !stays() || page.isDragging || page.isDecelerating { self.page = nil }
-        let pixel = max(1, page?.traitCollection.displayScale ?? mark?.traitCollection.displayScale ?? 2)
-        let up = (shift * share * pixel).rounded() / pixel
-        let room = min(full, max(0, up + ((full - shift) * share * pixel).rounded() / pixel))
-        page?.contentOffset.y = closed + up
+        let pixel = max(1, mark?.traitCollection.displayScale ?? 2)
+        let room = min(full, max(0, (full * share * pixel).rounded() / pixel))
         withTransaction(Transaction(animation: nil)) { grown = room }
+    }
+
+    /// The card is this high on screen, in the frame being drawn: the page goes with it.
+    func follow(_ height: CGFloat) {
+        guard let page else { return }
+        // Another exercise, or a finger on the page: it goes where they take it.
+        guard stays(), !page.isDragging, !page.isDecelerating else { return self.page = nil }
+        let pixel = max(1, page.traitCollection.displayScale)
+        let y = closed + (shift * min(1, max(0, height / max(1, full))) * pixel).rounded() / pixel
+        if page.contentOffset.y != y { page.contentOffset.y = y }
     }
 }
 
@@ -3123,6 +3138,7 @@ private struct RangeFold: ViewModifier {
         // The gap opens in step with the card.
         let above = grown.map { gap * min(1, $0 / max(1, place.full)) } ?? gap
         FoldLayout(grown: grown, above: above) { content }
+            .background { FoldRuler(place: place) }
             .clipShape(BelowGap(gap: above, cuts: grown != nil))
     }
 }
@@ -3152,6 +3168,28 @@ private struct BelowGap: Shape {
         return Theme.squircleSmall.path(in: CGRect(x: rect.minX, y: rect.minY + gap, width: rect.width,
                                                    height: max(0, rect.height - gap)))
     }
+}
+
+/// As high as the card with its gap. It is laid out in the very frame that draws a new height, whichever that is, so the
+/// scroll set from it can't come a frame before or after what stands under the card.
+private struct FoldRuler: UIViewRepresentable {
+    let place: RangePlace
+
+    final class Ruler: UIView {
+        weak var place: RangePlace?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            place?.follow(bounds.height)
+        }
+    }
+
+    func makeUIView(context: Context) -> Ruler {
+        let view = Ruler()
+        view.isUserInteractionEnabled = false
+        view.place = place
+        return view
+    }
+    func updateUIView(_ view: Ruler, context: Context) { view.place = place }
 }
 
 /// An empty view in the page, for `RangePlace.glide`.
