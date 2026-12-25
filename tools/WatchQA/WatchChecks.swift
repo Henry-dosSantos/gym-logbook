@@ -213,6 +213,21 @@ enum WatchChecks {
         check(model.currentWarmups.isEmpty && model.warmupMode && model.draft == warmup && model.restEnds == nil,
               "Undo takes back a warm-up as a warm-up")
 
+        // What the voice says when a rest ends.
+        model = started()
+        _ = model.receive(tap(model))
+        check(model.restSpeech == "Time's up. Bench Press. 185 for 9." || model.restSpeech == "Time's up. Bench Press. 185 for 8.",
+              "the voice says the rest is over, then the next set: \(model.restSpeech)")
+        _ = model.receive(tap(model))
+        _ = model.receive(tap(model))
+        check(model.restSpeech.hasPrefix("Time's up. Dips. "), "then the next exercise: \(model.restSpeech)")
+
+        // The next set moves with the one before it.
+        model = started()
+        model.draft = SetInput(weight: .number(195), reps: 8)
+        model.logDraft()
+        check(model.draft.weight == .number(195), "10 more on set 1: 10 more on set 2 (\(model.draft))")
+
         lines.append("QA checks done")
         try? lines.joined(separator: "\n").write(to: documents.appending(path: "watch-checks.txt"), atomically: true, encoding: .utf8)
     }
