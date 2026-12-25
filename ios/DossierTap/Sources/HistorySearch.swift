@@ -74,7 +74,6 @@ struct HistorySearch: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .accessibilityAction(.escape) { if state.isOpen { clear() } }
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             if event.object as? String == AppTab.history.rawValue, state.isOpen { close() }
         }
@@ -89,7 +88,7 @@ struct HistorySearch: View {
         @Bindable var state = state
         return HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                Image(systemName: "magnifyingglass").fontWeight(.semibold).accessibilityHidden(true)
                 // Only its words while closed: the system's own field, folded away beside the glass, was still there for
                 // VoiceOver, half off the screen.
                 if state.isOpen {
@@ -135,6 +134,9 @@ struct HistorySearch: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .environment(\.searchFolded, !state.isOpen)
         .allowsHitTesting(state.isOpen)
+        // On the field and its X. On the whole search it brought the hidden field back for VoiceOver, right over the glass.
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { if state.isOpen { clear() } }
         .accessibilityHidden(!state.isOpen)
     }
 
