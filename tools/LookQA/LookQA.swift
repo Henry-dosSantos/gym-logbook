@@ -250,7 +250,10 @@ final class LookQA: XCTestCase {
         start()
         tab("progress"); shot("progress")
         for group in ["Legs", "Arms", "Biceps", "Back"] { if tap([group], wait: 1) { shot("group-\(group)") } }
-        if reach(["3 older", "2 older", "4 older", "5 older"], swipes: 4) { shot("older"); _ = tap(["3 older", "2 older", "4 older", "5 older"]) }
+        _ = tap(["Arms"], wait: 1)
+        let older = ["3 older", "2 older", "4 older", "5 older"]
+        if reach(older, swipes: 4) { shot("older-open"); scroll(up: true); shot("older-open-down"); scroll(up: false); _ = tap(older); shot("older-closed") }
+        else { shot("older-missing") }
         for _ in 0..<5 { scroll(up: false, fast: true) }
         let find = app.textFields.firstMatch
         if find.exists { find.tap(); sleep(1); enter("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
