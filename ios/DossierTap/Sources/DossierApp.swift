@@ -78,7 +78,7 @@ private struct AppRoot: View {
         let model = tour.sample ?? own
         RootView(intro: !tour.hasRun)
             .id(model.isSample)
-            .environmentObject(model)
+            .sharing(model)
             .environment(model.route)
     }
 }
@@ -151,7 +151,7 @@ struct RootView: View {
                                  set: { if $0 == nil { route.progressExercise = nil } }),
                    swipeAnywhere: false) { target in
             WorkoutProgressCard(name: target.name)
-                .environmentObject(model)
+                .sharing(model)
         }
         .cardCover(isPresented: Bindable(route).logsCardio, tall: true) {
             CardioCard { entry in
@@ -444,6 +444,20 @@ private protocol SteadySides: UIViewController {
 }
 
 private final class PageController<Content: View>: UIHostingController<Content>, SteadySides {
+    /// Nil on the Workout page, which only exists while it is needed.
+    var life: PageLife?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        life?.show(true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Behind a full screen it is still the page the user comes back to.
+        if tabBarController?.selectedViewController !== self { life?.show(false) }
+    }
+
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         holdSides()
@@ -470,12 +484,14 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let workout: () -> Workout
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let page = PageController(rootView: view.environmentObject(model).environment(route)
+        let life = tab == .workout ? nil : PageLife(model, shown: tab == .today)
+        let page = PageController(rootView: view.sharing(model, life: life).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
             .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar()))
+        page.life = life
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
         return page

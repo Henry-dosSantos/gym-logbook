@@ -372,7 +372,7 @@ struct WeekStrip: View {
     let big: Bool
     let plan: PlannedWorkout?
     let roof: CGFloat
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
     @Environment(DayPeek.self) private var peek
     @State private var place = Place()
@@ -419,7 +419,7 @@ private struct WeekTiles: View {
     /// The day whose tap brought this copy up: it goes on from where the finger left the one under it.
     let rising: Int?
     let tap: (Int) -> Void
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
 
     var body: some View {
         HStack(spacing: WeekTiles.gap(big)) {
@@ -470,7 +470,7 @@ private struct BehindPeek: ViewModifier {
 
 private struct DayPeekLayer: View {
     let peek: DayPeek
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
 
     var body: some View {
@@ -561,7 +561,7 @@ private struct PeekBox: View {
     /// How wide the screen is, from the page's left edge.
     let page: CGFloat
     let openHistory: () -> Void
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
 
     var body: some View {
         let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page)

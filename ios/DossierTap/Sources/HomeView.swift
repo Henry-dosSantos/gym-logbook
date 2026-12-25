@@ -4,7 +4,7 @@ import SwiftUI
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
     private var plans: PlanStore { model.plans }
     private var goals: GoalStore { model.goals }
@@ -2006,7 +2006,7 @@ struct HomeView: View {
 
 /// Both views use the same order and selection. Never substitute a planned set for a logged one.
 struct WorkoutList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
     /// Holding a card offers these two and Delete.
@@ -3122,7 +3122,7 @@ private struct SetNumber: View {
 /// A planned exercise's sets, in the layout the Completed card uses (Settings > Today's workout), so Today looks the
 /// same before and after a workout.
 private struct PlanSets: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     let name: String
     let sets: [SetInput]
     let byRow: Bool

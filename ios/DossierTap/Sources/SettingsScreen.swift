@@ -7,7 +7,7 @@ import SwiftUI
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
@@ -289,7 +289,7 @@ private struct SettingsPage: View {
     let columnWidth: CGFloat
     let margin: CGFloat
     let details: () -> AnyView
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     /// Kept outside the model (see `speakWhenRestEnds`): its phrase field comes and goes with it.
     @AppStorage(RestSpeech.enabledKey) private var speaks = true
 
@@ -1472,7 +1472,7 @@ private struct CopyRow: View {
 
 /// The daily iCloud copies, newest first; tapping one offers to put it back.
 private struct CloudCopyList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
     @State private var facts: [URL: CopyFacts] = CopyShelf.facts
     @State private var picked: CloudSync.DailyCopy?
@@ -1564,7 +1564,7 @@ private struct DayToggleStyle: ButtonStyle {
 
 /// Every snapshot of the log, newest first; tapping one offers to put it back.
 private struct SnapshotList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @State private var picked: Snapshot?
     /// Set as the card opens, so its words don't change while it closes.
     @State private var pickedSetup = false
@@ -1727,7 +1727,7 @@ struct WarmupDuration: View {
 }
 
 struct PowerlifterOption: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     var body: some View {
         SettingToggle("Powerlifter?", "Compound barbell lifts default to kg. Other exercises use your general unit unless you choose one for that exercise.",
                       isOn: Binding(get: { model.prefs.powerlifter }, set: model.setPowerlifter))

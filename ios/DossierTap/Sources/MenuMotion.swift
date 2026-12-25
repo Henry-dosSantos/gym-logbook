@@ -50,9 +50,12 @@ struct GrowingMenu<Content: View>: View {
     let isOpen: Bool
     /// The page makes room for the menu as it grows. Otherwise it lies over the page.
     var makesRoom = false
+    /// Stays built while it is closed, out of sight: for a menu whose rows take longer than a frame to make.
+    var kept = false
     var onClosed: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
+    /// On the page; for one that is kept: in sight.
     @State private var built = false
     @State private var grown = false
     /// Counts openings and closings, so that the end of an earlier closing can't take down a menu opened since.
@@ -61,10 +64,12 @@ struct GrowingMenu<Content: View>: View {
 
     var body: some View {
         MenuRoom(share: makesRoom && !grown ? 0 : 1) {
-            if built {
+            if built || kept {
                 content()
                     .environment(\.menuGrown, grown)
                     .opacity(reduceMotion && !grown ? 0 : 1)
+                    // At once, whatever moves meanwhile: closed, it is a dot in its corner.
+                    .animation(nil) { $0.opacity(built ? 1 : 0) }
                     .allowsHitTesting(grown)
                     .accessibilityHidden(!grown)
                     .transition(.identity)
@@ -72,7 +77,13 @@ struct GrowingMenu<Content: View>: View {
             }
         }
         .onChange(of: isOpen, initial: true) { _, now in
-            if !now { shrink() } else if built { grow() } else { build(true) }
+            if !now {
+                shrink()
+            } else {
+                let there = built || kept
+                if !built { build(true) }
+                if there { grow() }
+            }
         }
     }
 
