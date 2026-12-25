@@ -164,17 +164,28 @@ private struct LockScreenRest: View {
             RestCaption(state: state, onIsland: false)
             Spacer(minLength: 8)
             if let interval = rest.interval {
-                Countdown(interval: interval, font: .system(size: 34, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
+                let long = interval.upperBound.timeIntervalSince(interval.lowerBound) >= 600
+                timeRoom(long ? "88:88" : "8:88") {
+                    Countdown(interval: interval, font: Self.digits).foregroundStyle(.primary)
+                }
             } else if let since = rest.over {
-                OverTime(since: since, font: .system(size: 34, weight: .semibold, design: .rounded))
-                    // Orange numbers were hard to read over a colorful wallpaper: only the ring is orange.
-                    .foregroundStyle(.primary)
+                // Orange numbers were hard to read over a colorful wallpaper: only the ring is orange.
+                timeRoom("+8:88") { OverTime(since: since, font: Self.digits).foregroundStyle(.primary) }
             }
         }
         .padding(14)
         .activityBackgroundTint(backgroundTint)
         .activitySystemActionForegroundColor(.primary)
+    }
+
+    private static let digits = Font.system(size: 34, weight: .semibold, design: .rounded)
+
+    /// The room the widest time takes and no more: a running time asks for all it is offered, half the card, and a long
+    /// name ended in dots beside it.
+    private func timeRoom(_ widest: String, @ViewBuilder _ time: () -> some View) -> some View {
+        Text(widest).font(Self.digits).monospacedDigit().lineLimit(1).fixedSize().hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .trailing, content: time)
     }
 }
 
@@ -188,12 +199,12 @@ private struct RestCaption: View {
                 .font(.headline.weight(.semibold))
                 // The Lock Screen's words share the row with the time: two lines cut a long name off there.
                 .lineLimit(onIsland ? 2 : 3)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.6)
             Text(state.weight)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
                 .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.6)
         }
         .foregroundStyle(onIsland ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         .frame(maxWidth: .infinity, alignment: .leading)

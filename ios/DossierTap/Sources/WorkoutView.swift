@@ -267,6 +267,9 @@ struct WorkoutView: View {
     /// or Log set reached in under the tab bar.
     private var snug: Bool { lowPage && !columns && typeSize > .large }
 
+    /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
+    private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
+
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
     private var oneColumn: some View {
@@ -283,7 +286,7 @@ struct WorkoutView: View {
                         AnyView(tiles)
                             .modifier(RangeSpot { rangePlace.tiles = $0.minY })
                             // The digits at their usual size and the lower steppers, as on a short side-by-side page.
-                            .environment(\.loggingHeight, snug ? 470 : nil)
+                            .environment(\.loggingHeight, crowded ? 465 : snug ? 470 : nil)
                         rpeRow
                         lastTime
                         AnyView(bottomArea)
@@ -996,7 +999,7 @@ struct WorkoutView: View {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
                     headerName(name)
-                        .font((snug ? Font.title : .largeTitle).bold())
+                        .font((crowded ? name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
                         .fontDesign(.rounded)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3).minimumScaleFactor(0.6)
@@ -1502,6 +1505,7 @@ struct WorkoutView: View {
     private var rpeRow: some View {
         if model.prefs.rpeOn && !model.warmupMode {
             RPEStrip(selection: $model.draftRPE)
+                .dynamicTypeSize(...(snug ? DynamicTypeSize.large : .accessibility5))
                 .transition(Theme.unfold)
         }
     }
