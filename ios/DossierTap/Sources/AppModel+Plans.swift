@@ -269,10 +269,11 @@ extension AppModel {
         return DossierCore.repRange(settings, name)
     }
 
-    /// "Same exercises as Dec 14": the session a suggestion is copied from. Nil's caller says nothing extra.
+    /// "Last done Dec 14". Not "same exercises as": the list comes from more than the last one (`routine`). Empty when
+    /// it was never done.
     func suggestionLabel(_ dayName: String) -> String {
         guard let basis = suggestionBasis(dayName) else { return "" }
-        return "Same exercises as \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
+        return "Last done \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
     }
 
     /// The date of the session a suggested `dayName` day is based on.

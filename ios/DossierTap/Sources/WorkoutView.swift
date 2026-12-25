@@ -2702,9 +2702,12 @@ private struct LastWeights: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(weights, id: \.self) { weight in
+            // By place: in the other unit the same five pills stay and their numbers roll over.
+            ForEach(Array(weights.enumerated()), id: \.offset) { _, weight in
                 let on = weight == typed
-                Button { pick(weight) } label: { Text(jsNumber(weight)).monospacedDigit() }
+                Button { pick(weight) } label: {
+                    Text(jsNumber(weight)).monospacedDigit().rolls(jsNumber(weight), alignment: .center)
+                }
                     .buttonStyle(MaxCapsuleStyle(selected: on, fills: true))
                     .accessibilityHint("Puts this weight in")
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -3049,6 +3052,8 @@ struct SetEditSheet: View {
 
 /// One note for the workout, kept in the log as a "Note: ..." line.
 struct NoteSheet: View {
+    /// What to do with the words once the card is gone, in place of saving them here.
+    var onSave: ((String) -> Void)?
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var text = ""
@@ -3056,7 +3061,9 @@ struct NoteSheet: View {
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            dismiss { [text] in withAnimation(Theme.spring) { model.saveNote(text) } }
+            dismiss { [text] in
+                if let onSave { onSave(text) } else { withAnimation(Theme.spring) { model.saveNote(text) } }
+            }
         }) {
             TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)

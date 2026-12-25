@@ -96,8 +96,8 @@ struct SummarySheet: View {
                 }, cancel: { dismiss() })
             }
         }
-        .cardCover(isPresented: $writing) {
-            NoteSheet().environmentObject(model)
+        .cardCover(isPresented: $writing, pageStays: true) {
+            NoteSheet(onSave: write).environmentObject(model)
         }
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
@@ -113,6 +113,23 @@ struct SummarySheet: View {
             if celebrate {
                 for goal in goals where store.celebrated[goal.key] != true { store.markCelebrated(goal.key) }
             }
+        }
+    }
+
+    /// The card says it at once and the log follows: saved first, the whole log was worked out again before anything
+    /// moved, and the card stood there for a while without the note.
+    private func write(_ text: String) {
+        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard var next = recap else { return model.saveNote(words) }
+        next.note = words.isEmpty ? nil : words
+        let shown = next
+        withAnimation(Theme.spring) { recap = shown } completion: {
+            model.saveNote(words)
+            // A note the log could not take does not stay on the card.
+            guard shown.note != model.note else { return }
+            var kept = recap ?? shown
+            kept.note = model.note
+            withAnimation(Theme.spring) { recap = kept }
         }
     }
 }
@@ -167,7 +184,7 @@ private struct Recap {
     let date: String
     /// "6:12 to 7:04 PM". Nil when the start is not known, and for cardio and classes, which are logged after.
     let times: String?
-    let note: String?
+    var note: String?
     let insight: String?
     let goals: [ReachedGoal]
     let awards: [Award]
@@ -425,7 +442,7 @@ private struct SummaryContent: View {
             }
             if let note = recap.note {
                 Button(action: onNote) {
-                    Label(note, systemImage: "note.text")
+                    Label { Text(note).rolls(note, past: 60) } icon: { Image(systemName: "note.text") }
                         .font(density.dense ? .footnote : .body)
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.leading)
@@ -436,6 +453,7 @@ private struct SummaryContent: View {
                 .accessibilityLabel("Note: \(note)")
                 .accessibilityHint("Changes the note")
                 .modifier(Arrival(ready: ready, delay: 0.32))
+                .transition(Theme.unfold)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

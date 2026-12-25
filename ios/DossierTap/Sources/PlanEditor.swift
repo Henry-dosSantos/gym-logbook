@@ -579,7 +579,7 @@ struct PlanEditor: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "Same exercises as Dec 14", or what a class or cardio day asks for.
+    /// "Last done Dec 14", or what a class or cardio day asks for.
     private var underTitle: String? {
         let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !resting else { return nil }
