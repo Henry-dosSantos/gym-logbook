@@ -169,6 +169,10 @@ struct Prefs: Codable, Equatable {
     /// to the session in `removedDate`.
     var removedKeys: [String] = []
     var removedDate: String = ""
+    /// Exercises switched for another in this session (old key: new name): the day's plan or last session lists the new
+    /// one in its place. Belongs to the session in `swapDate`.
+    var swaps: [String: String] = [:]
+    var swapDate: String = ""
     /// The exercises on this session's list when the workout was renamed: a name never used before has no list of its
     /// own, so this one stays. Belongs to the session in `keptDate`.
     var keptList: [String] = []
@@ -281,6 +285,8 @@ struct Prefs: Codable, Equatable {
         supersetDate = try c.decodeIfPresent(String.self, forKey: .supersetDate) ?? ""
         removedKeys = try c.decodeIfPresent([String].self, forKey: .removedKeys) ?? []
         removedDate = try c.decodeIfPresent(String.self, forKey: .removedDate) ?? ""
+        swaps = try c.decodeIfPresent([String: String].self, forKey: .swaps) ?? [:]
+        swapDate = try c.decodeIfPresent(String.self, forKey: .swapDate) ?? ""
         keptList = try c.decodeIfPresent([String].self, forKey: .keptList) ?? []
         keptSupersets = try c.decodeIfPresent([[String]].self, forKey: .keptSupersets) ?? []
         keptDate = try c.decodeIfPresent(String.self, forKey: .keptDate) ?? ""
@@ -313,7 +319,7 @@ struct Prefs: Codable, Equatable {
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
-        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, keptList, keptSupersets, keptDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
         /// Whether a backup carries it. No default on purpose: a new setting has to be put on one side. Nothing read
@@ -334,7 +340,7 @@ struct Prefs: Codable, Equatable {
             case .onboarded, .setupDone: return false
             // The workout or the day under way.
             case .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
-            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .keptList, .keptSupersets, .keptDate: return false
+            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .swaps, .swapDate, .keptList, .keptSupersets, .keptDate: return false
             case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
             }
         }
@@ -974,6 +980,106 @@ final class AppModel: ObservableObject {
                 pickCurrent()
             }
         }
+    }
+
+    // MARK: Another exercise in place of one
+
+    private var swapsToday: [String: String] {
+        today.started && prefs.swapDate == sessionID ? prefs.swaps : [:]
+    }
+
+    /// `name` has a set or a warm-up in today's workout.
+    func hasLogged(_ name: String) -> Bool {
+        let k = key(name)
+        return today.exercises.contains { $0.key == k && !$0.sets.isEmpty }
+            || !todayWarmups(doc, settings, name, now).isEmpty
+    }
+
+    /// Puts `pick` in the place of `name` in today's workout: its place in the list and in a superset, and what was
+    /// already logged today goes under the new name. Other workouts keep the old one. Nil: nothing to switch.
+    func switchExercise(_ name: String, to pick: String) -> SwitchedExercise? {
+        guard logProblem == nil, today.started else { return nil }
+        let new = canonicalName(pick)
+        let old = key(name), k = key(new)
+        guard !new.isEmpty, old != k else { return nil }
+        // Sets can't become a cardio bout.
+        if cardioSpec(new) != nil, hasLogged(name) { return nil }
+        let before = text, kept = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
+        let wasCurrent = current.map(key) == old
+        /// `keys` with the new exercise where the old one was, once.
+        func swapped(_ keys: [String]) -> [String] {
+            keys.contains(old) ? keys.filter { $0 != k }.map { $0 == old ? k : $0 } : keys
+        }
+        let order = swapped(workoutSteps.map { key($0.name) })
+        var groups: [[String]]?
+        let pairs = supersets.map { $0.map(key) }
+        if pairs.contains(where: { $0.contains(old) }) {
+            groups = pairs.map { $0.contains(old) ? swapped($0) : $0.filter { $0 != k } }.filter { $0.count >= 2 }
+        }
+        if case let .warmup(id, position) = restSource, id == old { restSource = .warmup(k, position) }
+        if arrivedFrom.map(key) == old { arrivedFrom = nil }
+        editedDrafts[old] = nil
+        supersetUndo = nil
+        let session = sessionID
+        setRemoved(new, false)
+        setRemoved(name, true)
+        setPrefs {
+            if $0.swapDate != session { $0.swaps = [:]; $0.swapDate = session }
+            $0.swaps = $0.swaps.mapValues { key($0) == old ? new : $0 }
+            $0.swaps[old] = new
+            if let groups {
+                $0.supersets = groups
+                $0.supersetDate = session
+            }
+            $0.pinnedKeys = swapped($0.pinnedKeys)
+            $0.completedKeys = swapped($0.completedKeys)
+            if $0.activityDate == session, let time = $0.lastActivity.removeValue(forKey: old) {
+                $0.lastActivity[k] = max(time, $0.lastActivity[k] ?? 0)
+            }
+        }
+        stagedPins = swapped(stagedPins)
+        cachedSteps = nil
+        if let entry = todayIndex {
+            apply(DossierCore.switchExercise(text, entry: entry, from: name, to: new, settings))
+        }
+        // Off the screen first: `select` keeps what was typed for the exercise it leaves.
+        if wasCurrent { current = nil }
+        cachedSteps = nil
+        if opening?.newSession == true {
+            stagedOrder = order
+        } else {
+            var saved = sessionOrder(workoutSteps, automatic: false)
+            saved.keys = order
+            saveOrder(saved)
+        }
+        cachedSteps = nil
+        if wasCurrent { select(new) } else { refreshCurrent() }
+        objectWillChange.send()
+        return SwitchedExercise(from: name, to: new, before: before, after: text, kept: kept, swaps: prefs.swaps)
+    }
+
+    /// Undo still puts `switched` back exactly: nothing else changed the log or switched an exercise since.
+    func canUndoSwitch(_ switched: SwitchedExercise) -> Bool {
+        text == switched.after && swapsToday == switched.swaps
+    }
+
+    func undoSwitch(_ switched: SwitchedExercise) {
+        guard canUndoSwitch(switched) else { return }
+        let onScreen = current.map(key) == key(switched.to)
+        if case let .warmup(id, position) = restSource, id == key(switched.to) {
+            restSource = .warmup(key(switched.from), position)
+        }
+        editedDrafts[key(switched.to)] = nil
+        supersetUndo = nil
+        apply(switched.before)
+        if onScreen { current = nil }
+        setPrefs { switched.kept.restore(&$0) }
+        stagedOrder = switched.kept.stagedOrder
+        stagedPins = switched.kept.stagedPins
+        cachedSteps = nil
+        refresh()
+        if onScreen { select(switched.from) } else { refreshCurrent() }
+        objectWillChange.send()
     }
 
     /// The note on `name` itself for today; empty removes it.
@@ -2796,7 +2902,16 @@ final class AppModel: ObservableObject {
                 persist("settings", s)
             }
             goals.move(from: oldKey, to: newKey)
+            // It holds the old name.
+            supersetUndo = nil
+            let session = today.started ? sessionID : nil
             setPrefs {
+                if let session {
+                    // A list the log doesn't write (a preset, a plan) still says the old name today.
+                    if $0.swapDate != session { $0.swaps = [:]; $0.swapDate = session }
+                    $0.swaps = $0.swaps.mapValues { key($0) == oldKey ? name : $0 }
+                    if let other = $0.swaps[oldKey] { $0.swaps[newKey] = other } else { $0.swaps[oldKey] = name }
+                }
                 let oldUnit = $0.exerciseUnits.removeValue(forKey: oldKey)
                 if $0.exerciseUnits[newKey] == nil { $0.exerciseUnits[newKey] = oldUnit }
                 if $0.selectedLift == oldKey { $0.selectedLift = newKey }
@@ -2821,6 +2936,7 @@ final class AppModel: ObservableObject {
             }
             stagedOrder = stagedOrder.map { $0 == oldKey ? newKey : $0 }
             stagedPins = stagedPins.map { $0 == oldKey ? newKey : $0 }
+            cachedSteps = nil
             if prefs.isUnavailableSomewhere(oldKey) {
                 setPrefs { $0.moveUnavailable(oldKey, to: newKey) }
             }
@@ -2845,7 +2961,9 @@ final class AppModel: ObservableObject {
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let removed = Set(removedToday)
-        let steps = fixedWorkoutOrder(template: template.filter { !removed.contains(key($0)) }, logged: logged,
+        let swaps = swapsToday
+        let listed = template.map { swaps[key($0)] ?? $0 }
+        let steps = fixedWorkoutOrder(template: listed.filter { !removed.contains(key($0)) }, logged: logged,
                                       upcoming: [], current: current, aliases: settings.aliases)
         let byKey = Dictionary(uniqueKeysWithValues: steps.map { (key($0.name), $0) })
         let ordered = sessionOrder(steps, automatic: false).keys.compactMap { byKey[$0] }
@@ -3975,6 +4093,59 @@ final class AppModel: ObservableObject {
         persist("settings", settings)
         persist("prefs", prefs)
         showStorageProblems()
+    }
+}
+
+/// An exercise of today switched for another, kept for a few seconds so Undo can put it back.
+struct SwitchedExercise: Identifiable {
+    let id = UUID()
+    let from: String
+    let to: String
+    let before: String
+    let after: String
+    let kept: SessionList
+    let swaps: [String: String]
+}
+
+/// What the session underway keeps of its list, to put back.
+struct SessionList {
+    let order, completed, pinned, removed: [String]
+    let orderDate, removedDate, supersetDate, swapDate, activityDate: String
+    let supersets: [[String]]
+    let swaps: [String: String]
+    let activity: [String: Double]
+    let stagedOrder, stagedPins: [String]
+
+    init(_ prefs: Prefs, stagedOrder: [String], stagedPins: [String]) {
+        order = prefs.workoutOrder
+        completed = prefs.completedKeys
+        pinned = prefs.pinnedKeys
+        removed = prefs.removedKeys
+        orderDate = prefs.workoutOrderDate
+        removedDate = prefs.removedDate
+        supersetDate = prefs.supersetDate
+        swapDate = prefs.swapDate
+        activityDate = prefs.activityDate
+        supersets = prefs.supersets
+        swaps = prefs.swaps
+        activity = prefs.lastActivity
+        self.stagedOrder = stagedOrder
+        self.stagedPins = stagedPins
+    }
+
+    func restore(_ prefs: inout Prefs) {
+        prefs.workoutOrder = order
+        prefs.completedKeys = completed
+        prefs.pinnedKeys = pinned
+        prefs.removedKeys = removed
+        prefs.workoutOrderDate = orderDate
+        prefs.removedDate = removedDate
+        prefs.supersetDate = supersetDate
+        prefs.swapDate = swapDate
+        prefs.activityDate = activityDate
+        prefs.supersets = supersets
+        prefs.swaps = swaps
+        prefs.lastActivity = activity
     }
 }
 

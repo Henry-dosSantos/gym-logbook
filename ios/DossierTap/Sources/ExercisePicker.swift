@@ -13,6 +13,8 @@ struct ExercisePicker: View {
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
+    /// Off where the pick takes over sets already logged: those can't become a cardio bout.
+    var offersCardio = true
     /// Just before a pick changes the workout screen.
     var willPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
@@ -61,7 +63,7 @@ struct ExercisePicker: View {
 
     /// Hidden exercises stay out of the lists until a search names them.
     private func listed(_ name: String) -> Bool {
-        matches(name) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
+        matches(name) && (offersCardio || cardioSpec(name) == nil) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
     }
 
     private var suggested: [String] { next.filter(listed) }
@@ -91,6 +93,7 @@ struct ExercisePicker: View {
     private var yourNames: [String] { model.next + model.allNames }
 
     private var catalog: [String] { exerciseCatalog.filter(matches) }
+    private var cardio: [String] { offersCardio ? cardioCatalog.filter(matches) : [] }
 
     /// The typed name when it is new: not one of yours, not in the catalog.
     private var newName: String? {
@@ -135,7 +138,7 @@ struct ExercisePicker: View {
 
     private var canAddTypedName: Bool {
         let name = cleanExerciseName(search)
-        guard !name.isEmpty else { return false }
+        guard !name.isEmpty, offersCardio || cardioSpec(name) == nil else { return false }
         return !inline || (cardioSpec(name) == nil && !excludedKeys.contains(model.key(name)))
     }
 
@@ -297,7 +300,7 @@ struct ExercisePicker: View {
         guard !cleanExerciseName(search).isEmpty else { return }
         if newName != nil, let top = topMatch {
             choose(top)
-        } else {
+        } else if canAddTypedName {
             add()  // an exact name you have, one from the catalog, or nothing matches
         }
     }
@@ -305,7 +308,7 @@ struct ExercisePicker: View {
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
         if inline { return inlineMatches.first }
-        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardioCatalog.filter(matches))
+        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardio)
         switch tab {
         case .yours: return mine.first ?? catalog.first
         case .catalog: return catalog.first ?? mine.first
@@ -359,7 +362,7 @@ struct ExercisePicker: View {
     @ViewBuilder
     private var yours: some View {
         // Cardio is part of the list like any exercise: first when the search names it, else after yours.
-        let bouts = cardioCatalog.filter(matches)
+        let bouts = cardio
         if !query.isEmpty && !bouts.isEmpty {
             section("Cardio", bouts, owned: false)
         }
@@ -385,7 +388,7 @@ struct ExercisePicker: View {
         return ZStack(alignment: .top) {
             if query.isEmpty {
                 VStack(spacing: 8) {
-                    ForEach(catalogGroups + [.cardio], id: \.title) { catalogGroup($0, mine: mine) }
+                    ForEach(catalogGroups + (offersCardio ? [.cardio] : []), id: \.title) { catalogGroup($0, mine: mine) }
                 }
                 .staysUnderResults()
             } else {
@@ -396,7 +399,7 @@ struct ExercisePicker: View {
 
     @ViewBuilder
     private func catalogResults(_ mine: Set<String>) -> some View {
-        let cardio = cardioCatalog.filter(matches)
+        let cardio = self.cardio
         VStack(alignment: .leading, spacing: 8) {
             if catalog.isEmpty && cardio.isEmpty {
                 Text("Nothing in the catalog matches.")

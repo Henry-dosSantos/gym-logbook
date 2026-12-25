@@ -7,6 +7,9 @@ private enum WorkoutCover: Identifiable {
     case edit(SetEdit)
     case wheel(WheelTarget)
     case deleteExercise(ExerciseRef)
+    case editName(String)
+    case mergeNames(String, String)
+    case switchExercise(String)
     case writeNote(NoteTarget)
 
     var id: String {
@@ -21,13 +24,16 @@ private enum WorkoutCover: Identifiable {
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
         case .deleteExercise(let ref): return "delete-\(ref.id)"
+        case .editName(let name): return "name-\(name)"
+        case .mergeNames(let from, let into): return "merge-\(from)\n\(into)"
+        case .switchExercise(let name): return "switch-\(name)"
         case .writeNote(let target): return "write-\(target.id)"
         }
     }
 
     var tall: Bool {
         switch self {
-        case .picker, .rest: return true
+        case .picker, .rest, .switchExercise: return true
         default: return false
         }
     }
@@ -117,6 +123,8 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
+    /// The exercise just switched for another, for Undo.
+    @State private var switchedExercise: SwitchedExercise?
     /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
     /// once the drop was saved, it moved the whole list a second time.
     @State private var droppedSupersets: [[String]]?
@@ -162,6 +170,11 @@ struct WorkoutView: View {
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { undoBar }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
+        // One Undo at a time: the latest.
+        .onChange(of: model.supersetUndo?.id) { _, new in
+            if new != nil { deletedExercise = nil; switchedExercise = nil }
+        }
     }
 
     private var barredPage: some View {
@@ -326,7 +339,8 @@ struct WorkoutView: View {
                             withAnimation(Theme.spring) { noteOpen = open ? nil : name }
                         } label: {
                             HStack(spacing: 6) {
-                                Text("\(mark) Last time's note").fontWeight(.semibold)
+                                // Large text: the whole of it ran off the screen after the count.
+                                Text(typeSize > .xLarge ? "\(mark) Note" : "\(mark) Last time's note").fontWeight(.semibold)
                                 Image(systemName: "chevron.down").font(.caption.bold())
                                     .rotationEffect(.degrees(open ? 180 : 0))
                             }
@@ -711,9 +725,28 @@ struct WorkoutView: View {
         case .deleteExercise(let ref):
             DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
                 withAnimation(Theme.spring) {
-                    if let deleted = model.deleteExerciseForUndo(ref.name) { deletedExercise = deleted }
+                    if let deleted = model.deleteExerciseForUndo(ref.name) {
+                        deletedExercise = deleted
+                        switchedExercise = nil
+                    }
                 }
             }
+        case .editName(let name):
+            EditNameCard(name: name) { editName(name, to: $0) }.environmentObject(model)
+        case .mergeNames(let from, let into):
+            ClosesCard { dismiss in
+                ConfirmCard(title: "Merge \(from) into \(into)?",
+                            message: "Every set of the first moves into the second. A backup in Settings is the way back.",
+                            confirmTitle: "Merge",
+                            confirm: { dismiss { withAnimation(Theme.spring) { model.renameExercise(from, to: into) } } },
+                            cancel: { dismiss() })
+            }
+        case .switchExercise(let name):
+            ClosesCard { dismiss in
+                ExercisePicker(onPick: { pick in dismiss { switchExercise(name, to: pick) } }, dismissesOnPick: false,
+                               offersCardio: !model.hasLogged(name))
+            }
+            .environmentObject(model)
         case .writeNote(let target):
             TextNoteSheet(title: target.title, initial: target.initial) { text in
                 withAnimation(Theme.spring) {
@@ -1067,13 +1100,17 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 2) {
             header
             if model.workoutSteps.count > 1, let index = model.workoutIndex {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(index + 1) of \(model.workoutSteps.count)")
+                let line = typeSize < .accessibility3 ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                line {
+                    // Says what it counts: "6 of 6" alone was read as sets.
+                    Text("Exercise \(index + 1) of \(model.workoutSteps.count)")
                         .foregroundStyle(Theme.mid)
                         .monospacedDigit()
                         .rolls(index)
                         .animation(reduceMotion ? nil : Theme.snappy, value: index)
-                        .fixedSize()
+                        // The largest text sizes: two lines, on a screen it is wider than.
+                        .fixedSize(horizontal: typeSize < .accessibility3, vertical: true)
                         .accessibilityHidden(true)
                     // In a place of its own that starts after the count: as the exercise changed, the old line and the
                     // new one ran across "2 of 6".
@@ -1169,7 +1206,7 @@ struct WorkoutView: View {
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
-                        // Where it is in today's workout ("2 of 5"), read with the swipe up/down hint.
+                        // Where it is in today's workout ("Exercise 2 of 5"), read with the swipe up/down hint.
                         .accessibilityValue(placeInWorkout)
                         .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
                         .accessibilityAdjustableAction { direction in
@@ -1289,62 +1326,65 @@ struct WorkoutView: View {
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
 
+    private var shownSwitch: SwitchedExercise? { switchedExercise.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
+
+    /// Edit name: renames, or asks first when the new name is another exercise you have (the two would become one).
+    private func editName(_ name: String, to typed: String) {
+        let new = properName(cleanExerciseName(typed))
+        guard !new.isEmpty else { return }
+        let k = model.key(new)
+        if k != model.key(name), let other = (model.next + model.allNames).first(where: { model.key($0) == k }) {
+            cover = .mergeNames(name, other)
+        } else {
+            withAnimation(reduceMotion ? nil : Theme.spring) { model.renameExercise(name, to: new) }
+        }
+    }
+
+    private func switchExercise(_ name: String, to pick: String) {
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            guard let switched = model.switchExercise(name, to: pick) else { return }
+            deletedExercise = nil
+            switchedExercise = switched
+        }
+    }
+
     /// "Bench deleted" or "Superset made" with Undo, along the bottom for a few seconds. Under the list, a superset's
     /// Undo came in behind the tab bar.
     private var undoBar: some View {
         ZStack(alignment: .bottom) {
             if let deleted = shownDelete {
-                undoRow("\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)") {
+                UndoBar(text: "\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)", id: deleted.id,
+                        seconds: 6, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoDeleteExercise(deleted)
                         deletedExercise = nil
                     }
+                } dismiss: { id in
+                    if deletedExercise?.id == id { deletedExercise = nil }
                 }
-                .task(id: deleted.id) {
-                    try? await Task.sleep(for: .seconds(6))
-                    if deletedExercise?.id == deleted.id { deletedExercise = nil }
+                .transition(Theme.grow(.bottom))
+            } else if let switched = shownSwitch {
+                UndoBar(text: "Switched to \(switched.to)", icon: "arrow.left.arrow.right",
+                        label: "Undo, back to \(switched.from)", id: switched.id, seconds: 6, margin: screen.margin) {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoSwitch(switched)
+                        switchedExercise = nil
+                    }
+                } dismiss: { id in
+                    if switchedExercise?.id == id { switchedExercise = nil }
                 }
+                .transition(Theme.grow(.bottom))
             } else if let change = model.supersetUndo {
-                undoRow(change.title, icon: "link", label: "Undo \(change.title.lowercased())") {
+                UndoBar(text: change.title, icon: "link", label: "Undo \(change.title.lowercased())", id: change.id,
+                        seconds: 10, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.snappy) { model.undoSuperset() }
-                }
-                .task(id: change.id) {
-                    try? await Task.sleep(for: .seconds(10))
-                    model.clearSupersetUndo(change.id)
-                }
+                } dismiss: { model.clearSupersetUndo($0) }
+                // Out of the tab bar under it.
+                .transition(Theme.grow(.bottom))
             }
         }
         // No bounce: it comes in under a list that has just come to rest.
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.supersetUndo?.id)
-    }
-
-    private func undoRow(_ text: String, icon: String, label: String, undo: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Label {
-                Text(text)
-                    .lineLimit(4).minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Another one before this is gone: its words roll in.
-                    .rolls(text, past: Theme.lines)
-            } icon: {
-                Image(systemName: icon)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Undo", action: undo)
-                .buttonStyle(.glassCapsule)
-                .accessibilityLabel(label)
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .frame(minHeight: 56)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .padding(.horizontal, screen.margin)
-        .padding(.bottom, 8)
-        // Out of the tab bar under it.
-        .transition(Theme.grow(.bottom))
     }
 
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
@@ -1363,7 +1403,7 @@ struct WorkoutView: View {
 
     private var placeInWorkout: String {
         guard model.workoutSteps.count > 1, let i = model.workoutIndex else { return "" }
-        return "\(i + 1) of \(model.workoutSteps.count)"
+        return "Exercise \(i + 1) of \(model.workoutSteps.count)"
     }
 
     /// There is an exercise after this one. The one skipped stays in the list, to come back to.
@@ -2141,6 +2181,8 @@ struct WorkoutView: View {
         if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
                         onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) },
+                        onRename: { cover = .editName($0) },
+                        onSwitch: { cover = .switchExercise($0) },
                         onRegroup: { droppedSupersets = $0 }) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
@@ -3224,6 +3266,32 @@ struct DeleteExerciseSheet: View {
     }
 }
 
+/// A held card's Edit name. What is typed stays in here: kept by the workout, every letter worked the whole page out again.
+private struct EditNameCard: View {
+    let name: String
+    let save: (String) -> Void
+    @EnvironmentObject private var model: AppModel
+    @State private var text: String
+    @CloseCard private var dismiss
+
+    init(name: String, save: @escaping (String) -> Void) {
+        self.name = name
+        self.save = save
+        _text = State(initialValue: name)
+    }
+
+    var body: some View {
+        PromptCard(title: "Edit name", message: "Every set logged under this name moves with it.",
+                   placeholder: "Name", text: $text, actionTitle: "Save",
+                   suggestions: text.isEmpty ? [] : (model.next + model.allNames + exerciseCatalog).filter {
+                       model.key($0) != model.key(name)
+                   }, action: {
+            let typed = text
+            dismiss { save(typed) }
+        }, cancel: { dismiss() })
+    }
+}
+
 private struct PlaceButton: View {
     @ObservedObject var model: AppModel
     let state: MenuState<Bool>
@@ -3869,6 +3937,107 @@ struct FilledRamp: Equatable {
         case let .another(exercise, _): return "Ramp shaped like your \(exercise) warm-ups."
         case .suggested: return "Suggested ramp. Change any warm-up and next time follows yours."
         }
+    }
+}
+
+/// What just happened, with Undo, along the bottom for a few seconds. Slid down, it goes at once. How far it is pulled is
+/// its own state, so a drag moves only this bar and never works out the workout behind it.
+private struct UndoBar: View {
+    let text: String
+    let icon: String
+    let label: String
+    let id: UUID
+    let seconds: Double
+    let margin: CGFloat
+    let undo: () -> Void
+    let dismiss: (UUID) -> Void
+    @State private var pull: CGFloat = 0
+    /// Let go on its way down.
+    @State private var leaving = false
+    @GestureState private var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Wait: Equatable { let id: UUID, held: Bool }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label {
+                Text(text)
+                    .lineLimit(4).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Another one before this is gone: its words roll in.
+                    .rolls(text, past: Theme.lines)
+            } icon: {
+                Image(systemName: icon)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo", action: undo)
+                .buttonStyle(.glassCapsule)
+                .accessibilityLabel(label)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(Rectangle())
+        // Before the button's own touch, so a slide can start on Undo too. A tap never moves this far.
+        .highPriorityGesture(slide)
+        .padding(.horizontal, margin)
+        .padding(.bottom, 8)
+        .geometryGroup()
+        .offset(y: pull)
+        .allowsHitTesting(!leaving)
+        .accessibilityAction(named: "Dismiss") { dismiss(id) }
+        // The time starts again once the finger is off it.
+        .task(id: Wait(id: id, held: held)) {
+            guard !held, !leaving else { return }
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { dismiss(id) }
+        }
+        // The next one, before this has left: it stands in its place.
+        .onChange(of: id) { _, _ in
+            leaving = false
+            settle()
+        }
+        // The system took the touch away: no end of the drag is told then.
+        .onChange(of: held) { _, now in
+            guard !now else { return }
+            DispatchQueue.main.async { if !held, !leaving { settle() } }
+        }
+    }
+
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($held) { _, held, _ in held = true }
+            .onChanged { value in
+                guard !leaving else { return }
+                let down = value.translation.height
+                // In the gesture's own transaction, what follows takes over its speed (see `CardStage`).
+                withTransaction(Transaction()) { pull = down > 0 ? down : down * 0.12 }
+            }
+            .onEnded { value in
+                guard !leaving else { return }
+                let speed = value.velocity.height
+                guard pull > 28 && speed > -100 || pull > 6 && speed > 350 else { return settle() }
+                leaving = true
+                // Past the tab bar and the edge of the screen, no slower than the finger let it go.
+                let end: CGFloat = 240
+                let time = min(0.3, max(0.14, 1.5 * (end - pull) / max(speed, 1)))
+                let gone = id
+                withAnimation(reduceMotion ? nil : .easeOut(duration: time)) {
+                    pull = max(end, pull)
+                } completion: {
+                    if leaving { dismiss(gone) }
+                }
+            }
+    }
+
+    private func settle() {
+        guard pull != 0 else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { pull = 0 }
     }
 }
 

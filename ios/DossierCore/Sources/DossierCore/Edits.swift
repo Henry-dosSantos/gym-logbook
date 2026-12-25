@@ -174,12 +174,24 @@ public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String
 /// start is left alone. If `to` is the name of another exercise, the two become one. Returns the text unchanged
 /// when `to` is empty after cleaning.
 public func renameExercise(_ text: String, from: String, to: String, _ settings: Settings) -> String {
+    renamed(text, from: from, to: to, in: nil, settings)
+}
+
+/// Another exercise in place of `from` in one workout: its sets, warm-ups and notes there go under `to`. Every other
+/// workout keeps them as they are.
+public func switchExercise(_ text: String, entry entryIndex: Int, from: String, to: String, _ settings: Settings) -> String {
+    renamed(text, from: from, to: to, in: entryIndex, settings)
+}
+
+/// `entryIndex` nil: the whole log.
+private func renamed(_ text: String, from: String, to: String, in entryIndex: Int?, _ settings: Settings) -> String {
     let name = cleanExerciseName(to)
     guard !name.isEmpty else { return text }
     let key = exerciseKey(from, settings.aliases)
     let doc = parseDoc(text)
+    if let entryIndex, !doc.entries.indices.contains(entryIndex) { return text }
     var out = text
-    for line in doc.lines.reversed() {
+    for line in (entryIndex.map { doc.entries[$0].lines } ?? doc.lines).reversed() {
         guard line.kind == .exercise, !line.inherited, let old = line.name, !old.isEmpty,
               exerciseKey(old, settings.aliases) == key else { continue }
         let lead = line.text.utf16.prefix(while: { $0 == 0x20 || $0 == 0x09 }).count

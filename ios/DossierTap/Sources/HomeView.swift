@@ -2009,6 +2009,9 @@ struct WorkoutList: View {
     @EnvironmentObject private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
+    /// Holding a card offers these two and Delete.
+    var onRename: ((String) -> Void)? = nil
+    var onSwitch: ((String) -> Void)? = nil
     /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
     var onRegroup: (([[String]]?) -> Void)? = nil
     let choose: (String) -> Void
@@ -2034,6 +2037,11 @@ struct WorkoutList: View {
     @State private var holdStart: CGFloat = 0
     /// The card the lifted one is over: letting go there makes them a superset.
     @State private var joinTarget: String?
+    /// The lifted card is past the end of its own superset: letting go takes it out. With only two exercises, or the
+    /// superset at the end of the workout, every place left in the list is still beside a partner.
+    @State private var pulledOut = false
+    /// The menu of a held card. Read only by its own host, so opening it never works out the list again.
+    @State private var hold = CardHold()
 
     /// What Today planned for the workout under way, also for one that was taken off the list.
     private var todayPlan: [PlanItem] {
@@ -2050,6 +2058,7 @@ struct WorkoutList: View {
         let plan = todayPlan
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
+        let leaving = lifted.map { leaves($0, keys, drawnGroups ?? groups) } ?? false
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 ForEach(steps, id: \.name) { step in
@@ -2059,7 +2068,9 @@ struct WorkoutList: View {
                     let raised = lifted == key && drop == nil
                     // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
                     // keeps its room, or every card would move under the finger and the drop would land elsewhere.
-                    let pulled = joined && lifted == key && leaves(key, keys, drawnGroups ?? groups)
+                    let pulled = joined && lifted == key && leaving
+                    // Its bar and title go with the card, or with the only partner it had.
+                    let loose = pulled || leaving && group?.count == 2 && group?.contains(lifted ?? "") == true
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -2107,6 +2118,13 @@ struct WorkoutList: View {
                             card
                         }
                     }
+                    // Short of the card's end, so the menu stands at its left whether or not it is in a superset.
+                    .background { Color.clear.padding(.trailing, 20).menuSource(key, in: hold.sources) }
+                    .accessibilityActions {
+                        if let held = heldCard(step.name, key) {
+                            ForEach(options(held)) { option in Button(option.title, action: option.action) }
+                        }
+                    }
                     // A superset: its exercises sit in from the edge, joined by a bar down the left, with the word
                     // above the first. The bar runs through the gap to the next one, so the pair reads as one.
                     .offset(x: pulled ? -14 : 0)
@@ -2119,7 +2137,7 @@ struct WorkoutList: View {
                                 .frame(width: 4)
                                 // Past the gap and under the next one's round end, or the two ends left a notch.
                                 .padding(.bottom, last ? 0 : -14)
-                                .grown(!pulled, .top)
+                                .grown(!loose, .top)
                                 .transition(Theme.uncover(.top))
                                 .accessibilityHidden(true)
                         }
@@ -2132,7 +2150,7 @@ struct WorkoutList: View {
                                 .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
-                                .grown(!pulled, .leading)
+                                .grown(!loose, .leading)
                                 .transition(Theme.uncover(.leading))
                                 .accessibilityHidden(true)
                         }
@@ -2140,7 +2158,7 @@ struct WorkoutList: View {
                     .contentShape(Rectangle())
                     // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
                     .gesture(HoldToDrag(scrollsOver: rowSpan(keys), coordinateSpace: .named("workoutRows"),
-                                        began: { beginReorder(key, keys, at: $0.y) },
+                                        began: { beginReorder(key, step.name, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
@@ -2168,7 +2186,10 @@ struct WorkoutList: View {
             .animation(settle, value: keys)
             .animation(settle, value: groups)
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
+            .sensoryFeedback(.selection, trigger: pulledOut) { _, new in new }
+            .background { CardMenu(hold: hold, options: options) }
             .onDisappear {
+                hold.stop()
                 saveDrop()
                 if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
@@ -2187,10 +2208,24 @@ struct WorkoutList: View {
     /// Lifted `key` would land away from every other exercise of its superset: letting go takes it out.
     private func leaves(_ key: String, _ keys: [String], _ groups: [[String]]) -> Bool {
         guard lifted == key, joinTarget == nil, let group = groups.first(where: { $0.contains(key) }) else { return false }
+        if pulledOut { return true }
         let order = landing(key, keys)
         guard let i = order.firstIndex(of: key) else { return false }
         let neighbors = [i - 1, i + 1].filter(order.indices.contains).map { order[$0] }
         return !neighbors.contains { $0 != key && group.contains($0) }
+    }
+
+    /// The lifted card's middle is past the first or the last card of its superset. It has to come 12 points back to count
+    /// as in it again, so a finger resting on the line doesn't flicker between the two.
+    private func isOut(_ key: String, _ groups: [[String]], frame: CGRect) -> Bool {
+        guard let group = groups.first(where: { $0.contains(key) }) else { return false }
+        let own = group.compactMap { frames[$0] }
+        guard own.count == group.count, let top = own.map(\.minY).min(), let bottom = own.map(\.maxY).max() else { return false }
+        // The first one's frame holds the title too, which is no part of the card.
+        let title = group.first == key ? Self.titleRoom : 0
+        let center = frame.midY + title / 2 + translation
+        let slack: CGFloat = pulledOut ? 12 : 0
+        return center < top + Self.titleRoom + slack || center > bottom - slack
     }
 
     /// The card under the lifted one's middle, when it is well inside it (the middle half): a drop there joins them.
@@ -2221,7 +2256,21 @@ struct WorkoutList: View {
         return top...bottom
     }
 
-    private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
+    /// What a hold on this card offers. Nil for cardio already done: it has no name or sets to change here.
+    private func heldCard(_ name: String, _ key: String) -> CardHold.Card? {
+        guard onRename != nil, !model.todayCardio.contains(where: { model.key($0.name) == key }) else { return nil }
+        return CardHold.Card(id: key, name: name)
+    }
+
+    private func options(_ card: CardHold.Card) -> [MenuOption] {
+        [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
+         MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) },
+         MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
+             onDelete?(card.name, model.today.exercises.first { $0.key == card.id }?.sets.count ?? 0)
+         }]
+    }
+
+    private func beginReorder(_ key: String, _ name: String, _ keys: [String], at y: CGFloat) {
         guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
         consumedPress = true
         model.beginReorder()
@@ -2231,13 +2280,26 @@ struct WorkoutList: View {
         translation = 0
         drawnGroups = model.supersets.map { $0.map(model.key) }
         landedHeights = nil
+        pulledOut = false
+        hold.start(heldCard(name, key))
     }
 
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat) {
         guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        if !hold.moved {
+            // Resting: the card stays put and its menu opens. A finger that moves on puts the menu away and carries the
+            // card, from where it is.
+            guard abs(y - holdStart) > 8 else { return }
+            hold.move()
+            holdStart = y
+        }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
         let groups = model.supersets.map { $0.map(model.key) }
+        let out = isOut(key, groups, frame: frame)
+        if out != pulledOut {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { pulledOut = out }
+        }
         let target = cardUnder(key, keys, groups, center: frame.midY + translation)
         if target != joinTarget {
             withAnimation(settle) { joinTarget = target }
@@ -2257,6 +2319,16 @@ struct WorkoutList: View {
         guard lifted == key, drop == nil else { return }
         let keys = steps.map { model.key($0.name) }
         guard let from = keys.firstIndex(of: key) else { return }
+        guard hold.moved else {
+            // Held and let go in place: only the menu, and the card settles back under it.
+            withAnimation(reduceMotion ? nil : Theme.snappy) { lifted = nil }
+            translation = 0
+            drawnGroups = nil
+            model.endReorder()
+            hold.release(cancelled: cancelled)
+            DispatchQueue.main.async { consumedPress = false }
+            return
+        }
         let name = steps[from].name
         let target = joinTarget.flatMap { t in steps.first { model.key($0.name) == t }?.name }
         let leaving = leaves(key, keys, groups)
@@ -2309,6 +2381,7 @@ struct WorkoutList: View {
         withAnimation(ReorderDrop.glide) {
             drop = save
             joinTarget = nil
+            pulledOut = false
             destination = place
             drawnGroups = after
             landedHeights = heights
@@ -2447,6 +2520,71 @@ struct WorkoutList: View {
             }
         }
         .contentShape(Theme.squircleSmall)
+    }
+}
+
+/// A finger resting on a card of the workout list: first the card lifts, ready to be carried, then its menu opens. Moving
+/// before that only carries it; moving after puts the menu away again.
+@MainActor @Observable final class CardHold {
+    struct Card: Identifiable {
+        /// The exercise's key.
+        let id: String
+        let name: String
+    }
+
+    /// The card whose menu is up.
+    var card: Card?
+    @ObservationIgnored let sources = MenuSources()
+    @ObservationIgnored private(set) var moved = false
+    @ObservationIgnored private var resting: Card?
+    @ObservationIgnored private var wait: Task<Void, Never>?
+
+    func start(_ card: Card?) {
+        moved = false
+        resting = card
+        wait?.cancel()
+        // With the 0.25 s that lifted it: half a second, as long as iOS takes for its own menus.
+        wait = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.open() }
+        }
+    }
+
+    func move() {
+        moved = true
+        stop()
+    }
+
+    /// Let go without having moved: the menu stays, or opens now.
+    func release(cancelled: Bool) {
+        if cancelled { wait?.cancel(); resting = nil } else { open() }
+    }
+
+    func stop() {
+        wait?.cancel()
+        resting = nil
+        if card != nil { card = nil }
+    }
+
+    private func open() {
+        wait?.cancel()
+        guard let resting else { return }
+        self.resting = nil
+        Haptics.lightTap()
+        card = resting
+    }
+}
+
+private struct CardMenu: View {
+    @Bindable var hold: CardHold
+    let options: (CardHold.Card) -> [MenuOption]
+
+    var body: some View {
+        Color.clear
+            .optionsMenu(item: $hold.card, sources: hold.sources) { card in
+                OptionsMenu(title: properName(card.name), options: options(card))
+            }
+            .accessibilityHidden(hold.card == nil)
     }
 }
 
