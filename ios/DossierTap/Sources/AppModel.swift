@@ -439,7 +439,21 @@ final class AppModel: ObservableObject {
     private var workingDraft: SetInput?
     /// In warm-up mode, the working set that comes after the warm-ups.
     var workingSet: SetInput? { warmupMode ? workingDraft : nil }
-    @Published var draft = SetInput(weight: nil, reps: 8)
+    // Only what shows the numbers is drawn again as they change. Published on the whole model, each step of a held
+    // + or − drew every tab again, and the rolling digits stood still meanwhile.
+    @Observable final class DraftBox { var set = SetInput(weight: nil, reps: 8) }
+    private let draftBox = DraftBox()
+    var draft: SetInput {
+        get { draftBox.set }
+        set {
+            draftBox.set = newValue
+            draftChanges.send()
+        }
+    }
+    private let draftChanges = PassthroughSubject<Void, Never>()
+    /// Every change, the numbers of the set on screen among them, for what follows the model from outside the views:
+    /// the Watch, the Live Activity and the rest alert.
+    var changes: some Publisher<Void, Never> { objectWillChange.merge(with: draftChanges) }
     /// The RPE picked for the set about to be logged (RPE switch on). Cleared once the set is logged.
     @Published var draftRPE: Double?
     /// What − and + move the weight by: 5 lb or 2.5 kg (the smallest plate pair), regardless of the jumps in the history.
