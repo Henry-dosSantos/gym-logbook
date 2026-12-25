@@ -80,12 +80,14 @@ struct SetupFlow: View {
             topBar
             GeometryReader { room in
                 let pair = room.size.width >= 740 && !typeSize.isAccessibilitySize
+                let short = room.size.height < 540
                 ScrollView {
-                    page(step, paired: pair, short: room.size.height < 540)
+                    page(step, paired: pair, short: short)
                         .frame(maxWidth: columnWidth, alignment: .leading)
                         .padding(.horizontal, margin)
-                        .padding(.top, Theme.section)
-                        .padding(.bottom, Theme.group)
+                        .padding(.top, short ? Theme.group : Theme.section)
+                        // Clear of the soft edge: with less, the last choice stood half faded at the end of the page.
+                        .padding(.bottom, Theme.section)
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -146,12 +148,17 @@ struct SetupFlow: View {
                                 : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.section))
             layout {
                 VStack(alignment: .leading, spacing: 8) {
-                    DossierPlate(size: short ? 56 : 80)
-                        // The half plate's straight edge stands over the text's, not in the middle of its own square.
-                        .padding(.leading, -(short ? 56 : 80) * DossierPlate.hub.x)
-                        .accessibilityHidden(true)
-                    Text("Dossier")
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    // The logo over the name; beside it on a small iPhone.
+                    let plate: CGFloat = short ? 48 : 80
+                    let name = short ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    name {
+                        DossierPlate(size: plate)
+                            // The half plate's straight edge stands over the text's, not in the middle of its own square.
+                            .padding(.leading, -plate * DossierPlate.hub.x)
+                            .accessibilityHidden(true)
+                        Text("Dossier")
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    }
                     Text("Log a workout in a few taps.")
                         .font(.title3.weight(.semibold))
                     Text(hasLog ? "Your workouts are here already. You can still bring in more."
@@ -163,7 +170,7 @@ struct SetupFlow: View {
                 .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
                 SetupChoices(options: [
                     SetupOption(.ai, "Import with AI", symbol: "sparkles",
-                                detail: "From any app, notes or spreadsheet, with a chatbot."),
+                                detail: "From any app or notes, with a chatbot."),
                     SetupOption(.file, "Import a file", symbol: "doc",
                                 detail: "From Strong, Hevy, Excel or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
