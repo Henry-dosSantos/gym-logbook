@@ -1909,13 +1909,15 @@ final class AppModel: ObservableObject {
         guard let ramp = currentRamp else { return [] }
         let logged = currentWarmups.map(displaySet)
         guard !logged.isEmpty else { return ramp.sets }
+        // Half a step: a warm-up of 275 lb is 124.7 kg, and after a switch to kg the ramp's 125 is that one, not another.
+        let same = liftUnit == "kg" ? 1.25 : 2.5
         if currentAssisted {
             // Help comes down through the ramp: what is left is under the least help logged.
             let least = logged.compactMap { $0.weight?.value }.min() ?? .infinity
-            return ramp.sets.filter { ($0.weight?.value ?? 0) < least - 0.001 }
+            return ramp.sets.filter { ($0.weight?.value ?? 0) <= least - same }
         }
         let heaviest = logged.compactMap { $0.weight?.value }.max() ?? 0
-        return ramp.sets.filter { ($0.weight?.value ?? 0) > heaviest + 0.001 }
+        return ramp.sets.filter { ($0.weight?.value ?? 0) >= heaviest + same }
     }
 
     /// One tap: logs the rest of the ramp as today's warm-ups of the exercise on screen, in one change (one Undo
