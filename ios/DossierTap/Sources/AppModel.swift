@@ -2271,8 +2271,15 @@ final class AppModel: ObservableObject {
         refill()
     }
 
-    /// Removes a whole past workout, from the calendar.
-    func deleteWorkout(entry: Int) {
+    /// The date line of a workout, to tell later that it is still the one at its place.
+    func dateLine(entry: Int) -> String? {
+        doc.entries.indices.contains(entry) ? doc.entries[entry].dateLine.text : nil
+    }
+
+    /// Removes a whole past workout, from the calendar. Only the one that has this date line: the log may have changed
+    /// since it was picked.
+    func deleteWorkout(entry: Int, dateLine: String) {
+        guard self.dateLine(entry: entry) == dateLine else { return }
         if entry == currentEntry {
             removeToday(entry)
         } else {
