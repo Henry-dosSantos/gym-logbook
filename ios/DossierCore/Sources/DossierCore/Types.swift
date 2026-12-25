@@ -225,6 +225,8 @@ public struct Doc {
     /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
     /// tap asks of the same Doc share one pass over the log.
     let cache = DocCache()
+    /// Read from the text once: a copy with another `finished` is still the same log.
+    public func sameLog(as other: Doc) -> Bool { cache === other.cache }
     /// UTF-16 length of the text.
     public var length: Int { lines[lines.count - 1].to }
 }

@@ -357,7 +357,37 @@ private let dateMemo = LineMemo<ParsedDate?>()
 private let exerciseMemo = LineMemo<ExerciseShape?>()
 private let setsMemo = LineMemo<ParsedSets>()
 
+/// The texts parsed last. A tap asks for the same one several times (logging a set reads the log it writes to, which is on
+/// screen), and nothing in a `Doc` changes once it is made but `finished`, which is the caller's own copy.
+private final class ParsedLast: @unchecked Sendable {
+    private var docs: [Doc] = []
+    private let lock = NSLock()
+
+    func doc(_ text: String) -> Doc? {
+        lock.lock()
+        defer { lock.unlock() }
+        // Two spellings of one accent are equal as strings, but not as long.
+        return docs.first { $0.text == text && $0.text.utf8.count == text.utf8.count }
+    }
+
+    func keep(_ doc: Doc) {
+        lock.lock()
+        defer { lock.unlock() }
+        docs.insert(doc, at: 0)
+        if docs.count > 2 { docs.removeLast() }
+    }
+}
+
+private let parsedLast = ParsedLast()
+
 public func parseDoc(_ text: String) -> Doc {
+    if let known = parsedLast.doc(text) { return known }
+    let doc = readDoc(text)
+    parsedLast.keep(doc)
+    return doc
+}
+
+private func readDoc(_ text: String) -> Doc {
     var lines: [Line] = []
     var norms: [String] = []
     var from = 0

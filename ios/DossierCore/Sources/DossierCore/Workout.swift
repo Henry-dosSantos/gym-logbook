@@ -1396,21 +1396,41 @@ func beatsRecord(_ best: Double, prior: Double?) -> Bool {
 /// every earlier session's best estimated 1RM (for an assisted exercise, its least help), when there is one. Within a session only the highest such set is
 /// marked. Walks the log once, keeping a running best per exercise.
 public func recordStars(_ doc: Doc, _ settings: Settings) -> [RecordSlot: Int] {
-    var running: [String: Double] = [:]
-    var seen: Set<String> = []
-    var out: [RecordSlot: Int] = [:]
-    for entry in doc.entries {
+    var run = RecordRun()
+    for entry in doc.entries { run.add(entry, settings) }
+    return run.stars
+}
+
+/// The records as of some workout, to go on from: a set logged today changes none of the ones before it.
+public struct RecordRun {
+    private var running: [String: Double] = [:]
+    private var seen: Set<String> = []
+    public private(set) var stars: [RecordSlot: Int] = [:]
+
+    public init() {}
+
+    /// The next workout of the log, in its order.
+    public mutating func add(_ entry: Entry, _ settings: Settings) {
         for ex in exercisesOf(entry, settings) where !ex.sets.isEmpty {
             let assisted = isAssisted(ex.key)
             guard let best = bestSet(ex.sets, assisted: assisted) else { continue }
             // An earlier session with no estimated 1RM still counts as an earlier session (its best is 0).
             let prior: Double? = seen.contains(ex.key) ? (running[ex.key] ?? (assisted ? -.infinity : 0)) : nil
             if beatsRecord(best.oneRm, prior: prior) {
-                out[RecordSlot(entry: entry.index, key: ex.key)] = best.index
+                stars[RecordSlot(entry: entry.index, key: ex.key)] = best.index
             }
             running[ex.key] = max(running[ex.key] ?? best.oneRm, best.oneRm)
             seen.insert(ex.key)
         }
     }
-    return out
+}
+
+/// Whether two versions of the log are the same up to their last workout, which is on the same date line in both: what was
+/// worked out from the workouts before it still holds.
+public func sameBeforeLastWorkout(_ a: Doc, _ b: Doc) -> Bool {
+    guard a.entries.count == b.entries.count, let x = a.entries.last?.dateLine, let y = b.entries.last?.dateLine,
+          x.from == y.from, x.text == y.text else { return false }
+    let from = a.text.utf16.index(a.text.startIndex, offsetBy: x.from)
+    let until = b.text.utf16.index(b.text.startIndex, offsetBy: y.from)
+    return a.text[..<from] == b.text[..<until]
 }

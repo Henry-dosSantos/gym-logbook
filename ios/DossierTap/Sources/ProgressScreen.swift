@@ -127,6 +127,67 @@ private struct GoalTarget: View {
     }
 }
 
+/// A muscle group to reset, or "all groups".
+private struct GroupReset: Identifiable { let id: String }
+
+/// What is open over the Progress list. A class of its own: in the page's state, every tap that opened a chart or a card
+/// had the whole list worked out and drawn again first, and what it opened waited for that.
+@MainActor @Observable private final class ProgressUp {
+    var selection: String?
+    var panel: ProgressPanel?
+    var resetGroup: GroupReset?
+    var combine: CombineTarget?
+    var calculator = false
+    /// The class list opened from a class chip in Filters (every Solid Core class, say).
+    var classGroup: ClassGroup?
+    /// The pushed chart and the selected row represent the same navigation state.
+    var path: [String] {
+        get { selection.map { [$0] } ?? [] }
+        set { selection = newValue.last }
+    }
+}
+
+/// The list and the chart pushed over it. The list is handed over made, so a push leaves it alone.
+private struct ChartStack<List: View>: View {
+    @Bindable var up: ProgressUp
+    let list: List
+    var body: some View {
+        NavigationStack(path: $up.path) { list }
+    }
+}
+
+private struct ProgressCards: ViewModifier {
+    @Bindable var up: ProgressUp
+    let all: [ExerciseProgress]
+    let model: AppModel
+    let motion: Animation?
+
+    func body(content: Content) -> some View {
+        content
+            .cardCover(item: $up.classGroup, tall: true) { group in
+                ClassListCard(group: group)
+            }
+            .cardCover(item: $up.resetGroup) { reset in
+                ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
+                            confirmTitle: "Reset", confirm: {
+                    withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
+                    up.resetGroup = nil
+                }, cancel: { up.resetGroup = nil })
+            }
+            .cardCover(isPresented: $up.calculator, swipeAnywhere: false) {
+                OneRMCalculator().environmentObject(model)
+            }
+            .cardCover(item: $up.combine, tall: true) { target in
+                GroupSheet(name: target.name)
+                    .environmentObject(model)
+            }
+            .cardCover(item: $up.panel, tall: true, swipeAnywhere: false) { route in
+                ProgressOrganizer(route: route, all: all)
+                    .environmentObject(model)
+            }
+    }
+}
+
 struct ProgressScreen: View {
     @EnvironmentObject private var model: AppModel
     private var goals: GoalStore { model.goals }
@@ -134,17 +195,18 @@ struct ProgressScreen: View {
     @Environment(\.verticalSizeClass) private var vSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var selection: String?
+    /// The chart that is open and the cards over the page, read only by `ChartStack` and `ProgressCards`.
+    @State private var up = ProgressUp()
+    private var selection: String? {
+        get { up.selection }
+        nonmutating set { up.selection = newValue }
+    }
     @State private var query = ""
     @State private var filters: Set<ProgressFilter> = []
     /// Filters, open or not. Read only by the button and the chips: read here, a tap on it had the whole page worked out
     /// again, every exercise's group and little chart, before anything could move.
     @State private var filterMenu = MenuState<Bool>()
-    @State private var panel: ProgressPanel?
     private var layout: ProgressOrganization { model.prefs.organization }
-    @State private var resetGroup: GroupReset?
-    /// A muscle group to reset, or "all groups".
-    private struct GroupReset: Identifiable { let id: String }
     @State private var expanded: String?
     /// The muscle groups whose older exercises are out.
     @State private var olderOpen: Set<String> = []
@@ -157,10 +219,6 @@ struct ProgressScreen: View {
     @State private var pinFrame: CGRect = .zero
     /// The dotted box that opens at the top of the list while a row is dragged upward, in the "progress" space.
     @State private var dropFrame: CGRect = .zero
-    @State private var combine: CombineTarget?
-    @State private var calculator = false
-    /// The class list opened from a class chip in Filters (every Solid Core class, say).
-    @State private var classGroup: ClassGroup?
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
@@ -178,10 +236,6 @@ struct ProgressScreen: View {
     private var splits: Bool { screen.wide && !screen.short && roomForSidebar && !model.progressExercises.isEmpty }
     private var listMargin: CGFloat { splits ? 20 : screen.margin }
 
-    /// The pushed chart and the selected row represent the same navigation state.
-    private var chartPath: Binding<[String]> {
-        Binding(get: { selection.map { [$0] } ?? [] }, set: { selection = $0.last })
-    }
     private var hasFilters: Bool { !filters.isEmpty }
     private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
     /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
@@ -220,10 +274,8 @@ struct ProgressScreen: View {
                 .padding(.bottom, 10)
                 .background(Theme.background)
             } else {
-                NavigationStack(path: chartPath) {
-                    library(all, items: items)
-                        .navigationDestination(for: String.self) { detail($0, all) }
-                }
+                ChartStack(up: up, list: library(all, items: items)
+                    .navigationDestination(for: String.self) { detail($0, all) })
             }
         }
         .onGeometryChange(for: Bool.self) { geo in
@@ -233,27 +285,7 @@ struct ProgressScreen: View {
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
         // On the page as a whole, not on the list inside the navigation stack: there, the first pin taken in the Pin
         // exercises card changed the list under it, and the card was taken down in one frame and rose again.
-        .cardCover(item: $classGroup, tall: true) { group in
-            ClassListCard(group: group)
-        }
-        .cardCover(item: $resetGroup) { reset in
-            ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
-                        confirmTitle: "Reset", confirm: {
-                withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
-                resetGroup = nil
-            }, cancel: { resetGroup = nil })
-        }
-        .cardCover(isPresented: $calculator, swipeAnywhere: false) {
-            OneRMCalculator().environmentObject(model)
-        }
-        .cardCover(item: $combine, tall: true) { target in
-            GroupSheet(name: target.name)
-                .environmentObject(model)
-        }
-        .cardCover(item: $panel, tall: true, swipeAnywhere: false) { route in
-            ProgressOrganizer(route: route, all: all)
-                .environmentObject(model)
-        }
+        .modifier(ProgressCards(up: up, all: all, model: model, motion: motion))
     }
 
     /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
@@ -329,7 +361,7 @@ struct ProgressScreen: View {
                 LazyVStack(alignment: .leading, spacing: 9) {
                     if all.isEmpty {
                         // Classes only, no lifts yet: the class lists are still a tap away.
-                        ClassChips(groups: model.classGroups) { classGroup = $0 }
+                        ClassChips(groups: model.classGroups) { up.classGroup = $0 }
                         emptyProgress
                     } else if hasFilters || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         VStack(spacing: 0) {
@@ -398,7 +430,7 @@ struct ProgressScreen: View {
                     if !all.isEmpty, !splits {
                         ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
-                    Button { calculator = true } label: {
+                    Button { up.calculator = true } label: {
                         CalculatorGlyph()
                             .frame(minWidth: 46, minHeight: 46)
                             .modifier(ChipStyle(active: false))
@@ -430,7 +462,7 @@ struct ProgressScreen: View {
     }
 
     private var filterArea: some View {
-        FilterArea(all: model.progressExercises, layout: layout, menu: filterMenu, filters: $filters) { classGroup = $0 }
+        FilterArea(all: model.progressExercises, layout: layout, menu: filterMenu, filters: $filters) { up.classGroup = $0 }
     }
 
     /// The bar's magnifying glass: back to the top, cursor in the search.
@@ -451,7 +483,7 @@ struct ProgressScreen: View {
         let unpin = dragged.map { layout.pins.contains($0.key) } ?? false
         return Button {
             searching = false
-            panel = .pins
+            up.panel = .pins
         } label: {
             Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
                 .contentTransition(.symbolEffect(.replace))
@@ -642,7 +674,7 @@ struct ProgressScreen: View {
                                     Text("\(item.sessions) \(item.sessions == 1 ? "session" : "sessions")")
                                         .font(.caption)
                                 } else {
-                                    Sparkline(values: item.spark.map { Double?($0) }).frame(height: 36)
+                                    Sparkline(values: item.spark.map { Double?($0) }).equatable().frame(height: 36)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
@@ -663,8 +695,8 @@ struct ProgressScreen: View {
                         .accessibilityAction(named: "Unpin") {
                             withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
                         }
-                        .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
-                        .accessibilityAction(named: "Muscle groups") { panel = .edit(item) }
+                        .accessibilityAction(named: "Combine") { up.combine = CombineTarget(name: item.name) }
+                        .accessibilityAction(named: "Muscle groups") { up.panel = .edit(item) }
                         .coachMark(item.key == layout.pins.first ? .lift : nil)
                         .transition(Theme.grow())
                     }
@@ -729,9 +761,9 @@ struct ProgressScreen: View {
                 }
                 .accessibilityLabel(group.id)
                 .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
-                .accessibilityAction(named: "Add exercises") { panel = .group(group.id) }
-                .accessibilityAction(named: "Edit pins") { panel = .pins }
-                .accessibilityAction(named: "Reset \(group.id)") { resetGroup = GroupReset(id: group.id) }
+                .accessibilityAction(named: "Add exercises") { up.panel = .group(group.id) }
+                .accessibilityAction(named: "Edit pins") { up.panel = .pins }
+                .accessibilityAction(named: "Reset \(group.id)") { up.resetGroup = GroupReset(id: group.id) }
             } actions: { button in
                 groupActions(group.id, from: button)
             }
@@ -839,7 +871,7 @@ struct ProgressScreen: View {
                                                     began: { beginHold(item, at: $0) },
                                                     changed: { moveHold(to: $0) },
                                                     ended: { endHold(cancelled: $0) }))
-                                .accessibilityAction(named: "Combine") { combine = CombineTarget(name: item.name) }
+                                .accessibilityAction(named: "Combine") { up.combine = CombineTarget(name: item.name) }
                                 .accessibilityAction(named: pinned ? "Unpin" : "Pin") {
                                     model.organizeProgress { $0.togglePin(item.key) }
                                 }
@@ -873,22 +905,22 @@ struct ProgressScreen: View {
         PillFlow(spacing: 8) {
             Button("Add exercises", systemImage: "plus") {
                 withAnimation(motion) { groupMenu = nil }
-                panel = .group(group)
+                up.panel = .group(group)
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Edit pins", systemImage: "pin") {
                 withAnimation(motion) { groupMenu = nil }
-                panel = .pins
+                up.panel = .pins
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
                 withAnimation(motion) { groupMenu = nil }
-                resetGroup = GroupReset(id: group)
+                up.resetGroup = GroupReset(id: group)
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Reset all groups", systemImage: "arrow.counterclockwise") {
                 withAnimation(motion) { groupMenu = nil }
-                resetGroup = GroupReset(id: "all groups")
+                up.resetGroup = GroupReset(id: "all groups")
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
         }
@@ -903,7 +935,7 @@ struct ProgressScreen: View {
         HStack(spacing: 8) {
             Button("Combine", systemImage: "arrow.triangle.merge") {
                 withAnimation(motion) { menuKey = nil }
-                combine = CombineTarget(name: item.name)
+                up.combine = CombineTarget(name: item.name)
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
@@ -915,7 +947,7 @@ struct ProgressScreen: View {
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Groups") {
                 withAnimation(motion) { menuKey = nil }
-                panel = .edit(item)
+                up.panel = .edit(item)
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Spacer(minLength: 0)

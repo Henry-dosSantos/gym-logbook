@@ -348,7 +348,7 @@ extension LaunchTour {
         return open("start workout", ["Start ", "Continue workout"], scroll: true)
     }
 
-    /// The list under the workout: a short swipe writes a note, a long one asks to delete. A row needs a set for that.
+    /// The list under the workout: a swipe uncovers a note and Delete, and does neither by itself. A note needs a set.
     private func thumbsOnNotes() {
         guard toWorkout() else { return }
         workoutTop()
@@ -380,6 +380,9 @@ extension LaunchTour {
             guard let at = spot(row) else { return broken("the logged exercise is out of reach", "thumb notes") }
             mark("drag notes \(way)")
             go(at); pause(1)
+            if cards > up { broken("notes swipe \(way) opened a card by itself", "thumb notes") }
+            let action = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name == "note" ? "Note on " : "Delete ")).firstMatch
+            if action.exists { action.tap(); pause(1) }
             let card = cards > up, writes = app.textViews.count + app.textFields.count > 0
             log("THUMB notes swipe \(way) at \(Int(at.x)),\(Int(at.y)) \(card ? (writes ? "opened a note" : "asked to delete") : "did NOT open")")
             shot("notes \(way)")

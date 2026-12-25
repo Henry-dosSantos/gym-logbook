@@ -2042,6 +2042,8 @@ struct WorkoutList: View {
     @State private var pulledOut = false
     /// The menu of a held card. Read only by its own host, so opening it never works out the list again.
     @State private var hold = CardHold()
+    /// The card swiped open.
+    @State private var openCard = OpenCard()
 
     /// What Today planned for the workout under way, also for one that was taken off the list.
     private var todayPlan: [PlanItem] {
@@ -2108,11 +2110,13 @@ struct WorkoutList: View {
                             }
                         }
                     Group {
-                        // Swipe left: a short swipe writes a note, a long one deletes (no "..." button).
+                        // Swipe left for Delete and, with sets logged, a note.
                         if let onNote, let onDelete {
-                            NoteDeleteSwipe(noteLabel: lift?.note == nil ? "Add note" : "Edit note",
-                                            deleteLabel: "Delete \(step.name)", enabled: !logged.isEmpty,
-                                            onNote: { onNote(step.name, lift?.note) },
+                            NoteDeleteSwipe(id: key, name: step.name, open: openCard,
+                                            // Also one with nothing logged yet. Not a cardio bout already done.
+                                            enabled: cardio.isEmpty && !raised,
+                                            onNote: logged.isEmpty ? nil : { onNote(step.name, lift?.note) },
+                                            asks: { model.hasLogged(step.name) },
                                             onDelete: { onDelete(step.name, logged.count) }) { card }
                         } else {
                             card
@@ -2281,6 +2285,7 @@ struct WorkoutList: View {
         drawnGroups = model.supersets.map { $0.map(model.key) }
         landedHeights = nil
         pulledOut = false
+        if openCard.key != nil { openCard.key = nil }
         hold.start(heldCard(name, key))
     }
 
