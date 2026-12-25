@@ -123,8 +123,9 @@ struct SummarySheet: View {
         guard var next = recap else { return model.saveNote(words) }
         next.note = words.isEmpty ? nil : words
         let shown = next
+        model.waitingNote = words
         withAnimation(Theme.spring) { recap = shown } completion: {
-            model.saveNote(words)
+            model.saveWaitingNote()
             // A note the log could not take does not stay on the card.
             guard shown.note != model.note else { return }
             var kept = recap ?? shown
