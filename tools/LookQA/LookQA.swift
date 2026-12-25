@@ -167,7 +167,7 @@ final class LookQA: XCTestCase {
         // The chart without weight.
         tab("progress")
         _ = tap(["Search"]); let find = app.textFields.firstMatch
-        if find.waitForExistence(timeout: 3) { if !app.keyboards.firstMatch.exists { find.tap() }; find.typeText("Pull Ups\n"); sleep(1) }
+        if find.waitForExistence(timeout: 3) { if !app.keyboards.firstMatch.exists { find.tap() }; enter("Pull Ups\n"); sleep(1) }
         if tap(["Pull Ups"]) || reach(["Pull Ups"], swipes: 12) {
             sleep(1); shot("reps")
             let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
@@ -203,7 +203,7 @@ final class LookQA: XCTestCase {
             for _ in 0..<3 { scroll(up: false, fast: true) }
             guard reach(["Add exercise"], swipes: 6) else { continue }
             let field = app.textFields.firstMatch
-            if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(name); sleep(1) }
+            if field.waitForExistence(timeout: 3) { field.tap(); enter(name); sleep(1) }
             guard tap([name]) else { shot("no-\(name)"); close(); continue }
             sleep(1); shot(name); for _ in 0..<4 { _ = tap(["More"], wait: 1) }; shot("\(name)-moved"); scroll(up: true); shot("\(name)-down")
             for _ in 0..<2 { scroll(up: false, fast: true) }
@@ -211,6 +211,38 @@ final class LookQA: XCTestCase {
         }
         tab("today")
         if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog", "Indoor Walk"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
+    }
+
+    /// Types once something has the keyboard: a slow Mac hands it over seconds after the tap.
+    private func enter(_ text: String) {
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        let from = Date()
+        guard field.waitForExistence(timeout: 40) else { print("QA NO FOCUS \(prefix) for \(text.prefix(12))"); shot("no-focus"); return }
+        if Date().timeIntervalSince(from) > 3 { print("QA LATE FOCUS \(prefix) \(Date().timeIntervalSince(from))") }
+        field.typeText(text)
+    }
+
+    /// Whether History opens at once and its search glass answers, second by second.
+    func testHistoryProbe() {
+        start()
+        let from = Date()
+        func at(_ what: String) {
+            let close = app.buttons["Close search"].firstMatch
+            print("QA PROBE \(what) \(String(format: "%.1f", Date().timeIntervalSince(from))) open \(close.exists && close.isHittable) keyboard \(app.keyboards.firstMatch.exists)")
+        }
+        at("start"); app.buttons["tab.history"].tap(); at("history tapped")
+        let glass = app.buttons["history.search"].firstMatch
+        _ = glass.waitForExistence(timeout: 120); at("glass there"); shot("history")
+        print("QA PROBE glass \(glass.frame) hittable \(glass.isHittable) of \(app.buttons.matching(identifier: "history.search").count)")
+        glass.tap(); at("glass tapped"); shot("tapped")
+        for i in 1...5 { sleep(4); at("after \(i)") }
+        shot("after")
+        if !app.buttons["Close search"].firstMatch.isHittable {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 32, dy: glass.frame.midY)).tap()
+            for i in 1...5 { sleep(4); at("again \(i)") }
+            shot("again")
+        }
+        enter("curl"); at("typed"); shot("typed")
     }
 
     func testRound7() {
@@ -221,7 +253,7 @@ final class LookQA: XCTestCase {
         if reach(["3 older", "2 older", "4 older", "5 older"], swipes: 4) { shot("older"); _ = tap(["3 older", "2 older", "4 older", "5 older"]) }
         for _ in 0..<5 { scroll(up: false, fast: true) }
         let find = app.textFields.firstMatch
-        if find.exists { find.tap(); sleep(1); find.typeText("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
+        if find.exists { find.tap(); sleep(1); enter("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
         if tap(["Leg curls"]) {
             sleep(1); shot("max-chart")
             // One control to the system, not a button for each period: touched where the period's name stands.
@@ -238,7 +270,7 @@ final class LookQA: XCTestCase {
 
         tab("history"); shot("history")
         let glass = app.buttons["history.search"].firstMatch
-        func words(_ text: String) { let f = app.textFields.firstMatch; if f.waitForExistence(timeout: 3) { f.typeText(text); sleep(1) } }
+        func words(_ text: String) { let f = app.textFields.firstMatch; if f.waitForExistence(timeout: 3) { enter(text); sleep(1) } }
         func field(_ name: String) { print("QA MOVE \(name)"); shot(name) }
         glass.tap(); sleep(2); field("search-open")
         words("s"); field("search-s"); words("houlder"); field("search-shoulder")
@@ -463,8 +495,8 @@ final class LookQA: XCTestCase {
             let field = search.textFields.firstMatch
             let typed = field.waitForExistence(timeout: 5) ? field : home.searchFields.firstMatch
             guard typed.exists else { print("QA no search field"); shot("\(name)-no-field"); return }
-            if let old = typed.value as? String, !old.isEmpty { typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
-            typed.typeText(words); sleep(5); shot("\(name)-found")
+            if let old = typed.value as? String, !old.isEmpty { enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
+            enter(words); sleep(5); shot("\(name)-found")
             let hit = search.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Best '")).allElementsBoundByIndex
             print("QA SEARCH \(name) \(hit.prefix(6).map { "\($0.elementType.rawValue) \($0.label)" })")
             guard let row = hit.last(where: { $0.isHittable }) else { return }
@@ -614,8 +646,8 @@ final class LookQA: XCTestCase {
             sleep(1)
             let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
             guard field.waitForExistence(timeout: 4) else { shot("\(name)-no-field"); return }
-            if clear, let old = field.value as? String { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
-            field.typeText(words); sleep(1); shot("\(name)-typed")
+            if clear, let old = field.value as? String { enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+            enter(words); sleep(1); shot("\(name)-typed")
             move("\(name)-saved"); _ = tap(["Done"]); sleep(2); shot(name)
         }
         move("note-opens"); if tap(["Add note"]) { shot("note-card"); _ = tap(["Cancel"], wait: 1); shot("note-cancelled") }
@@ -676,7 +708,7 @@ final class LookQA: XCTestCase {
                 sleep(1); shot("report")
                 let note = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'What went wrong' OR placeholderValue BEGINSWITH 'What happened'")).firstMatch
                 (note.exists ? note : app.textViews.firstMatch).tap(); sleep(1); shot("report-typing")
-                app.typeText("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
+                enter("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
                 move("submit"); if tap(["Submit"]) { shot("report-send"); _ = tap(["Cancel"]) }
                 move("report-close"); _ = tap(["Close"]); shot("report-closed")
             }
@@ -710,9 +742,9 @@ final class LookQA: XCTestCase {
             move("legs"); if tap(["Legs"]) { shot("catalog-legs") }
             for _ in 0..<2 { scroll(up: true) }; shot("catalog-legs-down"); for _ in 0..<3 { scroll(up: false, fast: true) }
             _ = tap(["Legs"]); move("arms"); if tap(["Arms"]) { shot("catalog-arms") }
-            app.textFields.firstMatch.tap(); sleep(1); move("typing"); app.typeText("curl"); sleep(1); shot("catalog-search")
+            app.textFields.firstMatch.tap(); sleep(1); move("typing"); enter("curl"); sleep(1); shot("catalog-search")
             move("cleared"); _ = tap(["Clear"]); shot("catalog-cleared")
-            app.typeText("zzz"); sleep(1); shot("catalog-none"); _ = tap(["Clear"])
+            enter("zzz"); sleep(1); shot("catalog-none"); _ = tap(["Clear"])
             _ = tap(["Close"])
         }
         shot("end")

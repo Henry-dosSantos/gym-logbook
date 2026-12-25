@@ -177,8 +177,8 @@ large() {
 # test that times out. An idle main thread waits in __CFRunLoopServiceMachPort.
 watch_hangs() {  # <udid> <name>
   local pid file="$qa/sample-$2.txt" shown=0 stuck=0 idle=0
-  while [ $shown -lt 4 ]; do
-    sleep 10
+  while [ $shown -lt 8 ]; do
+    sleep "${LOOK_SAMPLE:-10}"
     pid=$(pgrep -f "$1.*Dossier.app/Dossier" | head -1); [ -n "$pid" ] || continue
     sample "$pid" 1 -mayDie -file "$file" > /dev/null 2>&1 || continue
     awk '/Thread_.*(main-thread|com.apple.main-thread)/ {on=1} on && /Thread_/ && !/main-thread/ {exit} on' "$file" > "$file.main"

@@ -1,8 +1,8 @@
 name: All rounds together (temporary)
 on:
   push:
-    branches: [claude/project-thread-85x36m-off]
-concurrency: {group: allqa, cancel-in-progress: true}
+    branches: [claude/project-thread-85x36m]
+concurrency: {group: "allqa-${{ github.sha }}", cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   build:
@@ -25,6 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         runs:
+          - "max:max-long:dark:large:testHistoryProbe:longfilm"
           - "se:se-light:light:large:testRound8:longfilm se:se-xxxl:dark:extra-extra-extra-large:testRound8:adv"
           - "se:se-light:light:large:testRound7:longfilm"
           - "max:max-long:dark:large:testRound7:longfilm"
@@ -42,7 +43,7 @@ jobs:
         with: {name: products, path: /tmp}
       - run: mkdir -p /tmp/lookqa/dd/Build && tar -xzf /tmp/products.tgz -C /tmp/lookqa/dd/Build
       - run: bash tools/LookQA/run-ci.sh
-        env: {LOOK_BUILT: 1, LOOK_SKIP_OPENING: 1, LOOK_RUNS: "${{ matrix.runs }}"}
+        env: {LOOK_BUILT: 1, LOOK_SKIP_OPENING: 1, LOOK_SAMPLE: 5, LOOK_RUNS: "${{ matrix.runs }}"}
   watch:
     runs-on: macos-26-intel
     timeout-minutes: 90
