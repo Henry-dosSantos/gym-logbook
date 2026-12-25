@@ -14,7 +14,6 @@ struct HistoryScreen: View {
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
-    @Namespace private var marks
     /// The same for the day under the calendar.
     @State private var dayWay = PageWay()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
@@ -193,8 +192,12 @@ struct HistoryScreen: View {
             monthHeader(days)
             ZStack(alignment: .top) {
                 if jumping {
+                    // On the tile's own color and over the days: where it is the taller of the two, its last line ran
+                    // across the weekdays.
                     jumpPanel(days)
+                        .background(Theme.tile)
                         .transition(Theme.slide(.top))
+                        .zIndex(1)
                 } else {
                     grid(byDate, today: today, available: available, leastRow: leastRow)
                         .transition(Theme.slide(.bottom))
@@ -349,6 +352,7 @@ struct HistoryScreen: View {
                 .contentShape(Rectangle())
             }
             .accessibilityHint(jumping ? "Back to the days" : "Choose a year and month")
+            .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
                 Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
@@ -415,17 +419,10 @@ struct HistoryScreen: View {
                             } label: {
                                 Text(String(y))
                                     .font(.headline).fontDesign(.rounded).monospacedDigit()
-                                    .foregroundStyle(chosen ? Theme.onText : loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: Theme.tap)
-                                    .background {
-                                        if chosen {
-                                            Capsule().fill(Theme.text)
-                                                .matchedGeometryEffect(id: "year", in: marks)
-                                                .transition(Theme.transition(.identity))
-                                        }
-                                    }
-                                    .frame(minHeight: Theme.tap)
+                                    .picked(chosen, in: Capsule(), off: .clear,
+                                            offInk: loggedYears.contains(y) ? Theme.text : Theme.mid)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.press)
@@ -478,7 +475,7 @@ struct HistoryScreen: View {
             Text("\(Self.workouts(total)) in \(String(jumpYear))")
                 .font(.subheadline.weight(.medium)).monospacedDigit()
                 .foregroundStyle(Theme.mid)
-                .contentTransition(.numericText(value: Double(total)))
+                .rolls(jumpYear, alignment: .center)
                 .padding(.bottom, 4)
         }
         .padding(.top, 2)
