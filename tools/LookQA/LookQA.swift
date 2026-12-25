@@ -17,8 +17,10 @@ final class LookQA: XCTestCase {
         n += 1
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(file).png"))
-        hints(file)
+        if !quick { hints(file) }
     }
+    /// No hints: reading the whole screen again takes a slow Mac longer than a rest lasts.
+    private var quick = false
 
     private func hints(_ file: String) {
         guard let tree = try? app.snapshot() else { print("QA \(file) no snapshot"); return }
@@ -369,26 +371,39 @@ final class LookQA: XCTestCase {
     }
 
     func testRound9() {
+        quick = true
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let late = "/tmp/dossier-late"
         try? FileManager.default.removeItem(atPath: late)
         func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
         func log(_ name: String) {
-            if !app.buttons["Log set"].firstMatch.isHittable { scroll(up: false) }
-            _ = tap(["Log set"], wait: 1)
+            let button = app.buttons.matching(NSPredicate(format: "label == 'Log set' OR label == 'Log warm-up'")).firstMatch
+            for _ in 0..<3 where !(button.exists && button.isHittable) { scroll(up: false) }
+            guard button.exists, button.isHittable else { shot("no-log-\(name)"); return }
+            button.tap(); sleep(1)
             let allow = home.alerts.buttons["Allow"]
             if n < 12, allow.waitForExistence(timeout: 2) { allow.tap(); sleep(1) }
             shot(name)
         }
+        /// The seconds left on the open rest card. Nil when it is not open.
+        func left() -> Int? {
+            let ring = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Rest' AND value CONTAINS 'left'")).firstMatch
+            guard ring.waitForExistence(timeout: 2), let words = ring.value as? String else { return nil }
+            let n = words.split(separator: " ").compactMap { Int($0) }
+            return words.contains("minute") ? (n.first ?? 0) * 60 + (words.contains("second") ? n.last ?? 0 : 0) : n.first
+        }
         func rest(_ name: String) {
-            guard tap(["Rest timer"]) else { shot("no-\(name)"); return }
+            let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rest'")).firstMatch
+            guard pill.waitForExistence(timeout: 3) else { shot("no-\(name)"); return }
+            pill.tap(); sleep(2)
+            guard left() != nil else { shot("closed-\(name)"); return }
             move(name); shot(name)
         }
         func shorten() {
-            for _ in 0..<14 {
-                let left = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Rest'")).firstMatch.value as? String ?? ""
-                if !left.contains("minute"), let n = Int(left.split(separator: " ").first ?? "99"), n <= 32 { break }
-                if !tap(["15 seconds less"], wait: 1) { break }
+            let less = app.buttons["15 seconds less"].firstMatch
+            for _ in 0..<24 {
+                guard let left = left(), left > 75, less.exists else { break }
+                less.tap()
             }
         }
         start()
@@ -413,7 +428,7 @@ final class LookQA: XCTestCase {
         move("swipe")
         let mid = CGVector(dx: 0.2, dy: 0.5), far = CGVector(dx: 0.9, dy: 0.5)
         app.coordinate(withNormalizedOffset: mid).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: far)); sleep(2); shot("tab-swiped")
-        sleep(25); shot("tab-over"); sleep(2); shot("tab-over-2")
+        sleep(60); shot("tab-over"); sleep(2); shot("tab-over-2")
         move("tab-back"); tab("workout"); sleep(1); shot("tab-workout")
         move("tab-today-over"); tab("today"); sleep(1); shot("today-over"); tab("workout")
         log("set-3"); move("fast"); for id in ["history", "workout", "progress", "workout", "today"] { app.buttons["tab.\(id)"].tap(); usleep(180_000) }
@@ -429,6 +444,16 @@ final class LookQA: XCTestCase {
             try? FileManager.default.removeItem(atPath: late)
         }
 
+    }
+
+    /// Exercises in the iPhone's own search: the app open, with a card up, and not running.
+    func testRound9Search() {
+        quick = true
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        start()
+        // What waits for the opening to be over.
+        sleep(15)
         // The iPhone's own search: the app open, with a card up, and not running.
         func find(_ words: String, _ name: String) {
             XCUIDevice.shared.press(.home); sleep(2)
@@ -445,7 +470,6 @@ final class LookQA: XCTestCase {
             guard let row = hit.last(where: { $0.isHittable }) else { return }
             move(name); row.tap(); sleep(4); shot("\(name)-opened")
         }
-        tab("today"); sleep(9)
         find("squats", "search-open")
         close(); tab("settings"); if reach(["Rest timer"]) { sleep(1) }
         tab("today"); if tap(["Change workout", "Log cardio"], wait: 1) { shot("search-card-before") }

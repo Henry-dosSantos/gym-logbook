@@ -81,7 +81,9 @@ seed() {  # <udid> <look> [new]
     testRound11) python3 "$qaDir/round11-log.py" "$log" ;;
   esac
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
+  # A rest long enough to look at on a slow Mac.
+  local rest=; case "${t:-}" in testRound9*) rest=',"restSeconds":300,"warmupSeconds":300' ;; esac
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true$rest,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
 
