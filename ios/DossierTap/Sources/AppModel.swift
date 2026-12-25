@@ -847,6 +847,8 @@ final class AppModel: ObservableObject {
         return exercisesOf(doc.entries[index], settings, includeWarmups: true)
     }
 
+    /// The log's own answer for `listExtras`, until the log changes: the page asks while a number is dragged.
+    private var cachedExtras: [String]?
     private var cachedSteps: [WorkoutStep]? { didSet { if cachedSteps == nil { cachedSupersets = [] } } }
     /// Today's supersets (names, in workout order), worked out with `workoutSteps`.
     private var cachedSupersets: [[String]] = []
@@ -2987,8 +2989,9 @@ final class AppModel: ObservableObject {
     var listExtras: [String] {
         guard today.started else { return [] }
         let hidden = Set(workoutSteps.map { key($0.name) } + removedToday)
-        return dayExtras(doc, settings, day: today.day, now, place: place, unavailable: unavailable)
-            .filter { !hidden.contains(key($0)) }.map(properName)
+        let offered = cachedExtras ?? dayExtras(doc, settings, day: today.day, now, place: place, unavailable: unavailable)
+        cachedExtras = offered
+        return offered.filter { !hidden.contains(key($0)) }.map(properName)
     }
 
     /// The list this session had before it was renamed, or that Today showed for a workout never done before.
@@ -3697,6 +3700,7 @@ final class AppModel: ObservableObject {
         planCache.removeAll()
         lastSessionCache.removeAll()
         cachedSteps = nil
+        cachedExtras = nil
         cachedWeek = nil
         cachedPreview = nil
         today = todayState(doc, settings, now)
