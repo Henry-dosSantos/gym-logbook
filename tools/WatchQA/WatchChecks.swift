@@ -216,7 +216,8 @@ enum WatchChecks {
         // What the voice says when a rest ends.
         model = started()
         _ = model.receive(tap(model))
-        check(model.restSpeech == "Time's up. Bench Press. 185 for 9." || model.restSpeech == "Time's up. Bench Press. 185 for 8.",
+        // 4: bench in an old log keeps its range of 1 to 4 (`keepingOldBenchRange`), so 8 reps last time ask for its top.
+        check(model.restSpeech == "Time's up. Bench Press. 185 for 4.",
               "the voice says the rest is over, then the next set: \(model.restSpeech)")
         _ = model.receive(tap(model))
         _ = model.receive(tap(model))
