@@ -341,7 +341,8 @@ final class ChartFlight {
             } else {
                 from = page.mapValues { $0.offsetBy(dx: 0, dy: whole.height) }
                 from[.card] = away
-                self.scene?.nameFrom = self.scene?.nameTo.map { $0.moved(by: whole.height) } ?? []
+                let below = (self.scene?.nameTo ?? []).map { $0.moved(by: whole.height) }
+                self.scene?.nameFrom = below
             }
             self.scene?.from = from
             let place = name(content.name, of: row)
@@ -367,7 +368,9 @@ final class ChartFlight {
         scene?.course = line.course
         scene?.dot = line.dot
         scene?.picked = line.picked
-        scene?.nameTo = name(scene?.content.name ?? "", of: "page")
+        // Worked out first: read inside its own change, `scene` stops the app.
+        let words = name(scene?.content.name ?? "", of: "page")
+        scene?.nameTo = words
         if let rect = scene?.to[.value] { scene?.large = FlightValue.size(line.words, width: rect.width, page: true) }
         scene?.bare = false
     }
