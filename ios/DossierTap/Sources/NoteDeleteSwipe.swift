@@ -45,6 +45,20 @@ private struct AsideStrip: ViewModifier {
 /// after: done at once, the list stood still with a hole in it for a quarter of a second.
 @MainActor @Observable final class LeavingCards {
     var keys: Set<String> = []
+    @ObservationIgnored private var waiting: [String: () -> Void] = [:]
+
+    /// Runs `delete` in `time`, once: sooner if `finish` is called.
+    func delete(_ key: String, after time: TimeInterval, _ delete: @escaping () -> Void) {
+        waiting[key] = delete
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) { self.waiting.removeValue(forKey: key)?() }
+    }
+
+    /// Every delete still waiting, now: the app is about to leave the screen, or the workout its page.
+    func finish() {
+        let left = waiting
+        waiting = [:]
+        for delete in left.values { delete() }
+    }
 }
 
 private struct CardRoom: Layout {

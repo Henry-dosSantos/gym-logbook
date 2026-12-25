@@ -652,7 +652,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private struct Lead {
         let holder: UIView
         let picture: UIView
-        let start: CFTimeInterval
+        /// Nil: only the page that is left moves, and the other one follows from the edge once it is there.
+        let start: CFTimeInterval?
     }
     /// The one a button began (`openWorkout`), until the Workout page is there to take over.
     private var ahead: Lead?
@@ -1155,7 +1156,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     /// A button on Today opens the workout with `change`, which takes up to a quarter of a second with the page it opens
     /// (recorded on an iPhone 16 Pro, build 36). Both pages move off first, as pictures, when there is one of the
-    /// workout as it still is; and the page that is left no longer draws what the change does to it.
+    /// workout as it still is; for a workout nobody has seen yet, the page that is left sets off alone. That page no
+    /// longer draws what the change does to it.
     func openWorkout(_ change: () -> Void) {
         guard let current = selectedViewController as? SteadySides, current !== workoutPage,
               let old = current.viewIfLoaded, old.window != nil, transition == nil, !settling, !barChanging,
@@ -1163,9 +1165,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         current.look = look(of: current)
         leftEarly = current
         let frame = old.convert(old.bounds, to: view)
-        if let look = workoutPage.map({ ($0 as? SteadySides)?.look }) ?? workoutLook,
-           look.fits(frame.size, view.traitCollection, workout: workoutNow?()),
-           let picture = old.snapshotView(afterScreenUpdates: false) {
+        if let picture = old.snapshotView(afterScreenUpdates: false) {
+            let look = (workoutPage.map { ($0 as? SteadySides)?.look } ?? workoutLook).flatMap {
+                $0.fits(frame.size, view.traitCollection, workout: workoutNow?()) ? $0 : nil
+            }
             ahead = lead(with: look, over: picture, at: frame, forward: current === page(for: .today))
         }
         current.life?.show(false)
@@ -1208,9 +1211,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// Both pages move off as pictures, under the bar, and are on screen before the new page is laid out: what moves is
-    /// drawn outside the app, which can then be busy.
-    private func lead(with look: PageLook, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
-        guard catchUp == nil else { return nil }
+    /// drawn outside the app, which can then be busy. Without a `look` only `picture` moves, and only a little way.
+    private func lead(with look: PageLook?, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard catchUp == nil, look != nil || !UIAccessibility.isReduceMotionEnabled else { return nil }
         var bar: UIView = tabBar
         while let next = bar.superview, next !== view { bar = next }
         guard bar.superview === view else { return nil }
@@ -1220,11 +1223,16 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         holder.backgroundColor = view.backgroundColor
         view.insertSubview(holder, belowSubview: bar)
         picture.frame = frame
-        look.view.frame = frame
         holder.addSubview(picture)
+        let shift = (forward ? 1 : -1) * frame.width
+        guard let look else {
+            TapSlide.setOff(picture, to: -shift * 0.3)
+            CATransaction.flush()
+            return Lead(holder: holder, picture: picture, start: nil)
+        }
+        look.view.frame = frame
         holder.addSubview(look.view)
         let start = CACurrentMediaTime()
-        let shift = (forward ? 1 : -1) * frame.width
         TapSlide.move(picture, from: 0, to: -shift, since: start)
         TapSlide.move(look.view, from: shift, to: 0, since: start)
         CATransaction.flush()
@@ -1256,13 +1264,15 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private func glide(_ target: UIViewController, over picture: UIView, at oldFrame: CGRect, forward: Bool,
                        since: CFTimeInterval?) {
         guard let page = target.viewIfLoaded, let container = page.superview else { return }
+        // It may have set off already (`setOff`): on from there.
+        let gone = since == nil ? Self.offset(of: picture) : 0
         picture.frame = container.convert(oldFrame, from: view)
         picture.isUserInteractionEnabled = false
         container.insertSubview(picture, belowSubview: page)
         let start = since ?? CACurrentMediaTime()
         let shift = CGFloat(forward ? 1 : -1) * container.bounds.width
         TapSlide.move(page, from: shift, to: 0, since: start)
-        TapSlide.move(picture, from: 0, to: -shift, since: start)
+        TapSlide.move(picture, from: gone, to: -shift, since: start)
         let slide = TapSlide(page: page, picture: picture)
         tapSlide = slide
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, start + TapSlide.duration - CACurrentMediaTime())) { [weak self] in
@@ -1584,6 +1594,19 @@ private final class FrameWait: NSObject {
     func land() {
         page?.layer.removeAnimation(forKey: Self.key)
         picture.removeFromSuperview()
+    }
+
+    /// On its way while the page after it is still being made, for longer than that takes. `move` takes over.
+    static func setOff(_ view: UIView, to: CGFloat) {
+        let way = CABasicAnimation(keyPath: "transform.translation.x")
+        way.fromValue = 0
+        way.toValue = to
+        way.duration = 0.45
+        way.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.4, 0.6, 1)
+        way.fillMode = .forwards
+        way.isRemovedOnCompletion = false
+        way.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        view.layer.add(way, forKey: key)
     }
 
     private static let key = "tab"

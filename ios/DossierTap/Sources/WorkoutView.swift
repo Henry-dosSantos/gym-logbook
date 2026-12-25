@@ -170,6 +170,11 @@ struct WorkoutView: View {
         } action: { bookFold = $0 }
         .overlay(alignment: .top) { placeDrop }
         .overlay(alignment: .bottom) { undoBar }
+        // Before the app saves on its way out: a delete never waits for longer than the app is on screen.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            leavingCards.finish()
+        }
+        .onDisappear { leavingCards.finish() }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
         // One Undo at a time: the latest.
@@ -775,11 +780,13 @@ struct WorkoutView: View {
 
     /// No "are you sure": finishing is never final, Continue workout on Today goes straight back in.
     private func finish() {
+        leavingCards.finish()
         if model.finish() { onFinish() }
     }
 
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
     private func logSet() {
+        leavingCards.finish()
         let first = model.today.setCount == 0
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { way.forward = forward }
@@ -1359,7 +1366,7 @@ struct WorkoutView: View {
         // The list closes first (or the card that asked goes down). The rest takes several frames and waits for that.
         let time = reduceMotion ? 0 : 0.24
         withAnimation(reduceMotion ? nil : .smooth(duration: time)) { _ = leavingCards.keys.insert(key) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + time + 0.02) {
+        leavingCards.delete(key, after: time + 0.02) {
             var gone = false
             withAnimation(Theme.spring) {
                 guard let deleted = model.deleteExerciseForUndo(name) else { return }
