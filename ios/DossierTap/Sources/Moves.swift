@@ -95,6 +95,12 @@ private struct RoomForWords: Layout {
 }
 
 extension View {
+    /// All of it gives way to the same thing drawn anew when `id` changes (pounds to kilograms), as one drawing. Left to
+    /// themselves the words of every pill faded into the new ones while the pills moved.
+    func swept<ID: Hashable>(_ id: ID) -> some View {
+        ZStack(alignment: .topLeading) { self.id(id).transition(Theme.sweep) }
+    }
+
     /// `Theme.unfold` for something that stays in the layout.
     func uncovered(_ on: Bool, from edge: Edge = .top) -> some View {
         clipShape(Uncovered(part: on || Theme.reduceMotion ? 1 : 0, edge: edge))

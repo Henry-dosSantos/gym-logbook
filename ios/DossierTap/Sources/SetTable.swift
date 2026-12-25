@@ -61,6 +61,7 @@ struct SessionPills: View {
                 Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
             }
         }
+        .swept(units)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)

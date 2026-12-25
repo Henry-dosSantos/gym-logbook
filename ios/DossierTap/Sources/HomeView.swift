@@ -2463,6 +2463,7 @@ private extension WorkoutList {
                 .transition(Theme.unfold)
             }
         }
+        .swept(units)
         .padding(.top, 3)
     }
 }
