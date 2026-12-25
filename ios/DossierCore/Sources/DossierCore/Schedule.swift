@@ -714,13 +714,14 @@ public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, t
                                         calendar: calendar), today.count < predicted.count else { return nil }
     let next = predicted[today.count]
     guard let previous = today.last,
-          let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last else { return next }
+          let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last, !last.isEmpty else { return next }
     let key = exerciseKey(name, settings.aliases)
     let assisted = isAssisted(key)
     let step = weightStep(doc, settings, name, units: units)
     /// Last time's set as today would repeat it: in a rep range changed since, and eased on a light day.
+    /// A set to failure last time is not in `last`: like in the prediction, it repeats the set before it.
     func repeated(_ i: Int) -> SetInput {
-        var set = last[i]
+        var set = last[min(i, last.count - 1)]
         if let change = settings.exercises[key]?.rangeChange, day <= change.day {
             set = fittingRange(set, to: repRange(settings, key), from: change.range, units: units, assisted: assisted)
         }
