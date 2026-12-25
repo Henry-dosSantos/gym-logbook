@@ -257,6 +257,8 @@ struct ShakeReportSheet: View {
     @State private var savedCopy = false
     @FocusState private var noteFocused: Bool
 
+    private var nothingToSend: Bool { note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -348,12 +350,13 @@ struct ShakeReportSheet: View {
                 } else {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { submit() } label: {
-                            Text("Submit").fontWeight(.bold).foregroundStyle(Theme.onText)
+                            // Not to be tapped yet, iOS 27 takes the button's white away: black words on it could not be read.
+                            Text("Submit").fontWeight(.bold).foregroundStyle(nothingToSend ? Theme.mid : Theme.onText)
                         }
                         .buttonStyle(.glassProminent)
                         .tint(Theme.text)
                         // Without a picture there is nothing to send before a word is written.
-                        .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(nothingToSend)
                     }
                 }
             }
