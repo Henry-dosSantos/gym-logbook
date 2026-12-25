@@ -794,6 +794,9 @@ private struct SummaryContent: View {
                     .font(density.weight)
             case .max:
                 Text("Max").font(density.weight)
+            case let .band(band):
+                // Words where the others have a number: two short lines before they get any smaller.
+                Text(band.title).font(density.detail.weight(.bold)).lineLimit(2)
             case nil:
                 Text("BW").font(density.weight)
             }

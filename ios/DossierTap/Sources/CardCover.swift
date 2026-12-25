@@ -648,7 +648,7 @@ extension View {
     func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
 
     /// This card focuses a text field as it opens, so it waits for the keypad and rises with it.
-    func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
+    func ridesKeyboard(_ on: Bool = true) -> some View { preference(key: CardRidesKeyboard.self, value: on) }
 }
 
 extension View {

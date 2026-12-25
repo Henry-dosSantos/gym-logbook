@@ -123,7 +123,7 @@ private func scaled(_ warm: [SetInput], from: Double, to: Double, scale: WeightS
         case nil:
             // A bodyweight warm-up (arm circles, a set of push-ups): as typed.
             out.append(set)
-        case .max?:
+        case .max?, .band?:
             continue
         }
     }

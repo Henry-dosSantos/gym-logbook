@@ -167,6 +167,14 @@ extension WatchLink: WCSessionDelegate {
     }
 }
 
+private extension Optional where Wrapped == Weight {
+    /// "Red": a band's color alone.
+    var bandColor: String? {
+        if case let .band(band)? = self { return band.color?.title }
+        return nil
+    }
+}
+
 extension AppModel {
     /// The same ticket always gives the same bytes, so a state that didn't change isn't sent again.
     private static let ticketEncoder: JSONEncoder = {
@@ -185,8 +193,10 @@ extension AppModel {
         case .number: unit = shown.pair ? "\(liftUnit) each" : liftUnit
         // No weight yet on a lift that needs one: the unit still shows under the dash, so the tile reads as a
         // weight to fill in, not as an empty box.
-        case nil: unit = needsWeight ? liftUnit : ""
+        case nil: unit = needsWeight ? (showsBand ? "band" : liftUnit) : ""
         case .max: unit = ""
+        // The color large, the thickness under it.
+        case let .band(band): unit = band.color == nil ? "band" : band.thickness?.rawValue ?? "band"
         }
         let inSuperset = !warmupMode && superset(of: current).count >= 2
         return WatchState(
@@ -195,7 +205,7 @@ extension AppModel {
             setNumber: currentSets.count + 1,
             targetSets: target,
             // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
-            weight: needsWeight ? "\u{2013}" : Format.weight(shown.weight),
+            weight: needsWeight ? "\u{2013}" : shown.weight.bandColor ?? Format.weight(shown.weight),
             unit: unit,
             reps: draft.countText,
             failure: draft.failure,

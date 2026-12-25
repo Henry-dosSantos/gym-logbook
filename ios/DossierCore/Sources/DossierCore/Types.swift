@@ -32,12 +32,13 @@ public enum LintCode: String, CaseIterable, Comparable, Sendable {
     }
 }
 
-/// A set's weight: a number, or "max" (the whole stack).
+/// A set's weight: a number, "max" (the whole stack), or the resistance band in its place.
 public enum Weight: Equatable, Hashable, Sendable {
     case number(Double)
     case max
+    case band(Band)
 
-    /// The number, or nil for max.
+    /// The number, or nil for max and a band.
     public var value: Double? {
         if case let .number(n) = self { return n }
         return nil
@@ -237,6 +238,8 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var repHigh: Int?
     /// The last each/total choice for this exercise; nil when never chosen. Optional, so older settings load.
     public var each: Bool?
+    /// Logged with a resistance band in place of a weight, or not; nil goes by the name. Optional, so older settings load.
+    public var band: Bool?
     /// The last change of the rep range, for as long as nothing was lifted since. Optional, so older settings load.
     public var rangeChange: RangeChange?
 
@@ -248,7 +251,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && rangeChange == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

@@ -59,7 +59,7 @@ extension AppModel {
 
     /// The sets planned today for `name`, in order; nil when it is not in today's plan.
     func plannedSets(_ name: String) -> [SetInput]? {
-        todayPlan?.exercise(name, settings.aliases)?.sets
+        todayPlan?.exercise(name, settings.aliases)?.sets.map { bandFitted($0, doc, settings, name) }
     }
 
     /// Today's planned day type first among Home's day choices.

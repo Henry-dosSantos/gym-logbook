@@ -50,7 +50,7 @@ extension WorkoutDay {
 // MARK: - Plans
 
 extension SetInput: Codable {
-    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit }
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit, band }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -59,6 +59,8 @@ extension SetInput: Codable {
         let weight: Weight?
         if try c.decodeIfPresent(Bool.self, forKey: .max) == true {
             weight = .max
+        } else if let band = try c.decodeIfPresent(String.self, forKey: .band).flatMap(Band.init(logText:)) {
+            weight = .band(band)
         } else {
             weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
         }
@@ -78,6 +80,7 @@ extension SetInput: Codable {
         case nil: break
         case .max: try c.encode(true, forKey: .max)
         case let .number(w): try c.encode(w, forKey: .weight)
+        case let .band(band): try c.encode(band.logText, forKey: .band)
         }
         if pair { try c.encode(true, forKey: .pair) }
         if count == count.rounded() { try c.encode(reps, forKey: .reps) } else { try c.encode(count, forKey: .reps) }
@@ -443,6 +446,7 @@ public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> Stri
         switch s.weight {
         case nil: return nil
         case .max: return "Max"
+        case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
     }

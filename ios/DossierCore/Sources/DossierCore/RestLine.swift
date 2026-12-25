@@ -16,6 +16,7 @@ func spokenSet(_ set: SetInput) -> String {
     switch set.weight {
     case nil: return set.failure ? "To failure" : set.repsPhrase
     case .max: return "Max \(reps)"
+    case let .band(band): return "\(band.phrase) \(reps)"
     // A voice can read "110s" as seconds, or as a decade.
     case let .number(n): return "\(set.pair ? spokenPair(n) : jsNumber(n)) \(reps)"
     }

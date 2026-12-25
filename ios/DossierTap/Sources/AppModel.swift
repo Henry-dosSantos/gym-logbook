@@ -1110,6 +1110,34 @@ final class AppModel: ObservableObject {
     /// The whole stack: written "max" in the log.
     func setMax() { draft.weight = .max }
 
+    /// The set on the tiles is done with a band: one is picked, or none yet on an exercise that takes one.
+    var showsBand: Bool {
+        switch draft.weight {
+        case .band: return true
+        case nil: return current.map { usesBand(settings, $0) } ?? false
+        case .number, .max: return false
+        }
+    }
+    var draftBand: Band? {
+        if case let .band(band)? = draft.weight { return band }
+        return nil
+    }
+
+    func setBand(_ band: Band) {
+        draft.weight = .band(band)
+        draft.pair = false
+    }
+
+    /// Logs the exercise on screen with a band from now on, or by weight again. The sets already logged stay.
+    func setUsesBand(_ on: Bool) {
+        guard let current else { return }
+        setUsesBand(current, on)
+        draft = bandFitted(draft, doc, settings, current)
+        if let kept = workingDraft { workingDraft = bandFitted(kept, doc, settings, current) }
+    }
+
+    func setUsesBand(_ name: String, _ on: Bool) { updateSettings(settingBand(settings, name, on)) }
+
     /// Enough sets of the current exercise for today (as many as last time).
     var currentDone: Bool {
         guard let current else { return false }
@@ -3248,6 +3276,8 @@ final class AppModel: ObservableObject {
     /// Up to the next multiple of the step: 122 goes to 125, 125 to 130.
     func weightUp() {
         switch displayWeight(draft.weight) {
+        case nil where showsBand: draft.weight = Band(color: nil, thickness: .medium).map(Weight.band)
+        case let .band(band)?: draft.weight = .band(band.stepped(1))
         case nil: draft.weight = logWeight(.number(liftStep))
         case let .number(w): draft.weight = logWeight(.number(stepped(w, up: true)))
         case .max: break
@@ -3255,9 +3285,11 @@ final class AppModel: ObservableObject {
     }
 
     /// Hold-and-drag on the weight tile: the weight on screen as a number in the lift's unit (0 for bodyweight),
-    /// or nil when it can't be dragged (Max).
+    /// or nil when it can't be dragged (Max, no band yet). For a band, the place of its thickness.
     var dragWeightStart: Double? {
         switch displayWeight(draft.weight) {
+        case nil where showsBand: return nil
+        case let .band(band)?: return band.thickness.flatMap { BandThickness.allCases.firstIndex(of: $0) }.map(Double.init)
         case nil: return 0
         case let .number(w): return w
         case .max: return nil
@@ -3267,6 +3299,12 @@ final class AppModel: ObservableObject {
     /// The weight `steps` increments from `start` (display units), within bounds: bodyweight at the bottom for
     /// exercises that allow it, one step otherwise. Computed from the start every time, so no rounding builds up.
     func dragWeight(from start: Double, steps: Int) {
+        if let band = draftBand {
+            let all = BandThickness.allCases
+            let thickness = all[min(all.count - 1, max(0, Int(start) + steps))]
+            if thickness != band.thickness { draft.weight = Band(color: band.color, thickness: thickness).map(Weight.band) }
+            return
+        }
         let lower = bodyweightOK ? 0 : liftStep
         let value = dragAdjustedValue(start: start, steps: steps, increment: liftStep, lower: lower, upper: 2000)
         let next: Weight? = value <= 0 ? nil : logWeight(.number(snap(value)))
@@ -3285,6 +3323,7 @@ final class AppModel: ObservableObject {
     func weightDown() {
         switch displayWeight(draft.weight) {
         case nil: break
+        case let .band(band)?: draft.weight = .band(band.stepped(-1))
         case let .number(w):
             let next = stepped(w, up: false)
             if next > 0 { draft.weight = logWeight(.number(next)) }
@@ -3758,6 +3797,7 @@ final class AppModel: ObservableObject {
             // The each/total choice last set for this exercise.
             out.pair = saved
         }
+        out = bandFitted(out, doc, settings, name)
         filled = out
         return out
     }
@@ -3907,7 +3947,7 @@ final class AppModel: ObservableObject {
         if done.isEmpty, let saved = settings.exercises[key(name)]?.each { set.pair = saved }
         // Reads the whole log, so asked only about a pair.
         if set.pair, !supportsEach(name, doc: doc, settings) { set.pair = false }
-        return set
+        return bandFitted(set, doc, settings, name)
     }
 
     private func nextUp(_ now: Date) -> [String] {

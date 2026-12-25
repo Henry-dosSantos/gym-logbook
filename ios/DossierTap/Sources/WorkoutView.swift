@@ -697,6 +697,7 @@ struct WorkoutView: View {
                          rpe: model.currentExercise?.rpe(edit.index),
                          onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
                          showsPlates: loadsPlates(model.current),
+                         offersBand: model.current.map { offersBand(model.settings, $0) } ?? false,
                          onSwitch: {
                 guard let name = model.current, let entry = model.currentEntry else { return }
                 model.makeWarmup(entry: entry, name, at: edit.index)
@@ -711,9 +712,9 @@ struct WorkoutView: View {
         case .wheel(let target):
             Group {
                 switch target {
-                case .weight: WeightEntrySheet()
-                case .weightThenLog: WeightEntrySheet(logAfter: true)
-
+                case .weight, .weightThenLog:
+                    if model.showsBand { BandEntryCard(logAfter: target == .weightThenLog) }
+                    else { WeightEntrySheet(logAfter: target == .weightThenLog) }
                 case .reps: RepsEntrySheet()
                 }
             }
@@ -1654,6 +1655,7 @@ struct WorkoutView: View {
         switch model.displayWeight(set.weight) {
         case let .number(n): return "\(jsNumber(n))\(times)\(set.repsText)"
         case .max: return "Max\(times)\(set.repsText)"
+        case let .band(band): return "\(band.title)\(times)\(set.repsText)"
         case nil: return set.repsPhrase
         }
     }
@@ -1674,7 +1676,7 @@ struct WorkoutView: View {
     private var tiles: some View {
         HStack(spacing: Theme.group) {
             ValueTile(
-                label: model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit,
+                label: model.showsBand ? "Band" : model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit,
                 // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
                 value: model.needsWeight ? "\u{2013}" : Format.weight(model.displayWeight(model.draft.weight)),
                 numeric: model.displayWeight(model.draft.weight)?.value ?? 0,
@@ -1682,9 +1684,9 @@ struct WorkoutView: View {
                 tap: { cover = .wheel(.weight) },
                 minus: { withAnimation(Theme.quick) { model.weightDown() } },
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
-                noun: "weight",
+                noun: model.showsBand ? "band" : "weight",
                 spoken: spokenWeight,
-                tapHint: "Type the weight, or change its unit",
+                tapHint: model.showsBand ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
@@ -1692,7 +1694,8 @@ struct WorkoutView: View {
                 },
                 dragApply: { steps in withAnimation(Theme.quick) { model.dragWeight(from: weightDragStart, steps: steps) } },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil,
-                platesAction: loadsPlates(model.current) && !model.draft.pair ? { cover = .wheel(.weight) } : nil
+                platesAction: loadsPlates(model.current) && !model.draft.pair && !model.showsBand ? { cover = .wheel(.weight) } : nil,
+                band: model.draftBand
             )
             ValueTile(
                 label: "reps",
@@ -1716,8 +1719,9 @@ struct WorkoutView: View {
     /// "135 lb", "60 lb each", "Max", "Bodyweight": the weight tile's value for VoiceOver.
     private var spokenWeight: String {
         switch model.displayWeight(model.draft.weight) {
-        case nil: return model.bodyweightOK ? "Bodyweight" : "No weight yet"
+        case nil: return model.showsBand ? "No band picked" : model.bodyweightOK ? "Bodyweight" : "No weight yet"
         case .max: return "Max"
+        case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(model.liftUnit)\(model.draft.pair ? " each" : "")"
         }
     }
@@ -2434,6 +2438,8 @@ struct ValueTile: View {
     var tint: Color? = nil
     /// A barbell button beside the unit that opens the Weight card with the bar loader. None when nil.
     var platesAction: (() -> Void)? = nil
+    /// The band in place of the number.
+    var band: Band? = nil
 
     /// The giant number: 80% of its 76 pt row (about 60 pt), scaled with Dynamic Type.
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 96
@@ -2492,12 +2498,22 @@ struct ValueTile: View {
             GeometryReader { geo in
                 // The lift that ends a hold-and-drag is not a tap: the number is already set, so no keypad.
                 Button { if !DragAdjust.justHeld { tap() } } label: {
-                    Text(value)
-                        .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: numeric))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.4)
+                    ZStack {
+                        if let band {
+                            BandFace(band: band, height: geo.size.height).transition(Theme.grow())
+                        } else {
+                            Text(value)
+                                .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
+                                .monospacedDigit()
+                                .contentTransition(.numericText(value: numeric))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.4)
+                                // The whole room: a ZStack lays words out a second time in their own rounded width,
+                                // which can cut them short.
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(Theme.grow())
+                        }
+                    }
                         // 64.41 kg ran up against the tile's edge.
                         .padding(.horizontal, 12)
                         .frame(width: geo.size.width, height: geo.size.height)
@@ -2545,7 +2561,8 @@ struct ValueTile: View {
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
         .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
-        .accessibilityLabel("\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
+        .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
+                            : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
 }
 
@@ -2644,7 +2661,8 @@ struct NumberField: View {
     /// "135" for a weight field: "Max", or "0" for bodyweight.
     static func weightText(_ weight: Weight?) -> String {
         switch weight {
-        case nil: return "0"
+        // A band has no number: the field starts as with no weight.
+        case nil, .band: return "0"
         case .max: return "Max"
         case let .number(n): return jsNumber(n)
         }
@@ -2699,6 +2717,9 @@ struct WeightEntrySheet: View {
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
     private var showsMax: Bool { model.draft.weight == .max || (model.current.map(offersMax) ?? false) }
 
+    private var showsBandButton: Bool { model.current.map { offersBand(model.settings, $0) } ?? false }
+    private var showsPills: Bool { showsMax || showsBandButton }
+
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
         let entered = waiting ?? text
@@ -2708,12 +2729,12 @@ struct WeightEntrySheet: View {
 
     /// The largest drawing of the plates that leaves the card above the keypad.
     private func plates(beside pills: Bool) -> BarLoader.Fit {
-        if short { return showsMax || pills ? .row : .short }
+        if short { return showsPills || pills ? .row : .short }
         guard pills else { return .full }
         // What is left between the clock and a keypad, and what the card takes with the full drawing. The shorter plates
         // take 70 less.
         let room = screen - 374
-        let height = (442 + 56 + (showsMax ? 56 : 0)) * (typeSize > .xLarge ? 1.15 : 1)
+        let height = (442 + 56 + (showsPills ? 56 : 0)) * (typeSize > .xLarge ? 1.15 : 1)
         return height <= room ? .full : height - 70 <= room ? .short : .row
     }
 
@@ -2746,10 +2767,20 @@ struct WeightEntrySheet: View {
             if loadsPlates(model.current), !model.draft.pair {
                 BarLoader(weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1))
             }
-            if showsMax {
-                MaxButton(selected: model.draft.weight == .max) {
-                    withAnimation(Theme.quick) { model.setMax() }
-                    dismiss()
+            if showsPills {
+                HStack(spacing: Theme.group) {
+                    if showsMax {
+                        MaxButton(selected: model.draft.weight == .max) {
+                            withAnimation(Theme.quick) { model.setMax() }
+                            dismiss()
+                        }
+                    }
+                    if showsBandButton {
+                        // Once the card is away: it would turn into the Band card on its way down.
+                        BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                            dismiss { withAnimation(Theme.quick) { model.setUsesBand(true) } }
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2783,6 +2814,23 @@ struct WeightEntrySheet: View {
             }
         } else {
             dismiss()
+        }
+    }
+}
+
+/// The Weight card for the exercise on screen when it is done with a band. With `logAfter` its button logs the set too.
+private struct BandEntryCard: View {
+    var logAfter = false
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        BandCard(band: model.draftBand, confirmTitle: logAfter ? "Log set" : "Done",
+                 useWeight: { model.setUsesBand(false) }) { band in
+            withAnimation(Theme.quick) { model.setBand(band) }
+            guard logAfter else { return }
+            let first = model.today.setCount == 0
+            withAnimation(Theme.spring) { model.logDraft() }
+            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
         }
     }
 }
@@ -2952,6 +3000,23 @@ struct MaxButton: View {
     }
 }
 
+/// "Use band", "Use weight", or "Band" on a logged set: solid when that is how it is.
+struct BandButton: View {
+    let title: String
+    var selected: Bool
+    let hint: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PillLabel(title: title, selected: selected)
+        }
+        .buttonStyle(MaxCapsuleStyle(selected: selected))
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// A pill's words, with a checkmark only when it is on. No icon otherwise, so Max, Failure, Warm-up and Delete
 /// fit one row whole on every phone (Henry, 2026-12-20: never cut a label off with "...").
 private struct PillLabel: View {
@@ -3015,6 +3080,8 @@ struct SetEditSheet: View {
     var isWarmup = false
     /// Shows the bar loader for the weight being typed (barbell lifts).
     var showsPlates = false
+    /// The exercise can be done with a band: a pill in Max's place turns the weight into one.
+    var offersBand = false
     /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
     /// typed change is saved. No Warm-up pill when nil.
     var onSwitch: (() -> Void)? = nil
@@ -3031,6 +3098,10 @@ struct SetEditSheet: View {
     @State private var rpeValue: Double?
     /// Max (the whole stack) was tapped.
     @State private var useMax = false
+    /// The band in the weight's place; nil goes by the set as it was.
+    @State private var bandPicked: Bool?
+    @State private var bandColor: BandColor?
+    @State private var bandThickness: BandThickness?
     /// Failure was tapped: the set is to failure, or (when it already was) back to the typed count.
     @State private var flipFailure = false
     /// Warm-up was tapped: save, then move the set to the other side.
@@ -3039,13 +3110,22 @@ struct SetEditSheet: View {
 
     private enum Field { case weight, reps, note }
 
+    private var originalBand: Band? {
+        if case let .band(band)? = original.weight { return band }
+        return nil
+    }
+    private var withBand: Bool { bandPicked ?? (originalBand != nil) }
+
     var body: some View {
         SheetCard(title: "\(kind) \(index + 1)", onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
-                box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
-                    NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
-                                onSubmit: { field = .reps })
-                        .focused($field, equals: .weight)
+                if !withBand {
+                    box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
+                        NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
+                                    onSubmit: { field = .reps })
+                            .focused($field, equals: .weight)
+                    }
+                    .transition(Theme.grow(.leading))
                 }
                 // A plank's seconds or a carry's distance are fixed as what they are.
                 box(label: original.measure?.unit ?? "reps", focus: .reps) {
@@ -3055,9 +3135,14 @@ struct SetEditSheet: View {
                         .focused($field, equals: .reps)
                 }
             }
+            // On a short screen there is no room for the band above the keypad: it is back once the keypad is away.
+            if withBand, !(short && field != nil) {
+                BandPicker(color: $bandColor, thickness: $bandThickness, compact: true)
+                    .transition(Theme.unfold)
+            }
             // On a short screen the loader is one row, and gives its place to the RPE row when that is on: the
             // pills under it have to stay above the keypad.
-            if showsPlates, !original.pair, !(short && onRPE != nil) {
+            if showsPlates, !withBand, !original.pair, !(short && onRPE != nil) {
                 BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
                           weightUnit: displayUnit ?? model.prefs.units,
                           // With the RPE row too, the open Duo's keypad leaves room for shorter plates.
@@ -3098,10 +3183,13 @@ struct SetEditSheet: View {
         .onAppear {
             noteText = note ?? ""
             rpeValue = rpe
-            field = .weight
+            bandColor = originalBand?.color
+            bandThickness = originalBand?.thickness
+            // A band is picked, not typed: no keypad until the reps are tapped.
+            if originalBand == nil { field = .weight }
         }
         // Opens the keypad as it appears: rises on it, like the weight and reps cards.
-        .ridesKeyboard()
+        .ridesKeyboard(originalBand == nil)
     }
 
     private var kind: String { isWarmup ? "Warm-up" : "Set" }
@@ -3109,7 +3197,13 @@ struct SetEditSheet: View {
     /// Max, Failure and Warm-up save straight away with the numbers as typed, like Save.
     private func pills(deleteWord: Bool) -> some View {
         HStack(spacing: Theme.group) {
-            if allowsMax || original.weight == .max {
+            if offersBand || originalBand != nil {
+                BandButton(title: "Band", selected: withBand, hint: "Switches between a band and a weight") {
+                    let on = !withBand
+                    withAnimation(Theme.snappy) { bandPicked = on }
+                    field = on ? nil : .weight
+                }
+            } else if allowsMax || original.weight == .max {
                 MaxButton(selected: original.weight == .max) {
                     useMax = true
                     save()
@@ -3162,6 +3256,11 @@ struct SetEditSheet: View {
         var set = original
         if useMax {
             set.weight = .max
+        } else if withBand {
+            if let band = Band(color: bandColor, thickness: bandThickness) {
+                set.weight = .band(band)
+                set.pair = false
+            }
         } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
             set.weight = w
         }

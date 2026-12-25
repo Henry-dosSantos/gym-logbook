@@ -74,7 +74,7 @@ private func padded(_ name: String) -> String {
 
 /// What a name was found to mean. It never changes, and working it out reads the name against every word above: Progress
 /// asks it of every exercise each time a menu, a pin or a filter there changes.
-private final class NameFacts<Fact>: @unchecked Sendable {
+final class NameFacts<Fact>: @unchecked Sendable {
     private var known: [String: Fact] = [:]
     private let lock = NSLock()
 

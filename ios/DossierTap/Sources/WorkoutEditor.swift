@@ -198,7 +198,7 @@ struct WorkoutEditor: View {
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
-                             isWarmup: edit.warmup, onSwitch: {
+                             isWarmup: edit.warmup, offersBand: offersBand(model.settings, edit.name), onSwitch: {
                     withAnimation(animation) {
                         if edit.warmup {
                             model.makeWorkingSet(entry: target.entry, edit.name, warmup: edit.index)

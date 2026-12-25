@@ -100,7 +100,7 @@ struct HistoryScreen: View {
         .cardCover(item: $editing) { edit in
             SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                          allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
-                         allowsMax: offersMax(edit.name)) { set in
+                         allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
                 withAnimation(Theme.spring) {
                     model.editSet(entry: edit.entry, edit.name, at: edit.index, to: model.scale(for: edit.name).edit(set, original: edit.set))
                 }

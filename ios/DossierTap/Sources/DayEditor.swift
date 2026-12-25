@@ -120,7 +120,7 @@ struct DayEditor: View {
                 .cardCover(item: $editingSet, pageStays: true) { edit in
                     SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                                  allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
-                                 allowsMax: offersMax(edit.name)) { set in
+                                 allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
                         update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                     }
                     .environmentObject(model)

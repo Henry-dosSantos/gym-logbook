@@ -380,6 +380,7 @@ struct SetRows: View {
         switch set.weight {
         case nil: return "Bodyweight"
         case .max: return "Max"
+        case let .band(band): return band.title
         case let .number(n): return "\(jsNumber(n)) \(units)\(set.pair ? " each" : "")"
         }
     }

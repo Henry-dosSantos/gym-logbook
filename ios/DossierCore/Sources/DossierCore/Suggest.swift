@@ -15,6 +15,7 @@ private let parens = Re(#"\([^)]*\)"#)
 private func formatWeight(_ set: SetEntry, _ weight: Weight) -> String {
     switch weight {
     case .max: return "max"
+    case let .band(band): return band.logText
     case let .number(w): return jsNumber(w) + (set.pair ? "s" : "")
     }
 }
@@ -38,7 +39,7 @@ public func suggestWeight(
         return formatWeight(set, weight)
     }
     guard let first = last.sets.first, let weight = first.weight else { return nil }
-    guard case let .number(w) = weight else { return "max" }
+    guard case let .number(w) = weight else { return formatWeight(first, weight) }
     let prev: Session? = sessions.count >= 2 ? sessions[sessions.count - 2] : nil
     let target = opts.target ?? defaults.target ?? defaultTarget
     var progressed = false

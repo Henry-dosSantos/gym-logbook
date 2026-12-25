@@ -53,6 +53,7 @@ public struct SetInput: Equatable, Hashable, Sendable {
         switch weight {
         case nil: return r
         case .max: return "max-" + r
+        case let .band(band): return band.logText + "-" + r
         case let .number(w): return jsNumber(w) + (pair ? "s" : "") + "-" + r
         }
     }
@@ -68,11 +69,12 @@ public struct SetInput: Equatable, Hashable, Sendable {
         measure?.phrase ?? (failure ? "to failure" : (count == 1 ? "1 rep" : "\(countText) reps"))
     }
 
-    /// For display: "135", "60", "Max", nil for bodyweight.
+    /// For display: "135", "60", "Max", "Red thick" for a band, nil for bodyweight.
     public var weightText: String? {
         switch weight {
         case nil: return nil
         case .max: return "Max"
+        case let .band(band): return band.title
         case let .number(w): return jsNumber(w)
         }
     }
@@ -792,7 +794,7 @@ public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [Se
               sessions.last.map({ loggedDay($0.entry, now, calendar) <= change.day }) ?? (change.day == DayDate(now, calendar: calendar)) {
         set = fittingRange(set, to: range, from: change.range, units: units, assisted: isAssisted(key))
     }
-    return set
+    return bandFitted(set, doc, settings, name)
 }
 
 private func prefilled(_ doc: Doc, _ settings: Settings, _ name: String, _ sessions: [Session], today: [SetInput],
@@ -833,6 +835,8 @@ private func prefilled(_ doc: Doc, _ settings: Settings, _ name: String, _ sessi
     let rule = settings.exercises[key] ?? ExerciseSetting()
     switch effort {
     case .full:
+        // A band is not raised: it comes back as it was.
+        if let first = hist.first, case .band? = first.weight { return SetInput(weight: first.weight, count: reps) }
         if let s = suggestWeight(sessions, 1, rule, settings.defaults, units: units, assisted: assisted), let (w, pair) = parseWeight(s) {
             return SetInput(weight: assisted && w == .number(0) ? nil : w, pair: pair, count: reps)
         }
