@@ -1726,9 +1726,16 @@ struct HomeView: View {
                         finishedCard(byRow: false, shown: total, total: total, roomy: false)
                     }
                     // Exercises come closer together before one is left out.
-                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
+                    ForEach(Array(stride(from: total, through: 1, by: -1)), id: \.self) { shown in
                         finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
                     }
+                    // Large text and a long name: not one exercise fits with its sets, but names do.
+                    if !byRow {
+                        ForEach(Array(stride(from: total, through: 1, by: -1)), id: \.self) { shown in
+                            finishedCard(byRow: false, shown: shown, total: total, roomy: false, close: true, brief: true)
+                        }
+                    }
+                    finishedCard(byRow: byRow, shown: 0, total: total, roomy: false, close: true)
                 }
                 .padding(.top, 14)
                 Spacer(minLength: 14)
@@ -1761,7 +1768,8 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
+                              brief: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
@@ -1793,7 +1801,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1803,7 +1811,9 @@ struct HomeView: View {
                 Button { openCompleted() } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                        let left = total - shown
+                        Text(verbatim: shown == 0 && !byRow ? "See \(left == 1 ? "the exercise" : "all \(left) exercises")"
+                             : byRow ? "+\(left) more" : "+\(left) more \(left == 1 ? "exercise" : "exercises")")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
@@ -1858,9 +1868,9 @@ struct HomeView: View {
         }
     }
 
-    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap. `brief`: without the pills.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool, brief: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1881,16 +1891,20 @@ struct HomeView: View {
                     }
                     .font(.subheadline)
                     .padding(.top, roomy ? 20 : close ? 9 : 13)
-                    PillFlow(spacing: roomy ? 10 : 8) {
-                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                    if brief {
+                        Color.clear.frame(height: 9)
+                    } else {
+                        PillFlow(spacing: roomy ? 10 : 8) {
+                            ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                            }
+                            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: Format.short(scale.set(set)), roomy: roomy)
+                            }
                         }
-                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: Format.short(scale.set(set)), roomy: roomy)
-                        }
+                        .padding(.top, roomy ? 13 : close ? 6 : 9)
+                        .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                     }
-                    .padding(.top, roomy ? 13 : close ? 6 : 9)
-                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
