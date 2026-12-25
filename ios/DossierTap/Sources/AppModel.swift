@@ -1827,7 +1827,9 @@ final class AppModel: ObservableObject {
 
     /// Turns working set `index` of `name` in workout `entry` into its last warm-up (any workout, today included).
     func makeWarmup(entry: Int, _ name: String, at index: Int) {
+        let before = text
         applyRemoval(DossierCore.makeWarmup(text, entry: entry, name, index, settings))
+        if entry == todayIndex, text != before { switched = (before, text, name) }
         afterSwitch(entry: entry, name)
     }
 
@@ -1844,9 +1846,15 @@ final class AppModel: ObservableObject {
             // The warm-up being changed on the tiles is gone: back to logging a new one.
             warmupEditing = index == warmupEditing ? nil : warmupEditing.map { $0 > index ? $0 - 1 : $0 }
         }
+        let before = text
         apply(revised)
+        if entry == todayIndex, text != before { switched = (before, text, name) }
         afterSwitch(entry: entry, name)
     }
+
+    /// The set of today that last changed sides, warm-up to regular or back, with the log before and after it. The Undo
+    /// under the sets puts it back as long as nothing else changed: it took the set out of the log for good.
+    private var switched: (before: String, after: String, name: String)?
 
     /// Fixes warm-up `index` of `name` in any workout (nil deletes it), from Edit workout.
     func editWarmup(entry: Int, _ name: String, at index: Int, to set: SetInput?) {
@@ -1946,13 +1954,15 @@ final class AppModel: ObservableObject {
         guard let ramp = currentRamp else { return [] }
         let logged = currentWarmups.map(displaySet)
         guard !logged.isEmpty else { return ramp.sets }
+        // Half a step: a warm-up of 275 lb is 124.7 kg, and after a switch to kg the ramp's 125 is that one, not another.
+        let same = liftUnit == "kg" ? 1.25 : 2.5
         if currentAssisted {
             // Help comes down through the ramp: what is left is under the least help logged.
             let least = logged.compactMap { $0.weight?.value }.min() ?? .infinity
-            return ramp.sets.filter { ($0.weight?.value ?? 0) < least - 0.001 }
+            return ramp.sets.filter { ($0.weight?.value ?? 0) <= least - same }
         }
         let heaviest = logged.compactMap { $0.weight?.value }.max() ?? 0
-        return ramp.sets.filter { ($0.weight?.value ?? 0) > heaviest + 0.001 }
+        return ramp.sets.filter { ($0.weight?.value ?? 0) >= heaviest + same }
     }
 
     /// One tap: logs the rest of the ramp as today's warm-ups of the exercise on screen, in one change (one Undo
@@ -2508,6 +2518,13 @@ final class AppModel: ObservableObject {
             select(from)
         }
         arrivedFrom = nil
+        if let last = switched, last.after == text, let current, key(current) == key(last.name) {
+            switched = nil
+            setWarmupMode(false)
+            apply(last.before)
+            afterSwitch(entry: todayIndex ?? 0, last.name)
+            return
+        }
         // Undo takes back a working set, so the tiles go back to working sets with it.
         setWarmupMode(false)
         guard let current, let removed = currentSets.last else { return }

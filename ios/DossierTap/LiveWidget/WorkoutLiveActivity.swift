@@ -200,11 +200,14 @@ private struct RestCaption: View {
                 // The Lock Screen's words share the row with the time: two lines cut a long name off there.
                 .lineLimit(onIsland ? 2 : 3)
                 .minimumScaleFactor(0.6)
-            Text(state.weight)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
+            // An exercise that comes next may have no set planned.
+            if !state.weight.isEmpty {
+                Text(state.weight)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+            }
         }
         .foregroundStyle(onIsland ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         .frame(maxWidth: .infinity, alignment: .leading)
