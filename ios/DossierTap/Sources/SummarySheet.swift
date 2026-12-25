@@ -130,6 +130,8 @@ private struct Recap {
         let name: String
         let value: String
         let icon: String
+        /// By what it is about, so a line taken away goes itself and the others only move up.
+        var id: String { "\(isBest) \(name)" }
         /// A best that didn't reach a goal too.
         var isBest: Bool { title == "Personal best" }
     }
@@ -363,12 +365,13 @@ private struct SummaryContent: View {
                 metrics(density)
             }
             if !recap.awards.isEmpty {
-                awards(density)
+                awards(density).transition(Theme.unfold)
             }
             if let insight = recap.insight, density == .spacious || largeText {
                 Text(insight).font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .modifier(Arrival(ready: ready, delay: 0.31))
+                    .transition(Theme.unfold)
             }
             if let note = recap.note {
                 Label(note, systemImage: "note.text")
@@ -442,6 +445,7 @@ private struct SummaryContent: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(jsNumber(item.value)) \(item.label)")
                 .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
+                .transition(Theme.sweep)
             }
         }
     }
@@ -451,8 +455,8 @@ private struct SummaryContent: View {
         let bests = recap.awards.filter(\.isBest)
         let grouped = bests.count > 1
         return VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
-            if grouped { bestsList(bests, density) }
-            ForEach(Array(recap.awards.filter { !grouped || !$0.isBest }.enumerated()), id: \.offset) { _, award in
+            if grouped { bestsList(bests, density).transition(Theme.unfold) }
+            ForEach(recap.awards.filter { !grouped || !$0.isBest }, id: \.id) { award in
                 HStack(spacing: 12) {
                     Image(systemName: award.icon)
                         .font(density.dense ? .body.bold() : .title2.bold())
@@ -473,6 +477,7 @@ private struct SummaryContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 16)
@@ -491,12 +496,13 @@ private struct SummaryContent: View {
                     .font(density.dense ? .body.bold() : .title3.bold())
                     .accessibilityHidden(true)
                 Text("\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+                    .contentTransition(.numericText())
             }
             .foregroundStyle(reward)
             .padding(.vertical, gap)
             .accessibilityAddTraits(.isHeader)
-            ForEach(Array(bests.enumerated()), id: \.offset) { _, best in
-                Divider()
+            ForEach(bests, id: \.id) { best in
+                Divider().transition(Theme.unfold)
                 let layout = largeText || split
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -509,6 +515,7 @@ private struct SummaryContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, gap)
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
     }
@@ -525,7 +532,7 @@ private struct SummaryContent: View {
                 HStack(spacing: 0) {
                     Text("Exercise").frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(1...columns, id: \.self) { index in
-                        Text("Set \(index)").frame(width: cell)
+                        Text("Set \(index)").frame(width: cell).transition(Theme.unfold)
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -534,7 +541,7 @@ private struct SummaryContent: View {
                 Divider()
             }
             ForEach(Array(recap.steps.enumerated()), id: \.element.id) { index, step in
-                if index > 0 { Divider() }
+                if index > 0 { Divider().transition(Theme.unfold) }
                 VStack(alignment: .leading, spacing: 0) {
                     if let lift = step.lift {
                         liftRow(lift, density, cell: cell, table: table)
@@ -557,6 +564,8 @@ private struct SummaryContent: View {
                 // One drawing: as the row came to rest, its name alone was drawn at the top of the card for a frame.
                 .compositingGroup()
                 .modifier(Arrival(ready: ready, delay: 0.32 + Double(min(index, 6)) * 0.026))
+                // Deleted: covered from its bottom edge as the card closes over it.
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, density.inset)
