@@ -554,6 +554,8 @@ private struct SummaryContent: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                // One drawing: as the row came to rest, its name alone was drawn at the top of the card for a frame.
+                .compositingGroup()
                 .modifier(Arrival(ready: ready, delay: 0.32 + Double(min(index, 6)) * 0.026))
             }
         }
