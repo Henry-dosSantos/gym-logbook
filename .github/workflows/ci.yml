@@ -35,6 +35,18 @@ jobs:
         working-directory: ios/DossierCore
         run: swift test
 
+  model:
+    name: App model used at random (Linux)
+    # Logs sets, edits, undoes and so on as a person would, and looks for a lost set, anything shown that is out of date,
+    # and taps that take longer as the log grows. See tools/ModelCheck/README.md.
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Python
+        run: command -v python3 || (apt-get update && apt-get install -y python3)
+      - run: tools/ModelCheck/check.sh
+
   app:
     name: App build (iOS Simulator)
     # The Live Activity uses iOS 27 SDK API behind @available, so this needs Xcode 27 (the macos-26 image stops

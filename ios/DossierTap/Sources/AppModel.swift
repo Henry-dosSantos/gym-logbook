@@ -568,9 +568,11 @@ final class AppModel: ObservableObject {
         let first = Array(Set(goals.goals.keys).union(prefs.organization.pins)).filter { chartCache[$0] == nil }
         let needsHistory = historyCache?.day != day, needsProgress = progressCache?.day != day
         let made = await Task.detached(priority: .utility) {
-            (history: needsHistory ? workoutDays(doc, settings, now) : [],
-             progress: needsProgress ? Self.progressItems(doc, settings, now) : [],
-             charts: first.map { ($0, Self.chartData(doc, settings, $0, now)) })
+            // Read once from the whole log after opening the app: the first exercise shown asks for them.
+            _ = recordStars(doc, settings)
+            return (history: needsHistory ? workoutDays(doc, settings, now) : [],
+                    progress: needsProgress ? Self.progressItems(doc, settings, now) : [],
+                    charts: first.map { ($0, Self.chartData(doc, settings, $0, now)) })
         }.value
         // The log moved on meanwhile: its own turn is coming.
         guard !Task.isCancelled, self.doc.sameLog(as: doc), self.settings == settings, todayDate == day else { return }

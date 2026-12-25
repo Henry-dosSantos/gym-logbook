@@ -39,7 +39,7 @@ import Foundation
             guard ((try? files.load(logFileName)) ?? nil ?? "") == now else {
                 fail("\(place): the file isn't what the app holds")
             }
-            if step % 4 == 0, !staged { compare(place) }
+            if step % 4 == 0 || what == "group exercises", !staged { compare(place) }
         }
         print("ok: \(steps) steps, \(m.doc.entries.count) workouts, " + done.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
     }
@@ -99,13 +99,14 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<62, using: &random) {
+        switch Int.random(in: 0..<64, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
             if chance(3) { m.draft = anySet() }
             if m.needsWeight { m.draft.weight = .number(50) }
             m.logDraft()
+            if chance(3), let c = m.current { m.setExerciseNote(c, "Set \(m.currentSets.count)") }
             return ("log", 1...1)
         case 18...20: m.undo(); return ("undo", -1...1)
         case 21...25:
@@ -142,7 +143,14 @@ import Foundation
             switched = nil
             return ("undo switch", 0...0)
         case 39: if let a = pick(names), !m.isNameTaken("New \(a)") { m.renameExercise(a, to: "New \(a)") }; return ("rename exercise", 0...0)
-        case 40: if let a = pick(names), let b = pick(names) { m.renameExercise(a, to: b) }; return ("merge exercises", 0...0)
+        case 40: 
+            guard let a = pick(names), let b = pick(names), a != b else { return ("nothing", 0...0) }
+            if chance(3) { m.renameExercise(a, to: b); return ("merge exercises", 0...0) }
+            // On screen before, so its notes and records are known already.
+            for name in [a, b] { _ = m.lastNote(name); _ = m.chart(for: m.key(name)) }
+            m.groupExercises(primary: a, others: [b])
+            if chance(3) { m.ungroupExercise(b) }
+            return ("group exercises", 0...0)
         case 41: if !m.doc.entries.isEmpty { m.renameWorkout(entry: entry, to: pick(days)!) }; return ("rename workout", 0...0)
         case 42: if m.doc.entries.count > 5 { m.deleteWorkout(entry: entry) }; return ("delete workout", nil)
         case 43: m.saveNote(pick(["", "Good", "12/2", "Push"])!); return ("note", 0...0)

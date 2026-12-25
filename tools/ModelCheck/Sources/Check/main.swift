@@ -10,7 +10,7 @@ import Foundation
 // Check answers EXERCISE: what the app shows for the files in its home folder, everything worked out from the start.
 // Check killed TIMES: logs sets as fast as it can and is killed (kill -9) at any moment; the log must be whole and hold
 //   every set but those of the last instant, and every one the app said was saved.
-// Check speed: a tap on a long log may not take much longer than on a short one.
+// Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
 struct SplitMix: RandomNumberGenerator {
     var seed: UInt64
@@ -25,7 +25,10 @@ struct SplitMix: RandomNumberGenerator {
 
 let arguments = CommandLine.arguments
 let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] ?? ""
-guard !home.isEmpty, arguments.count > 1 else { fatalError("set CFFIXED_USER_HOME and say what to check") }
+// The log is under the one, settings, plans and goals under the other.
+guard !home.isEmpty, ProcessInfo.processInfo.environment["HOME"] == home, arguments.count > 1 else {
+    fatalError("set HOME and CFFIXED_USER_HOME to a folder for the check, and say what to check")
+}
 
 func fail(_ what: String) -> Never {
     print("FAILED: " + what)
@@ -36,7 +39,7 @@ func launch(_ arguments: [String], home: String) -> (process: Process, out: Pipe
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
     p.arguments = arguments
-    p.environment = ProcessInfo.processInfo.environment.merging(["CFFIXED_USER_HOME": home]) { $1 }
+    p.environment = ProcessInfo.processInfo.environment.merging(["HOME": home, "CFFIXED_USER_HOME": home]) { $1 }
     p.standardOutput = out
     try! p.run()
     return (p, out)
@@ -72,7 +75,8 @@ MainActor.assumeIsolated {
     case "random": RandomUse(seed: UInt64(arguments[2])!).run(steps: Int(arguments[3])!)
     case "log": logWithoutPause()
     case "killed": killed(times: Int(arguments[2])!)
-    case "speed": speed()
+    case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
+    case "speed": speed(short: arguments[2], long: arguments[3])
     default: fail("unknown check")
     }
 }

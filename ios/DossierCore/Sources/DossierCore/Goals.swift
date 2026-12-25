@@ -108,6 +108,23 @@ private func kept<Answer>(_ kind: DocCache.Chart.Kind, _ doc: Doc, _ settings: S
     return doc.cache.earlier(last + 1, .chart(chart)) { make(dates) }
 }
 
+/// What `make` gives for each session of an exercise, those with nothing to show left out. Only a new session, or one that
+/// changed, is worked out: `make` gets its place in `workouts` and its date, and may use nothing else that can change.
+private func rows<Row>(_ kind: DocCache.RowKind.Kind, _ doc: Doc, _ settings: Settings, _ key: String, _ workouts: [Int],
+                       _ dates: [Date], _ calendar: Calendar, _ make: (Int, Date) -> Row?) -> [Row] {
+    let kind = DocCache.RowKind(kind: kind, key: key, aliases: aliasIndex(settings.aliases), calendar: calendar)
+    return doc.cache.rows(kind, workouts, dates) { make($0, dates[workouts[$0]]) }.compactMap { $0 }
+}
+
+/// Oldest first. The log nearly always is already.
+private func byDate<Point>(_ points: [Point], _ date: (Point) -> Date) -> [Point] {
+    if zip(points, points.dropFirst()).allSatisfy({ date($0) <= date($1) }) { return points }
+    return points.enumerated().sorted { a, b in
+        let x = date(a.element), y = date(b.element)
+        return x != y ? x < y : a.offset < b.offset
+    }.map(\.element)
+}
+
 /// The sets of a session as `SetInput`s: those with reps (a duration or empty set is left out).
 public func setInputs(_ sets: [SetEntry]) -> [SetInput] {
     sets.compactMap { s in
@@ -155,12 +172,7 @@ private func leastAssisted(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)
 /// within that place's sessions only: full-effort ones there if any, else all of them.
 public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                            place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
-    if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
-    guard let last = sessions.last else { return [] }
-    return kept(.points(max: false, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
-        progressPoints(sessions, dates, dayFormatter(calendar), plainPlace: place ?? .gym, assisted: isAssisted(key))
-    }
+    points(doc, settings, key, now, place: place, calendar: calendar, max: false)
 }
 
 /// `progressPoints` with the sessions done with the whole stack in them too, for a chart: a session with a Max set
@@ -168,11 +180,17 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
 /// trends are weights, so those keep to `progressPoints`.
 public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
-    if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
+    points(doc, settings, key, now, place: place, calendar: calendar, max: true)
+}
+
+private func points(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, place: Place?, calendar: Calendar,
+                    max: Bool) -> [ProgressPoint] {
+    let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard let last = sessions.last else { return [] }
-    return kept(.points(max: true, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
-        progressPoints(sessions, dates, dayFormatter(calendar), plainPlace: place ?? .gym, assisted: isAssisted(key), max: true)
+    return kept(.points(max: max, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
+        // A band has no weight: such an exercise is charted by its reps (`repsPoints`).
+        if hasBands(place == nil ? sessions : sessions.filter { tagsOf($0.entry).place == place }) { return [] }
+        return progressPoints(doc, settings, key, sessions, dates, place: place, calendar, max: max)
     }
 }
 
@@ -215,26 +233,22 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 }
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
-private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter,
-                            plainPlace: Place = .gym, assisted: Bool, max: Bool = false) -> [ProgressPoint] {
-    // A band has no weight: such an exercise is charted by its reps (`repsPoints`).
-    if hasBands(sessions) { return [] }
-    var all: [(point: ProgressPoint, plain: Bool)] = []
-    for s in sessions {
-        let full = max && !assisted ? bestMax(s.sets).map { (set: $0, oneRm: 0.0) } : nil
-        guard let best = full ?? (assisted ? leastAssisted(s.sets) : bestEstimate(s.sets)), dates.indices.contains(s.entry.index) else { continue }
-        let date = dates[s.entry.index]
-        let tags = tagsOf(s.entry)
-        all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
+private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ sessions: [Session], _ dates: [Date],
+                            place: Place? = nil, _ calendar: Calendar, max: Bool) -> [ProgressPoint] {
+    let assisted = isAssisted(key), label = dayFormatter(calendar)
+    var all: [(point: ProgressPoint, full: Bool)] =
+        rows(.points(max: max, assisted: assisted), doc, settings, key, sessions.map(\.entry.index), dates, calendar) { i, date in
+            let s = sessions[i], tags = tagsOf(s.entry)
+            let whole = max && !assisted ? bestMax(s.sets).map { (set: $0, oneRm: 0.0) } : nil
+            guard let best = whole ?? (assisted ? leastAssisted(s.sets) : bestEstimate(s.sets)) else { return nil }
+            return (ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
                                   dayLabel: label.string(from: date), sets: setInputs(s.sets), place: tags.place,
                                   assisted: assisted),
-                    tags.effort == .full && tags.place == plainPlace))
-    }
-    let plain = all.filter(\.plain)
-    let chosen = (plain.isEmpty ? all : plain).map(\.point)
-    return chosen.enumerated().sorted { a, b in
-        a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
-    }.map(\.element)
+                    tags.effort == .full)
+        }
+    if let place { all = all.filter { $0.point.place == place } }
+    let plain = all.filter { $0.full && $0.point.place == place ?? .gym }
+    return byDate((plain.isEmpty ? all : plain).map(\.point), \.date)
 }
 
 /// One session of an exercise done without added weight: the most reps in one set, on a real date.
@@ -271,15 +285,12 @@ public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: D
     return kept(.reps, doc, settings, key, last: last.entry.index, now, calendar) { dates in
         let label = dayFormatter(calendar)
         let bands = hasBands(sessions)
-        let points: [RepsPoint] = sessions.compactMap { s in
-            guard dates.indices.contains(s.entry.index),
-                  let reps = setInputs(s.sets).filter({ bands || $0.weight == nil }).map(\.count).max() else { return nil }
-            let date = dates[s.entry.index]
+        let points = rows(.reps(bands: bands), doc, settings, key, sessions.map(\.entry.index), dates, calendar) { i, date -> RepsPoint? in
+            let s = sessions[i]
+            guard let reps = setInputs(s.sets).filter({ bands || $0.weight == nil }).map(\.count).max() else { return nil }
             return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date), place: tagsOf(s.entry).place)
         }
-        return points.enumerated().sorted { a, b in
-            a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
-        }.map(\.element)
+        return byDate(points, \.date)
     }
 }
 
@@ -475,7 +486,7 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
         let last = sessions.last!
         return kept(.progress(name: ex.name), doc, settings, ex.key, last: last.entry.index, now, calendar) { dates in
-            let points = progressPoints(sessions, dates, dayFormatter(calendar), assisted: isAssisted(ex.key), max: true)
+            let points = hasBands(sessions) ? [] : progressPoints(doc, settings, ex.key, sessions, dates, calendar, max: true)
             return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
                                     spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last.sets),
                                     lastDate: dates[last.entry.index], sessions: sessions.count)
@@ -603,15 +614,15 @@ public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ n
     return kept(.history, doc, settings, key, last: last, now, calendar) { dates in
         let label = dayFormatter(calendar)
         label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
-        var working: [Int: [SetInput]] = [:]
-        for session in sessions { working[session.entry.index, default: []] += shownSets(session.sets) }
-        let warmed = Set(warm.map(\.entry.index))
-        return warmed.union(working.keys).sorted(by: >).compactMap { index in
-            let entry = doc.entries[index]
+        var working: [Int: [Session]] = [:]
+        for session in sessions { working[session.entry.index, default: []].append(session) }
+        let warmed = Set(warm.map(\.entry.index)), workouts = warmed.union(working.keys).sorted()
+        return rows(.history, doc, settings, key, workouts, dates, calendar) { i, date -> RecentSession? in
+            let index = workouts[i], entry = doc.entries[index]
             let warm = warmed.contains(index) ? warmups(entry, key, settings) : []
-            let sets = working[index] ?? []
+            let sets = (working[index] ?? []).flatMap { shownSets($0.sets) }
             guard !sets.isEmpty || !warm.isEmpty else { return nil }
-            var row = RecentSession(dayLabel: label.string(from: dates[index]), sets: sets,
+            var row = RecentSession(dayLabel: label.string(from: date), sets: sets,
                                     day: entry.dayRaw, tags: tagsOf(entry))
             row.entryIndex = index
             row.warmups = warm
@@ -624,7 +635,7 @@ public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ n
                 }
             }
             return row
-        }
+        }.reversed()
     }
 }
 

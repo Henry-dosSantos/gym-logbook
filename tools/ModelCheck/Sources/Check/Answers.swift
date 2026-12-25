@@ -65,11 +65,11 @@ func text(_ value: Any) -> String {
             add("warm-ups \(entry) \(name)", m.warmups(entry: entry, name))
         }
     }
+    for name in m.allNames { add("note \(name)", m.lastNote(name) as Any) }
     // Today's exercises and a different few each time.
     let few = m.allNames.enumerated().filter { ($0.offset + count) % 5 == 0 }.map(\.element)
     for name in Set(m.today.exercises.map(\.name) + few).sorted() {
         add("chart \(name)", m.chart(for: m.key(name)))
-        add("note \(name)", m.lastNote(name) as Any)
         add("coming \(name)", m.comingSet(name))
         add("target \(name)", m.targetCount(name))
         add("hint \(name)", m.progressionHint(name) as Any)

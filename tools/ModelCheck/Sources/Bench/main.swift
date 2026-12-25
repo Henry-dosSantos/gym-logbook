@@ -20,6 +20,15 @@ func ms(_ body: () -> Void) -> Double {
     Disk.waits = false
     guard m.logProblem == nil, m.doc.entries.count > 50 else { fatalError("log not loaded: \(m.logProblem as Any) \(m.logURL as Any) \(m.doc.entries.count)") }
     print("lines \(m.doc.lines.count) entries \(m.doc.entries.count) started \(m.today.started)")
+    // LOOP=start or LOOP=widgets: one thing over and over, for a profiler.
+    if let loop = ProcessInfo.processInfo.environment["LOOP"] {
+        m.start("Push")
+        for n in 0..<300 {
+            if loop == "start" { m.leaveWorkout(); note(loop) { m.start(n % 2 == 0 ? "Pull" : "Push") } }
+            if loop == "widgets" { m.draft = SetInput(weight: .number(100), reps: 5); m.logDraft(); note(loop) { _ = WidgetPublisher.snapshot(of: m) } }
+        }
+        return times.forEach { print($0.0, $0.1.sorted()[$0.1.count / 2]) }
+    }
     note("start") { m.start("Push") }
     func after(_ s: String) {
         note("  \(s): lock screen, watch, alert") { _ = m.liveState; _ = m.watchState; _ = m.restAlert; _ = m.restPlates }

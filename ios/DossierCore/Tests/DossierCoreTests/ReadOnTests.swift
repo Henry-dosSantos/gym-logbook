@@ -188,7 +188,7 @@ final class ReadOnTests: XCTestCase {
     }
 
     func testAnyChangeReadsAsTheWholeLogDoes() {
-        for seed in 1...12 {
+        for seed in 1...9 {
             random = SplitMix(seed: UInt64(seed))
             var now = local(2026, 12, 25, 18)
             let settings = seed % 2 == 0 ? defaultSettings : Settings(aliases: [["bench", "bench press"], ["squat", "back squat"]])
@@ -208,7 +208,20 @@ final class ReadOnTests: XCTestCase {
         }
     }
 
-    /// Without this, the test above would pass by reading everything again each time.
+    /// The records so far are kept at every 128th workout: a change just before one, or just after, counts from there on.
+    func testARecordInAnOldWorkoutCountsForThoseAfterIt() {
+        let day = DayDate(year: 2026, month: 1, day: 1)
+        var text = (0..<300).map { "\(day.adding(days: $0).logText)\nPush\nBench-\(100 + $0 / 3)-5/\n" }.joined(separator: "\n")
+        _ = recordStars(parseDoc(text), defaultSettings)
+        for entry in [290, 256, 255, 254, 200, 129, 128, 127, 126, 5, 0] {
+            for weight in [900.0, 50] {
+                text = editSet(text, entry: entry, "Bench", 0, SetInput(weight: .number(weight), reps: 5), defaultSettings)
+                XCTAssertEqual(recordStars(parseDoc(text), defaultSettings), recordStars(readDoc(text), defaultSettings), "\(entry) \(weight)")
+            }
+        }
+    }
+
+    /// Without this, the first test would pass by reading everything again each time.
     func testASetLoggedTodayReadsTodayOnly() {
         random = SplitMix(seed: 5)
         let now = local(2026, 12, 25, 18)

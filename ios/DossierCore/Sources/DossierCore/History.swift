@@ -143,6 +143,22 @@ final class DocCache: @unchecked Sendable {
         let calendar: Calendar
     }
 
+    /// What a chart or list shows of each session of an exercise, one row per session.
+    struct RowKind: Hashable {
+        enum Kind: Hashable { case points(max: Bool, assisted: Bool), reps(bands: Bool), history }
+        let kind: Kind
+        let key: String
+        let aliases: AliasIndex
+        let calendar: Calendar
+    }
+
+    private struct Rows<Row> {
+        /// The workout of each row, and when that was.
+        var entries: [Int] = []
+        var dates: [Date] = []
+        var rows: [Row?] = []
+    }
+
     private struct Asked: Hashable { let before: Int; let question: Question }
     private struct Answered<Answer> { let answer: Answer }
 
@@ -182,6 +198,8 @@ final class DocCache: @unchecked Sendable {
     private var realDates: (today: DayDate, calendar: Calendar, dates: [Date], shared: Int)?
     private var cycles: [CycleKey: [String]] = [:]
     private var earlier: [Asked: Any] = [:]
+    /// The rows of workouts from `upTo` on belong to an earlier version of the log.
+    private var rows: [RowKind: (rows: Any, upTo: Int)] = [:]
 
     init() {}
 
@@ -204,6 +222,7 @@ final class DocCache: @unchecked Sendable {
         calendared.shared = min(other.calendared.shared, shared)
         realDates = other.realDates.map { ($0.today, $0.calendar, $0.dates, min($0.shared, shared)) }
         earlier = other.earlier.filter { $0.key.before <= shared }
+        rows = other.rows.mapValues { ($0.rows, min($0.upTo, shared)) }
     }
 
     private func position(_ aliases: [[String]]) -> Int {
@@ -448,6 +467,34 @@ final class DocCache: @unchecked Sendable {
         let made = make()
         cycles[key] = made
         return made
+    }
+
+    /// A row for each session of an exercise, `workouts` being where those are and `dates` the date of every workout.
+    /// Those of the sessions before a change are kept, so `make` may only look at its own session, its date and what
+    /// `kind` says.
+    func rows<Row>(_ kind: RowKind, _ workouts: [Int], _ dates: [Date], _ make: (Int) -> Row?) -> [Row?] {
+        lock.lock()
+        defer { lock.unlock() }
+        var known = Rows<Row>()
+        if let hit = rows[kind], let list = hit.rows as? Rows<Row> {
+            known = list
+            while let last = known.entries.last, last >= hit.upTo || known.entries.count > workouts.count {
+                known.entries.removeLast()
+                known.dates.removeLast()
+                known.rows.removeLast()
+            }
+            // On the same date as before, so are all those before it.
+            if let last = known.entries.last,
+               workouts[known.entries.count - 1] != last || dates[last] != known.dates.last { known = Rows() }
+        }
+        for i in known.entries.count..<workouts.count {
+            known.entries.append(workouts[i])
+            known.dates.append(dates[workouts[i]])
+            known.rows.append(make(i))
+        }
+        if rows.count >= 2000 { rows = [:] }
+        rows[kind] = (known, dates.count)
+        return known.rows
     }
 
     /// The answer to `question` about the workouts before `before`. It is kept for as long as those stay as they are, so
