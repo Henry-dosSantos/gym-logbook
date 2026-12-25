@@ -35,7 +35,18 @@ struct RectangleFace: View {
     let glance: WatchGlance
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        // The smallest watch gives two lines of a name and the line under it less height than they ask for.
+        ViewThatFits(in: .vertical) {
+            lines(spacing: 1, long: .footnote.weight(.semibold), under: .caption)
+            lines(spacing: 0, long: .system(size: 11, weight: .semibold), under: .system(size: 12))
+            lines(spacing: 0, long: .system(size: 10, weight: .semibold), under: .system(size: 11))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func lines(spacing: CGFloat, long: Font, under: Font) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
             HStack(spacing: 4) {
                 Text(glance.label.uppercased())
                 if glance.kind == .rest { Countdown(glance: glance) }
@@ -46,18 +57,18 @@ struct RectangleFace: View {
             // A long exercise name takes two smaller lines, never a cut one.
             ViewThatFits(in: .horizontal) {
                 Text(glance.title).font(.headline).lineLimit(1).fixedSize()
-                Text(glance.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(glance.title).font(long).lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
             }
             if !glance.detail.isEmpty {
-                Text(glance.detail)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                ViewThatFits(in: .horizontal) {
+                    Text(glance.detail).lineLimit(1).fixedSize()
+                    Text(glance.detail).font(.system(size: 11)).lineLimit(1).fixedSize()
+                    Text(glance.brief ?? glance.detail).lineLimit(1).minimumScaleFactor(0.5)
+                }
+                .font(under.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.72))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -134,7 +145,7 @@ struct FaceSamples: View {
         let lift = long ? "Single Arm Cable Lateral Raises" : "Bench"
         let all: [WatchGlance] = [
             WatchGlance(date: now, kind: .workout, label: "Today", title: long ? "Shoulders and Arms" : "Push",
-                        detail: "Bench, Incline DB and 2 more"),
+                        detail: "Bench, Incline DB and 2 more", brief: "4 exercises"),
             WatchGlance(date: now, kind: .rest, label: "Rest", title: lift, detail: "Set 2 \u{00B7} 275 \u{00D7} 5",
                         end: now.addingTimeInterval(long ? 615 : 72), total: long ? 720 : 120),
             WatchGlance(date: now, kind: .set, label: "Set 2 of 4", title: lift, detail: "275 \u{00D7} 5", number: 2),
