@@ -134,10 +134,15 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
       rm -f "$qa/film-$u.err"
       xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/film-$u.mp4" 2> "$qa/film-$u.err" & film=$!
     fi
+    # A slow Mac sometimes gives up before the first line of a test: once more then, and say so.
+    for try in 1 2 3; do
     TEST_RUNNER_LOOK_SHORT="${LOOK_SHORT:-}" TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
     xcodebuild -xctestrun "$tests" -destination "platform=iOS Simulator,id=$u" \
       -derivedDataPath "$qa/dd-$u" -parallel-testing-enabled NO test-without-building \
       -only-testing:"LaunchTour/LookQA/$t" > "$qa/$name-$t.log" 2>&1
+    grep -q "Test Case .* started" "$qa/$name-$t.log" && break
+    echo "QA NO TEST RAN $name $t, try $try"; tail -n 30 "$qa/$name-$t.log" | cut -c1-300
+    done
     echo "QA == $name $t $(date +%T)"
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
     if [ -n "${LOOK_FILM:-}" ]; then
@@ -178,3 +183,4 @@ elif [ "$(sysctl -n hw.ncpu)" -ge 6 ]; then
 else
   small; large
 fi
+! grep -hq "QA NO TEST RAN .* try 3" "$qa"/*.out
