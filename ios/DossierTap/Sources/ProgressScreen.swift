@@ -1,5 +1,4 @@
 import Accessibility
-import Charts
 import DossierCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -1319,7 +1318,8 @@ private func changeText(_ change: Double?, _ tail: String, units: String, assist
     let shown = (abs(change) * 100).rounded() / 100
     if shown == 0 { return "Holding steady" }
     if assisted { return "\(jsNumber(shown)) \(units) \(change > 0 ? "less" : "more") help \(tail)" }
-    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units) \(tail)"
+    // Reps have no unit: the readout above says what they are.
+    return "\(change > 0 ? "↑" : "↓") \(jsNumber(shown)) \(units.isEmpty ? "" : units + " ")\(tail)"
 }
 
 /// A lift's recent sessions, small, drawn like its big chart (`TrendPlot`): the soft fill under the line, and the
@@ -1475,7 +1475,6 @@ struct ExerciseDetail: View {
     @State private var period: ProgressPeriod
     @State private var showGoal = false
     @State private var showGroup = false
-    @ScaledMetric(relativeTo: .largeTitle) private var readoutSize: CGFloat = 60
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
     /// The places shown (any number of them). Nil: the default line (the gym, or every session for an exercise
@@ -1508,10 +1507,11 @@ struct ExerciseDetail: View {
         self.scrolls = scrolls
         self.beside = beside
         let now = Date()
-        let first = points.first?.date ?? firstDate
+        let dates = points.isEmpty ? reps.map(\.date) : points.map(\.date)
+        let first = dates.first ?? firstDate
         let start = periodStart(.threeMonths, now: now, first: first)
         let offered = availablePeriods(now: now, first: first).contains(.threeMonths)
-        _period = State(initialValue: offered && points.filter { $0.date >= start }.count >= 2 ? .threeMonths : .all)
+        _period = State(initialValue: offered && dates.filter { $0 >= start }.count >= 2 ? .threeMonths : .all)
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -1549,7 +1549,7 @@ struct ExerciseDetail: View {
 
     /// Where All starts: the first session the filter shows, never the log's first workout or another place's, or the
     /// line began after months of empty chart (Henry, build 29).
-    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? firstDate }
+    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? (points.isEmpty ? reps.first?.date : nil) ?? firstDate }
 
     /// The line the chart draws: its unit and its places.
     private var chartLine: String { units + places.filter(shownPlaces.contains).map(\.title).joined(separator: ",") }
@@ -1627,9 +1627,9 @@ struct ExerciseDetail: View {
     }()
 
     /// The session cards under the chart: only the ones inside the chosen period (3M: the last 3 months; All:
-    /// every one). Bodyweight exercises have no period, so they list every session.
+    /// every one).
     private var shownRecent: [RecentSession] {
-        guard !points.isEmpty, period != .all else { return recent }
+        guard !points.isEmpty || !reps.isEmpty, period != .all else { return recent }
         let first = chartFirst
         // A period the log no longer offers shows as All on the chart, so it lists everything here too.
         guard availablePeriods(now: now, first: first).contains(period) else { return recent }
@@ -1817,7 +1817,12 @@ struct ExerciseDetail: View {
                         goalSection
                         recentTile(columns: columns)
                     } else {
-                        if !reps.isEmpty { repsChart }
+                        if !reps.isEmpty {
+                            // Pull-ups, dips: no weight to chart, so the most reps in a set. Goals are weights, so none here.
+                            TrendExplorer(name: name, units: "", line: "reps", series: reps.map(\.charted), goal: nil,
+                                          assisted: false, first: chartFirst, now: now, height: chartHeight(available),
+                                          period: $period, focus: $focus, open: revealWorkout, order: orderText)
+                        }
                         recentTile(columns: columns)
                     }
                     // At the bottom: most people never need it.
@@ -1842,59 +1847,6 @@ struct ExerciseDetail: View {
                 .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
-    }
-
-    // MARK: Bodyweight
-
-    /// Pull ups, dips: no 1RM, so the most reps in a set, per session.
-    private var repsChart: some View {
-        let latest = reps.last
-        let first = reps.first
-        return VStack(alignment: .leading, spacing: Theme.group) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(jsNumber(latest?.reps ?? 0))
-                        .font(Theme.number(readoutSize))
-                        .monospacedDigit()
-                    Text("best reps")
-                        .font(.headline)
-                }
-                if let latest, let first, reps.count > 1 {
-                    let delta = latest.reps - first.reps
-                    Text(delta == 0 ? "Holding steady"
-                         : "\(delta > 0 ? "↑" : "↓") \(jsNumber(abs(delta))) since \(first.date.dayAndYear)")
-                        .font(.headline)
-                }
-            }
-            Chart {
-                ForEach(Array(reps.enumerated()), id: \.offset) { _, p in
-                    LineMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        .foregroundStyle(Theme.text)
-                    PointMark(x: .value("Date", p.date), y: .value("Reps", p.reps))
-                        .symbolSize(40)
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            .chartYScale(domain: .automatic(includesZero: false))
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading) { _ in
-                    AxisValueLabel().font(.footnote.weight(.semibold)).foregroundStyle(Theme.text)
-                }
-            }
-            .frame(height: 200)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(repsSummary)
-        }
-    }
-
-    private var repsSummary: String {
-        guard let first = reps.first, let last = reps.last else { return "" }
-        let sessions = reps.count == 1 ? "1 session on \(first.date.dayAndYear)"
-            : "\(reps.count) sessions from \(first.date.dayAndYear) to \(last.dayLabel)"
-        return "\(name) best reps chart, \(sessions). Latest \(jsNumber(last.reps)) reps"
     }
 
     // MARK: Goal
@@ -2154,8 +2106,8 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
         let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
-        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units))", range: lo...hi, gridlinePositions: []) {
-            "\(jsNumber(abs($0.rounded()))) \(units)"
+        let y = AXNumericDataAxisDescriptor(title: "Best set (\(units.isEmpty ? "reps" : units))", range: lo...hi, gridlinePositions: []) {
+            "\(jsNumber(abs($0.rounded()))) \(units.isEmpty ? "reps" : units)"
         }
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
             AXDataPoint(x: $0.dayLabel, y: $0.load, label: Format.set($0.best, units: units))

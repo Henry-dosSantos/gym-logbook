@@ -139,6 +139,21 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(cardioEntries(doc.entries[day.entry]), [walk])
     }
 
+    func testBoutInTheOtherUnits() {
+        let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 30, incline: 3, speed: 3.4, speedUnit: "mph")
+        XCTAssertEqual(walk.inUnits(metric: false), walk)
+        XCTAssertEqual(walk.inUnits(metric: true).summary, "Incline 3% · 5.5 km/h · 30 min")
+        let run = CardioEntry(activity: .jog, place: .outdoor, minutes: 25, distance: 5, distanceUnit: "km", kmPaceSeconds: 300)
+        XCTAssertEqual(run.inUnits(metric: true), run)
+        let miles = run.inUnits(metric: false)
+        XCTAssertEqual(miles.milePaceSeconds, 483)
+        XCTAssertNil(miles.kmPaceSeconds)
+        XCTAssertEqual(miles.distance, 3.1)
+        XCTAssertEqual(miles.distanceUnit, "mi")
+        // Lines from before units were written are miles.
+        XCTAssertEqual(CardioEntry(activity: .walk, place: .indoor, minutes: 10, speed: 3).inUnits(metric: false).speed, 3)
+    }
+
     func testPaceSummary() {
         let row = CardioEntry(activity: .row, place: .indoor, minutes: 20, distance: 5000, distanceUnit: "m",
                               paceSeconds: 125)

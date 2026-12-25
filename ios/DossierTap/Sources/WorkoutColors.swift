@@ -108,15 +108,25 @@ extension Color {
     }
 }
 
-/// Palette choice plus a row per workout: tap a row to pick its color. Picking a color another day has swaps the
-/// two. Used in Settings and in setup's look page.
+/// The user's own week, as Today draws it, over the palettes and a pill per workout: each pick shows on it at once. The
+/// workout that is on has its eight colors under the pills. Picking a color another day has swaps the two. Used in
+/// Settings and in setup's look page.
 struct WorkoutColorPicker: View {
     @EnvironmentObject private var model: AppModel
-    @State private var open: String?
+    /// The key of the workout whose colors show; the first one until another is tapped.
+    @State private var chosen: String?
 
     var body: some View {
         let colors = model.dayColorScheme
-        VStack(alignment: .leading, spacing: 12) {
+        let days = model.colorDays
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 4) {
+                ForEach(model.weekStrip(), id: \.date) { day in
+                    WeekCell(day: day, todayName: nil, tight: true, colors: colors)
+                }
+            }
+            .padding(.top, 6)
+            .accessibilityHidden(true)
             PillFlow(spacing: 8) {
                 ForEach(DayPalette.all) { palette in
                     let on = palette.id == colors.palette.id
@@ -140,55 +150,56 @@ struct WorkoutColorPicker: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            ForEach(model.colorDays, id: \.self) { name in
-                dayRow(name, colors)
+            if let name = days.first(where: { DayColors.key($0) == chosen }) ?? days.first {
+                Divider()
+                PillFlow(spacing: 8) {
+                    ForEach(days, id: \.self) { day in dayPill(day, on: day == name, colors) }
+                }
+                swatches(name, colors)
             }
         }
     }
 
-    @ViewBuilder
-    private func dayRow(_ name: String, _ colors: DayColors) -> some View {
-        let k = DayColors.key(name)
-        let isOpen = open == k
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                Haptics.lightTap()
-                withAnimation(Theme.snappy) { open = isOpen ? nil : k }
-            } label: {
-                HStack(spacing: 12) {
-                    Circle().fill(colors.color(name)).frame(width: 26, height: 26)
-                    Text(name).foregroundStyle(Theme.text)
-                    Spacer(minLength: 8)
-                    Text(isOpen ? "Done" : "Change").font(.subheadline).foregroundStyle(Theme.text)
-                        .rolls(isOpen, alignment: .trailing)
-                }
-                .frame(minHeight: Theme.tap)
-                .contentShape(Rectangle())
+    private func dayPill(_ name: String, on: Bool, _ colors: DayColors) -> some View {
+        Button {
+            Haptics.lightTap()
+            withAnimation(Theme.snappy) { chosen = DayColors.key(name) }
+        } label: {
+            HStack(spacing: 7) {
+                Circle().fill(colors.color(name)).frame(width: 14, height: 14)
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.leading)
             }
-            .buttonStyle(.press)
-            if isOpen {
-                HStack(spacing: 0) {
-                    ForEach(0..<8, id: \.self) { slot in
-                        let picked = colors.slot(name) == slot
-                        Button {
-                            Haptics.lightTap()
-                            withAnimation(Theme.snappy) { model.setDayColor(name, slot: slot) }
-                        } label: {
-                            Circle().fill(colors.palette.colors[slot])
-                                .frame(width: 28, height: 28)
-                                .overlay { if picked { Circle().strokeBorder(Theme.text, lineWidth: 3).transition(Theme.grow()) } }
-                                .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityLabel("Color \(slot + 1)")
-                        .accessibilityAddTraits(picked ? .isSelected : [])
-                    }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.tap)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+            .overlay { if on { Capsule().strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow()) } }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityHint("Shows its colors")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func swatches(_ name: String, _ colors: DayColors) -> some View {
+        HStack(spacing: 0) {
+            ForEach(0..<8, id: \.self) { slot in
+                let picked = colors.slot(name) == slot
+                Button {
+                    Haptics.lightTap()
+                    withAnimation(Theme.snappy) { model.setDayColor(name, slot: slot) }
+                } label: {
+                    Circle().fill(colors.palette.colors[slot])
+                        .frame(width: 28, height: 28)
+                        .padding(4)
+                        .overlay { if picked { Circle().strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow()) } }
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                        .contentShape(Rectangle())
                 }
-                .transition(Theme.unfold)
+                .buttonStyle(.press)
+                .accessibilityLabel("Color \(slot + 1) for \(name)")
+                .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
-        // The colors travel with their workout when another one's close above it.
-        .geometryGroup()
     }
 }

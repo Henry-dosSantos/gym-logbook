@@ -383,7 +383,7 @@ final class AppModel: ObservableObject {
             // History, Progress and the charts show what was logged, whatever the rep ranges are. Worked out again from
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
             guard !onlyRangeChanges else { return }
-            progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil
+            progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil
         }
     }
     /// `settings` is taking a new rep range and nothing else (`setRepRange`).
@@ -508,7 +508,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -731,6 +731,31 @@ final class AppModel: ObservableObject {
     var historyByDate: [DayDate: [WorkoutDay]] {
         _ = history
         return historyCache?.byDate ?? [:]
+    }
+
+    /// The note written on an exercise the last time it was done, before the workout on screen. Only that last time's.
+    private var noteCache: [String: String?] = [:]
+    func lastNote(_ name: String) -> String? {
+        let k = key(name), entry = currentEntry
+        let slot = "\(entry ?? -1) \(k)"
+        if let hit = noteCache[slot] { return hit }
+        let note = lastExerciseNote(history, k, before: entry)
+        noteCache[slot] = .some(note)
+        return note
+    }
+
+    /// The last bout of this cardio, in the units on now, for the form that logs the next one. Nil for a class, whose
+    /// length comes with the class picked.
+    func lastBout(_ name: String) -> LastBout? {
+        guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
+        for day in history.reversed().prefix(400) {
+            guard var bout = cardio(on: day.entry).last(where: { $0.activity == spec.activity && $0.place == spec.place })
+            else { continue }
+            bout.avgHeartRate = nil
+            bout.maxHeartRate = nil
+            return LastBout(date: day.date, today: day.date == todayDate, entry: bout.inUnits(metric: speedUnit == "km/h"))
+        }
+        return nil
     }
 
     /// Every entry's date as Progress's chart dates it (`entryDates`), and each workout by its entry index.

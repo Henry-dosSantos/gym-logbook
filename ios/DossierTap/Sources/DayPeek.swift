@@ -290,12 +290,7 @@ struct PeekDay: Equatable {
         for (place, workout) in workouts.enumerated() {
             let from = rows.count
             for exercise in workout.exercises {
-                var row = Row(logged: exercise, entry: workout.entry, id: rows.count, model)
-                if let note = exercise.note { row.texts.append(note) }
-                for index in exercise.sets.indices {
-                    if let note = exercise.setNote(index) { row.texts.append("Set \(index + 1): \(note)") }
-                }
-                rows.append(row)
+                rows.append(Row(logged: exercise, entry: workout.entry, id: rows.count, model))
             }
             for bout in model.cardio(on: workout.entry) {
                 rows.append(Row(id: rows.count, name: bout.name, texts: [bout.summary]))
@@ -317,7 +312,7 @@ struct PeekDay: Equatable {
     }
 
     /// The workout's own note ("Note: ..." in the log).
-    @MainActor private static func note(_ entry: Int, _ model: AppModel) -> String? {
+    @MainActor static func note(_ entry: Int, _ model: AppModel) -> String? {
         guard model.doc.entries.indices.contains(entry) else { return nil }
         let lines = model.doc.entries[entry].lines.filter { $0.kind == .note }
             .map { $0.text.trimmingCharacters(in: .whitespaces) }
@@ -328,7 +323,8 @@ struct PeekDay: Equatable {
 }
 
 extension PeekDay.Row {
-    /// An exercise as it was done: its warm-ups, then its sets. Also a day's rows in History.
+    /// An exercise as it was done: its warm-ups, then its sets, then what was written on it and on its sets. Also a
+    /// day's rows in History.
     @MainActor init(logged exercise: TodayExercise, entry: Int, id: Int, _ model: AppModel) {
         self.init(id: id, name: properName(exercise.name))
         let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
@@ -343,6 +339,10 @@ extension PeekDay.Row {
         }
         count = exercise.sets.isEmpty ? "Warm-up"
             : Format.setCount(exercise.sets.count) + (Self.weighed(warmups + exercise.sets) ? " · \(unit)" : "")
+        if let note = exercise.note { texts.append(note) }
+        for index in exercise.sets.indices {
+            if let note = exercise.setNote(index) { texts.append("Set \(index + 1): \(note)") }
+        }
     }
 
     /// An exercise still to come.

@@ -270,6 +270,33 @@ struct WorkoutView: View {
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
+    /// Where last time's note stands: under the name. A short phone has no point to spare above Log set, so there a
+    /// short one shares the line with "2 of 5" and a longer one goes under Log set.
+    private enum NoteSpot { case underName, onCount, underLog }
+
+    private var noteSpot: NoteSpot {
+        guard lowPage, !columns else { return .underName }
+        let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 34
+        return short && typeSize <= .large && model.workoutSteps.count > 1 ? .onCount : .underLog
+    }
+
+    /// What was written on this exercise the last time it was done.
+    @ViewBuilder
+    private var lastNote: some View {
+        if let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
+            let mark = Text("\(Image(systemName: "pencil.line")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
+            Text("\(mark)  \(note)")
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Note from last time: \(note)")
+                .id("note-" + name)
+                .transition(Theme.transition(.push(way)))
+        }
+    }
+
     private var pageGap: CGFloat { crowded ? 4 : snug ? 7 : Theme.group }
 
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
@@ -277,7 +304,10 @@ struct WorkoutView: View {
     private var oneColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: pageGap) {
-                AnyView(pager)
+                VStack(alignment: .leading, spacing: 4) {
+                    AnyView(pager)
+                    if noteSpot == .underName { AnyView(lastNote) }
+                }
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
                         .id(name)
@@ -294,6 +324,7 @@ struct WorkoutView: View {
                         AnyView(bottomArea)
                     }
                     .transition(Theme.transition(.turn(way)))
+                    if noteSpot == .underLog { AnyView(lastNote) }
                 }
                 if model.current != nil { todaysSets }
                 saveProblem
@@ -416,6 +447,8 @@ struct WorkoutView: View {
             if stacked && model.current.flatMap(cardioSpec) == nil { AnyView(bottomArea) }
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.group) {
+                    // The logging side fits its page to the point, so the note stands on this one.
+                    AnyView(lastNote)
                     todaysSets
                     saveProblem
                     doneToday
@@ -937,7 +970,7 @@ struct WorkoutView: View {
                 .transition(Theme.unfold)
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
-                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) }) { entry in
+                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) }, last: model.lastBout(name)) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -948,14 +981,24 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 2) {
             header
             if model.workoutSteps.count > 1, let index = model.workoutIndex {
-                Text("\(index + 1) of \(model.workoutSteps.count)")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : Theme.snappy, value: index)
-                    .transition(Theme.unfold)
-                    .accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(index + 1) of \(model.workoutSteps.count)")
+                        .foregroundStyle(Theme.mid)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : Theme.snappy, value: index)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    if noteSpot == .onCount, let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
+                        Text("\(Text(Image(systemName: "pencil.line")).foregroundStyle(Theme.finished)) \(note)")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .accessibilityLabel("Note from last time: \(note)")
+                            .id("note-" + name)
+                            .transition(Theme.transition(.push(way)))
+                    }
+                }
+                .font(.subheadline)
+                .transition(Theme.unfold)
             }
             if let name = model.current {
                 let partners = superset(of: name).filter { model.key($0) != model.key(name) }

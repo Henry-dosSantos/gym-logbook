@@ -174,11 +174,21 @@ public struct RepsPoint: Equatable, Sendable {
     public let reps: Double
     /// "Nov 16".
     public let dayLabel: String
+    /// Where the session was (the day line's place tag).
+    public let place: Place
 
-    public init(date: Date, reps: Double, dayLabel: String) {
+    public init(date: Date, reps: Double, dayLabel: String, place: Place = .gym) {
         self.date = date
         self.reps = reps
         self.dayLabel = dayLabel
+        self.place = place
+    }
+
+    /// The session as a point of the chart weighted lifts have: its best set is its most reps.
+    public var charted: ProgressPoint {
+        let best = SetInput(weight: nil, count: reps)
+        return ProgressPoint(date: date, oneRm: 0, best: best, setsText: best.countText, dayLabel: dayLabel, sets: [best],
+                             place: place)
     }
 }
 
@@ -194,7 +204,7 @@ public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: D
         guard dates.indices.contains(s.entry.index),
               let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.count).max() else { return nil }
         let date = dates[s.entry.index]
-        return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date))
+        return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date), place: tagsOf(s.entry).place)
     }
     return points.enumerated().sorted { a, b in
         a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset

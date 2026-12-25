@@ -180,7 +180,7 @@ struct WorkoutEditor: View {
             .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
-                        CardioForm(name: cardioPick, standalone: true) { entry in
+                        CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
                             withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
                             picking = false
                         }

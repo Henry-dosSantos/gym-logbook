@@ -25,7 +25,7 @@ struct CooldownCard: View {
             case .menu:
                 menu.transition(Theme.slide(.leading))
             case .cardio(let name):
-                CardioForm(name: name, standalone: true, startMinutes: 10) { entry in
+                CardioForm(name: name, standalone: true, startMinutes: 10, last: model.lastBout(name)) { entry in
                     model.logCardio(entry)
                     dismiss()
                 }

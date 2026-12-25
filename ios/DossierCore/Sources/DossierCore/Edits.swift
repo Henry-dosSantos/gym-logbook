@@ -226,6 +226,19 @@ public struct WorkoutDay: Equatable, Sendable {
     public let exercises: [TodayExercise]
 }
 
+/// How many workouts each month had, by `year * 12 + month - 1`. Two on one day count as two.
+public func workoutsPerMonth(_ days: [WorkoutDay]) -> [Int: Int] {
+    days.reduce(into: [:]) { $0[$1.year * 12 + $1.month - 1, default: 0] += 1 }
+}
+
+/// The note written on an exercise (by its key) in the last workout before entry `before` that had it. Only that one: a
+/// note from longer ago was already read, and not written again.
+public func lastExerciseNote(_ days: [WorkoutDay], _ key: String, before: Int? = nil) -> String? {
+    days.last { day in
+        day.entry < before ?? .max && day.exercises.contains { $0.key == key }
+    }?.exercises.first { $0.key == key }?.note
+}
+
 /// Every workout with a working set or a cardio entry, oldest first. A date written without a year ("12/2") takes the year of
 /// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
 /// last one takes `now`'s year, or the one before if it would be in the future.

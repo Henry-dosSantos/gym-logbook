@@ -143,7 +143,7 @@ struct DayEditor: View {
     private var picker: some View {
         ZStack {
             if let cardioPick {
-                CardioForm(name: cardioPick, standalone: true) { entry in
+                CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
                     withAnimation(Theme.spring) {
                         bouts.append(entry)
                         if dayName.isEmpty || resting { dayName = "Cardio" }

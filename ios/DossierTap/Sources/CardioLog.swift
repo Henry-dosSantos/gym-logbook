@@ -1,6 +1,19 @@
 import DossierCore
 import SwiftUI
 
+/// The bout before this one, in the units on now.
+struct LastBout {
+    let date: DayDate
+    let today: Bool
+    let entry: CardioEntry
+
+    /// "Last time, Dec 19: Incline 3% · 3.4 mph · 30 min", or without the day where that is too wide.
+    func line(dated: Bool) -> String {
+        let day = today ? "today" : date.date().formatted(.dateTime.month(.abbreviated).day())
+        return "Last time\(dated ? ", " + day : ""): \(entry.summary)"
+    }
+}
+
 /// The fields for one cardio bout. The exercise was already picked from the list, so the activity and place come
 /// from its name. Speed or distance units come from Settings; the one switch here is speed vs pace. Each number has
 /// a slider that drags straight away (no hold) and always sits where the number is. Optional fields start empty and
@@ -20,6 +33,9 @@ struct CardioForm: View {
     let skipTo: String?
     let onSkip: () -> Void
     let onLog: (CardioEntry) -> Void
+    /// What this cardio was last time: the form opens on it, and once a number is moved, orange marks where it was.
+    /// Kept as it was when the form opened, so logging this bout doesn't move the marks.
+    @State private var last: LastBout?
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,10 +49,10 @@ struct CardioForm: View {
     /// Pace mode: seconds per mile, or per kilometre in metric.
     @State private var pace: Double?
     @AppStorage("cardio.rateMode") private var rateMode = "speed"
-    @State private var distance: Double = 0
-    @State private var rowPace: Double = 120
-    @State private var resistance: Double = 5
-    @State private var cadence: Double = 80
+    @State private var distance: Double
+    @State private var rowPace: Double
+    @State private var resistance: Double
+    @State private var cadence: Double
     /// Optional fields the user has touched. Required fields are always saved.
     @State private var touched: Set<Field>
     @State private var typing: Field?
@@ -61,7 +77,7 @@ struct CardioForm: View {
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
          skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
-         onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+         last: LastBout? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.walk, .indoor)
         self.name = cardioName(spec.activity, spec.place)
         self.title = title
@@ -75,12 +91,25 @@ struct CardioForm: View {
         activity = spec.activity
         place = spec.place
         let treadmill = spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog)
-        _incline = State(initialValue: treadmill ? 1 : 0)
+        _last = State(initialValue: last)
+        let before = last?.entry
+        _incline = State(initialValue: before?.incline ?? (treadmill ? 1 : 0))
+        _speed = State(initialValue: before.flatMap(Self.speed))
+        _pace = State(initialValue: before.flatMap(Self.pace))
+        _distance = State(initialValue: before?.distance ?? 0)
+        _rowPace = State(initialValue: before?.paceSeconds.map(Double.init) ?? 120)
+        _resistance = State(initialValue: before?.resistance.map(Double.init) ?? 5)
+        _cadence = State(initialValue: before?.cadence.map(Double.init) ?? 80)
         var start: Set<Field> = [.minutes]
         if treadmill { start.formUnion([.incline, .speed]) }
         if spec.activity == .row { start.insert(.pace) }
         if spec.activity == .cycling, spec.place == .indoor { start.formUnion([.resistance, .cadence]) }
         if spec.activity == .stairClimber || spec.activity == .elliptical { start.insert(.resistance) }
+        // What was logged last time is on again; what was left off stays off.
+        if let before {
+            if Self.speed(before) != nil { start.insert(.speed) }
+            if before.distance != nil { start.insert(.distance) }
+        }
         _touched = State(initialValue: start)
         let typeKey = "class.\(spec.activity.rawValue).type"
         let levelKey = "class.\(spec.activity.rawValue).level"
@@ -93,13 +122,51 @@ struct CardioForm: View {
         let picked = classes.first { $0.name == saved }
             ?? classes.first { $0.name.hasPrefix("S 50") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
-        var length: Double = 20
+        var length: Double = before?.minutes ?? 20
         if let picked, spec.activity.isClass { length = picked.minutes }
         if let startMinutes { length = startMinutes }
         _minutes = State(initialValue: length)
         _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
+    }
+
+    /// A bout's speed in its own unit, worked out from its pace when that is what was logged; and the other way round.
+    private static func speed(_ bout: CardioEntry) -> Double? {
+        bout.speed ?? (bout.kmPaceSeconds ?? bout.milePaceSeconds).map { (36000 / Double(max($0, 60))).rounded() / 10 }
+    }
+
+    private static func pace(_ bout: CardioEntry) -> Double? {
+        (bout.kmPaceSeconds ?? bout.milePaceSeconds).map(Double.init)
+            ?? bout.speed.map { (3600 / max($0, 0.5) / 5).rounded() * 5 }
+    }
+
+    /// What a field was last time. Nil when it wasn't logged.
+    private func before(_ field: Field) -> Double? {
+        guard let bout = last?.entry else { return nil }
+        switch field {
+        case .start: return nil
+        case .minutes: return bout.minutes
+        case .incline: return bout.incline
+        case .speed: return paceMode ? Self.pace(bout) : Self.speed(bout)
+        case .distance: return bout.distance
+        case .pace: return bout.paceSeconds.map(Double.init)
+        case .resistance: return bout.resistance.map(Double.init)
+        case .cadence: return bout.cadence.map(Double.init)
+        }
+    }
+
+    @ViewBuilder private var lastLine: some View {
+        if let last {
+            ViewThatFits(in: .horizontal) {
+                Text(last.line(dated: true)).lineLimit(1)
+                Text(last.line(dated: false)).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(Theme.mid)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var metric: Bool { model.speedUnit == "km/h" }
@@ -112,10 +179,15 @@ struct CardioForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
-                Text(title ?? name)
-                    .font(.title2.bold())
-                    .fontDesign(.rounded)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title ?? name)
+                        .font(.title2.bold())
+                        .fontDesign(.rounded)
+                        .accessibilityAddTraits(.isHeader)
+                    lastLine
+                }
+            } else if !tight {
+                lastLine
             }
             if shown.contains(.speed) {
                 ChoiceBar(options: [(model.speedUnit, "speed"), (model.paceUnit, "pace")],
@@ -160,6 +232,8 @@ struct CardioForm: View {
                         .transition(Theme.grow(.trailing))
                 }
             }
+            // Under Log on a short phone, which has no height to spare above it.
+            if tight, !standalone { lastLine }
             if standalone {
                 Button("Close") { dismiss() }
                     .buttonStyle(GlassCapsuleStyle(fullWidth: true))
@@ -353,7 +427,7 @@ struct CardioForm: View {
                 stepButton("plus") { step(field, by: 1) }
             }
             CardioSlider(value: Binding(get: { value(field) }, set: { set(field, $0) }),
-                         range: spec.bounds, step: spec.step, empty: empty, sliding: $sliding)
+                         range: spec.bounds, step: spec.step, empty: empty, mark: before(field), sliding: $sliding)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
@@ -521,6 +595,8 @@ private struct CardioSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     var empty = false
+    /// Where it was last time, marked in orange once the value has left it.
+    var mark: Double?
     @Binding var sliding: Bool
     @State private var start: Double?
     /// How far across the finger was when the slider took it: the value goes on from there, with no jump.
@@ -532,12 +608,24 @@ private struct CardioSlider: View {
             let width = max(1, geo.size.width - 24)
             let span = range.upperBound - range.lowerBound
             let fraction = empty ? 0 : min(1, max(0, (value - range.lowerBound) / span))
+            let marked = mark.map { min(1, max(0, ($0 - range.lowerBound) / span)) }
+            let moved = mark.map { abs($0 - value) >= step * 0.75 } ?? false
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.text.opacity(0.14)).frame(height: 6)
                     .padding(.horizontal, 12)
                 Capsule().fill(Theme.text.opacity(empty ? 0 : 0.9))
                     .frame(width: width * fraction, height: 6)
                     .padding(.leading, 12)
+                // Under the thumb until that has moved off it.
+                ZStack {
+                    if let marked, moved {
+                        Capsule().fill(Theme.accent).frame(width: 5, height: 18)
+                            .transition(Theme.grow())
+                            .offset(x: 9.5 + width * marked)
+                    }
+                }
+                .frame(width: 5, height: 18)
+                .animation(reduceMotion ? nil : Theme.snappy, value: moved)
                 Circle().fill(Color.white)
                     .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
                     .frame(width: start == nil ? 24 : 30, height: start == nil ? 24 : 30)
@@ -647,7 +735,7 @@ struct CardioCard: View {
     var body: some View {
         ZStack {
             if let pick {
-                CardioForm(name: pick, standalone: true, onLog: onLog)
+                CardioForm(name: pick, standalone: true, last: model.lastBout(pick), onLog: onLog)
                     .transition(Theme.slide(.trailing))
             } else {
                 list.transition(Theme.slide(.leading))
