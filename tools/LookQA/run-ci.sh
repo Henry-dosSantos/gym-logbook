@@ -22,7 +22,7 @@ make_sim() {  # <name to give it> <device>...
   done
   return 1
 }
-se=$(make_sim look-small "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
+se=$(make_sim look-small ${LOOK_SMALL:+"$LOOK_SMALL"} "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
 max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
@@ -30,7 +30,7 @@ python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
-  -derivedDataPath "$qa/dd" build-for-testing > "$qa/build.log" 2>&1 || {
+  -derivedDataPath "$qa/dd" ${QA_STACK_FLAGS:+QA_STACK_FLAGS="$QA_STACK_FLAGS"} build-for-testing > "$qa/build.log" 2>&1 || {
     grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 80; tail -n 30 "$qa/build.log"; exit 1; }
 grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen|IntroView)" | sort -u | head -20
 app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)
@@ -58,6 +58,7 @@ seed() {  # <udid> <look> [new]
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
+  [ -z "${LOOK_ROUND8:-}" ] || python3 "$root/tools/LookQA/round8-goals.py" "$data/Library/Application Support/Dossier/goals.json"
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
