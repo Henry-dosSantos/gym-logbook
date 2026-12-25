@@ -1010,6 +1010,16 @@ final class AppModel: ObservableObject {
 
     func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
 
+    /// A note the finish card already shows, on its way into the log. `saveNow` takes it along, so leaving the app
+    /// before then does not lose it.
+    var waitingNote: String?
+
+    func saveWaitingNote() {
+        guard let note = waitingNote else { return }
+        waitingNote = nil
+        saveNote(note)
+    }
+
     var allNames: [String] { allExercises(doc, settings).map(properName) }
 
     /// The workouts Today's name list and its swipe go through, in order: the user's own list, or the ones picked from
@@ -3909,6 +3919,7 @@ final class AppModel: ObservableObject {
     func saveNow() -> Bool {
         // Never write over a log that did not load.
         guard logProblem == nil, let logFile else { return false }
+        saveWaitingNote()
         do {
             let persisted = opening?.text ?? text
             try logFile.save(persisted)

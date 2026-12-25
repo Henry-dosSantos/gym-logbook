@@ -3112,7 +3112,7 @@ struct NoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear { text = model.note ?? "" }
+        .onAppear { text = model.waitingNote ?? model.note ?? "" }
         .opensKeypad($focused)
         .ridesKeyboard()
     }
