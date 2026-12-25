@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mac: macos-26, runs: "max:max-long:dark:large:testRound7:longfilm"}
-          - {mac: macos-26, runs: "se:se-light:light:large:testRound7:longfilm"}
+          - {mac: macos-26-intel, runs: "max:max-long:dark:large:testRound7:longfilm"}
+          - {mac: macos-26-intel, runs: "se:se-light:light:large:testRound7:longfilm"}
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
