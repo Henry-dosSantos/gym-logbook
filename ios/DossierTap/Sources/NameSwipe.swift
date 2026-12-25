@@ -20,6 +20,8 @@ import UIKit
     @ObservationIgnored fileprivate var turn = 0
     /// The name picked last, not told yet: see `settle`.
     @ObservationIgnored private var pending: (() -> Void)?
+    /// It was told, and the page is about to have it.
+    @ObservationIgnored private var told = false
     /// The way the last change went, for what changes with the name (`Theme.sweep(along:)`).
     @ObservationIgnored let way = SwipeWay()
 
@@ -46,7 +48,16 @@ import UIKit
 
     fileprivate func follow(_ dx: CGFloat) {
         turn += 1
+        told = false
         place = CGFloat(page) - min(1, max(-1, dx / max(1, span)))
+    }
+
+    /// The page has the picked name now. Until then the names on the line stay as they were drawn: dropped with the
+    /// glide's end, the old name was back for a moment and rolled over to the new one a second time.
+    fileprivate func landed() {
+        guard told else { return }
+        told = false
+        kept = [:]
     }
 
     /// `way`: 1 to the next name, -1 to the one before, 0 back to where it was. `waits`: what a new name changes under
@@ -73,9 +84,15 @@ import UIKit
             place = CGFloat(page)
         } completion: {
             guard self.turn == this else { return }
-            self.pending?()
+            guard let tell = self.pending else { return self.kept = [:] }
             self.pending = nil
-            self.kept = [:]
+            self.told = true
+            tell()
+            // For a name that was not taken after all.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                if self.turn == this { self.landed() }
+            }
         }
         if !waits, let chosen { choose(chosen) }
     }
@@ -104,6 +121,7 @@ struct SwipedNames<Label: View>: View {
                 label(slide.name(page, title: title, names: names))
             }
             .onChange(of: span, initial: true) { _, now in slide.span = now }
+            .onChange(of: title) { _, _ in slide.landed() }
         }
     }
 }

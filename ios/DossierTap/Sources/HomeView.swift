@@ -888,14 +888,15 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, gives ? 0 : 12)
             if gives { Give(6, 12) }
-            if exercises.isEmpty && !plan.isRest {
-                Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
-                     : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
-                    .font(.subheadline).padding(.bottom, 10)
-                    .transition(Theme.unfold)
-            }
-            // Another workout's exercises take over from the last one's, under a line that runs across.
+            // Another workout's exercises take over from the last one's, under a line that runs across. So do the words of a
+            // workout without any: unfolding above the list, they lay over the exercises on their way out.
             VStack(alignment: .leading, spacing: 0) {
+                if exercises.isEmpty && !plan.isRest {
+                    Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
+                         : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
+                        .font(.subheadline).padding(.bottom, 10)
+                        .transition(Theme.unfold)
+                }
                 ForEach(numbered(exercises, by: { $0.name })) { row in
                     let exercise = row.value
                     VStack(alignment: .leading, spacing: 0) {
@@ -951,6 +952,7 @@ struct HomeView: View {
                     .transition(Theme.unfold)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .id(plan.dayName)
             .transition(Theme.sweep(along: nameSlide.way))
         }
