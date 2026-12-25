@@ -72,7 +72,7 @@ struct WorkoutView: View {
     private var barCompact: Bool { bar.down && bar.on == model.current }
     /// The top bar going compact and back. No bounce: it starts in the middle of a flick, and swinging past its place on
     /// top of that read as rattling.
-    private var barMotion: Animation? { reduceMotion ? nil : .smooth(duration: 0.34) }
+    private var barMotion: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
     /// The ring and the time left take this much of the top bar.
     @ScaledMetric(relativeTo: .subheadline) private var barLeast: CGFloat = 90
     /// The top bar's width: a small iPhone (375 pt) has room for a shorter workout name than the others.
@@ -913,22 +913,39 @@ struct WorkoutView: View {
 
     private func barDate(_ date: Date) -> some View {
         // A workout name that needs it takes the weekday's room.
-        (barCompact ? ordinalDay(model.sessionDate.day)
-                    : Text(date.formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)))
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-            .fixedSize()
-            .rolls(barCompact ? 1 : shortDate ? 2 : 3, alignment: .center)
-            .padding(.horizontal, barCompact ? 8 : 14)
-            .frame(minHeight: 44)
+        let words = date.formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)
+        let day = "\(model.sessionDate.day)"
+        return Group {
+            if words.hasSuffix(" " + day) {
+                // The number stays, and "Fri, Dec" draws out from under it as the page comes back to its top. Rolled over
+                // each other, the two dates stood cut in half on top of one another all the way.
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    DrawsOut(share: barCompact ? 0 : 1, from: .trailing) {
+                        Text(words.dropLast(day.count + 1) + "\u{00A0}").fixedSize()
+                    }
+                    .clipped()
+                    Text(day)
+                    DrawsOut(share: barCompact ? 1 : 0, from: .leading) { ordinalMark(model.sessionDate.day).fixedSize() }
+                        .clipped()
+                }
+            } else {
+                (barCompact ? Text("\(day)\(ordinalMark(model.sessionDate.day))") : Text(words))
+                    .rolls(barCompact ? 1 : shortDate ? 2 : 3, alignment: .center)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, barCompact ? 8 : 14)
+        .frame(minHeight: 44)
     }
 
     /// A workout name that needs more room in the top bar than "Push" or "Full body" does. The closed iPhone Duo has
     /// that room: its buttons stand at the side.
     private var longTitle: Bool { titleText.count > (barWidth < 380 || typeSize > .large ? 9 : 18) && !screen.wide && !buttonsOnSide }
 
-    /// "20th": the day, its st/nd/rd/th raised small beside it.
-    private func ordinalDay(_ day: Int) -> Text {
+    /// The st/nd/rd/th of "20th", raised small. After a letter of no width, so it stands on the number's own line.
+    private func ordinalMark(_ day: Int) -> Text {
         let suffix: String
         switch (day % 10, day % 100) {
         case (_, 11...13): suffix = "th"
@@ -937,7 +954,7 @@ struct WorkoutView: View {
         case (3, _): suffix = "rd"
         default: suffix = "th"
         }
-        return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
+        return Text("\u{200B}\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
     /// The compact bar: beside the time, the tools and the two buttons the name has little
@@ -1209,16 +1226,17 @@ struct WorkoutView: View {
         }
     }
 
-    /// Where the calculator and chart sit beside the name. Scrolled down on iPhone they are in the top bar instead
-    /// (`barTools`), and their room here stays, so the name never rewraps. After a hold, a red trash stands in their place.
+    /// Where the calculator and chart sit beside the name. They scroll with it, and stand in the top bar (`barTools`) once
+    /// they have gone under it. Growing out of nothing here as the page came back to its top, they made a second set of
+    /// buttons in motion beside the ones shrinking in the bar. After a hold, a red trash stands in their place.
     private func headerTools(_ name: String) -> some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 calculatorButton(name, inBar: false)
                 chartButton(name, inBar: false)
             }
-            .grown(!trashShown && !barHoldsTools, .trailing)
-            .allowsHitTesting(!trashShown && !barHoldsTools)
+            .grown(!trashShown, .trailing)
+            .allowsHitTesting(!trashShown)
             .accessibilityHidden(barHoldsTools)
             if trashShown {
                 Button { askDelete(name) } label: {
@@ -3521,7 +3539,8 @@ private struct BarToolsSize: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let size = max(0, share)
+        // Gone before the bar has come to rest: the last of a movement that slows down was a dot standing beside Note.
+        let size = max(0, (share - 0.12) / 0.88)
         content
             .scaleEffect(max(0.001, size))
             .frame(width: 84 * size, height: Theme.tap * size)
@@ -3529,6 +3548,32 @@ private struct BarToolsSize: ViewModifier, Animatable {
             .frame(height: Theme.tap)
             // At the top it takes none of the row, its gap included.
             .padding(.leading, -8 * (1 - min(1, size)))
+    }
+}
+
+/// A word that draws out from behind what stands at its `from` end, and back: its room goes from nothing (0) to its width
+/// (1), and the word keeps that end in place. Clipped by whoever uses it.
+private struct DrawsOut: Layout {
+    var share: CGFloat
+    let from: HorizontalEdge
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let word = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: word.width * min(1, max(0, share)), height: word.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: from == .leading ? bounds.minX : bounds.maxX, y: bounds.minY),
+                              anchor: from == .leading ? .topLeading : .topTrailing, proposal: .unspecified)
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        subviews.first?.dimensions(in: .unspecified)[explicit: guide]
     }
 }
 

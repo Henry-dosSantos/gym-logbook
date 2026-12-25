@@ -381,6 +381,8 @@ final class AppModel: ObservableObject {
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
             guard !onlyRangeChanges else { return }
             progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil
+            recordCache = nil; recordBase = nil
+            warmSoon()
         }
     }
     /// `settings` is taking a new rep range and nothing else (`setRepRange`).
@@ -505,24 +507,77 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil; rampCache.removeAll(); weightCache = nil } }
+    private(set) var doc: Doc {
+        didSet {
+            syncFinished()
+            // Only the date it was finished: nothing below asks for it.
+            guard !doc.sameLog(as: oldValue) else { return }
+            progressCache = nil; historyCache = nil; chartCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil; rampCache.removeAll(); weightCache = nil
+            // A set logged today leaves the workouts before it as they were. Read again from the whole log for the note
+            // over the tiles and the stars, they held up the button at every set.
+            if sameBeforeLastWorkout(oldValue, doc) {
+                let last = "\(doc.entries.count - 1) "
+                noteCache = noteCache.filter { $0.key.hasPrefix(last) }
+            } else {
+                noteCache.removeAll()
+                recordBase = nil
+            }
+            warmSoon()
+        }
+    }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
     var progressExercises: [ExerciseProgress] {
         let day = todayDate
         if let progressCache, progressCache.day == day { return progressCache.items }
+        let items = Self.progressItems(doc, settings, now)
+        progressCache = (day, items)
+        return items
+    }
+
+    private nonisolated static func progressItems(_ doc: Doc, _ settings: Settings, _ now: Date) -> [ExerciseProgress] {
         var items = progressList(doc, settings, now)
         // Warm-up-only exercises have history to browse, but no statistical series.
         var known = Set(items.map(\.key))
         for entry in doc.entries.reversed() {
             for line in entry.lines where isWarmupLine(line) {
-                guard let name = line.name, known.insert(key(name)).inserted else { continue }
-                items.append(ExerciseProgress(key: key(name), name: properName(name), latest: nil, spark: []))
+                guard let name = line.name else { continue }
+                let key = exerciseKey(name, settings.aliases)
+                guard known.insert(key).inserted else { continue }
+                items.append(ExerciseProgress(key: key, name: properName(name), latest: nil, spark: []))
             }
         }
-        progressCache = (day, items)
         return items
+    }
+
+    // What History and Progress open with, worked out away from the main thread a moment after the log changed. Asked for
+    // first by the tap that opens them, the whole log was read again before anything on screen could move.
+    private var warming: Task<Void, Never>?
+
+    func warmSoon(after wait: Duration = .milliseconds(350)) {
+        warming?.cancel()
+        warming = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self else { return }
+            await self.warm()
+        }
+    }
+
+    private func warm() async {
+        let doc = self.doc, settings = self.settings, now = self.now, day = todayDate
+        let first = Array(Set(goals.goals.keys).union(prefs.organization.pins)).filter { chartCache[$0] == nil }
+        let needsHistory = historyCache?.day != day, needsProgress = progressCache?.day != day
+        let made = await Task.detached(priority: .utility) {
+            (history: needsHistory ? workoutDays(doc, settings, now) : [],
+             progress: needsProgress ? Self.progressItems(doc, settings, now) : [],
+             charts: first.map { ($0, Self.chartData(doc, settings, $0, now)) })
+        }.value
+        // The log moved on meanwhile: its own turn is coming.
+        guard !Task.isCancelled, self.doc.sameLog(as: doc), self.settings == settings, todayDate == day else { return }
+        if needsHistory, historyCache?.day != day { keepHistory(made.history, day) }
+        if needsProgress, progressCache?.day != day { progressCache = (day, made.progress) }
+        for (key, data) in made.charts where chartCache[key] == nil { chartCache[key] = data }
     }
 
     /// Home's plan per day key, until something it depends on changes.
@@ -547,12 +602,17 @@ final class AppModel: ObservableObject {
     /// Personal-record stars, worked out once per change to the log (see recordStars).
     private var recordCache: [RecordSlot: Int]?
     private var recordCacheText: String?
+    /// The records up to the workout before the last one in the log.
+    private var recordBase: RecordRun?
 
     /// The set of an exercise in entry that set a personal record, if any.
     func recordIndex(entry: Int?, _ name: String) -> Int? {
         guard let entry else { return nil }
         if recordCache == nil || recordCacheText != doc.text {
-            recordCache = recordStars(doc, settings)
+            var run = recordBase ?? doc.entries.dropLast().reduce(into: RecordRun()) { $0.add($1, settings) }
+            recordBase = run
+            if let last = doc.entries.last { run.add(last, settings) }
+            recordCache = run.stars
             recordCacheText = doc.text
         }
         return recordCache?[RecordSlot(entry: entry, key: key(name))]
@@ -736,8 +796,12 @@ final class AppModel: ObservableObject {
         let date = todayDate
         if let hit = historyCache, hit.day == date { return hit.items }
         let items = workoutDays(doc, settings, now)
-        historyCache = (date, items, Dictionary(grouping: items, by: { $0.date }))
+        keepHistory(items, date)
         return items
+    }
+
+    private func keepHistory(_ items: [WorkoutDay], _ day: DayDate) {
+        historyCache = (day, items, Dictionary(grouping: items, by: { $0.date }))
     }
 
     var historyByDate: [DayDate: [WorkoutDay]] {
@@ -819,15 +883,18 @@ final class AppModel: ObservableObject {
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
         if let hit = chartCache[key] { return hit }
-        let date = now
-        let data = ChartData(points: chartedPoints(doc, settings, key, date),
-                             weighed: progressPoints(doc, settings, key, date),
-                             reps: repsPoints(doc, settings, key, date),
-                             history: exerciseHistory(doc, settings, key, date),
-                             firstDate: entryDates(doc, date).first,
-                             places: progressPlaces(doc, settings, key))
+        let data = Self.chartData(doc, settings, key, now)
         chartCache[key] = data
         return data
+    }
+
+    private nonisolated static func chartData(_ doc: Doc, _ settings: Settings, _ key: String, _ date: Date) -> ChartData {
+        ChartData(points: chartedPoints(doc, settings, key, date),
+                  weighed: progressPoints(doc, settings, key, date),
+                  reps: repsPoints(doc, settings, key, date),
+                  history: exerciseHistory(doc, settings, key, date),
+                  firstDate: entryDates(doc, date).first,
+                  places: progressPlaces(doc, settings, key))
     }
 
     /// The places an exercise was logged at (Gym, Apartment, Home, then the user's own by name), for Progress's place filter.
