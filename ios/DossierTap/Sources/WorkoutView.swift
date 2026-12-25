@@ -818,9 +818,10 @@ struct WorkoutView: View {
         return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
-    /// The compact bar of a small phone with a longer workout name: beside the time, the tools and the two buttons the
-    /// name has some 50 pt, so its words go under each other in small type and the time takes no more than the ring.
-    private var tinyBar: Bool { barHoldsTools && longTitle && barWidth < 380 }
+    /// The compact bar of a small phone: beside the time, the tools and the two buttons the name has some 50 pt, so the
+    /// time takes no more than the ring, whatever the name is. A longer name's words go under each other in small type.
+    private var tinyBar: Bool { barHoldsTools && smallPhone }
+    private var smallPhone: Bool { barWidth < 380 && !buttonsOnSide }
 
     private var nameInset: CGFloat { longTitle ? (barWidth < 380 ? 8 : 11) : 14 }
 
@@ -838,7 +839,7 @@ struct WorkoutView: View {
     /// The date without its weekday: beside a long name, on a small phone, and beside any name that would have to get
     /// smaller for "Thu". "Push" stood on a small phone at half its size.
     private var shortDate: Bool {
-        if longTitle || (barWidth < 380 && !buttonsOnSide) { return true }
+        if longTitle || smallPhone { return true }
         let date = barWords(model.sessionDate.date().formatted(Self.weekdayMonthDay), .subheadline) + 28
         return barWords(titleText, .headline) > nameRoom(beside: date)
     }
@@ -857,7 +858,7 @@ struct WorkoutView: View {
         let date = model.sessionDate.date().formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)
         // The words "Rest over" stand only at the top of the page, but the bar may be on its way there.
         let long = max(width(date) + 28, over && roomForOverWords ? overWordsWidth : 0)
-        let short: CGFloat = over && !tiny ? 68 : 50
+        let short: CGFloat = over && !smallPhone ? 68 : 50
         return BarNameFit.of(titleText, category: category, tiny: tiny,
                              full: nameRoom(beside: long),
                              // The gaps, the calculator and chart. The name's own glass is in it.
