@@ -12,7 +12,8 @@ they use of iOS. Nothing here ships.
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
   shows, or anything it shows differs from what a second process works out from the files alone. That is how something kept
-  from before a change, and no longer true, is found.
+  from before a change, and no longer true, is found. At the end the log's file can't be written for a moment, and iCloud's
+  copy (a folder here, `Sources/Model/iCloud.swift`) has to be the newest.
 
 A failure names the seed and the last steps. `./check.sh 300 7` runs seed 7 for 300 steps. When a new thing is shown from the
 log, add it to `answers` in `Sources/Check/Answers.swift`; a new way to change the log goes in `act` in `RandomUse.swift`.

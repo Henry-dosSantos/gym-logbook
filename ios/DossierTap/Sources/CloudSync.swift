@@ -111,8 +111,8 @@ final class CloudSync: ObservableObject {
     /// An empty log is never backed up, so it can never replace a real backup. Heart rate (read from Apple Health) is
     /// taken off first: Guideline 5.1.3(ii) keeps HealthKit data out of iCloud, so the copies there carry everything
     /// else.
-    /// `setup` is asked for, and everything compared and written, off the main thread.
-    func push(_ log: String, _ setup: @escaping AppModel.SetupMaker) {
+    /// The setup is made, and everything compared and written, off the main thread.
+    func push(_ log: String, _ makeSetup: @escaping AppModel.SetupMaker) {
         guard joined, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
@@ -123,7 +123,7 @@ final class CloudSync: ObservableObject {
         let before = pushing, pushed = self.pushed
         pushing = Task.detached(priority: .utility) {
             await before?.value
-            let text = CardioEntry.withoutHeartRate(log), setup = setup()
+            let text = CardioEntry.withoutHeartRate(log), setup = makeSetup()
             let last = pushed.last
             let newLog = text != last.log
             let newSetup = setup != nil && setup != last.setup

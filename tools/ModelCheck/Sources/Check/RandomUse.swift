@@ -17,7 +17,12 @@ import Foundation
     init(seed: UInt64) {
         random = SplitMix(seed: seed)
         Disk.waits = false
+        Task { await CloudSync.shared.attach(m) }
+        wait(0.3)
     }
+
+    /// Lets the app do what it left for later: hear from the writer, work out the tabs, back up.
+    private func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
     private func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &random) == 0 }
     private func pick<T>(_ all: [T]) -> T? { all.randomElement(using: &random) }
@@ -39,9 +44,42 @@ import Foundation
             guard ((try? files.load(logFileName)) ?? nil ?? "") == now else {
                 fail("\(place): the file isn't what the app holds")
             }
+            if chance(5) { wait(0.02) }
             if step % 4 == 0 || what == "group exercises", !staged { compare(place) }
         }
+        unwritable()
+        backedUp()
         print("ok: \(steps) steps, \(m.doc.entries.count) workouts, " + done.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
+    }
+
+    /// The log's file can't be written for a while: the app says so, keeps the set, and writes it once it can.
+    private func unwritable() {
+        let file = files.url(for: logFileName), aside = file.appendingPathExtension("aside")
+        guard m.persistedText == m.text, let name = m.allNames.first, let entry = m.doc.entries.last?.index else { return }
+        try! FileManager.default.moveItem(at: file, to: aside)
+        // A folder in its place, which no file can take.
+        try! FileManager.default.createDirectory(at: file.appendingPathComponent("x"), withIntermediateDirectories: true)
+        m.addToWorkout(entry: entry, [PlannedExercise(name: name, sets: [anySet()])])
+        wait(0.1)
+        guard m.saveBlocked != nil, !m.saveNow() else { fail("a log that couldn't be written passed as saved") }
+        try! FileManager.default.removeItem(at: file)
+        try! FileManager.default.moveItem(at: aside, to: file)
+        guard m.saveNow(), m.saveBlocked == nil, (try? files.load(logFileName)) == m.persistedText else {
+            fail("the log wasn't written once it could be")
+        }
+    }
+
+    /// iCloud has the log and its setup as they are now, a moment after the app was left.
+    private func backedUp() {
+        guard CloudSync.shared.status == .on, let folder = ProcessInfo.processInfo.environment["ICLOUD"], m.saveNow() else {
+            fail("no iCloud folder")
+        }
+        wait(0.6)
+        let copy = URL(fileURLWithPath: folder + "/Documents/\(logFileName).txt")
+        let log = m.persistedText
+        guard !log.isEmpty else { return }
+        guard (try? Data(contentsOf: copy)) == Data(CardioEntry.withoutHeartRate(log).utf8) else { fail("iCloud's copy of the log is an old one") }
+        guard (try? Data(contentsOf: setupURL(besideLog: copy))) == m.setupBackup() else { fail("iCloud's copy of the setup is an old one") }
     }
 
     private func lines(_ a: String, _ b: String) -> String {
@@ -152,13 +190,13 @@ import Foundation
             if chance(3) { m.ungroupExercise(b) }
             return ("group exercises", 0...0)
         case 41: if !m.doc.entries.isEmpty { m.renameWorkout(entry: entry, to: pick(days)!) }; return ("rename workout", 0...0)
-        case 42: if m.doc.entries.count > 5 { m.deleteWorkout(entry: entry) }; return ("delete workout", nil)
+        case 42: if m.doc.entries.count > 5 { m.deleteWorkout(entry: entry, dateLine: m.dateLine(entry: entry)!) }; return ("delete workout", nil)
         case 43: m.saveNote(pick(["", "Good", "12/2", "Push"])!); return ("note", 0...0)
         case 44: if let c = m.current { m.setExerciseNote(c, pick(["", "Left shoulder"])!) }; return ("exercise note", 0...0)
         case 45: if !m.currentSets.isEmpty { m.setSetRPE(at: 0, 8.5) }; return ("RPE", 0...0)
         case 46...48: _ = m.finish(); return ("finish", 0...0)
         case 49: m.resume(); return ("resume", 0...0)
-        case 50: m.leaveWorkout(); return ("leave", 0...0)
+        case 50: if chance(2) { m.leaveWorkout() } else { m.leftWorkoutTab() }; return ("leave", 0...0)
         case 51:
             let steps = m.workoutSteps.map(\.name)
             if let a = pick(steps), let b = pick(steps), a != b { m.joinSuperset(a, onto: b) }

@@ -27,7 +27,7 @@ import Foundation
         time("Today after \(tap)") { _ = m.weekStrip(); _ = m.dayContents(m.todayDate); _ = m.offeredDays }
         time("History after \(tap)") { _ = m.history }
         time("Progress after \(tap)") { _ = m.progressExercises; _ = m.allNames }
-        time("a chart after \(tap)") { _ = m.chart(for: m.key(m.current ?? "Bench")) }
+        time("a chart after \(tap)") { _ = m.chart(for: m.key("Bench")) }
     }
     for day in ["Pull", "Legs", "Push"] {
         m.leaveWorkout()

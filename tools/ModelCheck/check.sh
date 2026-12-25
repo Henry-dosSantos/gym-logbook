@@ -18,7 +18,7 @@ for years in 1 2 16; do python3 ../LaunchTour/make-log.py "$work/$years.txt" $ye
 run() {
     mkdir -p "$work/$1/Documents"
     [ -z "$2" ] || cp "$2" "$work/$1/Documents/Dossier log.txt"
-    HOME="$work/$1" CFFIXED_USER_HOME="$work/$1" "$check" "${@:3}"
+    ICLOUD="$work/$1-icloud" HOME="$work/$1" CFFIXED_USER_HOME="$work/$1" "$check" "${@:3}"
 }
 
 echo "== Taps on a log of 16 years against one of 2"

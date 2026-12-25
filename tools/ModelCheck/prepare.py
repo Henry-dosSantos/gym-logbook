@@ -9,10 +9,12 @@ shutil.rmtree(out, ignore_errors=True)
 out.mkdir(parents=True)
 
 for name in ["AppModel.swift", "AppModel+Plans.swift", "GoalStore.swift", "PlanStore.swift", "StorageProblem.swift",
-             "DeviceChoices.swift", "Live/AppModel+Live.swift", "Live/Shared/WorkoutActivityAttributes.swift",
+             "DeviceChoices.swift", "CloudSync.swift", "Live/AppModel+Live.swift", "Live/Shared/WorkoutActivityAttributes.swift",
              "Live/Shared/WidgetSnapshot.swift", "WidgetPublisher+Snapshot.swift"]:
     # On a Mac Foundation brings Combine along.
     text = (app / name).read_text().replace("import Foundation\n", "import Combine\nimport Foundation\n", 1)
+    if name == "CloudSync.swift":  # A property Foundation on Linux lacks: every file is on this machine.
+        text = re.sub(r"        let status = try.*\n        return status != .notDownloaded\n", "        return true\n", text)
     (out / name.split("/")[-1]).write_text(text)
 
 
