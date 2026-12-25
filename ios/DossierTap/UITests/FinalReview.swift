@@ -450,14 +450,16 @@ extension LaunchTour {
         let row = app.buttons[logged]
         if !logged.isEmpty, row.exists {
             reveal("the logged row", row)
-            // Let go before the first stop it slides back; past it a note opens; most of the way asks to delete.
+            // Let go early it slides back; past that its buttons show, and only a tap on one does something.
             sideways("workout row let back", row, by: -50, velocity: 200)
             shot("workout row let back")
             sideways("workout row note", row, by: -170)
+            _ = step("workout row note", ["Note on "])
             shot("workout row note")
             recover("workout row note")
             reveal("the logged row again", row)
             sideways("workout row far", row, by: -max(240, row.frame.width * 0.7), from: 0.95)
+            _ = step("workout row far", ["Delete "])
             shot("workout row far")
             if let no = exact("Cancel", wait: 1) { mark("close row delete question"); no.tap(); pause(closing) }
         } else { log("NOT FOUND a logged row"); dump("workout rows") }

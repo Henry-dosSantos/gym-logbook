@@ -723,14 +723,7 @@ struct WorkoutView: View {
         case .note:
             NoteSheet().environmentObject(model)
         case .deleteExercise(let ref):
-            DeleteExerciseSheet(name: ref.name, sets: ref.sets) {
-                withAnimation(Theme.spring) {
-                    if let deleted = model.deleteExerciseForUndo(ref.name) {
-                        deletedExercise = deleted
-                        switchedExercise = nil
-                    }
-                }
-            }
+            DeleteExerciseSheet(name: ref.name, sets: ref.sets) { deleteExercise(ref.name) }
         case .editName(let name):
             EditNameCard(name: name) { editName(name, to: $0) }.environmentObject(model)
         case .mergeNames(let from, let into):
@@ -1355,6 +1348,14 @@ struct WorkoutView: View {
             cover = .mergeNames(name, other)
         } else {
             withAnimation(reduceMotion ? nil : Theme.spring) { model.renameExercise(name, to: new) }
+        }
+    }
+
+    private func deleteExercise(_ name: String) {
+        withAnimation(Theme.spring) {
+            guard let deleted = model.deleteExerciseForUndo(name) else { return }
+            deletedExercise = deleted
+            switchedExercise = nil
         }
     }
 
@@ -2198,7 +2199,14 @@ struct WorkoutView: View {
         noteCard
         if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { cover = .deleteExercise(ExerciseRef(name: $0, sets: $1)) },
+                        onDelete: { name, sets in
+                            // Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
+                            if model.hasLogged(name) {
+                                cover = .deleteExercise(ExerciseRef(name: name, sets: sets))
+                            } else {
+                                deleteExercise(name)
+                            }
+                        },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onRegroup: { droppedSupersets = $0 }) { name in
