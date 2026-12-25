@@ -633,7 +633,7 @@ final class LookQA: XCTestCase {
             shot("warmup"); log("warm-1"); rest("rest-warm"); close(); log("warm-2"); rest("rest-warm-2"); close()
             _ = reach(["Done warming up"], swipes: 2); tab("workout"); rest("rest-after-warm"); close()
         }
-        log("set-1"); rest("rest-same"); close()
+        log("set-1"); logSetClear("set-1"); rest("rest-same"); close()
         for _ in 0..<2 { _ = tap(["Increase weight"], wait: 1) }
         rest("rest-add"); close(); log("set-2")
         for _ in 0..<9 { _ = tap(["Decrease weight"], wait: 1) }
