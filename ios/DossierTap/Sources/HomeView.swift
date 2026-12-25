@@ -2167,9 +2167,7 @@ struct WorkoutList: View {
                                         changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
-                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others.
-                    .scaleEffect(raised ? 1.03 : 1)
-                    .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+                    .modifier(CardLift(key: key, hold: hold))
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
                     // overshot by a card). And after the scale: a frame read inside it is 3% too tall, so the others
                     // made too much room and moved 4 or 5 pt once more when the drop was saved.
@@ -2179,7 +2177,7 @@ struct WorkoutList: View {
                     .id(key)
                     .transition(Theme.unfold)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
-                    .zIndex(lifted == key ? 2 : 0)
+                    .modifier(CardOnTop(key: key, carried: lifted == key, hold: hold))
                 }
             }
             .coordinateSpace(name: "workoutRows")
@@ -2195,6 +2193,7 @@ struct WorkoutList: View {
             .background { CardMenu(hold: hold, options: options) }
             .onDisappear {
                 hold.stop()
+                hold.raised = nil
                 saveDrop()
                 if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
@@ -2292,28 +2291,34 @@ struct WorkoutList: View {
     }
 
     private func beginReorder(_ key: String, _ name: String, _ keys: [String], at y: CGFloat) {
-        guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
+        // One card at a time. One that left the list while it was held doesn't count.
+        guard keys.contains(key), ![lifted, hold.raised].contains(where: { $0.map(keys.contains) == true }) else { return }
         consumedPress = true
+        holdStart = y
+        if openCard.key != nil { openCard.key = nil }
+        // Nothing the list is drawn from: working out every row again held up the first frames of the lift.
+        withAnimation(reduceMotion ? nil : Theme.snappy) { hold.start(key, heldCard(name, key)) }
+    }
+
+    /// The finger moves on: from here the list makes room for the card.
+    private func carry(_ key: String, from: Int, at y: CGFloat) {
+        hold.move()
         model.beginReorder()
         lifted = key
         destination = from
         holdStart = y
-        translation = 0
         drawnGroups = model.supersets.map { $0.map(model.key) }
         landedHeights = nil
         pulledOut = false
-        if openCard.key != nil { openCard.key = nil }
-        hold.start(heldCard(name, key))
     }
 
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat) {
-        guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        guard hold.raised == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
         if !hold.moved {
             // Resting: the card stays put and its menu opens. A finger that moves on puts the menu away and carries the
             // card, from where it is.
             guard abs(y - holdStart) > 8 else { return }
-            hold.move()
-            holdStart = y
+            carry(key, from: from, at: y)
         }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
@@ -2338,15 +2343,12 @@ struct WorkoutList: View {
 
     /// The finger is up: see `ReorderDrop`.
     private func endReorder(_ key: String, _ steps: [WorkoutStep], _ groups: [[String]], cancelled: Bool) {
-        guard lifted == key, drop == nil else { return }
+        guard hold.raised == key, drop == nil else { return }
         let keys = steps.map { model.key($0.name) }
         guard let from = keys.firstIndex(of: key) else { return }
         guard hold.moved else {
             // Held and let go in place: only the menu, and the card settles back under it.
-            withAnimation(reduceMotion ? nil : Theme.snappy) { lifted = nil }
-            translation = 0
-            drawnGroups = nil
-            model.endReorder()
+            withAnimation(reduceMotion ? nil : Theme.snappy) { hold.raised = nil }
             hold.release(cancelled: cancelled)
             DispatchQueue.main.async { consumedPress = false }
             return
@@ -2402,6 +2404,7 @@ struct WorkoutList: View {
         }
         withAnimation(ReorderDrop.glide) {
             drop = save
+            hold.raised = nil
             joinTarget = nil
             pulledOut = false
             destination = place
@@ -2556,12 +2559,15 @@ struct WorkoutList: View {
 
     /// The card whose menu is up.
     var card: Card?
+    /// The key of the card that stands off the page, held or carried. Read only by the cards' own `CardLift`.
+    var raised: String?
     @ObservationIgnored let sources = MenuSources()
     @ObservationIgnored private(set) var moved = false
     @ObservationIgnored private var resting: Card?
     @ObservationIgnored private var wait: Task<Void, Never>?
 
-    func start(_ card: Card?) {
+    func start(_ key: String, _ card: Card?) {
+        raised = key
         moved = false
         resting = card
         wait?.cancel()
@@ -2595,6 +2601,29 @@ struct WorkoutList: View {
         Haptics.lightTap()
         card = resting
     }
+}
+
+/// Lifted, a card rises a little with a shadow, so it reads as on top of the others. On its own, so the lift draws one card
+/// and never the list.
+private struct CardLift: ViewModifier {
+    let key: String
+    let hold: CardHold
+
+    func body(content: Content) -> some View {
+        let raised = hold.raised == key
+        content
+            .scaleEffect(raised ? 1.03 : 1)
+            .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+    }
+}
+
+/// Over the others while it is held, carried, and on its way to its place.
+private struct CardOnTop: ViewModifier {
+    let key: String
+    let carried: Bool
+    let hold: CardHold
+
+    func body(content: Content) -> some View { content.zIndex(carried || hold.raised == key ? 2 : 0) }
 }
 
 private struct CardMenu: View {
