@@ -186,6 +186,33 @@ final class LookQA: XCTestCase {
         }
     }
 
+    /// Continue workout, then Finish, as Henry filmed it on Dec 24: Today's page from during the workout rode up over the
+    /// new one and stood under the clock. At once, after a while, after a set, and left by the Today tab.
+    func testContinue() {
+        func middle(_ e: XCUIElement) -> XCUICoordinate { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+        start()
+        guard tap(["Start ", "Train anyway"]) else { shot("no-start"); return }
+        _ = tap(["Log set"]); _ = tap(["Log set"])
+        let finish = app.buttons["Finish workout"].firstMatch
+        print("QA MOVE finish-after-sets"); finish.tap(); sleep(3)
+        if !app.buttons["tab.today"].isHittable { close() }
+        shot("finished")
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue workout'")).firstMatch
+        for i in 1...8 {
+            guard again.waitForExistence(timeout: 3) else { shot("no-continue"); return }
+            print("QA MOVE continue-\(i)"); middle(again).tap()
+            guard finish.waitForExistence(timeout: 5) else { shot("no-finish"); return }
+            if i > 2 { sleep(3) }
+            print("QA MOVE finish-\(i) \(Date().timeIntervalSince1970)"); middle(finish).tap(); sleep(3)
+            shot("continue-finish-\(i)")
+        }
+        // Left by the tab bar with nothing logged, then back and finished.
+        middle(again).tap(); sleep(3); tab("today"); sleep(2); shot("left-by-tab")
+        if tap(["Continue workout", "Back to workout"]) { sleep(2); if finish.exists { middle(finish).tap(); sleep(3) }; shot("left-then-finished") }
+        // With one more set.
+        if again.exists { middle(again).tap(); sleep(3); _ = tap(["Log set"]); middle(finish).tap(); sleep(3); shot("continue-set-finish") }
+    }
+
     /// A workout from Start to Today afterwards, with its cards.
     func testWorkout() {
         start()
