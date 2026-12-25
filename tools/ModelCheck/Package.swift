@@ -16,6 +16,12 @@ let package = Package(
             .product(name: "DossierLink", package: "DossierCore"),
             .product(name: "DossierStore", package: "DossierCore"),
         ]),
+        .executableTarget(name: "Check", dependencies: [
+            "Model",
+            .product(name: "DossierCore", package: "DossierCore"),
+            .product(name: "DossierLink", package: "DossierCore"),
+            .product(name: "DossierStore", package: "DossierCore"),
+        ]),
         .executableTarget(name: "Bench", dependencies: ["Model", .product(name: "DossierCore", package: "DossierCore")]),
     ]
 )

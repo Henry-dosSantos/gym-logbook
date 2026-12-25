@@ -643,7 +643,7 @@ final class AppModel: ObservableObject {
 
     /// Set by the iCloud backup (CloudSync, app layer): called after every local save with the log, and with the
     /// plans, goals and settings that go with it (nil while they can't be read).
-    var onSaved: ((String, Data?) -> Void)?
+    var onSaved: ((String, @escaping SetupMaker) -> Void)?
     private var setupSaveTask: Task<Void, Never>?
     /// Set by the iCloud Drive mirror: called when the app comes back to the foreground.
     var onWake: (() -> Void)?
@@ -1382,8 +1382,7 @@ final class AppModel: ObservableObject {
         }
         skipRest()
         lastSetAt = nil
-        saveTask?.cancel()
-        saveNow()
+        scheduleSave()
         if atHome { leaveWorkout() }
     }
 
@@ -2865,6 +2864,8 @@ final class AppModel: ObservableObject {
         }
         unsavedTaps.remove(tap.id)
         remember(tap)
+        // The watch forgets the set once it has the answer, so its id is in the file before that.
+        Disk.finish()
         if receipt == .saved { arrivals = (arrivals + [(now, ticket, tap.number)]).suffix(100) }
         return receipt
     }
@@ -3549,17 +3550,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Writes settings or prefs beside the log. A failure is shown, never dropped.
-    private func persist<Value: Encodable>(_ name: String, _ value: Value) {
+    private func persist<Value: Encodable & Sendable>(_ name: String, _ value: Value) {
         guard !isSample else { return }
         // Not read yet: these are defaults, and the real ones are still in the file.
         guard !lockedFiles.contains(name) else { return }
-        do {
-            guard let store else { throw CocoaError(.fileWriteUnknown) }
-            try store.saveJSON(name, value)
+        guard let store else { return StorageProblem.saveFailed(name, CocoaError(.fileWriteUnknown)) }
+        Disk.write(name) { try store.saveJSON(name, value) } done: { [weak self] error in
+            if let error { return StorageProblem.saveFailed(name, error) }
             StorageProblem.recovered(name)
-            scheduleSetupBackup()
-        } catch {
-            StorageProblem.saveFailed(name, error)
+            self?.scheduleSetupBackup()
         }
     }
 
@@ -3664,11 +3663,20 @@ final class AppModel: ObservableObject {
 
     /// The plans, goals and settings as a backup keeps them. Nil while any of them has not been read, when what is in
     /// memory is only the defaults.
-    func setupBackup() -> Data? {
-        guard !isSample, lockedFiles.isEmpty, !plans.locked, !goals.locked else { return nil }
-        return SetupBackup(settings: settings, goals: goals.goals, celebrated: goals.celebrated,
-                           plans: plans.plans.values.sorted { $0.date < $1.date },
-                           prefs: prefs.forBackup, choices: DeviceChoices.current()).data()
+    func setupBackup() -> Data? { setupMaker()() }
+
+    typealias SetupMaker = @Sendable () -> Data?
+
+    /// `setupBackup` as things stand now, to be written out later and off the main thread.
+    func setupMaker() -> SetupMaker {
+        guard !isSample, lockedFiles.isEmpty, !plans.locked, !goals.locked else { return { nil } }
+        let settings = settings, prefs = prefs, goals = goals.goals, celebrated = self.goals.celebrated
+        let plans = plans.plans, choices = DeviceChoices.current()
+        return {
+            SetupBackup(settings: settings, goals: goals, celebrated: celebrated,
+                        plans: plans.values.sorted { $0.date < $1.date },
+                        prefs: prefs.forBackup, choices: choices).data()
+        }
     }
 
     /// A plan, goal or setting changed: back it up once the changes stop for a moment. (Leaving the app does too,
@@ -3679,7 +3687,7 @@ final class AppModel: ObservableObject {
         setupSaveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let self, self.logProblem == nil else { return }
-            self.onSaved?(self.persistedText, self.setupBackup())
+            self.onSaved?(self.persistedText, self.setupMaker())
         }
     }
 
@@ -3720,6 +3728,8 @@ final class AppModel: ObservableObject {
     private func replaceLog(_ new: String, reason: String, setup: Data? = nil, mirror: Bool = true) throws {
         guard logProblem == nil else { throw LogFileError.notLoaded }
         guard let logStore else { throw CocoaError(.fileWriteUnknown) }
+        // An earlier save still under way never lands on the new log.
+        Disk.finish()
         try BackupStore.replaceLog(in: logStore, backups: backups, current: text, setup: setupBackup(),
                                    replacement: new, reason: reason, now: now)
         saveTask?.cancel()
@@ -3731,7 +3741,7 @@ final class AppModel: ObservableObject {
         if saveBlocked != nil { savesAgain() }
         // After the log, which would otherwise move the plans and goals along with it.
         if let setup { putBack(setup) }
-        if mirror { onSaved?(new, setupBackup()) }
+        if mirror { onSaved?(new, setupMaker()) }
     }
 
     /// The log as saved to the file: while a new session is only staged (not started), its edits are not saved yet.
@@ -3868,13 +3878,24 @@ final class AppModel: ObservableObject {
     /// The first change of each day keeps the log as the day started, so any day can be gone back to.
     private func snapshotToday() {
         guard !isSample else { return }
-        do {
-            guard let backups else { throw CocoaError(.fileWriteUnknown) }
-            try backups.snapshotBeforeFirstChangeToday(opening?.text ?? text, setup: setupBackup(), now)
-        } catch {
-            StorageProblem.report("Today’s backup copy of the log couldn’t be written.")
+        let before = persistedText, now = self.now
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        guard !before.isEmpty, day != copiedDay else { return }
+        guard let backups else { return StorageProblem.report(Self.noCopyToday) }
+        copiedDay = day
+        let setup = setupMaker()
+        // Handed over before the log it is a copy of is written over.
+        Disk.write("copy of the day") {
+            try backups.snapshotBeforeFirstChangeToday(before, setup: setup(), now)
+        } done: { [weak self] error in
+            guard error != nil else { return }
+            self?.copiedDay = nil
+            StorageProblem.report(Self.noCopyToday)
         }
     }
+    /// The day whose copy is made, so it is looked for once and not at every change.
+    private var copiedDay: DateComponents?
+    private static let noCopyToday = "Today’s backup copy of the log couldn’t be written."
 
     func apply(_ new: String, save: Bool = true) {
         // Nothing changes while the log on disk has not loaded: a change here could not be saved.
@@ -4081,12 +4102,19 @@ final class AppModel: ObservableObject {
         persist("prefs", prefs)
     }
 
+    /// Writes the log at once, without holding up the tap that changed it. The backup follows when the taps pause.
     private func scheduleSave() {
+        guard logProblem == nil, let logFile else { return }
+        let persisted = persistedText
+        Disk.write("log") { try logFile.save(persisted) } done: { [weak self] error in
+            if let error { self?.blockSaves(error) } else { self?.logSaved() }
+        }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            self?.saveNow()
+            guard !Task.isCancelled, let self else { return }
+            saveWaitingNote()
+            if saveBlocked == nil { onSaved?(persistedText, setupMaker()) }
         }
     }
 
@@ -4138,23 +4166,29 @@ final class AppModel: ObservableObject {
         if !loaded.isEmpty { setPrefs { $0.onboarded = true } }
     }
 
-    /// True when the log is in its file.
+    /// True when the log is in its file, and everything handed over before it in its own.
     @discardableResult
     func saveNow() -> Bool {
         // Never write over a log that did not load.
         guard logProblem == nil, let logFile else { return false }
         saveWaitingNote()
+        saveTask?.cancel()
         do {
-            let persisted = opening?.text ?? text
-            try logFile.save(persisted)
-            saveError = nil
-            if saveBlocked != nil { savesAgain() }
-            onSaved?(persisted, setupBackup())
+            let persisted = persistedText
+            try Disk.writeNow("log") { try logFile.save(persisted) }
+            logSaved()
+            onSaved?(persisted, setupMaker())
             return true
         } catch {
             blockSaves(error)
             return false
         }
+    }
+
+    /// Only when it changes something: setting either redraws everything on screen.
+    private func logSaved() {
+        if saveError != nil { saveError = nil }
+        if saveBlocked != nil { savesAgain() }
     }
 
     // MARK: A log that can't be saved

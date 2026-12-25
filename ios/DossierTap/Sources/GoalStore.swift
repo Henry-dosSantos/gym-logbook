@@ -108,12 +108,9 @@ final class GoalStore: ObservableObject {
     private func save() {
         guard !inMemory, !locked else { return }
         let saved = Saved(goals: goals, celebrated: celebrated)
-        do {
-            guard let store else { throw CocoaError(.fileWriteUnknown) }
-            try store.saveJSON("goals", saved)
-            StorageProblem.recovered("goals")
-        } catch {
-            StorageProblem.saveFailed("goals", error)
+        guard let store else { return StorageProblem.saveFailed("goals", CocoaError(.fileWriteUnknown)) }
+        Disk.write("goals") { try store.saveJSON("goals", saved) } done: { error in
+            if let error { StorageProblem.saveFailed("goals", error) } else { StorageProblem.recovered("goals") }
         }
     }
 }

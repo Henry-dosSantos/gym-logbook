@@ -17,6 +17,7 @@ func ms(_ body: () -> Void) -> Double {
     var model: AppModel!
     note("launch") { model = AppModel() }
     let m = model!
+    Disk.waits = false
     guard m.logProblem == nil, m.doc.entries.count > 50 else { fatalError("log not loaded: \(m.logProblem as Any) \(m.logURL as Any) \(m.doc.entries.count)") }
     print("lines \(m.doc.lines.count) entries \(m.doc.entries.count) started \(m.today.started)")
     note("start") { m.start("Push") }
