@@ -848,7 +848,7 @@ private func prefilled(_ doc: Doc, _ settings: Settings, _ name: String, _ sessi
     return SetInput(weight: fallback.weight, pair: fallback.pair, count: reps)
 }
 
-private func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
+func snapWeight(_ w: Double) -> Double { (w * 100).rounded() / 100 }
 
 /// One set with its weight eased to about 85% (the light-day rule). Bodyweight and Max stay as they are.
 public func lightened(_ set: SetInput, step: Double, assisted: Bool = false) -> SetInput {

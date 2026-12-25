@@ -1777,6 +1777,7 @@ final class AppModel: ObservableObject {
         guard revised != text else { return false }
         apply(revised)
         touch(name)
+        noteLogged(name, warmup: true)
         setWarmupSeconds(seconds)
         startRest(source: .warmup(key(name), currentWarmups.count - 1), warmup: seconds)
         return true
@@ -2145,7 +2146,7 @@ final class AppModel: ObservableObject {
             restFinished += 1
             countRestOver(from: end)
             // Spoken only when the rest has just ended with the app on screen (see RestSpeaker).
-            if !isSample { RestSpeaker.shared.finish(late: -left) }
+            if !isSample { RestSpeaker.shared.finish(late: -left, restSpeech) }
             return false
         }
         let whole = Int(left.rounded(.up))
@@ -2269,6 +2270,7 @@ final class AppModel: ObservableObject {
         draftRPE = nil
         editedDrafts[key(current)] = nil
         touch(current)
+        noteLogged(current, warmup: false)
         lastSetAt = now
         draft = fill(current)
         supersetUndo = nil
@@ -2525,6 +2527,10 @@ final class AppModel: ObservableObject {
             afterSwitch(entry: todayIndex ?? 0, last.name)
             return
         }
+        undoLastSet()
+    }
+
+    private func undoLastSet() {
         // Undo takes back a working set, so the tiles go back to working sets with it.
         setWarmupMode(false)
         guard let current, let removed = currentSets.last else { return }
@@ -2538,6 +2544,55 @@ final class AppModel: ObservableObject {
         showLightPrompt = false
         skipRest()
         if currentSets.isEmpty { lastSetAt = nil }
+    }
+
+    // MARK: Undo on the Apple Watch
+
+    /// A set as it was logged, for the watch's Undo.
+    struct Logged {
+        let id = UUID().uuidString
+        let session: String
+        let exercise: String
+        let warmup: Bool
+        /// The exercise's sets up to this one.
+        let sets: [SetInput]
+    }
+
+    private var newestLogged: Logged?
+
+    private func noteLogged(_ name: String, warmup: Bool) {
+        newestLogged = Logged(session: sessionID, exercise: name, warmup: warmup, sets: loggedSets(name, warmup: warmup))
+    }
+
+    private func loggedSets(_ name: String, warmup: Bool) -> [SetInput] {
+        warmup ? todayWarmups(doc, settings, name, now) : today.exercises.first { $0.key == key(name) }?.sets ?? []
+    }
+
+    /// The set logged last, while it is still the last of its exercise as it was logged. Changed, moved or taken back on
+    /// the phone, it is no longer the watch's to take back.
+    var lastLogged: Logged? {
+        guard let logged = newestLogged, sessionActive, logged.session == sessionID,
+              loggedSets(logged.exercise, warmup: logged.warmup) == logged.sets else { return nil }
+        return logged
+    }
+
+    /// Undo on the watch's rest screen: the set goes back on the tiles, ready to fix, and the rest stops. The screen may
+    /// have moved on to another exercise with that set: it comes back too. Only the set that was on the watch's screen, so a
+    /// tap that comes twice, or late, takes back nothing else.
+    func undoFromWatch(_ id: String?) {
+        guard let logged = lastLogged, logged.id == id, let set = logged.sets.last, logProblem == nil else { return }
+        newestLogged = nil
+        if current.map(key) != key(logged.exercise) { select(logged.exercise) }
+        arrivedFrom = nil
+        // Edit workout closed with X puts the sets from the watch back: not this one.
+        arrivals.removeAll { $0.ticket.warmup == logged.warmup && key($0.ticket.exercise) == key(logged.exercise)
+            && $0.number == logged.sets.count }
+        guard logged.warmup else { return undoLastSet() }
+        deleteWarmup(logged.sets.count - 1, of: logged.exercise)
+        skipRest()
+        setWarmupMode(false)
+        setWarmupMode(true)
+        draft = set
     }
 
     // MARK: Sets logged on the Apple Watch
@@ -3034,6 +3089,14 @@ final class AppModel: ObservableObject {
     func displayWeight(_ weight: Weight?) -> Weight? { liftScale.weight(weight) }
     func logWeight(_ weight: Weight?) -> Weight? { liftScale.input(weight) }
     func displaySet(_ set: SetInput) -> SetInput { liftScale.set(set) }
+
+    /// The best set at the weight on the tiles when that is not the weight of `before`, last time's same set. Nil at that
+    /// weight, and for a weight never lifted.
+    func bestHere(than before: SetInput) -> SetInput? {
+        guard let current, !warmupMode, let weight = draft.weight?.value else { return nil }
+        if before.pair == draft.pair, let then = before.weight?.value, abs(then - weight) < 0.01 { return nil }
+        return bestReps(doc, settings, current, at: draft, place: place)
+    }
 
     /// What each of today's sets of `name` gained on the same set last time, in the unit it is shown in.
     func gains(_ name: String, _ sets: [SetInput]) -> [SetGain?] {
@@ -3546,11 +3609,10 @@ final class AppModel: ObservableObject {
         let set: SetInput
         if let planned = plannedSets(name), done.count < planned.count {
             set = planned[done.count]
-        } else if let predicted = predictedSets(doc, settings, name, now, effort: todayEffort,
-                                                place: place, units: prefs.logUnit),
-                  done.count < predicted.count {
-            // Nothing planned: the next set is the same index of the +1 prediction (eased on a light day).
-            set = predicted[done.count]
+        } else if let predicted = predictedNextSet(doc, settings, name, today: done, now, effort: todayEffort,
+                                                   place: place, units: prefs.logUnit) {
+            // Nothing planned: the same set of the +1 prediction (eased on a light day), moved with today's last one.
+            set = predicted
         } else {
             set = prefill(doc, settings, name, today: done, now, effort: todayEffort,
                           place: place, units: prefs.logUnit)

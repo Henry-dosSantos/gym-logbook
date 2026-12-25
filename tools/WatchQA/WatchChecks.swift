@@ -179,6 +179,40 @@ enum WatchChecks {
         _ = model.receive(one)
         check(model.currentWarmups.count == 1 && sets(model, "Bench Press").isEmpty, "and never twice")
 
+        // Undo on the watch.
+        model = started()
+        one = tap(model)
+        _ = model.receive(one)
+        let undo = model.watchState.undo
+        check(undo != nil, "the rest after a set can be undone from the watch")
+        model.undoFromWatch("another set")
+        check(sets(model, "Bench Press").count == 1, "a late tap for another set takes back nothing")
+        model.undoFromWatch(undo)
+        check(sets(model, "Bench Press").isEmpty && model.restEnds == nil && model.watchState.setNumber == 1
+                && model.draft.weight == .number(185), "Undo: the set is back to fix, and the rest stops")
+        model.undoFromWatch(undo)
+        _ = model.receive(one)
+        check(sets(model, "Bench Press").isEmpty, "Undo twice, and the set sent again: still undone")
+        check(model.receive(tap(model)) == .saved && sets(model, "Bench Press").count == 1 && model.watchState.undo != undo,
+              "logged again after Undo: one set, with its own Undo")
+        _ = model.receive(tap(model))
+        _ = model.receive(tap(model))
+        check(model.current == "Dips" && model.watchState.undo != nil, "the last set moves on to the next exercise")
+        model.undoFromWatch(model.watchState.undo)
+        check(model.current == "Bench Press" && sets(model, "Bench Press").count == 2 && model.watchState.setNumber == 3,
+              "Undo goes back to the exercise the set was for")
+        _ = model.receive(tap(model))
+        model.select("Bench Press")
+        model.editSet(at: 2, to: SetInput(weight: .number(190), reps: 8))
+        check(model.watchState.undo == nil, "changed on the iPhone: nothing left to undo on the watch")
+        model = started()
+        model.setWarmupMode(true)
+        _ = model.receive(tap(model))
+        let warmup = model.currentWarmups.last
+        model.undoFromWatch(model.watchState.undo)
+        check(model.currentWarmups.isEmpty && model.warmupMode && model.draft == warmup && model.restEnds == nil,
+              "Undo takes back a warm-up as a warm-up")
+
         lines.append("QA checks done")
         try? lines.joined(separator: "\n").write(to: documents.appending(path: "watch-checks.txt"), atomically: true, encoding: .utf8)
     }

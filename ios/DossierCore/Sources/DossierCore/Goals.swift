@@ -475,6 +475,20 @@ public struct RecentSession: Equatable, Sendable {
     public let day: String?
     /// Light, Maintain and apartment, as tagged on the day line.
     public let tags: DayTags
+    /// The exercise's own notes that day, as `TodayExercise.note`. Only from `exerciseHistory`.
+    public var note: String? = nil
+    /// The sets with a note of their own, in the order they were done.
+    public var setNotes: [SetNote] = []
+
+    public struct SetNote: Equatable, Sendable {
+        public let set: SetInput
+        public let note: String
+
+        public init(set: SetInput, note: String) {
+            self.set = set
+            self.note = note
+        }
+    }
 
     public init(dayLabel: String, sets: [SetInput], day: String? = nil, tags: DayTags = DayTags()) {
         self.dayLabel = dayLabel
@@ -512,6 +526,14 @@ public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ n
                                 day: entry.dayRaw, tags: tagsOf(entry))
         row.entryIndex = entry.index
         row.warmups = warm
+        // Few workouts have a note, and it is the brackets that hold it.
+        if countingLines(entry).contains(where: { $0.text.utf16.contains(0x28) }),
+           let done = exercisesOf(entry, settings).first(where: { $0.key == key }) {
+            row.note = done.note
+            row.setNotes = done.sets.indices.compactMap { i in
+                done.setNote(i).map { RecentSession.SetNote(set: done.sets[i], note: $0) }
+            }
+        }
         return row
     }
 }

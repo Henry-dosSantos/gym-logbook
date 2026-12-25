@@ -346,7 +346,7 @@ and shows a countdown after Log set. It ends on Finish.
   suspended. On a width-limited Island the digits become the ring.
 - Minimal: a `ProgressView(timerInterval:)` ring that fills as the rest elapses.
 - Expanded: the countdown large, the exercise and the load underneath.
-- At zero Dossier speaks the phrase ("Time's up. Next set." unless Settings has another), through whatever is
+- At zero Dossier says "Time's up." (or the words from Settings), then the next set ("Bench. 275 for 5."), through whatever is
   playing audio now, AirPods included, but only while the app is open and on screen and the rest has just ended.
   The audio session is up only for the phrase (`notifyOthersOnDeactivation` afterwards) and music is ducked only
   while it plays. The app has no audio background mode and plays nothing to stay awake (App Review guideline

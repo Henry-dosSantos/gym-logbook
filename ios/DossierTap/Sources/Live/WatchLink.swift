@@ -75,6 +75,7 @@ final class WatchLink: NSObject {
             case .addRest: model.addRest(15)
             case .skipRest: model.skipRest()
             case .start: model.startFromWatch(message.plan)
+            case .undo: model.undoFromWatch(message.undo)
             // Nothing to change, but a new day may have started since the app last ran.
             case .refresh, nil: break
             }
@@ -95,7 +96,7 @@ final class WatchLink: NSObject {
     /// The Live Activity and the widgets, once the watch has its answer.
     private func follow(_ message: WatchMessage) async {
         await LiveWorkoutController.shared.sync()
-        if message.command == .log || message.command == .start { LiveWorkoutController.publishWidgets() }
+        if [.log, .start, .undo].contains(message.command) { LiveWorkoutController.publishWidgets() }
     }
 
     private var done: [String] { model?.watchLedger.recent ?? [] }
@@ -107,11 +108,14 @@ private struct WatchMessage: Sendable {
     let sets: [WatchSet]
     /// With `start`: `WatchPlan.ticket` of the workout tapped.
     let plan: String?
+    /// With `undo`: `WatchState.undo` of the set tapped away.
+    let undo: String?
 
     init(_ message: [String: Any]) {
         command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
         sets = WatchOutbox.decoded(message[WatchKeys.sets])
         plan = message[WatchKeys.plan] as? String
+        undo = message[WatchKeys.undo] as? String
     }
 }
 
@@ -206,7 +210,8 @@ extension AppModel {
             restAfter: inSuperset && pageAfterLog() == true ? nil : restAfterSet,
             movesOn: inSuperset,
             othersLeft: othersLeft,
-            upNext: currentDone && !warmupMode ? workoutNextName : nil)
+            upNext: currentDone && !warmupMode ? workoutNextName : nil,
+            undo: prefs.restTimer && end != nil ? lastLogged?.id : nil)
     }
 
     /// What the watch shows while no workout is open: today's workout to start, or a rest day and what comes tomorrow.
