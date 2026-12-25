@@ -193,7 +193,6 @@ private struct Recap {
     let awards: [Award]
     let steps: [Step]
     let metrics: [Metric]
-    let columns: Int
 
     @MainActor
     init(model: AppModel, goals: [ReachedGoal]) {
@@ -218,7 +217,6 @@ private struct Recap {
         }
         self.steps = steps
         let lifts = steps.compactMap(\.lift)
-        columns = min(4, lifts.map { $0.sets.count }.max() ?? 0)
 
         var highlights = bests.map { best in
             let set = model.scale(for: best.name).set(best.set)
@@ -342,7 +340,7 @@ private struct SummaryContent: View {
     /// The sizes to try, roomiest first. Once up, never a roomier one than it came with, but a smaller one when a note
     /// written since takes more room than is left: held to its size, the page ran on under the buttons.
     private var sizes: [Density?] {
-        let all: [Density?] = [.spacious, .standard, .compact, .tight, nil]
+        let all: [Density?] = [.spacious, .standard, .compact, .tight, .inline, nil]
         guard let opened else { return all }
         return Array(all.drop { $0 != opened.density })
     }
@@ -366,16 +364,19 @@ private struct SummaryContent: View {
 
     private enum Density {
         case spacious, standard, compact, tight
-        var dense: Bool { self == .compact || self == .tight }
+        /// The last before the page scrolls: the sets beside the name instead of under it.
+        case inline
+        var dense: Bool { self != .spacious && self != .standard }
+        /// The counts go into the line under the title.
+        var tightest: Bool { self == .tight || self == .inline }
         var spacing: CGFloat {
-            switch self { case .spacious: 24; case .standard: 16; case .compact: 12; case .tight: 8 }
+            switch self { case .spacious: 24; case .standard: 16; case .compact: 12; case .tight, .inline: 8 }
         }
         var rowPadding: CGFloat {
-            switch self { case .spacious: 15; case .standard: 10; case .compact: 6; case .tight: 2 }
+            switch self { case .spacious: 15; case .standard: 10; case .compact: 6; case .tight: 3; case .inline: 2 }
         }
         var inset: CGFloat { dense ? 12 : 16 }
         var name: Font { dense ? .footnote.weight(.semibold) : .subheadline.weight(.semibold) }
-        var weight: Font { dense ? .footnote.bold() : .subheadline.bold() }
         var detail: Font { dense ? .caption2 : .caption }
     }
 
@@ -499,7 +500,7 @@ private struct SummaryContent: View {
     private func overview(_ density: Density, stacked: Bool) -> some View {
         VStack(alignment: .leading, spacing: density.spacing) {
             header(density, stacked: stacked)
-            if !recap.metrics.isEmpty && density != .tight {
+            if !recap.metrics.isEmpty && !density.tightest {
                 metrics(density)
             }
             if !recap.awards.isEmpty {
@@ -546,7 +547,7 @@ private struct SummaryContent: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(reward)
                 WholeWords(text: recap.title, style: density.dense ? .title : .largeTitle)
-                if density == .tight {
+                if density.tightest {
                     let counts = recap.metrics.map { "\($0.text) \($0.label.lowercased())" }
                     Text(([recap.date] + counts).joined(separator: " · ")).font(.caption.weight(.medium))
                 } else {
@@ -645,7 +646,7 @@ private struct SummaryContent: View {
 
     /// "5 personal bests", then a line for each.
     private func bestsList(_ bests: [Recap.Award], _ density: Density) -> some View {
-        let gap: CGFloat = switch density { case .spacious: 9; case .standard: 7; case .compact: 5; case .tight: 3 }
+        let gap: CGFloat = switch density { case .spacious: 9; case .standard: 7; case .compact: 5; case .tight, .inline: 3 }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "trophy.fill")
@@ -683,31 +684,15 @@ private struct SummaryContent: View {
         }
     }
 
-    // MARK: Set table
+    // MARK: Sets
 
     private func breakdown(_ density: Density, width: CGFloat) -> some View {
-        let available = width - 2 * density.inset
-        let columns = recap.columns
-        let cell = floor(available * 0.65 / CGFloat(max(columns, 1)))
-        let table = !largeText && columns > 0 && cell >= 45
-        return VStack(alignment: .leading, spacing: 0) {
-            if table {
-                HStack(spacing: 0) {
-                    Text("Exercise").frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(1...columns, id: \.self) { index in
-                        Text("Set \(index)").frame(width: cell).transition(Theme.unfold)
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.vertical, density.dense ? 7 : 12)
-                .accessibilityHidden(true)
-                Divider()
-            }
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(recap.steps.enumerated()), id: \.element.id) { index, step in
                 if index > 0 { Divider().transition(Theme.unfold) }
                 VStack(alignment: .leading, spacing: 0) {
                     if let lift = step.lift {
-                        liftRow(lift, density, cell: cell, table: table)
+                        liftRow(lift, density, width: width - 2 * density.inset)
                             .padding(.vertical, density.rowPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Theme.tile)
@@ -738,75 +723,52 @@ private struct SummaryContent: View {
         .modifier(Arrival(ready: ready, delay: 0.24))
     }
 
-    private func liftRow(_ lift: Recap.Lift, _ density: Density, cell: CGFloat, table: Bool) -> some View {
-        let paired = lift.sets.contains(where: \.pair)
-        let grid = table && !lift.sets.isEmpty && (!paired || lift.sets.allSatisfy(\.pair))
-        let shown = grid ? min(lift.sets.count, recap.columns) : 0
-        // With a gain on any set, every set keeps the line for one, so the weights stay side by side.
-        let gained = (0..<shown).contains { lift.gain($0) != nil }
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lift.name).font(density.name).fixedSize(horizontal: false, vertical: true)
-                    if paired && grid {
-                        Text("Per hand").font(density.detail)
-                    }
-                    if density.dense && !lift.warmups.isEmpty && !lift.sets.isEmpty {
-                        Text(lift.warmups.count == 1 ? "1 warm-up" : "\(lift.warmups.count) warm-ups")
-                            .font(density.detail)
+    /// The name, then the sets as Today's pills: a personal best in orange, what a set gained under its pill.
+    private func liftRow(_ lift: Recap.Lift, _ density: Density, width: CGFloat) -> some View {
+        // Counted where room is short, unless they are all there is.
+        let counted = density.dense && !lift.sets.isEmpty && !lift.warmups.isEmpty
+        let inline = density == .inline
+        let layout = inline ? AnyLayout(HStackLayout(alignment: .top, spacing: 6))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: density.dense ? 4 : 8))
+        let heading = inline ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            heading {
+                liftName(lift).font(density.name)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if counted {
+                    Text(lift.warmups.count == 1 ? "1 warm-up" : "\(lift.warmups.count) warm-ups")
+                        .font(density.detail).fixedSize()
+                }
+            }
+            // As far down as the words of the first pill.
+            .padding(.top, inline ? 2 : 0)
+            .frame(width: inline ? floor(width * 0.3) : nil)
+            PillFlow(spacing: inline ? 4 : density.dense ? 5 : 6) {
+                if !counted {
+                    ForEach(lift.warmups.indices, id: \.self) { i in
+                        SetPill(text: "W " + Format.short(lift.warmups[i]), dim: true, roomy: false, small: density.dense)
                     }
                 }
-                .padding(.trailing, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if grid {
-                    ForEach(0..<recap.columns, id: \.self) { index in
-                        if index < shown {
-                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex,
-                                    gain: gained ? lift.gain(index)?.text ?? " " : nil, density)
-                                .frame(width: cell)
-                        } else {
-                            Color.clear.frame(width: cell, height: 1)
+                ForEach(lift.sets.indices, id: \.self) { i in
+                    VStack(spacing: 1) {
+                        SetPill(text: Format.short(lift.sets[i]), best: i == lift.bestIndex, roomy: false, small: density.dense)
+                        if let gain = lift.gain(i) {
+                            Text(gain.text).font(density.detail.weight(.bold).monospacedDigit())
+                                .foregroundStyle(reward).fixedSize()
                         }
                     }
                 }
             }
-            // Never shorten a fifth set, a mixed dumbbell/barbell exercise, or large accessibility text.
-            ForEach(shown..<lift.sets.count, id: \.self) { index in
-                let gain = lift.gain(index).map { Text(" · \($0.text)").foregroundStyle(reward) } ?? Text("")
-                Text("\(Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))"))\(gain)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(index == lift.bestIndex ? reward : Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if (!density.dense || lift.sets.isEmpty) && !lift.warmups.isEmpty {
-                let values = lift.warmups.map { Format.set($0, units: lift.unit) }.joined(separator: " · ")
-                Text("Warm-up · \(values)").font(.footnote.monospacedDigit())
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
-    private func setCell(_ set: SetInput, unit: String, best: Bool, gain: String?, _ density: Density) -> some View {
-        VStack(spacing: 1) {
-            switch set.weight {
-            case let .number(value):
-                Text("\(jsNumber(value))\u{2009}\(Text(unit).font(density.detail.weight(.semibold)))")
-                    .font(density.weight)
-            case .max:
-                Text("Max").font(density.weight)
-            case nil:
-                Text("BW").font(density.weight)
-            }
-            Text(set.failure ? "Failure" : set.repsPhrase).font(density.detail.weight(.medium))
-            if let gain { Text(gain).font(density.detail.weight(.bold)).foregroundStyle(reward) }
-        }
-        .fontDesign(.rounded)
-        .monospacedDigit()
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 2)
-        .lineLimit(1)
-        .minimumScaleFactor(0.68)
-        .foregroundStyle(best ? reward : Theme.text)
+    /// The pills are bare numbers: their unit stands once, after the name.
+    private func liftName(_ lift: Recap.Lift) -> Text {
+        guard (lift.sets + lift.warmups).contains(where: { $0.weight?.value != nil }) else { return Text(lift.name) }
+        let unit = Text("\u{2002}\(lift.unit)").font(.caption.weight(.medium)).foregroundStyle(Theme.mid)
+        return Text("\(Text(lift.name))\(unit)")
     }
 }
 
