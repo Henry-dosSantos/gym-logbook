@@ -177,6 +177,8 @@ private struct Recap {
         let name: String
         let value: String
         let icon: String
+        /// By what it is about, so a line taken away goes itself and the others only move up.
+        var id: String { "\(isBest) \(name)" }
         /// A best that didn't reach a goal too.
         var isBest: Bool { title == "Personal best" }
     }
@@ -323,7 +325,27 @@ private struct SummaryContent: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
+    /// How the page stood once it had come up. It stays so while exercises are deleted: with fewer of them a roomier
+    /// size fits, and the whole page changed to that in one frame.
+    private struct Opened {
+        let density: Density?
+        let steps: Int
+        let bestsGrouped: Bool
+    }
+    @State private var opened: Opened?
+    /// The size in use; nil for the page that scrolls.
+    @State private var density: Density?
+
+    /// The sizes to try, roomiest first.
+    private var sizes: [Density?] {
+        if let opened { return [opened.density] }
+        return [.spacious, .standard, .compact, .tight, nil]
+    }
+
     private var ready: Bool { !animate || started }
+    private var plainBests: Int { recap.awards.filter(\.isBest).count }
+    /// Up to three exercises, however many are left of more.
+    private var short: Bool { (opened?.steps ?? recap.steps.count) <= 3 }
     /// The app's orange accent; a deeper orange keeps best-set text readable on white.
     private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
     private var largeText: Bool { typeSize >= .xxLarge }
@@ -394,15 +416,22 @@ private struct SummaryContent: View {
             // Measure final-size content even while numbers roll in. Keep a full workout in
             // one screenshot when possible, with a readable scrolling fallback.
             ViewThatFits(in: .vertical) {
-                page(.spacious, width: width)
-                page(.standard, width: width)
-                page(.compact, width: width)
-                page(.tight, width: width)
-                scrolling(.standard, width: width)
+                ForEach(sizes, id: \.self) { size in
+                    Group {
+                        if let size { page(size, width: width) } else { scrolling(.standard, width: width) }
+                    }
+                    .onAppear { density = size }
+                }
+            }
+            .task(id: size) {
+                opened = nil
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                opened = Opened(density: density, steps: recap.steps.count, bestsGrouped: plainBests > 1)
             }
             // A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so
             // the room left over is in one place.
-            .frame(maxHeight: .infinity, alignment: recap.steps.count <= 3 ? .center : .top)
+            .frame(maxHeight: .infinity, alignment: short ? .center : .top)
         }
     }
 
@@ -419,7 +448,7 @@ private struct SummaryContent: View {
     private func page(_ density: Density, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: density.spacing) {
             if !divided {
-                overview(density, stacked: density == .spacious && recap.steps.count <= 3)
+                overview(density, stacked: density == .spacious && short)
             }
             if !recap.steps.isEmpty { breakdown(density, width: width) }
         }
@@ -434,12 +463,13 @@ private struct SummaryContent: View {
                 metrics(density)
             }
             if !recap.awards.isEmpty {
-                awards(density)
+                awards(density).transition(Theme.unfold)
             }
             if let insight = recap.insight, density == .spacious || largeText {
                 Text(insight).font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .modifier(Arrival(ready: ready, delay: 0.31))
+                    .transition(Theme.unfold)
             }
             if let note = recap.note {
                 Button(action: onNote) {
@@ -504,7 +534,8 @@ private struct SummaryContent: View {
         let vertical = typeSize.isAccessibilitySize
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
-            ForEach(Array(recap.metrics.enumerated()), id: \.element.label) { index, item in
+            // By place: "Exercises" that becomes "Exercise" is the same count.
+            ForEach(Array(recap.metrics.enumerated()), id: \.offset) { index, item in
                 if index > 0 && !vertical {
                     Divider().frame(height: density.dense ? 30 : 42)
                 }
@@ -523,12 +554,14 @@ private struct SummaryContent: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                     Text(item.label)
+                        .contentTransition(.numericText())
                         .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 }
                 .frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(item.text) \(item.label)")
                 .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
+                .transition(Theme.sweep)
             }
         }
     }
@@ -536,10 +569,10 @@ private struct SummaryContent: View {
     /// Two or more plain bests share one heading; a goal keeps its own words.
     private func awards(_ density: Density) -> some View {
         let bests = recap.awards.filter(\.isBest)
-        let grouped = bests.count > 1
+        let grouped = bests.count > (opened?.bestsGrouped == true ? 0 : 1)
         return VStack(alignment: .leading, spacing: density.dense ? 6 : 10) {
-            if grouped { bestsList(bests, density) }
-            ForEach(Array(recap.awards.filter { !grouped || !$0.isBest }.enumerated()), id: \.offset) { _, award in
+            if grouped { bestsList(bests, density).transition(Theme.unfold) }
+            ForEach(recap.awards.filter { !grouped || !$0.isBest }, id: \.id) { award in
                 HStack(spacing: 12) {
                     Image(systemName: award.icon)
                         .font(density.dense ? .body.bold() : .title2.bold())
@@ -560,6 +593,7 @@ private struct SummaryContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, 16)
@@ -577,13 +611,14 @@ private struct SummaryContent: View {
                 Image(systemName: "trophy.fill")
                     .font(density.dense ? .body.bold() : .title3.bold())
                     .accessibilityHidden(true)
-                Text("\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+                Text(bests.count == 1 ? "1 personal best" : "\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
+                    .contentTransition(.numericText())
             }
             .foregroundStyle(reward)
             .padding(.vertical, gap)
             .accessibilityAddTraits(.isHeader)
-            ForEach(Array(bests.enumerated()), id: \.offset) { _, best in
-                Divider()
+            ForEach(bests, id: \.id) { best in
+                Divider().transition(Theme.unfold)
                 let layout = largeText || split
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -596,6 +631,7 @@ private struct SummaryContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, gap)
                 .accessibilityElement(children: .combine)
+                .transition(Theme.unfold)
             }
         }
     }
@@ -612,7 +648,7 @@ private struct SummaryContent: View {
                 HStack(spacing: 0) {
                     Text("Exercise").frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(1...columns, id: \.self) { index in
-                        Text("Set \(index)").frame(width: cell)
+                        Text("Set \(index)").frame(width: cell).transition(Theme.unfold)
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -621,7 +657,7 @@ private struct SummaryContent: View {
                 Divider()
             }
             ForEach(Array(recap.steps.enumerated()), id: \.element.id) { index, step in
-                if index > 0 { Divider() }
+                if index > 0 { Divider().transition(Theme.unfold) }
                 VStack(alignment: .leading, spacing: 0) {
                     if let lift = step.lift {
                         liftRow(lift, density, cell: cell, table: table)
@@ -641,7 +677,11 @@ private struct SummaryContent: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                // One drawing: as the row came to rest, its name alone was drawn at the top of the card for a frame.
+                .compositingGroup()
                 .modifier(Arrival(ready: ready, delay: 0.32 + Double(min(index, 6)) * 0.026))
+                // Deleted: covered from its bottom edge as the card closes over it.
+                .transition(Theme.unfold)
             }
         }
         .padding(.horizontal, density.inset)

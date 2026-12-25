@@ -1314,7 +1314,7 @@ extension SettingsScreen {
             case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
             case .on, .off:
                 if let error = health.lastError {
-                    Text(error).rolls(error).font(.subheadline).transition(Theme.unfold)
+                    Text(error).rolls(error, past: Theme.lines).font(.subheadline).transition(Theme.unfold)
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                         .transition(Theme.unfold)

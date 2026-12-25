@@ -677,14 +677,16 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 
 /// Each set of the last session of an exercise, moved on by nextSetTarget, using the same set from the session
 /// before that. Nil without history. `place` uses that place's own sessions. A light day eases every
-/// weight to about 85% (more help for an assisted exercise) and drops the last set, so the prediction matches a lighter workout.
+/// weight to about 85% (more help for an assisted exercise). As many sets as `targetSets`: one fewer on Maintain and
+/// Light, and a set to failure last time, which gives no reps to go on, counts as one more like the set before it.
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
-    let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
+    let key = exerciseKey(name, settings.aliases)
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
+    let history = countedDays(sessions, now, calendar)
     guard let (sets, day) = history.last else { return nil }
     let prior = history.count >= 2 ? history[history.count - 2] : nil
-    let key = exerciseKey(name, settings.aliases)
     let assisted = isAssisted(key)
     var out = sets.enumerated().map { i, set in
         movedOn(set, on: day, previous: prior.flatMap { i < $0.sets.count ? (set: $0.sets[i], day: $0.day) : nil },
@@ -693,8 +695,11 @@ public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ no
     if effort == .light {
         let step = weightStep(doc, settings, name, units: units)
         out = out.map { lightened($0, step: step, assisted: assisted) }
-        if out.count > 1 { out.removeLast() }
     }
+    let usual = sessions.last.map { $0.sets.compactMap(SetInput.init).count } ?? out.count
+    let count = effort == .full ? usual : max(1, usual - 1)
+    if out.count > count { out.removeLast(out.count - count) }
+    while out.count < count, let last = out.last { out.append(last) }
     return out
 }
 

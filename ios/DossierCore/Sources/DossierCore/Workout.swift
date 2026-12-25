@@ -731,8 +731,13 @@ func recentReferenceSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now
 func recentReferenceDays(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place = .gym,
                          calendar: Calendar = .log) -> [(sets: [SetInput], day: DayDate)] {
     let key = exerciseKey(name, settings.aliases)
-    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
-    return sessions.suffix(2).map { (sets: counted($0.sets.compactMap(SetInput.init)), day: loggedDay($0.entry, now, calendar)) }
+    return countedDays(referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place),
+                       now, calendar)
+}
+
+/// The last two of `sessions`, their sets with a rep count only.
+func countedDays(_ sessions: [Session], _ now: Date, _ calendar: Calendar) -> [(sets: [SetInput], day: DayDate)] {
+    sessions.suffix(2).map { (sets: counted($0.sets.compactMap(SetInput.init)), day: loggedDay($0.entry, now, calendar)) }
         .filter { !$0.sets.isEmpty }
 }
 

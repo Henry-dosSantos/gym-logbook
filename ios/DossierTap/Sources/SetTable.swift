@@ -78,6 +78,7 @@ struct SessionPills: View {
                 .padding(.top, 2)
             }
         }
+        .swept(units)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)

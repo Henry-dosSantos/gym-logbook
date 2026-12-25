@@ -37,6 +37,9 @@ extension Theme {
     /// `past`: how much further than its own height, for words that may take a line more or less than the ones before.
     static func roll(past: CGFloat = 0) -> AnyTransition { transition(AnyTransition(Roll(past: past))) }
 
+    /// How much further words roll that may gain or lose a line or two (see `rolls`).
+    static let lines: CGFloat = 20
+
     /// Comes in from a side of what holds it, and leaves by the same side.
     static func slide(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Slide(edge: edge))) }
 
@@ -57,6 +60,9 @@ extension Theme {
 extension View {
     /// Words that change in place: the old ones roll up and out as the new ones come up from under them, cut off at
     /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
+    /// `past`: for words that may take another number of lines than the ones before, or whose button changes its height
+    /// with them (`Theme.lines`). They go up by their own height, which left "Log set" standing on "Next: ..." in its
+    /// two lines until the movement was over.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading, past: CGFloat = 0) -> some View {
         ZStack(alignment: alignment) {
             RoomForWords { self }.id(words).transition(Theme.roll(past: past))
@@ -89,6 +95,12 @@ private struct RoomForWords: Layout {
 }
 
 extension View {
+    /// All of it gives way to the same thing drawn anew when `id` changes (pounds to kilograms), as one drawing. Left to
+    /// themselves the words of every pill faded into the new ones while the pills moved.
+    func swept<ID: Hashable>(_ id: ID) -> some View {
+        ZStack(alignment: .topLeading) { self.id(id).transition(Theme.sweep) }
+    }
+
     /// `Theme.unfold` for something that stays in the layout.
     func uncovered(_ on: Bool, from edge: Edge = .top) -> some View {
         clipShape(Uncovered(part: on || Theme.reduceMotion ? 1 : 0, edge: edge))

@@ -93,6 +93,21 @@ final class PredictedSetsTests: XCTestCase {
         XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now, effort: .light), [n(170, 9)])
     }
 
+    /// Today said "3 sets" during a workout and "2 sets" before it: a set to failure was left out of the plan.
+    func testAsManySetsAsTheTotalsCount() {
+        let now = local(2026, 12, 15, 9)
+        for log in ["Rows-200-8/180-8/180-failure/", "Rows-200-8/180-failure/180-8/", "Rows-200-8/180-8/180-8/"] {
+            let doc = parseDoc("12/8/26\nPull\n\(log)\n")
+            for effort in Effort.allCases {
+                XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now, effort: effort)?.count,
+                               targetSets(doc, defaultSettings, "Rows", now, effort: effort), "\(log) \(effort)")
+            }
+        }
+        let doc = parseDoc("12/8/26\nPull\nRows-200-8/180-8/180-failure/\n")
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now), [n(200, 9), n(180, 9), n(180, 9)])
+        XCTAssertEqual(predictedSets(doc, defaultSettings, "Rows", now, effort: .maintain), [n(200, 9), n(180, 9)])
+    }
+
     func testTheSetYouAreAboutToLogIsThatIndex() {
         let log = "12/8/26\nPull\nRows-210-2/185-4/\n"
         let sets = predictedSets(parseDoc(log), defaultSettings, "Rows", local(2026, 12, 15, 9))

@@ -1297,7 +1297,7 @@ struct WorkoutView: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     // Another one before this is gone: its words roll in.
-                    .rolls(text)
+                    .rolls(text, past: Theme.lines)
             } icon: {
                 Image(systemName: icon)
             }
@@ -1683,7 +1683,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !onRow { HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6) }
+                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6) }
                     Spacer(minLength: 0)
                     if !sets.isEmpty || backUndo {
                         // A note on the exercise itself (sets get theirs from tapping the set).
@@ -2181,7 +2181,7 @@ struct WorkoutView: View {
         return VStack(spacing: Theme.group) {
             HStack(spacing: Theme.group) {
                 Button { press(main) } label: {
-                    Text(words(main)).rolls(words(main), alignment: .center)
+                    Text(words(main)).rolls(words(main), alignment: .center, past: 32)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !filled ? Theme.actionHeight + 20 : Theme.actionHeight,
@@ -2231,15 +2231,22 @@ struct WorkoutView: View {
                 .zIndex(1)
                 .transition(Theme.sweep)
             } else if case .next = main {
-                Button("One more set") {
+                Button {
                     if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
+                } label: {
+                    Text("One more set")
+                        .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: Theme.tap)
+                        // On the app's tile like Warm-up in the same place, not glass: beside Log set's, glass was
+                        // gone at once as Undo took this away, and before that it melted into Log set.
+                        .background(Theme.tile, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 // No press tap: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(GlassCapsuleStyle(haptic: nil))
-                .glassEffectID("secondary", in: glass)
-                // Shrinks where it stands. The default melts it into the white button above as it goes (Undo
-                // taking the exercise back under its target did that), which left a white blob on Log set.
-                .glassEffectTransition(.identity)
+                .buttonStyle(.press)
                 .transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
                 // The suggestion opens here once Undo has gone.
@@ -3688,7 +3695,7 @@ private struct WorkoutOptionsSheet: View {
                           symbol: { $0.symbol })
                 Text(effortLine)
                     .font(.footnote)
-                    .rolls(effortLine)
+                    .rolls(effortLine, past: Theme.lines)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
 
