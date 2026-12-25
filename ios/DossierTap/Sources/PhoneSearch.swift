@@ -46,7 +46,7 @@ final class PhoneSearch {
         // The app's own units, as the exercise is logged in, not the Progress switch's.
         let units = model.prefs.exerciseUnits, plain = model.prefs.units, hidden = model.hidden
         let state = [model.persistedText, log, plain, "\(units.sorted { $0.key < $1.key })", "\(hidden.sorted())",
-                     "\(settings.aliases.sorted { $0.key < $1.key })", now.dayAndYear].joined(separator: "\n")
+                     "\(settings.aliases)", now.dayAndYear].joined(separator: "\n")
         guard state != seen else { return }
         seen = state
         let before = work
