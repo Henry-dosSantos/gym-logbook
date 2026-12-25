@@ -2932,6 +2932,7 @@ final class AppModel: ObservableObject {
         }
         // Read before Finish ends the session (the start time belongs to the session underway).
         let finished = finishedWorkout(at: end)
+        finishedTimes = finished.map { ($0.start, $0.end) }
         undoOrigin = nil
         skipRest()
         finishedLate = sessionDate == todayDate ? nil : now
@@ -3713,6 +3714,9 @@ final class AppModel: ObservableObject {
     /// When Finish was tapped, if that was already past midnight. The workout then stays on Today, with Continue
     /// workout, until the app is opened again later; finished before midnight, it goes with its day.
     private var finishedLate: Date?
+    /// When the workout just finished began and ended, for its summary. The log has no clock times. Nil when its start
+    /// was never saved.
+    private(set) var finishedTimes: (start: Date, end: Date)?
 
     /// Tells the log which workout is finished, so the new day starts at midnight after it (`Doc.finished`).
     private func syncFinished() {

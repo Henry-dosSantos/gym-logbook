@@ -1,3 +1,4 @@
+import CoreSpotlight
 import DossierCore
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
@@ -36,10 +37,15 @@ struct DossierApp: App {
                 .preferredColorScheme(scheme)
                 // Widgets link in with dossier:// (see AppRoute).
                 .onOpenURL { route.open($0) }
+                // An exercise tapped in the iPhone's search (see PhoneSearch).
+                .onContinueUserActivity(CSSearchableItemActionType) { found in
+                    if let key = found.userInfo?[CSSearchableItemActivityIdentifier] as? String { route.openFound(key) }
+                }
                 .task {
                     // The rest's end as a local notification, so it still buzzes with the screen off.
                     RestNotifications.observe(model)
                     WidgetPublisher.shared.attach(model)
+                    PhoneSearch.shared.attach(model)
                     await LiveWorkoutController.shared.attach(model)
                 }
         }
@@ -481,7 +487,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             return !model.sessionActive
         }
         tabs.makeWorkout = { [workout] in
-            host(PageHost(content: workout), .workout, "Workout", "figure.strengthtraining.traditional")
+            host(PageHost(content: workout), .workout, RestTab.title, RestTab.symbol)
         }
         tabs.install([
             (.today, host(PageHost(content: today), .today, "Today", "house")),
@@ -497,6 +503,9 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
         tabs.covered = covered
         tabs.setWorkout(sessionActive)
         tabs.show(route.tab)
+        let rest = RestTab.Rest(ends: model.restEnds, total: model.restTotal, overSince: model.restOverSince)
+        let counts = route.tab != .workout && sessionActive && (rest.ends != nil || rest.overSince != nil)
+        tabs.showRest(counts ? rest : nil)
     }
 }
 
@@ -589,6 +598,19 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private var catchUp: UIViewPropertyAnimator?
     /// The window's own width class, last seen (see `updateTabTraits`).
     private var windowWidth: UIUserInterfaceSizeClass = .unspecified
+
+    private let restTab = RestTab()
+
+    /// The rest being counted, on the Workout item. Nil: the item as it always is.
+    func showRest(_ rest: RestTab.Rest?) {
+        guard let item = workoutPage?.tabBarItem else { return }
+        restTab.busy = { [weak self] in
+            guard let self else { return false }
+            return self.tapSlide != nil || self.transition != nil || self.settling || self.barChanging
+                || self.transitionCoordinator != nil || self.catchUp != nil
+        }
+        restTab.show(rest, on: item, in: tabBar)
+    }
 
     func install(_ pages: [(AppTab, UIViewController)]) {
         fixed = pages
