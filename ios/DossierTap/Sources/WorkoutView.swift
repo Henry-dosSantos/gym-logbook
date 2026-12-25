@@ -1764,8 +1764,6 @@ struct WorkoutView: View {
         let warmups = warmupRows
         let undoable = undoOnTitle
             || shownRamp != nil
-        // The warm-ups are over with the first set, and back when Undo takes that set away.
-        let warming = sets.isEmpty || model.warmupMode
         // A superset just moved here: Undo takes back the set logged on the exercise before.
         let backUndo = model.arrivedFrom != nil
         if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
@@ -1823,7 +1821,7 @@ struct WorkoutView: View {
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
                 }
-                if warming, !warmups.isEmpty || undoable { AnyView(warmupPills(warmups)).transition(Theme.unfold) }
+                if !warmups.isEmpty || undoable { AnyView(warmupPills(warmups)).transition(Theme.unfold) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
