@@ -1,0 +1,26 @@
+name: Seventh round pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-pwakcz]
+concurrency: {group: round7qa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mac: macos-26, runs: "max:max-long:dark:large:testRound7:longfilm"}
+          - {mac: macos-26, runs: "se:se-light:light:large:testRound7:longfilm"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_ROUND7: 1
+          QA_STACK_FLAGS: "-Wl,-stack_size,0x100000"
+          LOOK_RUNS: ${{ matrix.runs }}

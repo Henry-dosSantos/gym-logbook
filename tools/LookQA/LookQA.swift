@@ -587,6 +587,95 @@ final class LookQA: XCTestCase {
         shot("end")
     }
 
+    /// Round seven: Max on the chart, older exercises, search in History, Edit workout's pills, gains, the control.
+    func testRound7() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        start()
+        tab("progress"); shot("progress")
+        for group in ["Legs", "Arms", "Biceps", "Back"] { if tap([group], wait: 1) { shot("group-\(group)") } }
+        if reach(["3 older", "2 older", "4 older", "5 older"], swipes: 4) { shot("older"); _ = tap(["3 older", "2 older", "4 older", "5 older"]) }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        let find = app.textFields.firstMatch
+        if find.exists { find.tap(); sleep(1); find.typeText("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
+        if tap(["Leg curls"]) {
+            sleep(1); shot("max-chart")
+            for period in ["1Y", "All", "3M"] { _ = tap([period], wait: 1); shot("max-chart-\(period)") }
+            let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42))
+            mid.press(forDuration: 0.5, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))); shot("max-chart-touched")
+            scroll(up: true); shot("max-chart-down"); back()
+        }
+
+        tab("history"); shot("history")
+        let glass = app.buttons["history.search"].firstMatch
+        func words(_ text: String) { let f = app.textFields.firstMatch; if f.waitForExistence(timeout: 3) { f.typeText(text); sleep(1) } }
+        func field(_ name: String) { print("QA MOVE \(name)"); shot(name) }
+        glass.tap(); sleep(2); field("search-open")
+        words("s"); field("search-s"); words("houlder"); field("search-shoulder")
+        scroll(up: true); shot("search-shoulder-down"); scroll(up: false)
+        let results = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'shoulder'"))
+        if results.count > 1 { results.element(boundBy: 1).tap(); sleep(2); field("search-picked") }
+        glass.tap(); sleep(2); field("search-again")
+        _ = tap(["Close search"]); field("search-closed")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        scroll(up: true); shot("history-down")
+        glass.tap(); sleep(2); field("search-scrolled"); words("curl"); field("search-scrolled-curl")
+        _ = tap(["Close search"]); field("search-scrolled-closed")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        glass.tap(); sleep(2); words("zzz"); field("search-nothing"); _ = tap(["Close search"])
+        glass.tap(); sleep(2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap(); sleep(1); field("search-tapped-away")
+
+        let days = app.buttons.matching(NSPredicate(format:
+            "(label CONTAINS ', Push' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        days.allElementsBoundByIndex.last(where: { $0.isHittable })?.tap(); sleep(1)
+        if reach(["Edit workout"], swipes: 6) {
+            sleep(1); shot("edit")
+            if tap(["Set 1, "]) { shot("edit-card"); _ = tap(["Increase reps", "More reps", "One more rep", "Increase"]); _ = tap(["Save", "Done", "Save set"]); shot("edit-saved") }
+            _ = tap(["Add set"]); shot("edit-added"); _ = tap(["Add set"]); shot("edit-added2")
+            if tap(["Set 4, ", "Set 5, "]) { _ = tap(["Delete", "Delete set"]); _ = tap(["Delete"], wait: 1); shot("edit-deleted") }
+            if tap(["Warm-up 1", "Set 2, "]) { shot("edit-warmup"); _ = tap(["Make regular", "Make set", "Make it a regular", "Make warm-up", "Make it a warm-up"]); shot("edit-switched") }
+            scroll(up: true); shot("edit-down")
+            _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")
+        }
+        for _ in 0..<4 { scroll(up: false, fast: true) }
+        let free = app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]+$'"))
+        free.allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); sleep(1)
+        if reach(["Log workout"], swipes: 3) {
+            sleep(1); _ = tap(["Push", "Legs", "Upper", "Pull"]); shot("missed-day"); scroll(up: true); shot("missed-day-down")
+            _ = tap(["Add set"]); shot("missed-day-added"); close(); _ = tap(["Discard"], wait: 1)
+        }
+
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout")
+        func log(_ name: String) {
+            if !app.buttons["Log set"].firstMatch.isHittable { scroll(up: false) }
+            _ = tap(["Log set"], wait: 1)
+            let allow = home.alerts.buttons["Allow"]
+            if n < 60, allow.waitForExistence(timeout: 2) { allow.tap(); sleep(1) }
+            shot(name)
+        }
+        _ = tap(["Increase reps"]); log("gain-1")
+        _ = tap(["Increase reps"]); _ = tap(["Increase reps"]); log("gain-2")
+        scroll(up: true); shot("gain-2-down"); scroll(up: false)
+        _ = tap(["Undo last set"]); shot("gain-undone"); log("gain-2-again")
+        _ = tap(["Decrease weight"]); log("no-gain")
+        for _ in 0..<3 { if !tap(["Next: ", "Next"], wait: 1) { break }; _ = tap(["Increase weight"], wait: 1); log("next") ; log("next-2") }
+        if tap(["Finish workout", "Finish"]) { sleep(4); shot("summary"); scroll(up: true); shot("summary-down"); close() }
+
+        // The control, from the gallery in Control Center.
+        XCUIDevice.shared.press(.home); sleep(1)
+        let top = home.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.0))
+        top.press(forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6))); sleep(2); shot("cc")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).press(forDuration: 1.5); sleep(1); shot("cc-edit")
+        let add = home.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'add a control'")).firstMatch
+        if add.waitForExistence(timeout: 3) {
+            add.tap(); sleep(3); shot("cc-gallery")
+            let box = home.searchFields.firstMatch
+            if box.exists { box.tap(); box.typeText("Log set"); sleep(3); shot("cc-found") }
+        } else { print("QA no add control: \(home.buttons.allElementsBoundByIndex.prefix(40).map(\.label))") }
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()
