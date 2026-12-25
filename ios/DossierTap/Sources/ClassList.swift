@@ -88,10 +88,8 @@ struct ClassListCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(group.title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
-                Text(totalText).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
-            }
+            CardBar(title: group.title, close: { dismiss() })
+            Text(totalText).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(group.items.enumerated()), id: \.offset) { index, item in
@@ -101,8 +99,6 @@ struct ClassListCard: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button("Close") { dismiss() }
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -29,6 +29,12 @@ struct GoalStanding {
         case .onPace: return "On pace"
         case let .behind(perWeek):
             return "Behind \u{00B7} \(jsNumber(max(1, scale.shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed"
+        case let .past(toGo):
+            guard let toGo else { return "The date has passed." }
+            // Whole pounds or half kilos, and never "0 to go".
+            let step = units == "kg" ? 0.5 : 1
+            let left = max(step, (scale.shown(toGo) / step).rounded() * step)
+            return "\(jsNumber(left)) \(units) \(assisted ? "less help" : "to go"). The date has passed."
         case .noTrend: return "Not enough data yet"
         }
     }

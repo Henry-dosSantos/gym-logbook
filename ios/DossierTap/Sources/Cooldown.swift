@@ -45,7 +45,7 @@ struct CooldownCard: View {
 
     private var menu: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Cooldown").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+            CardBar(title: "Cooldown", close: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     section("Light cardio")
@@ -61,9 +61,6 @@ struct CooldownCard: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button("Close") { dismiss() }
-                .accessibilityIdentifier("cooldown.close")
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -179,13 +179,8 @@ struct CardioForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title ?? name)
-                        .font(.title2.bold())
-                        .fontDesign(.rounded)
-                        .accessibilityAddTraits(.isHeader)
-                    lastLine
-                }
+                CardBar(title: title ?? name, close: { dismiss() })
+                lastLine
             } else if !tight {
                 lastLine
             }
@@ -234,10 +229,6 @@ struct CardioForm: View {
             }
             // Under Log on a short phone, which has no height to spare above it.
             if tight, !standalone { lastLine }
-            if standalone {
-                Button("Close") { dismiss() }
-                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
-            }
         }
         .padding(standalone ? 20 : 0)
         .frame(maxWidth: .infinity, maxHeight: standalone ? .infinity : nil, alignment: .topLeading)
@@ -672,7 +663,7 @@ private struct TypeValueCard: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        SheetCard(title: title, confirmTitle: "Save", onCancel: cancel, onConfirm: { save(text) }) {
+        SheetCard(title: title, onCancel: cancel, onConfirm: { save(text) }) {
             NumberField(label: title, text: $text, start: start, keyboard: keyboard, size: 56, onSubmit: { save(text) })
                 .focused($focused)
                 .padding(.horizontal, 16)
@@ -749,7 +740,7 @@ struct CardioCard: View {
     private var list: some View {
         let recent = self.recent
         return VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Cardio").font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+            CardBar(title: "Cardio", close: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     recents(recent)
@@ -758,8 +749,6 @@ struct CardioCard: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button("Close") { dismiss() }
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

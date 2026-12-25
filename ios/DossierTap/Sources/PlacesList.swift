@@ -27,7 +27,7 @@ struct PlacesList: View {
             + (removed.isEmpty ? [] : [Row(id: "removed title")])
             + removed.map { Row(id: rowID($0), place: $0, listed: false) }
         VStack(alignment: .leading, spacing: 8) {
-            SettingBlurb("Pick one with the button beside the workout's name. Taking a place off the list keeps its workouts as they are.")
+            SettingBlurb("Pick one with the button beside the workout's name. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Taking a place off the list keeps its workouts as they are.")
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
             ForEach(rows) { row in

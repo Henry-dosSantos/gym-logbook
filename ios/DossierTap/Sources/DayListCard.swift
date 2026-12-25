@@ -108,13 +108,7 @@ struct DayListCard: View {
     private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.4))) }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text("Your workouts").font(.title2.bold()).fontDesign(.rounded)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-            Button("Done") { dismiss() }
-                .buttonStyle(.glassCapsule)
-        }
+        CardBar(title: "Your workouts", close: { dismiss() })
         .padding(.horizontal, Theme.margin)
         .padding(.top, 20)
         .padding(.bottom, 8)

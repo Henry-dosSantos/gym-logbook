@@ -7,9 +7,7 @@ import SwiftUI
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    var isTab = false
     @EnvironmentObject private var model: AppModel
-    @CloseCard private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
@@ -19,6 +17,8 @@ struct SettingsScreen: View {
     @State private var editingList = false
     @State private var newDay = ""
     @State private var beginnerTips = false
+    /// A report being written from the Feedback page.
+    @State private var feedback: ShakeDraft?
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @ObservedObject private var cloud = CloudSync.shared
     @ObservedObject private var health = HealthSync.shared
@@ -66,9 +66,8 @@ struct SettingsScreen: View {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
 
-    /// The bar's magnifying glass: back to the top, cursor in the search. Only the Settings tab has a search.
+    /// The bar's magnifying glass: back to the top, cursor in the search.
     private var openSearch: (@MainActor () -> Void)? {
-        guard isTab else { return nil }
         let focus = $searchFocused
         return { PageSearch.open(.settings) { focus.wrappedValue = true } }
     }
@@ -141,8 +140,8 @@ struct SettingsScreen: View {
         if healthMatch { healthCard }
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
-        if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
+        if matches("send feedback shake reports idea bug problem privacy policy support help contact") { feedbackCard }
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -163,26 +162,15 @@ struct SettingsScreen: View {
         .buttonStyle(.press)
     }
 
-    private var searching: Bool { isTab && !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func settingsBar(compact: Bool) -> some View {
         PageBar(title: "Settings", compact: compact,
                 openSearch: openSearch,
                 searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
-            if !isTab {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Close")
-            }
+            EmptyView()
         } search: {
-            if isTab { searchField }
+            searchField
         }
     }
 
@@ -223,7 +211,7 @@ struct SettingsScreen: View {
         NavigationStack {
             GeometryReader { page in
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
-                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                if screen.pairs(in: page) && !typeSize.isAccessibilitySize {
                     PairedPanes {
                         VStack(spacing: 14) {
                             PageBar(title: "Settings", compact: false)
@@ -271,6 +259,7 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $beginnerTips, tall: true) {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
+            .cardCover(item: $feedback, tall: true) { ShakeReportSheet(draft: $0).environmentObject(model) }
             .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
@@ -1171,6 +1160,14 @@ extension SettingsScreen {
 
     fileprivate var feedbackCard: some View {
         SettingsCard(title: "Feedback", explain: "Tell us what went wrong, or get help.") {
+            Button {
+                feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
+            } label: {
+                SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil",
+                                 detail: "Write what went wrong, or what you'd like to see.")
+            }
+            .buttonStyle(.press)
+            Divider()
             SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }

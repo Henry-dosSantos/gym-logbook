@@ -3,22 +3,23 @@ import Foundation
 // MARK: - Brand new lifter preset
 
 /// The brand new lifter preset: Push, Pull and Legs, four exercises each, three sets of each. Taken from the
-/// developer's own push/pull/legs days, with lat pulldowns in place of weighted pull-ups.
+/// developer's own push/pull/legs days, with lat pulldowns in place of weighted pull-ups. Every preset spells its
+/// exercises as the catalog does: a name of its own ("Squats") and the catalog's ("Squat") were two exercises.
 public enum BeginnerProgram {
     public static let setsPerExercise = 3
     /// Reps a first set starts at when the exercise has never been logged.
     public static let startingReps = 8
 
     public static let days: [(day: String, exercises: [String])] = [
-        ("Push", ["Bench", "Incline db", "Db lat raises", "Tricep pushdowns"]),
-        ("Pull", ["Lat pulldowns", "Seated cable rows", "Barbell curls", "Hammer curls"]),
-        ("Legs", ["Squats", "Romanian deadlifts", "Leg extensions", "Leg curls"])
+        ("Push", ["Bench press", "Incline dumbbell press", "Lateral raises", "Tricep pushdowns"]),
+        ("Pull", ["Lat pulldown", "Seated cable row", "Barbell curl", "Hammer curl"]),
+        ("Legs", ["Squat", "Romanian deadlift", "Leg extension", "Lying leg curl"])
     ]
 
     /// The preset's exercises for a day type ("Push", "push", "Push (light)"), nil for any other day.
     public static func exercises(for dayName: String) -> [String]? {
         guard let key = normalizeDay(dayName).key else { return nil }
-        return days.first { normalizeDay($0.day).key == key }?.exercises
+        return days.first { normalizeDay($0.day).key == key }?.exercises.map(properName)
     }
 }
 
@@ -26,15 +27,15 @@ public enum BeginnerProgram {
 
 /// Starting exercises for the Push / Pull / Legs, Upper / Lower, Upper / Lower A/B and Full body presets, so a
 /// fresh start opens on a full workout instead of an empty one. Three sets each. Push / Pull / Legs is the
-/// developer's own days, spelled as in his log, with lat pulldowns in place of weighted pull-ups; the others use
-/// catalog names. Like the brand new lifter's, they apply only until the day type is first logged.
+/// developer's own days, with lat pulldowns in place of weighted pull-ups. Like the brand new lifter's, they apply
+/// only until the day type is first logged.
 public enum PresetProgram {
     public static let setsPerExercise = 3
 
     public static let pushPullLegs: [(day: String, exercises: [String])] = [
-        ("Push", ["Bench", "Incline DB", "DB Lat Raises", "Tricep Pushdowns"]),
-        ("Pull", ["Lat pulldowns", "Horizontal rows", "Hammer Curls", "Shrugs"]),
-        ("Legs", ["RDLs", "Leg press", "Leg Extensions", "Leg curls", "Calf raises"])
+        ("Push", ["Bench press", "Incline dumbbell press", "Lateral raises", "Tricep pushdowns"]),
+        ("Pull", ["Lat pulldown", "Seated cable row", "Hammer curl", "Shrugs"]),
+        ("Legs", ["Romanian deadlift", "Leg press", "Leg extension", "Lying leg curl", "Standing calf raises"])
     ]
 
     public static let upperLower: [(day: String, exercises: [String])] = [
@@ -70,7 +71,7 @@ public enum PresetProgram {
     /// The preset's exercises for a day type ("Upper A", "upper a", "Upper A (light)"), nil for any other day.
     public static func exercises(_ split: SplitPreset, for dayName: String) -> [String]? {
         guard let key = normalizeDay(dayName).key else { return nil }
-        return days(split).first { normalizeDay($0.day).key == key }?.exercises
+        return days(split).first { normalizeDay($0.day).key == key }?.exercises.map(properName)
     }
 
     /// Sets each starting exercise gets.

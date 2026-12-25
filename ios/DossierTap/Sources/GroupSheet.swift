@@ -78,17 +78,7 @@ struct GroupSheet: View {
     }
 
     private var header: some View {
-        HStack {
-            Button("Close") { dismiss() }
-                .buttonStyle(.glassCapsule)
-            Spacer()
-            VStack(spacing: 2) {
-                Text("Combine into").font(.subheadline.weight(.semibold))
-                Text(name).font(.headline).multilineTextAlignment(.center).lineLimit(4).minimumScaleFactor(0.8)
-            }
-            Spacer()
-            Color.clear.frame(width: 70, height: 1)
-        }
+        CardBar(title: name, over: "Combine into", close: { dismiss() })
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
         .padding(.bottom, 12)
