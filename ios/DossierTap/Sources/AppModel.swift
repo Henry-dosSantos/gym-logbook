@@ -3646,8 +3646,9 @@ final class AppModel: ObservableObject {
         } else {
             set = prefill(doc, settings, name, today: done, now, effort: todayEffort, place: place, units: prefs.logUnit)
         }
-        if !supportsEach(name, doc: doc, settings) { set.pair = false }
-        else if done.isEmpty, let saved = settings.exercises[key(name)]?.each { set.pair = saved }
+        if done.isEmpty, let saved = settings.exercises[key(name)]?.each { set.pair = saved }
+        // Reads the whole log, so asked only about a pair.
+        if set.pair, !supportsEach(name, doc: doc, settings) { set.pair = false }
         return set
     }
 
