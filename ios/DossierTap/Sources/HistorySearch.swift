@@ -34,7 +34,7 @@ struct HistorySearch: View {
     var stays = false
     let pick: (DayDate, Int) -> Void
 
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var field = CGSize(width: 300, height: SearchFold.size)

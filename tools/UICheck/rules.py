@@ -36,6 +36,14 @@ RULES = [
      {"Theme.swift": 1}),  # Theme.transition itself
 ]
 
+# Views on the pages of Today, History, Progress and Settings. Those pages stay alive behind the Workout tab.
+PAGES = ["HomeView", "DayPeek", "HistoryScreen", "HistorySearch", "ProgressScreen", "SettingsScreen"]
+for name in PAGES:
+    for i, l in enumerate((root / f"{name}.swift").read_text(encoding="utf-8").splitlines(), 1):
+        if re.search(r"@(EnvironmentObject|ObservedObject)\b.*\bAppModel\b", l):
+            found.append(f"{name}.swift:{i}: this view is drawn again for every logged set while its page is hidden: "
+                         "use @PageModel (PageModel.swift)")
+
 for path in sorted(root.rglob("*.swift")):
     lines = [re.sub(r"(^|\s)//.*", "", l) for l in path.read_text(encoding="utf-8").splitlines()]
     for why, pattern, allowed in RULES:

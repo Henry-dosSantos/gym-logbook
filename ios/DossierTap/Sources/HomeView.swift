@@ -4,7 +4,7 @@ import SwiftUI
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
     private var plans: PlanStore { model.plans }
     private var goals: GoalStore { model.goals }
@@ -2006,7 +2006,7 @@ struct HomeView: View {
 
 /// Both views use the same order and selection. Never substitute a planned set for a logged one.
 struct WorkoutList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
     /// Holding a card offers these two and Delete.
@@ -2100,12 +2100,13 @@ struct WorkoutList: View {
                         .accessibilityAction(named: "Move down") {
                             if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
                         }
-                        .accessibilityAction(named: group == nil ? "Superset with the one below" : "Take out of superset") {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                                if group != nil, let i = keys.firstIndex(of: key) {
-                                    model.leaveSuperset(step.name, to: i)
-                                } else if let i = keys.firstIndex(of: key), i + 1 < steps.count {
-                                    model.joinSuperset(step.name, onto: steps[i + 1].name)
+                        .accessibilityActions {
+                            // Taking it out of one is in the card's menu, whose options are actions too.
+                            if group == nil, let i = keys.firstIndex(of: key), i + 1 < steps.count {
+                                Button("Superset with the one below") {
+                                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                        model.joinSuperset(step.name, onto: steps[i + 1].name)
+                                    }
                                 }
                             }
                         }
@@ -2267,11 +2268,27 @@ struct WorkoutList: View {
     }
 
     private func options(_ card: CardHold.Card) -> [MenuOption] {
-        [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
-         MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) },
-         MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
-             onDelete?(card.name, model.today.exercises.first { $0.key == card.id }?.sets.count ?? 0)
-         }]
+        var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
+                       MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
+        if !model.superset(of: card.name).isEmpty {
+            options.append(MenuOption(title: "Remove from superset", systemImage: "minus.circle") { leaveSuperset(card) })
+        }
+        options.append(MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
+            onDelete?(card.name, model.today.exercises.first { $0.key == card.id }?.sets.count ?? 0)
+        })
+        return options
+    }
+
+    /// Out of its superset, right after it: from the middle of three, the other two close up.
+    private func leaveSuperset(_ card: CardHold.Card) {
+        let keys = model.workoutSteps.map { model.key($0.name) }
+        let partners = model.superset(of: card.name).map(model.key).filter { $0 != card.id }
+        guard let at = keys.firstIndex(of: card.id), !partners.isEmpty else { return }
+        let last = partners.compactMap { keys.firstIndex(of: $0) }.max() ?? at
+        let first = partners.compactMap { keys.firstIndex(of: $0) }.min() ?? at
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            model.leaveSuperset(card.name, to: at > first && at < last ? last : at)
+        }
     }
 
     private func beginReorder(_ key: String, _ name: String, _ keys: [String], at y: CGFloat) {
@@ -3105,7 +3122,7 @@ private struct SetNumber: View {
 /// A planned exercise's sets, in the layout the Completed card uses (Settings > Today's workout), so Today looks the
 /// same before and after a workout.
 private struct PlanSets: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     let name: String
     let sets: [SetInput]
     let byRow: Bool

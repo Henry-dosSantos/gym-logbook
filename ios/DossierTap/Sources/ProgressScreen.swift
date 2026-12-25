@@ -189,7 +189,7 @@ private struct ProgressCards: ViewModifier {
 }
 
 struct ProgressScreen: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     private var goals: GoalStore { model.goals }
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -1009,7 +1009,7 @@ struct ProgressScreen: View {
 private struct ProgressOrganizer: View {
     let route: ProgressPanel
     let all: [ExerciseProgress]
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
@@ -1316,12 +1316,13 @@ private struct FilterArea: View {
     let menu: MenuState<Bool>
     @Binding var filters: Set<ProgressFilter>
     let openClass: (ClassGroup) -> Void
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
 
     var body: some View {
         let isOpen = menu.open != nil
         VStack(alignment: .leading, spacing: 0) {
-            GrowingMenu(isOpen: isOpen, makesRoom: true) {
+            // Kept: made on the tap, its chips held up the first frames.
+            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     FilterChips(all: all, layout: layout, selection: $filters)
                     ClassChips(groups: model.classGroups, open: openClass)
@@ -1596,7 +1597,7 @@ struct ExerciseDetail: View {
     /// Beside the list: the page ends in the open, not under a tab bar, so its lower edge dissolves.
     var beside = false
 
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     private var goals: GoalStore { model.goals }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
@@ -3427,7 +3428,7 @@ private extension TrendPlot {
 }
 
 struct WarmupLines: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     let name: String
     let sets: [SetInput]
     var body: some View {

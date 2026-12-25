@@ -4,7 +4,7 @@ import SwiftUI
 /// Month and selected day's workout, paired when there is room.
 struct HistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
     private var plans: PlanStore { model.plans }
     @State private var year = 0
