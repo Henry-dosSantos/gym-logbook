@@ -603,7 +603,9 @@ final class LookQA: XCTestCase {
             _ = tap(["Mar "]); sleep(1); shot("months-picked"); title.tap(); sleep(1); title.tap(); sleep(1) }
         // The chart without weight.
         tab("progress")
-        if reach(["Pull Ups"], swipes: 12) {
+        _ = tap(["Search"]); let find = app.textFields.firstMatch
+        if find.waitForExistence(timeout: 3) { if !app.keyboards.firstMatch.exists { find.tap() }; find.typeText("Pull Ups\n"); sleep(1) }
+        if tap(["Pull Ups"]) || reach(["Pull Ups"], swipes: 12) {
             sleep(1); shot("reps")
             let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
             a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point"); _ = tap(["Today"])
@@ -615,7 +617,7 @@ final class LookQA: XCTestCase {
         if reach(["Workout colors"], swipes: 10) {
             _ = tap(["Color"]); sleep(1); shot("colors")
             _ = tap(["Jewel"]); shot("colors-jewel"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
-            _ = tap(["Classic"]); scroll(up: true); shot("colors-down"); back()
+            scroll(up: true); _ = tap(["Upper Body Pull"]); shot("colors-down"); _ = tap(["Color 6"]); shot("colors-down2"); scroll(up: false); _ = tap(["Classic"]); back()
         }
         tab("settings"); for _ in 0..<5 { scroll(up: false, fast: true) }
         if reach(["Your log"], swipes: 12), reach(["View log"], swipes: 4) {
@@ -627,7 +629,8 @@ final class LookQA: XCTestCase {
         tab("today")
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         shot("note-1"); logSetClear("note-1")
-        for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)") }
+        for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)")
+            if tap(["Last time's note"], wait: 1) { shot("note-\(i)-open"); _ = tap(["Last time's note"]); shot("note-\(i)-shut") } }
         for _ in 0..<2 { let name = app.descendants(matching: .any)["workout.exercise"].firstMatch; if name.exists { name.swipeRight(); sleep(1) } }
         shot("note-again"); _ = tap(["Log set"])
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
@@ -644,7 +647,7 @@ final class LookQA: XCTestCase {
             _ = tap(["Log"]); shot("\(name)-logged")
         }
         tab("today")
-        if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
+        if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog", "Indoor Walk"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
     }
 
     /// A brand new phone: setup page by page, then the tutorial.

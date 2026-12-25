@@ -14,6 +14,8 @@ jobs:
         runs:
           - max:max-long:dark:large:testRound6:longfilm
           - se:se-light:light:large:testRound6:longfilm
+          - se:se-big:dark:extra-extra-large:testRound6:long,adv
+          - se:setup:dark:large:testSetup:
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
