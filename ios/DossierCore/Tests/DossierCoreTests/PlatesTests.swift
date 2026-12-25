@@ -44,4 +44,60 @@ final class PlatesTests: XCTestCase {
     func testNonFinite() {
         XCTAssertEqual(Plates.load(.nan, unit: "lb").plates, [])
     }
+
+    // MARK: From one set to the next
+
+    private func change(_ next: Double, _ done: [Double], _ unit: String = "lb") -> [[Double]]? {
+        Plates.change(to: next, after: done, unit: unit).map { [$0.off, $0.on, $0.after] }
+    }
+
+    func testChangeBetweenSets() {
+        XCTAssertEqual(change(385, [405]), [[45], [35], [45, 45, 45, 35]])
+        XCTAssertEqual(change(275, [225, 275, 295]), [[10], [], [45, 45, 25]])
+        XCTAssertEqual(change(135, [45]), [[], [45], [45]])
+        XCTAssertEqual(change(45, [135]), [[45], [], []])
+        XCTAssertEqual(change(100, [60], "kg"), [[], [20], [20, 20]])
+    }
+
+    func testChangesAsFewPlatesAsItCan() {
+        // 185 is 45 + 25: a 10 goes on, no 35 for the 25.
+        XCTAssertEqual(change(205, [185]), [[], [10], [45, 25, 10]])
+        // Worked out from the bar as it stands after that.
+        XCTAssertEqual(change(185, [185, 205]), [[10], [], [45, 25]])
+        // As much work either way: the fewer plates on the bar.
+        XCTAssertEqual(change(225, [185]), [[25], [45], [45, 45]])
+        // Drawn heaviest first, whatever goes on.
+        XCTAssertEqual(change(215, [195]), [[], [10], [45, 25, 10, 5]])
+    }
+
+    func testChangeOrder() {
+        let steps = Plates.change(to: 385, after: [405], unit: "lb")?.steps
+        XCTAssertEqual(steps?.map(\.size), [45, 45, 45, 45, 35])
+        XCTAssertEqual(steps?.map(\.mark), [.stays, .stays, .stays, .off, .on])
+    }
+
+    func testChangeWithNothingToGoBy() {
+        XCTAssertNil(change(225, []))
+        XCTAssertNil(change(226, [225]))
+        XCTAssertNil(change(30, [45]))
+        XCTAssertNil(change(225, [226]))
+        XCTAssertEqual(change(245, [225, 226]), [[], [10], [45, 45, 10]])
+        XCTAssertEqual(Plates.change(to: 225, after: [225], unit: "lb")?.changes, false)
+        XCTAssertNil(change(.infinity, [225]))
+        XCTAssertNil(change(.nan, [225]))
+    }
+
+    /// Whatever the weights, the plates left on the bar make the next one, heaviest first.
+    func testChangeAlwaysMakesTheWeight() {
+        for (unit, step) in [("lb", 5.0), ("kg", 2.5)] {
+            let bar = Plates.bar(unit)
+            for a in stride(from: bar, through: 400, by: step * 3) {
+                for b in stride(from: bar, through: 400, by: step) {
+                    let after = Plates.change(to: b, after: [a], unit: unit)?.after ?? []
+                    XCTAssertEqual(bar + 2 * after.reduce(0, +), b, accuracy: 0.001)
+                    XCTAssertEqual(after, after.sorted(by: >))
+                }
+            }
+        }
+    }
 }

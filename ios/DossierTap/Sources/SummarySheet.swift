@@ -102,6 +102,9 @@ private struct Recap {
     struct Metric {
         let value: Double
         let label: String
+        /// "1:12" for hours and minutes; the number itself when nil.
+        var words: String?
+        var text: String { words ?? jsNumber(value) }
     }
 
     struct Lift {
@@ -141,6 +144,8 @@ private struct Recap {
 
     let title: String
     let date: String
+    /// "6:12 to 7:04 PM". Nil when the start is not known, and for cardio and classes, which are logged after.
+    let times: String?
     let note: String?
     let insight: String?
     let goals: [ReachedGoal]
@@ -194,11 +199,21 @@ private struct Recap {
         let bouts = steps.flatMap(\.bouts)
         let minutes = bouts.reduce(0) { $0 + $1.minutes }
         let warmups = lifts.reduce(0) { $0 + $1.warmups.count }
+        // A made-up workout took no time.
+        let span = sets > 0 && !model.isSample ? model.finishedTimes : nil
+        // The minutes between the two times as they are written.
+        let length = span.map { Int(($0.end.timeIntervalSince1970 / 60).rounded(.down) - ($0.start.timeIntervalSince1970 / 60).rounded(.down)) } ?? 0
+        times = length > 0 ? span.map { Self.clock($0.start, $0.end) } : nil
         var totals: [Metric] = []
         if sets > 0 {
             let exercises = lifts.filter { !$0.sets.isEmpty }.count
             totals.append(Metric(value: Double(exercises), label: exercises == 1 ? "Exercise" : "Exercises"))
             totals.append(Metric(value: Double(sets), label: sets == 1 ? "Set" : "Sets"))
+            if length >= 60 {
+                totals.append(Metric(value: Double(length), label: "Hours", words: String(format: "%d:%02d", length / 60, length % 60)))
+            } else if length > 0 {
+                totals.append(Metric(value: Double(length), label: length == 1 ? "Minute" : "Minutes"))
+            }
         } else if warmups > 0 {
             totals.append(Metric(value: Double(warmups), label: warmups == 1 ? "Warm-up set" : "Warm-up sets"))
         }
@@ -220,6 +235,16 @@ private struct Recap {
         // The generic "Push logged" line repeats the title and exercise count.
         let line = awards.isEmpty && sets > 0 ? model.insightHeadline : ""
         insight = line.isEmpty || line.hasPrefix("\(title) logged.") ? nil : line
+    }
+
+    /// "6:12 to 7:04 PM", "11:40 AM to 12:30 PM", "18:12 to 19:04".
+    private static func clock(_ start: Date, _ end: Date) -> String {
+        let from = start.formatted(date: .omitted, time: .shortened), to = end.formatted(date: .omitted, time: .shortened)
+        // Said once when it is the same for both.
+        for half in ["AM", "PM"] where from.hasSuffix(half) && to.hasSuffix(half) {
+            return "\(from.dropLast(2).trimmingCharacters(in: .whitespaces)) to \(to)"
+        }
+        return "\(from) to \(to)"
     }
 }
 
@@ -403,11 +428,18 @@ private struct SummaryContent: View {
                     .foregroundStyle(reward)
                 WholeWords(text: recap.title, style: density.dense ? .title : .largeTitle)
                 if density == .tight {
-                    let counts = recap.metrics.map { "\(jsNumber($0.value)) \($0.label.lowercased())" }
+                    let counts = recap.metrics.map { "\($0.text) \($0.label.lowercased())" }
                     Text(([recap.date] + counts).joined(separator: " · ")).font(.caption.weight(.medium))
                 } else {
-                    Text(recap.date)
-                        .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                    // On one line, or the times under the date.
+                    ViewThatFits(in: .horizontal) {
+                        Text([recap.date, recap.times].compactMap { $0 }.joined(separator: ", ")).lineLimit(1)
+                        VStack(alignment: stacked ? .center : .leading, spacing: 1) {
+                            Text(recap.date)
+                            if let times = recap.times { Text(times) }
+                        }
+                    }
+                    .font(density.dense ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 }
             }
             .multilineTextAlignment(stacked ? .center : .leading)
@@ -429,7 +461,7 @@ private struct SummaryContent: View {
                 }
                 let labels = vertical ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 1))
                 labels {
-                    let value = jsNumber(item.value)
+                    let value = item.text
                     Text(value)
                         .hidden()
                         .overlay {
@@ -446,7 +478,7 @@ private struct SummaryContent: View {
                 }
                 .frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(jsNumber(item.value)) \(item.label)")
+                .accessibilityLabel("\(item.text) \(item.label)")
                 .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
             }
         }

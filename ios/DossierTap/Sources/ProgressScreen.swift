@@ -3052,7 +3052,7 @@ private struct TrendExplorer: View {
     }
 }
 
-private extension Date {
+extension Date {
     /// "Jul 11", with the year when it isn't this one: "since Jul 11" on a chart of four years named the wrong summer.
     var dayAndYear: String {
         let day = Date.FormatStyle.dateTime.month(.abbreviated).day()

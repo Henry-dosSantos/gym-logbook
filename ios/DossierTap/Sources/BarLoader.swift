@@ -199,35 +199,32 @@ struct BarLoader: View {
     static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
 }
 
-/// The plates for the set coming next, small, on the rest timer. Only for a weight the plates make exactly.
+/// The plates for the set coming next, on the rest timer: small, or larger with what comes off and goes on.
 struct NextPlates: View {
-    let weight: Double
+    let steps: [PlateChange.Step]
     let unit: String
+    var large = false
     @EnvironmentObject private var model: AppModel
-
-    static func show(_ weight: Double, _ unit: String) -> Bool {
-        let load = Plates.load(weight, unit: unit)
-        return !load.plates.isEmpty && !load.underBar && load.short == 0
-    }
 
     var body: some View {
         // Known by their place on the bar: they are worked out again with every change, and must hold still.
-        let plates = Plates.load(weight, unit: unit).plates.enumerated().map {
-            ShownPlate(id: $0, spec: PlateSpec(size: $1, unit: unit))
+        let plates = steps.enumerated().map {
+            ShownPlate(id: $0, spec: PlateSpec(size: $1.size, unit: unit), mark: $1.mark)
         }
         // Many plates stand closer; more than fit are left out whole, never cut.
         ViewThatFits(in: .horizontal) {
-            drawing(plates, height: 0.49, thickness: 0.6)
-            drawing(plates, height: 0.42, thickness: 0.4)
+            if large { drawing(plates, height: 0.57, thickness: 0.5, numbers: 12) }
+            drawing(plates, height: 0.49, thickness: large ? 0.4 : 0.6)
+            drawing(plates, height: 0.42, thickness: large ? 0.3 : 0.4)
             Color.clear.frame(width: 0, height: 0)
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityHidden(true)
     }
 
-    private func drawing(_ plates: [ShownPlate], height: CGFloat, thickness: CGFloat) -> some View {
-        BarDrawing(plates: plates, colored: model.prefs.weekColors, height: height, thickness: thickness, gap: 2,
-                   numbers: 11)
+    private func drawing(_ plates: [ShownPlate], height: CGFloat, thickness: CGFloat, numbers: CGFloat = 11) -> some View {
+        BarDrawing(plates: plates, colored: model.prefs.weekColors, height: height, thickness: thickness,
+                   gap: large ? 3 : 2, numbers: numbers)
             .fixedSize()
     }
 }
@@ -240,6 +237,7 @@ private struct PlateSpec: Equatable {
 private struct ShownPlate: Identifiable, Equatable {
     var id: AnyHashable = UUID()
     let spec: PlateSpec
+    var mark = PlateChange.Mark.stays
 }
 
 /// The bar, collar and plates. Every plate sits in a column with its number under it, so the numbers are always
@@ -266,7 +264,7 @@ private struct BarDrawing: View {
                 .frame(width: 10, height: min(30, tallest * 0.6))
                 .frame(height: tallest)
             ForEach(plates) { plate in
-                column(plate.spec)
+                column(plate.spec, plate.mark)
                     .transition(Theme.transition(.offset(x: 56).combined(with: Theme.grow())))
             }
             // The sleeve ends just past the last plate.
@@ -281,26 +279,33 @@ private struct BarDrawing: View {
     }
 
     /// The bar itself, thinner in the small drawings.
-    private var bar: CGFloat { height < 0.5 ? 6 : 10 }
+    private var bar: CGFloat { height < 0.6 ? 6 : 10 }
 
-    private func column(_ spec: PlateSpec) -> some View {
+    /// A plate that comes off is an outline with its number struck out; one that goes on is orange.
+    private func column(_ spec: PlateSpec, _ mark: PlateChange.Mark) -> some View {
         let look = PlateLook(spec)
         let height = tallest * look.height
         let width = look.thickness * thickness
-        let fill = colored ? look.color : look.plain
-        return VStack(spacing: self.height < 0.5 ? 4 : 6) {
-            RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
-                .fill(fill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
-                        .strokeBorder(Theme.text.opacity(0.16), lineWidth: 1)
+        let fill = mark == .on ? Theme.timer : colored ? look.color : look.plain
+        let shape = RoundedRectangle(cornerRadius: min(width, height) * 0.24, style: .continuous)
+        return VStack(spacing: self.height < 0.6 ? 4 : 6) {
+            Group {
+                if mark == .off {
+                    // Over the bar, which would run through it.
+                    shape.fill(Theme.tile)
+                        .overlay { shape.strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
+                } else {
+                    shape.fill(fill)
+                        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
                 }
-                .frame(width: width, height: height)
-                .frame(height: tallest)
+            }
+            .frame(width: width, height: height)
+            .frame(height: tallest)
             Text(jsNumber(spec.size))
+                .strikethrough(mark == .off)
                 .font(.system(size: numbers, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(mark == .on ? Theme.restOver : mark == .off ? Theme.mid : Theme.text)
                 .fixedSize()
         }
         .frame(minWidth: width)

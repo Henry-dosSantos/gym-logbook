@@ -8,6 +8,7 @@ import UIKit
 /// tap outside, a button on the card, or the owner clearing its state): `closing` comes from the owner, which
 /// keeps the cover up until the slide has finished.
 struct CardStage<Card: View>: View {
+    @State private var place = UUID()
     var tall = false
     /// How dark the screen behind gets. Nil: 0.72 in Dark; lighter in Light, where the clock above a tall card is
     /// black and could hardly be read on the dark gray.
@@ -256,6 +257,11 @@ struct CardStage<Card: View>: View {
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
         .onPreferenceChange(CardSpansFold.self) { spans = $0 }
         .onPreferenceChange(CardMovesForKeypad.self) { movesItself = $0 }
+        .onAppear { CardStack.up.append(place) }
+        .onDisappear { CardStack.up.removeAll { $0 == place } }
+        .onReceive(NotificationCenter.default.publisher(for: .closeTopCard)) { _ in
+            if CardStack.up.last == place, dragToClose, closeGuard.allows() { closeByHand() }
+        }
         .onAppear {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
@@ -466,6 +472,19 @@ private final class CardGrip {
         }
         return max(0, down - (from ?? 0))
     }
+}
+
+/// The cards on screen, the one on top last.
+@MainActor
+enum CardStack {
+    fileprivate(set) static var up: [UUID] = []
+    static var count: Int { up.count }
+    static var isUp: Bool { !up.isEmpty }
+}
+
+extension Notification.Name {
+    /// The card on top closes, as if tapped outside of: one with unsaved edits asks first.
+    static let closeTopCard = Notification.Name("DossierTap.closeTopCard")
 }
 
 /// Set by a card that must ask before a drag or a tap outside closes it. `allows()` runs the card's check, which
