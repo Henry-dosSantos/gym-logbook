@@ -26,12 +26,21 @@ struct RepsDownIntent: LiveActivityIntent {
     }
 }
 
+/// The Log set control (`LogSetControl`), and Shortcuts: logs the set on screen, as Log set in the app does, and moves on
+/// once the planned sets are done, as the Watch does. With nothing it can log (no workout going, an exercise with no
+/// weight yet) it opens the app there.
 struct LogSetIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Log set"
+    static var description = IntentDescription("Logs the set you are on, with its weight and reps.")
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
     init() {}
     func perform() async throws -> some IntentResult {
         #if !LIVE_EXTENSION
-        await LiveWorkoutController.run { $0.logRemotely(advancing: false) }
+        let logged = await LiveWorkoutController.run { $0.logFromControl() }
+        if !logged, systemContext.currentMode.canContinueInForeground {
+            try await continueInForeground(alwaysConfirm: false)
+            await AppModel.shared.showForControl()
+        }
         #endif
         return .result()
     }

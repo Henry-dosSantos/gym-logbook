@@ -306,51 +306,36 @@ struct WorkoutEditor: View {
         let scale = model.scale(for: exercise.name)
         let unit = model.unit(exercise.name)
         let warmups = self.warmups(exercise)
-        return VStack(alignment: .leading, spacing: 8) {
+        let side = EditPills.unit((warmups + exercise.sets).map(scale.set), units: unit)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(properName(exercise.name)).font(.headline)
+                Text(properName(exercise.name)).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                if let side {
+                    Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+                        .rolls(side, alignment: .trailing)
+                        .transition(Theme.grow(.trailing))
+                        .accessibilityHidden(true)
+                }
                 removeButton(id, label: "Remove \(properName(exercise.name))") {
                     model.removeExercise(entry: target.entry, exercise.name)
                 }
             }
             // Tap a warm-up to fix it, delete it, or make it a regular set (the same card as a set).
-            ForEach(warmups.indices, id: \.self) { i in
-                Button {
-                    editing = LoggedSet(name: exercise.name, index: i, set: warmups[i], warmup: true)
-                } label: {
-                    HStack {
-                        Text("Warm-up").font(.footnote.weight(.bold)).textCase(.uppercase)
-                        Spacer()
-                        Text(Format.set(scale.set(warmups[i]), units: unit)).monospacedDigit()
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .frame(minHeight: Theme.tap)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.fluid)
-                .transition(Theme.unfold)
-                .accessibilityHint("Edit this warm-up or make it a regular set")
-            }
-            if exercise.sets.isEmpty {
-                Text("No working sets").font(.subheadline).transition(Theme.unfold)
-            } else {
-                SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
-                    editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
-                }, recordIndex: recordIndex(exercise),
-                   rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.showsOneRM(exercise.name))
-            }
-            Button("Add set", systemImage: "plus") {
+            EditPills(warmups: warmups.map(scale.set), sets: exercise.sets.map(scale.set), units: unit,
+                      best: recordIndex(exercise), rpes: model.prefs.rpeOn ? exercise.rpes : [],
+                      showsOneRM: model.showsOneRM(exercise.name), onTap: { index, warmup in
+                editing = LoggedSet(name: exercise.name, index: index,
+                                    set: warmup ? warmups[index] : exercise.sets[index], warmup: warmup)
+            }, onAdd: {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
                 withAnimation(animation) {
                     model.addToWorkout(entry: target.entry, [PlannedExercise(name: exercise.name, sets: [next])])
                 }
-            }
-            .font(.subheadline.weight(.semibold))
-            .buttonStyle(.glassCapsule)
+            })
         }
-        .padding(16)
+        // The minus and the pills bring some of their own room.
+        .padding(EdgeInsets(top: 8, leading: 16, bottom: 11, trailing: 8))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }

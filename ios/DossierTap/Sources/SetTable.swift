@@ -75,6 +75,97 @@ struct SessionPills: View {
     }
 }
 
+/// The sets of one exercise as pills to edit: tap one to fix it, + adds one. Warm-ups stand on rows of their own above
+/// the sets. Edit workout and a missed day share it.
+struct EditPills: View {
+    var warmups: [SetInput] = []
+    let sets: [SetInput]
+    let units: String
+    /// The set that beat every earlier workout's best (recordStars).
+    var best: Int? = nil
+    /// The RPE on each set, after its reps. Empty with RPE off.
+    var rpes: [Double?] = []
+    var showsOneRM = false
+    /// The set's place, and whether it is a warm-up.
+    let onTap: (Int, Bool) -> Void
+    let onAdd: () -> Void
+    @State private var names = RowNames()
+
+    /// What the pills leave out, for beside the exercise's name: "lb", "lb each"; nil with no weight to name.
+    static func unit(_ sets: [SetInput], units: String) -> String? {
+        let weighed = sets.filter { $0.weight?.value != nil }
+        guard !weighed.isEmpty else { return nil }
+        return weighed.allSatisfy(\.pair) ? "\(units) each" : units
+    }
+
+    private func rpe(_ i: Int) -> Double? { rpes.indices.contains(i) ? rpes[i] : nil }
+
+    private var oneRM: String? {
+        guard showsOneRM else { return nil }
+        return sets.compactMap(shownOneRM).max().map { "Est. 1RM \(jsNumber($0.rounded())) \(units)" }
+    }
+
+    var body: some View {
+        // Each pill is 44 points to tap, and that makes the space between the rows.
+        VStack(alignment: .leading, spacing: 0) {
+            if !warmups.isEmpty {
+                PillFlow(spacing: 6, rowSpacing: 0) {
+                    ForEach(names.rows(warmups, in: "warmups", by: { "\($0)" })) { row in
+                        pill("W " + Format.short(row.value), dim: true) { onTap(row.index, true) }
+                            .accessibilityLabel("Warm-up \(row.index + 1), \(Format.set(row.value, units: units))")
+                            .accessibilityHint("Edit this warm-up or make it a regular set")
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+            PillFlow(spacing: 6, rowSpacing: 0) {
+                ForEach(names.rows(sets, in: "sets", by: { "\($0)" })) { row in
+                    let i = row.index
+                    pill(Format.short(row.value) + (rpe(i).map { " " + AdvancedFormat.rpe($0) } ?? ""), best: i == best) {
+                        onTap(i, false)
+                    }
+                    .accessibilityLabel("Set \(i + 1), \(Format.set(row.value, units: units))"
+                                        + (i == best ? ", personal record" : "")
+                                        + (rpe(i).map { ", RPE " + RPE.label($0) } ?? ""))
+                    .accessibilityHint("Edit this set")
+                }
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 38)
+                        .overlay { Circle().strokeBorder(Theme.mid, lineWidth: 1) }
+                        .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel("Add set")
+            }
+            if let oneRM {
+                Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+                    .padding(.vertical, 6)
+                    .rolls(oneRM)
+                    .transition(Theme.unfold)
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pill(_ text: String, dim: Bool = false, best: Bool = false, tap: @escaping () -> Void) -> some View {
+        Button {
+            guard !HoldGate.justHeld else { return }
+            tap()
+        } label: {
+            SetPill(text: text, dim: dim, planned: dim, best: best, roomy: true, changes: true)
+                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        // Into its own left end, so the next pill closes up behind it and never slides over it.
+        .transition(Theme.grow(.leading))
+    }
+}
+
 enum SetTable {
     /// "Push · Light · Apartment"; nil when there is nothing to say.
     static func detail(day: String?, tags: DayTags) -> String? {
@@ -103,6 +194,8 @@ struct SetRows: View {
     var rpes: [Double?] = []
     /// Show each set's estimated 1RM after its weight (1RM switch on).
     var showsOneRM = false
+    /// What each set gained on the same set last time (same order as `sets`), under its reps; empty for none.
+    var gains: [SetGain?] = []
     /// Buttons at the end of the last row (Undo while logging). They move down to each new set. Every row keeps their
     /// room free, so the reps stay in one column.
     var newest: AnyView? = nil
@@ -147,6 +240,7 @@ struct SetRows: View {
     }
 
     private func note(_ i: Int) -> String? { notes.indices.contains(i) ? notes[i] : nil }
+    private func gain(_ i: Int) -> SetGain? { gains.indices.contains(i) ? gains[i] : nil }
     private func rpe(_ i: Int) -> Double? { rpes.indices.contains(i) ? rpes[i] : nil }
 
     private func row(_ i: Int, _ set: SetInput, best: Int?) -> some View {
@@ -181,6 +275,7 @@ struct SetRows: View {
     private func spoken(_ i: Int, _ set: SetInput, best: Int?) -> String {
         var parts = ["Set \(i + 1)", Format.set(set, units: units)]
         if best == i { parts.append("personal record") }
+        if let gain = gain(i) { parts.append(gain.spoken) }
         if let rpe = rpe(i) { parts.append("RPE " + RPE.label(rpe)) }
         if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) { parts.append("estimated " + oneRM) }
         if let note = note(i) { parts.append("note: " + note) }
@@ -217,11 +312,24 @@ struct SetRows: View {
                     .transition(Theme.grow(.leading))
             }
             Spacer(minLength: 8)
-            Text(Self.reps(set))
-                .font(.body)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            // Under the reps, as in the finish summary: beside them there is no room on a small iPhone.
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(Self.reps(set))
+                    .font(.body)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let gain = gain(i) {
+                    Text(gain.text)
+                        .font(.footnote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.finished)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .rolls(gain.text, alignment: .trailing)
+                        .transition(Theme.unfold)
+                }
+            }
             if !rpes.isEmpty {
                 // Its own column, so reps line up whether or not a set has an RPE.
                 Text(rpe(i).map(AdvancedFormat.rpe) ?? "")

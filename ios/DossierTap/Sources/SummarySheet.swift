@@ -110,11 +110,16 @@ private struct Recap {
         let sets: [SetInput]
         let warmups: [SetInput]
         let bestIndex: Int?
+        /// What each set gained on the same set last time.
+        let gains: [SetGain?]
+
+        func gain(_ index: Int) -> SetGain? { gains.indices.contains(index) ? gains[index] : nil }
 
         var spoken: String {
             ([name] + warmups.map { "Warm-up " + Format.set($0, units: unit) }
              + sets.enumerated().map { index, set in
                  "Set \(index + 1), " + Format.set(set, units: unit) + (index == bestIndex ? ", personal best" : "")
+                     + (gain(index).map { ", " + $0.spoken } ?? "")
              }).joined(separator: ", ")
         }
     }
@@ -160,7 +165,8 @@ private struct Recap {
                 let best = bests.first { model.key($0.name) == exercise.key }
                 return Lift(name: exercise.name, unit: model.unit(exercise.name),
                             sets: exercise.sets.map(scale.set), warmups: warmups.map(scale.set),
-                            bestIndex: best.flatMap { exercise.sets.firstIndex(of: $0.set) })
+                            bestIndex: best.flatMap { exercise.sets.firstIndex(of: $0.set) },
+                            gains: model.gains(exercise.name, exercise.sets))
             }
             return Step(id: step.id, lift: lift, bouts: step.bouts)
         }
@@ -568,6 +574,8 @@ private struct SummaryContent: View {
         let paired = lift.sets.contains(where: \.pair)
         let grid = table && !lift.sets.isEmpty && (!paired || lift.sets.allSatisfy(\.pair))
         let shown = grid ? min(lift.sets.count, recap.columns) : 0
+        // With a gain on any set, every set keeps the line for one, so the weights stay side by side.
+        let gained = (0..<shown).contains { lift.gain($0) != nil }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -585,7 +593,8 @@ private struct SummaryContent: View {
                 if grid {
                     ForEach(0..<recap.columns, id: \.self) { index in
                         if index < shown {
-                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex, density)
+                            setCell(lift.sets[index], unit: lift.unit, best: index == lift.bestIndex,
+                                    gain: gained ? lift.gain(index)?.text ?? " " : nil, density)
                                 .frame(width: cell)
                         } else {
                             Color.clear.frame(width: cell, height: 1)
@@ -595,9 +604,11 @@ private struct SummaryContent: View {
             }
             // Never shorten a fifth set, a mixed dumbbell/barbell exercise, or large accessibility text.
             ForEach(shown..<lift.sets.count, id: \.self) { index in
-                Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))")
+                let gain = lift.gain(index).map { Text(" · \($0.text)").foregroundStyle(reward) } ?? Text("")
+                Text("\(Text("Set \(index + 1) · \(Format.set(lift.sets[index], units: lift.unit))"))\(gain)")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(index == lift.bestIndex ? reward : Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if (!density.dense || lift.sets.isEmpty) && !lift.warmups.isEmpty {
                 let values = lift.warmups.map { Format.set($0, units: lift.unit) }.joined(separator: " · ")
@@ -607,7 +618,7 @@ private struct SummaryContent: View {
         }
     }
 
-    private func setCell(_ set: SetInput, unit: String, best: Bool, _ density: Density) -> some View {
+    private func setCell(_ set: SetInput, unit: String, best: Bool, gain: String?, _ density: Density) -> some View {
         VStack(spacing: 1) {
             switch set.weight {
             case let .number(value):
@@ -619,6 +630,7 @@ private struct SummaryContent: View {
                 Text("BW").font(density.weight)
             }
             Text(set.failure ? "Failure" : set.repsPhrase).font(density.detail.weight(.medium))
+            if let gain { Text(gain).font(density.detail.weight(.bold)).foregroundStyle(reward) }
         }
         .fontDesign(.rounded)
         .monospacedDigit()

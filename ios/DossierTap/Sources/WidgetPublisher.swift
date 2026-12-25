@@ -11,6 +11,7 @@ final class WidgetPublisher {
 
     private var watching: AnyCancellable?
     private var lastWritten: WidgetSnapshot?
+    private var lastControl: LogSetState?
     private let writer = DispatchQueue(label: "widget-snapshot", qos: .utility)
 
     func attach(_ model: AppModel) {
@@ -33,6 +34,7 @@ final class WidgetPublisher {
     /// `wait`: iOS may stop the app any moment, so the file is written before this returns. While the app is in use it
     /// is written off the main thread, where it stopped whatever was moving a second after a change.
     func publish(_ model: AppModel, wait: Bool = true) {
+        publishControl(model, wait: wait)
         var snapshot = Self.snapshot(of: model)
         // Compare without the time stamp, so an unchanged snapshot is not rewritten.
         snapshot.updated = lastWritten?.updated ?? .distantPast
@@ -50,6 +52,17 @@ final class WidgetPublisher {
             } else {
                 Task { @MainActor in WidgetPublisher.shared.notWritten(ready) }
             }
+        }
+        if wait { writer.sync(execute: write) } else { writer.async(execute: write) }
+    }
+
+    /// The set the Log set control would log now.
+    private func publishControl(_ model: AppModel, wait: Bool) {
+        let state = LogSetState(line: model.controlLine)
+        guard state != lastControl else { return }
+        lastControl = state
+        let write: @Sendable () -> Void = {
+            if state.save() { ControlCenter.shared.reloadControls(ofKind: LogSetState.kind) }
         }
         if wait { writer.sync(execute: write) } else { writer.async(execute: write) }
     }

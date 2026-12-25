@@ -37,6 +37,7 @@ struct HistoryScreen: View {
     @State private var editingWorkout: WorkoutEditTarget?
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
+    @State private var search = HistorySearchState()
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -135,11 +136,15 @@ struct HistoryScreen: View {
                             let above = Fold.of(page).above
                             monthCard(days, byDate: byDate, today: today, available: above ?? page.size.height,
                                       leastRow: above == nil ? Theme.tap : 40)
+                                .modifier(MakesRoomForSearch(state: search))
                         }
                     }
                     .softEdges()
                     .scrollBounceBehavior(.basedOnSize)
                     .returnToTop(on: .history)
+                    .overlay {
+                        HistorySearch(state: search, margin: 0, top: 0, stays: true, pick: openFound)
+                    }
                     .paneInset()
                 } secondary: {
                     ScrollView {
@@ -165,6 +170,7 @@ struct HistoryScreen: View {
                     .padding(.bottom, switcherRoom)
                     .scrollTargetLayout()
                     .padding(.horizontal, screen.margin)
+                    .modifier(MakesRoomForSearch(state: search))
                 }
                 .scrollPosition($scrollPosition)
                 .modifier(ScrollWatch(spots: spots))
@@ -172,6 +178,12 @@ struct HistoryScreen: View {
                     PageBar(title: "History", compact: compact)
                         .padding(.horizontal, screen.margin)
                         .padding(.top, Theme.group)
+                        .onChange(of: compact, initial: true) { _, down in search.compact = down }
+                }
+                // The search's keyboard comes up over the month, which stays as it is.
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .overlay {
+                    HistorySearch(state: search, margin: screen.margin, top: Theme.group, pick: openFound)
                 }
             }
         }
@@ -240,6 +252,13 @@ struct HistoryScreen: View {
         year = today.year
         month = today.month
         selected = today
+    }
+
+    /// A day found by the search: the month turns to it, and the workout stands under the title.
+    private func openFound(_ day: DayDate, _ entry: Int) {
+        route.historyExercise = nil
+        route.historyEntry = entry
+        route.historyDay = day
     }
 
     /// A tap on Home should reveal the workout even if History was scrolled elsewhere.
