@@ -2158,15 +2158,22 @@ struct WorkoutView: View {
                 .zIndex(1)
                 .transition(Theme.sweep)
             } else if case .next = main {
-                Button("One more set") {
+                Button {
                     if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
+                } label: {
+                    Text("One more set")
+                        .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: Theme.tap)
+                        // On the app's tile like Warm-up in the same place, not glass: beside Log set's, glass was
+                        // gone at once as Undo took this away, and before that it melted into Log set.
+                        .background(Theme.tile, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 // No press tap: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(GlassCapsuleStyle(haptic: nil))
-                .glassEffectID("secondary", in: glass)
-                // Shrinks where it stands. The default melts it into the white button above as it goes (Undo
-                // taking the exercise back under its target did that), which left a white blob on Log set.
-                .glassEffectTransition(.identity)
+                .buttonStyle(.press)
                 .transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
                 // The suggestion opens here once Undo has gone.
