@@ -1999,7 +1999,9 @@ struct ExerciseDetail: View {
 
     /// "3", or "under 1", as the goal's own sheet says it.
     private func weekly(_ load: Double) -> String {
-        let shown = model.progressScale(for: key).shown(load)
+        // Pounds of the goal's own weight, not of the estimated max it is worth.
+        let share = assisted ? 1 : goal?.share ?? 1
+        let shown = model.progressScale(for: key).shown(load * share)
         return shown < 1 ? "under 1" : jsNumber(shown.rounded(.up))
     }
 
