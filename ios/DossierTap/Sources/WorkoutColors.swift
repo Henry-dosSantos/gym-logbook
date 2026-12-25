@@ -110,7 +110,7 @@ extension Color {
 
 /// The user's own week, as Today draws it, over the palettes and a pill per workout: each pick shows on it at once. The
 /// workout that is on has its eight colors under the pills. Picking a color another day has swaps the two. Used in
-/// Settings and in setup's look page.
+/// Settings.
 struct WorkoutColorPicker: View {
     @EnvironmentObject private var model: AppModel
     /// The key of the workout whose colors show; the first one until another is tapped.
