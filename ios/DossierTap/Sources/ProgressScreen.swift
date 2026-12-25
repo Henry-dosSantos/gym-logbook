@@ -638,7 +638,7 @@ struct ProgressScreen: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(item.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                                        .fliesFrom(spot, .name)
+                                        .fliesFrom(spot, .name, size: 15, bold: true, style: .subheadline)
                                     if goals.goals[item.key] != nil { Spacer(minLength: 0); GoalTarget() }
                                 }
                                 if let set = latest(item) {
@@ -2599,7 +2599,7 @@ private struct TrendExplorer: View {
         let regular = layout == .regular
         if flies {
             let line = ChartFlight.shared.line
-            (line.words, line.size, line.picked) = (readout, regular ? 40 : 30, held != nil || onGoal)
+            (line.words, line.picked) = (readout, held != nil || onGoal)
         }
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
