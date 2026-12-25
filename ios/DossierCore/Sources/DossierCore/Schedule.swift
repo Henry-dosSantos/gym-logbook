@@ -66,6 +66,10 @@ public struct Schedule: Codable, Equatable, Sendable {
 /// day types done at least twice in the last twelve workouts, least recently done first (every one if none twice).
 /// The next one first when `rotated` (the day type after the last one done).
 func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [String] {
+    doc.cache.cycle(DocCache.CycleKey(split: split, rotated: rotated)) { workedOutCycle(doc, split: split, rotated: rotated) }
+}
+
+private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [String] {
     var latestName: [String: String] = [:]
     var done: [Entry] = []
     for e in doc.entries where !countingLines(e).isEmpty {

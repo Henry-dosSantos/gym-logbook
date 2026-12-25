@@ -110,10 +110,12 @@ public func countingLines(_ entry: Entry) -> [Line] {
 final class DocCache: @unchecked Sendable {
     struct Group { let entry: Entry; let lines: [Line] }
     struct SpellingKey: Hashable { let before: Int; let aliases: [[String]] }
+    struct CycleKey: Hashable { let split: [String]?; let rotated: Bool }
 
     private let lock = NSLock()
     private var groups: [[[String]]: [String: [Group]]] = [:]
     private var spellings: [SpellingKey: SpellingIndex] = [:]
+    private var cycles: [CycleKey: [String]] = [:]
 
     /// Counting lines grouped by exercise key, then by entry, in log order.
     func groups(_ doc: Doc, _ aliases: [[String]]) -> [String: [Group]] {
@@ -134,6 +136,16 @@ final class DocCache: @unchecked Sendable {
         }
         groups[aliases] = out
         return out
+    }
+
+    /// Several plans and suggestions ask for the same cycle each time a workout is picked.
+    func cycle(_ key: CycleKey, _ make: () -> [String]) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = cycles[key] { return hit }
+        let made = make()
+        cycles[key] = made
+        return made
     }
 
     func spelling(_ key: SpellingKey, _ make: () -> SpellingIndex) -> SpellingIndex {
