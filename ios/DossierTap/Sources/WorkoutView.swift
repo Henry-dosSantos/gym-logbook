@@ -818,11 +818,11 @@ struct WorkoutView: View {
         return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
-    /// The compact bar on all but the largest phones: beside the time, the tools and the two buttons the name has little
+    /// The compact bar: beside the time, the tools and the two buttons the name has little
     /// room (some 50 pt on a small phone), so the time after a rest takes no more than the ring, whatever the name is.
     /// With a wider one the name got smaller, or broke into two lines, the moment a rest ran out.
     private var tinyBar: Bool { barHoldsTools && smallTime }
-    private var smallTime: Bool { barWidth < 430 && !buttonsOnSide }
+    private var smallTime: Bool { !buttonsOnSide }
     private var smallPhone: Bool { barWidth < 380 && !buttonsOnSide }
 
     private var nameInset: CGFloat { longTitle ? (barWidth < 380 ? 8 : 11) : 14 }
