@@ -2097,8 +2097,7 @@ struct ExerciseDetail: View {
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
         let reached = status == .reached
-        // Short words stand at the left of the weights once the dot has left them room; else on a line of their own.
-        let beside = reached || status == .onPace && progress >= (typeSize > .xLarge ? 0.5 : 0.32)
+        let steps = standing.steps(scale: model.progressScale(for: key), units: units)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 // Digits of one width: with their own, the words after a changed number were drawn twice as they moved.
@@ -2107,51 +2106,80 @@ struct ExerciseDetail: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
-                Text(goal.date.formatted(.dateTime.month(.abbreviated).day()))
+                // The day itself stands at the bar's end.
+                if let left = goalTimeLeft(goal, status) { Text(left).lineLimit(1).layoutPriority(1) }
             }
             .font(.headline)
 
-            // The bar with what it says right under it: where the lift is now under the dot, the goal at its end.
-            VStack(spacing: 8) {
-                GoalBar(progress: progress, reached: reached)
-                    .animation(reduceMotion ? nil : Theme.spring, value: progress)
-                GoalMarks(progress: progress, dot: GoalBar.dot) {
-                    if beside {
-                        statusLine(status)
-                            .foregroundStyle(reached ? Theme.text : Theme.mid)
-                            .layoutValue(key: GoalMarks.IsStatus.self, value: true)
-                            // Out of the way before the weight now slides over its place.
-                            .transition(Theme.uncover(.leading).animation(reduceMotion ? nil : .easeOut(duration: 0.14)))
+            // The lift now over the dot, the weights on the way and their days under the bar.
+            VStack(spacing: 5) {
+                // Reached: the line on top says the goal, and a lighter day since must not stand over its end.
+                if !reached, let now = goalNow(goal, goalSet, steps) {
+                    AlongBar {
+                        Text(now)
+                            .contentTransition(.numericText())
+                            .layoutValue(key: AlongBar.Place.self, value: progress)
                     }
-                    Text(goalNow(goalSet).map { "\($0) now" } ?? "")
-                        .contentTransition(.numericText())
-                    // Reached: the line on top still says the goal, and the lift stands at the end of the bar.
-                    Text(reached ? "" : noHelp.isEmpty ? goalSet.weightText ?? Format.short(goalSet) : "No help")
-                        .foregroundStyle(Theme.mid)
-                        .contentTransition(.numericText())
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .transition(Theme.unfold)
                 }
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .animation(reduceMotion ? nil : Theme.spring, value: progress)
-                if !beside {
-                    statusLine(status)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .rolls(statusSentence(status), past: Theme.lines)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .transition(Theme.unfold)
-                }
+                GoalBar(progress: progress, reached: reached, steps: steps)
+                GoalWeights(steps: steps, assisted: assisted)
             }
+            .animation(reduceMotion ? nil : Theme.spring, value: progress)
+            .animation(reduceMotion ? nil : Theme.spring, value: steps)
+
+            goalStanding(status, steps)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")")
+    }
+
+    /// How it is going, and what it takes each week: side by side when both fit on a line.
+    private func goalStanding(_ status: GoalStatus, _ steps: GoalSteps) -> some View {
+        let pace = goalPace(status, steps)
+        let color = status == .reached ? Theme.text : Theme.mid
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                statusShort(status).foregroundStyle(color).fixedSize().rolls(statusSentence(status))
+                Spacer(minLength: 0)
+                if let pace { Text(pace).fixedSize().rolls(pace, alignment: .trailing).transition(Theme.grow(.trailing)) }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                statusShort(status).foregroundStyle(color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rolls(statusSentence(status), past: Theme.lines)
+                if let pace { Text(pace).rolls(pace).transition(Theme.unfold) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline.weight(.semibold))
+        .monospacedDigit()
+    }
+
+    /// "Needs 2 lb a week": what to add each week from now to be there on the goal's day.
+    private func goalPace(_ status: GoalStatus, _ steps: GoalSteps) -> String? {
+        guard status != .reached, let perWeek = steps.perWeek else { return nil }
+        let amount = perWeek < 1 ? "under 1" : jsNumber(perWeek.rounded(.up))
+        return "Needs \(amount) \(units) \(assisted ? "less " : "")a week"
+    }
+
+    /// "21 weeks left", "6 days left", "Last day". Nil once reached; the status says when the day has passed.
+    private func goalTimeLeft(_ goal: Goal, _ status: GoalStatus) -> String? {
+        if status == .reached { return nil }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: goal.date)).day ?? 0
+        if days < 0 { return nil }
+        if days == 0 { return "Last day" }
+        if days < 14 { return "\(days) \(days == 1 ? "day" : "days") left" }
+        return "\(days / 7) weeks left"
     }
 
     /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
@@ -2160,11 +2188,14 @@ struct ExerciseDetail: View {
         displayedMeasured.last.map { Format.set($0.best, units: units) }
     }
 
-    /// "205" for the mark under the dot, or "225 × 3" when that set has other reps than the goal.
-    private func goalNow(_ goal: SetInput) -> String? {
+    /// "205 now" over the dot. A set of other reps than the goal's stands where it is worth at the goal's:
+    /// "225 \u{00D7} 3 \u{2248} 211 \u{00D7} 5" for a goal of 5.
+    private func goalNow(_ goal: Goal, _ goalSet: SetInput, _ steps: GoalSteps) -> String? {
         displayedMeasured.last.map { point in
             let set = point.best
-            return set.countText == goal.countText ? set.weightText ?? Format.short(set) : Format.short(set)
+            if set.countText == goalSet.countText { return "\(set.weightText ?? Format.short(set)) now" }
+            guard goal.mode == .estimated, !assisted, let worth = steps.now else { return "\(Format.short(set)) now" }
+            return "\(Format.short(set)) \u{2248} \(steps.label(worth)) \u{00D7} \(goalSet.countText)"
         }
     }
 
@@ -2175,16 +2206,17 @@ struct ExerciseDetail: View {
         switch status {
         case .reached: return "Reached."
         case .onPace: return "On pace."
-        case let .behind(perWeek):
-            return "Behind, \(GoalStanding.weekly(perWeek * goalShare, scale: model.progressScale(for: key))) \(units) \(assisted ? "less " : "")a week needed."
+        case .behind: return "Behind."
         case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted)
         case .noTrend: return "Not enough data yet."
         }
     }
 
     @ViewBuilder
-    private func statusLine(_ status: GoalStatus) -> some View {
+    private func statusShort(_ status: GoalStatus) -> some View {
         switch status {
+        // What is needed stands beside it.
+        case .behind: Text("Behind")
         case .reached:
             HStack(spacing: 10) {
                 ReachedBadge(phase: badgePhase ?? 2, reduceMotion: reduceMotion)
@@ -2393,18 +2425,31 @@ private struct ReachedBadge: View {
     }
 }
 
-/// How far the lift is on its way to the goal: a bar with a dot where it stands.
+/// How far the lift is on its way to the goal: a line with a stop at each weight (`GoalSteps`), filled once it is done,
+/// and a dot where the lift stands.
 struct GoalBar: View {
     static let dot: CGFloat = 14
+    private static let stop: CGFloat = 9
     let progress: Double
     let reached: Bool
+    let steps: GoalSteps
 
     var body: some View {
         GeometryReader { geo in
             let x = (geo.size.width - Self.dot) * progress
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 8)
-                Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 8)
+                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 3)
+                Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
+                // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
+                ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
+                    let place = (geo.size.width - Self.dot) * (index == 0 ? 1 : steps.position(stop.weight))
+                    // Under the dot, or so near that only a sliver of it would show.
+                    let size: CGFloat = abs(place - x) < 13 ? 0 : Self.stop
+                    Circle().fill(stop.done ? Theme.text : Color(uiColor: .systemGray2))
+                        .frame(width: size, height: size)
+                        .offset(x: place + (Self.dot - size) / 2)
+                        .transition(Theme.grow())
+                }
                 Circle().fill(reached ? Theme.success : Theme.timer)
                     .frame(width: Self.dot, height: Self.dot)
                     // A gap in the card's own color sets the dot off from the bar.
@@ -2417,47 +2462,61 @@ struct GoalBar: View {
     }
 }
 
-/// The words under the goal's bar: how it is going at the left when there is room, the lift now under the dot, the
-/// goal at the right.
-private struct GoalMarks: Layout {
-    let progress: Double
-    let dot: CGFloat
-    private static let gap: CGFloat = 12
+/// Under each stop of a goal's bar: the weight, and the day it was done or is to be done by. The next one and the goal
+/// stand out.
+struct GoalWeights: View {
+    let steps: GoalSteps
+    let assisted: Bool
 
-    struct IsStatus: LayoutValueKey { static let defaultValue = false }
-
-    private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
-        let whole = ProposedViewSize(width: width, height: nil)
-        let status = subviews.first { $0[IsStatus.self] }
-        let others = subviews.filter { !$0[IsStatus.self] }
-        guard others.count == 2 else { return subviews.map { CGRect(origin: .zero, size: $0.sizeThatFits(whole)) } }
-        let goal = others[1].sizeThatFits(whole)
-        let end = goal.width > 0 ? width - goal.width - Self.gap : width
-        let now = others[0].sizeThatFits(ProposedViewSize(width: max(0, end), height: nil))
-        var x = dot / 2 + (width - dot) * progress - now.width / 2
-        var sizes = [now, goal]
-        if let status {
-            // The words shrink before the weight now does; it moves off the dot's middle a little to clear them.
-            let room = max(0, end - now.width - Self.gap)
-            let size = status.sizeThatFits(ProposedViewSize(width: room, height: nil))
-            sizes.insert(size, at: 0)
-            x = max(x, size.width + Self.gap)
+    var body: some View {
+        // The goal first: with little room (large text) the ones nearest to it are kept.
+        let next = steps.stops.first { !$0.done }?.weight
+        AlongBar {
+            ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
+                VStack(spacing: 0) {
+                    Text(assisted && stop.weight == 0 ? "No help" : steps.label(stop.weight)).fontWeight(.semibold)
+                    if let date = stop.date {
+                        Text(date.formatted(.dateTime.month(.abbreviated).day())).transition(Theme.unfold)
+                    }
+                }
+                .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
+                .contentTransition(.numericText())
+                .fixedSize()
+                .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
+                .transition(Theme.grow())
+            }
         }
-        x = min(max(0, end - now.width), max(0, x))
-        let row = sizes.map(\.height).max() ?? 0
-        let left = status == nil ? [x, width - goal.width] : [0, x, width - goal.width]
-        return zip(sizes, left).map { CGRect(x: $1, y: (row - $0.height) / 2, width: $0.width, height: $0.height) }
+        .font(.footnote)
+        .monospacedDigit()
+        .clipShape(Rectangle().inset(by: -2))
+        .accessibilityHidden(true)
     }
+}
+
+/// Words along a goal's bar, each centered on its place as far as the ends allow. One that would touch those before it
+/// is left out.
+struct AlongBar: Layout {
+    /// 0 at the bar's start, 1 at its end.
+    struct Place: LayoutValueKey { static let defaultValue = 0.0 }
+    private static let gap: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width
-        return CGSize(width: width, height: frames(width, subviews).map(\.height).max() ?? 0)
+        let row = ProposedViewSize(width: width, height: nil)
+        return CGSize(width: width, height: subviews.map { $0.sizeThatFits(row).height }.max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (view, frame) in zip(subviews, frames(bounds.width, subviews)) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       proposal: ProposedViewSize(frame.size))
+        var taken: [ClosedRange<CGFloat>] = []
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let middle = GoalBar.dot / 2 + (bounds.width - GoalBar.dot) * view[Place.self]
+            let x = max(0, min(bounds.width - size.width, middle - size.width / 2))
+            let fits = !taken.contains { x < $0.upperBound + Self.gap && x + size.width + Self.gap > $0.lowerBound }
+            if fits { taken.append(x...(x + size.width)) }
+            // Left out: under the row, where the clip hides it.
+            view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + (fits ? 0 : bounds.height * 2)), anchor: .topLeading,
+                       proposal: ProposedViewSize(size))
         }
     }
 }

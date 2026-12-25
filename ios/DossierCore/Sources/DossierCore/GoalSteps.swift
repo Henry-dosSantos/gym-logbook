@@ -1,0 +1,125 @@
+import Foundation
+
+/// The way to a goal in stops a lifter would name, each with its day: 185 Oct 4, 195 Nov 13, 205, 215 Mar 9, 225 May 22.
+/// Behind the lift, the day the weight was first done; ahead of it, the day to do it by to reach the goal in time. Every value is in the unit shown and
+/// at the goal's own reps, higher for better: an assisted exercise's help stands below zero (`label` leaves the minus out).
+public struct GoalSteps: Equatable, Sendable {
+    /// A session on the goal's measure.
+    public struct Moment: Equatable, Sendable {
+        public let date: Date
+        public let value: Double
+        public init(date: Date, value: Double) {
+            self.date = date
+            self.value = value
+        }
+    }
+
+    /// One stop on the bar.
+    public struct Stop: Equatable, Sendable {
+        public let weight: Double
+        /// Nil for a weight ahead once the goal's day is over.
+        public let date: Date?
+        public let done: Bool
+    }
+
+    /// Every stop from the start to the goal. The goal alone when there is no way to show.
+    public let stops: [Stop]
+    /// What to add each week from `today` to reach the goal in time. Nil once there, with less than a week left, or with
+    /// nothing measured.
+    public let perWeek: Double?
+    /// Where the bar starts. Nil when it has no way to show: nothing measured yet, or the goal was behind the start.
+    public let start: Double?
+    /// The weights between the start and the goal, lowest first.
+    public let marks: [Double]
+    public let goal: Double
+    /// Where the lift is, as the labels say it. Nil with nothing measured.
+    public let now: Double?
+    private let from: Double
+    private let units: String
+
+    /// `sessions` oldest first, from the one the bar starts at to the latest, and `goal`, in the unit shown
+    /// (`WeightScale.shown`). `reachedOn`: the day a reached goal was reached.
+    public init(sessions: [Moment], goal: Double, by day: Date, reached: Bool = false, reachedOn: Date? = nil, today: Date,
+                units: String, calendar: Calendar = .log) {
+        self.goal = goal
+        self.units = units
+        let today = calendar.startOfDay(for: today)
+        let end = calendar.startOfDay(for: day)
+        let latest = sessions.last
+        // Weaker than at the first of them: the lift stands at the start of the bar, so that is the start.
+        let start = min(sessions.first?.value ?? 0, latest?.value ?? 0)
+        from = start
+        // An estimate a hair under the goal must not read as the goal.
+        let now = latest.map { $0.value < goal ? min(Self.tidy($0.value, units), goal - Self.unit(units)) : Self.tidy($0.value, units) }
+        self.now = now
+        /// The first session at a weight, as the labels say it.
+        func firstDone(_ weight: Double) -> Date? {
+            sessions.first { max($0.value, Self.tidy($0.value, units)) >= weight - 0.001 }?.date
+        }
+        guard let latest, let now, goal > start else {
+            self.start = nil
+            marks = []
+            perWeek = nil
+            stops = [Stop(weight: goal, date: reached ? reachedOn ?? firstDone(goal) : end, done: reached)]
+            return
+        }
+        let first = Self.tidy(start, units)
+        self.start = first
+        let weeks = end.timeIntervalSince(today) / (7 * 86400)
+        perWeek = !reached && weeks >= 1 && latest.value < goal ? (goal - latest.value) / weeks : nil
+        let span = goal - start
+        let steps: [Double] = units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
+        var step = steps.first { span / $0 <= 4.001 } ?? span
+        if step == steps[0], span < step * 1.3 { step /= 2 }
+        // Counted back from the goal, so the last step is a whole one. A goal set in the other unit (225 lb is
+        // 102.06 kg) would give every mark its odd end: then the marks are round weights.
+        let grid = steps[0] / 2
+        let even = abs(goal / grid - (goal / grid).rounded()) < 0.001
+        var mark = even ? goal - step : ((goal / step).rounded(.up) - 1) * step
+        // A mark this near an end would only crowd it.
+        let near = step * 0.3
+        var found: [Double] = []
+        while mark - start >= near {
+            if goal - mark >= near { found.append(mark == 0 ? 0 : mark) }
+            mark -= step
+        }
+        found.reverse()
+        marks = found
+
+        // The days ahead run straight from the latest session to the goal's day, so they stay put between workouts. Once
+        // that puts a stop in the past, they run from today.
+        func due(_ weight: Double, from origin: Date) -> Date {
+            let part = min(1, max(0, (weight - latest.value) / (goal - latest.value)))
+            let days = (end.timeIntervalSince(origin) / 86400 * part).rounded()
+            return calendar.date(byAdding: .day, value: Int(days), to: origin) ?? end
+        }
+        let ahead = found.first { $0 > now + 0.001 }
+        var origin = calendar.startOfDay(for: latest.date)
+        if origin > today || ahead.map({ due($0, from: origin) < today }) == true { origin = today }
+        let startDay = sessions.first { $0.value <= start }?.date
+        stops = [Stop(weight: first, date: startDay, done: true)]
+            + found.map { mark in
+                let done = reached || mark <= now + 0.001
+                return Stop(weight: mark, date: done ? firstDone(mark) : end < today ? nil : due(mark, from: origin), done: done)
+            }
+            + [Stop(weight: goal, date: reached ? reachedOn ?? firstDone(goal) : end, done: reached)]
+    }
+
+    /// How far along the bar a weight stands, 0 to 1.
+    public func position(_ value: Double) -> Double {
+        goal > from ? min(1, max(0, (value - from) / (goal - from))) : 1
+    }
+
+    /// "205", "102.5".
+    public func label(_ value: Double) -> String { jsNumber((abs(value) * 100).rounded() / 100) }
+
+    private static func unit(_ units: String) -> Double { units == "kg" ? 0.5 : 1 }
+
+    /// A weight that was loaded stays as it is (187.5, 101.25); one worked out from an estimate is a whole pound or half
+    /// a kilo.
+    private static func tidy(_ value: Double, _ units: String) -> Double {
+        let quarter = (value * 4).rounded() / 4
+        if abs(value - quarter) < 0.011 { return quarter }
+        return (value / unit(units)).rounded() * unit(units)
+    }
+}

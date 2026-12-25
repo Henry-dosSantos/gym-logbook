@@ -10,6 +10,13 @@ struct GoalStanding {
     let latest: ProgressPoint?
     /// How far along the bar the lift is, from where it stood three months ago to the goal.
     let progress: Double
+    /// The sessions the bar covers and the goal, at the goal's own reps and in the log's units. Below zero for an
+    /// assisted exercise.
+    private let sessions: [GoalSteps.Moment]
+    private let target: Double
+    private let day: Date
+    private let reachedOn: Date?
+    private let today: Date
 
     /// `measured`: the exercise's sessions on the goal's measure (`goalPoints`).
     init(_ goal: Goal, measured: [ProgressPoint], assisted: Bool, now: Date) {
@@ -19,7 +26,20 @@ struct GoalStanding {
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
         let base = measured.first(where: { $0.date >= since })?.load ?? measured.first?.load ?? load
         let span = goal.load(assisted: assisted) - base
+        let share = assisted ? 1 : goal.share
+        let recent = measured.filter { $0.date >= since }
+        sessions = (recent.isEmpty ? measured : recent).map { GoalSteps.Moment(date: $0.date, value: $0.load * share) }
+        target = goal.load(assisted: assisted) * share
+        day = goal.date
+        reachedOn = goal.reachedOn
+        today = now
         progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (load - base) / span)) : 0
+    }
+
+    /// The bar's stops in the unit shown.
+    func steps(scale: WeightScale, units: String) -> GoalSteps {
+        GoalSteps(sessions: sessions.map { .init(date: $0.date, value: scale.shown($0.value)) }, goal: scale.shown(target),
+                  by: day, reached: status == .reached, reachedOn: reachedOn, today: today, units: units)
     }
 
     /// "3", or "under 1", as the goal's own sheet says it.
@@ -64,7 +84,7 @@ struct GoalRow: View {
         return "\(weight) \u{00D7} \(set.countText)"
     }
 
-    /// A goal that was reached has no day to be reached by.
+    /// Read out only: the bar's end shows it. A goal that was reached has no day to be reached by.
     private var day: String { reached ? "" : " by \(goal.date.formatted(.dateTime.month(.abbreviated).day()))" }
 
     private var now: String? { standing.latest.map { Format.short(scale.set($0.best)) + " now" } }
@@ -85,7 +105,11 @@ struct GoalRow: View {
                     target
                 }
             }
-            GoalBar(progress: standing.progress, reached: reached)
+            let steps = standing.steps(scale: scale, units: units)
+            VStack(spacing: 4) {
+                GoalBar(progress: standing.progress, reached: reached, steps: steps)
+                GoalWeights(steps: steps, assisted: assisted)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     if let now {
@@ -114,7 +138,7 @@ struct GoalRow: View {
     private var title: some View { Text(name).font(.body.weight(.semibold)) }
 
     private var target: some View {
-        (Text(asked).foregroundStyle(Theme.text) + Text(day).foregroundStyle(Theme.mid))
+        Text(asked)
             .font(.subheadline.weight(.medium).monospacedDigit())
     }
 }
