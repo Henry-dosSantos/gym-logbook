@@ -2434,20 +2434,33 @@ private extension WorkoutList {
         let scale = model.scale(for: name), units = model.unit(name)
         let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
         let sets = logged + left
-        return PillFlow(spacing: 7) {
-            // By name, so deleting one closes its own place: by position the others changed their words and the last left.
-            ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
-                SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
-                    // Out of its corner, so it only fills the room the sets after it have left.
-                    .transition(Theme.grow(.topLeading))
+        // The warm-ups on a line of their own: in one flow, a filled-in ramp sent the sets after it across each other on
+        // their way to the next line.
+        return VStack(alignment: .leading, spacing: 7) {
+            if !warmups.isEmpty {
+                PillFlow(spacing: 7) {
+                    // By name, so deleting one closes its own place: by position the others changed their words and the
+                    // last left.
+                    ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
+                        SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
+                            .contentTransition(.numericText())
+                            .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
+                            // Out of its corner, so it only fills the room the ones after it have left.
+                            .transition(Theme.grow(.topLeading))
+                    }
+                }
+                .transition(Theme.unfold)
             }
-            ForEach(sets.indices, id: \.self) { i in
-                let planned = i >= logged.count
-                SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
-                    .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
-                    .transition(Theme.grow())
+            if !sets.isEmpty {
+                PillFlow(spacing: 7) {
+                    ForEach(sets.indices, id: \.self) { i in
+                        let planned = i >= logged.count
+                        SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
+                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
+                            .transition(Theme.grow())
+                    }
+                }
+                .transition(Theme.unfold)
             }
         }
         .padding(.top, 3)

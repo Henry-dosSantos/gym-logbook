@@ -1330,7 +1330,23 @@ struct WorkoutView: View {
                         .transition(Theme.sweep)
                 }
             }
-            if !model.warmupMode, let name = model.current {
+            if !model.warmupMode, let deleted = deletedHere, deleted.fromTiles {
+                Button { undoWarmupDelete() } label: {
+                    VStack(spacing: 3) {
+                        Text("Warm-up deleted").font(.subheadline.weight(.medium))
+                        Text("Undo")
+                            .font(.headline)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 2)
+                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.fluid)
+                .transition(Theme.sweep)
+                .accessibilityLabel("Undo delete warm-up")
+            } else if !model.warmupMode, let name = model.current {
                 // The rep range, changed right here: tap to open its steppers under this row.
                 let range = model.repRange(name)
                 Button {
@@ -1581,7 +1597,7 @@ struct WorkoutView: View {
     private var todaysSets: some View {
         let sets = model.currentSets
         let warmups = warmupRows
-        let undoable = (deletedWarmup != nil && deletedWarmup?.name == model.current)
+        let undoable = undoOnTitle
             || shownRamp != nil
         // A superset just moved here: Undo takes back the set logged on the exercise before.
         let backUndo = model.arrivedFrom != nil
@@ -1716,7 +1732,7 @@ struct WorkoutView: View {
             // Undo takes the title's line over, right above the pill just touched: a row of its own under the pills moved
             // the page, and could end up behind the tab bar.
             ZStack(alignment: .leading) {
-                if deletedHere != nil {
+                if undoOnTitle {
                     HStack(spacing: 8) {
                         Text("Warm-up deleted").font(.subheadline)
                         Spacer(minLength: 8)
@@ -1744,9 +1760,9 @@ struct WorkoutView: View {
                     .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: deletedHere != nil || !rows.isEmpty ? 22 : 0)
-            .padding(.top, deletedHere != nil || !rows.isEmpty ? 6 : 0)
-            .padding(.bottom, deletedHere != nil && rows.isEmpty ? 6 : 0)
+            .frame(minHeight: undoOnTitle || !rows.isEmpty ? 22 : 0)
+            .padding(.top, undoOnTitle || !rows.isEmpty ? 6 : 0)
+            .padding(.bottom, undoOnTitle && rows.isEmpty ? 6 : 0)
             // Over the pills, for the part of Undo that reaches past its line.
             .zIndex(1)
             if !rows.isEmpty {
@@ -1861,7 +1877,7 @@ struct WorkoutView: View {
         // Deleting the warm-up being changed: back to logging a new one.
         // Animated here, not only on the rows, so the tile and everything under it close up with them.
         let deleted = DeletedWarmup(name: name, index: index, set: set,
-                                    rampWaits: model.warmupMode || model.rampToFill.isEmpty)
+                                    rampWaits: model.warmupMode || model.rampToFill.isEmpty, fromTiles: leaving)
         withAnimation(Theme.spring) {
             if model.warmupEditing != nil { model.setWarmupMode(!leaving) }
             model.deleteWarmup(index, of: name)
@@ -1876,6 +1892,10 @@ struct WorkoutView: View {
 
     /// The warm-up just deleted from the exercise on screen, while Undo stands.
     private var deletedHere: DeletedWarmup? { deletedWarmup.flatMap { $0.name == model.current ? $0 : nil } }
+
+    /// Undo stands on the pills' title line, unless the warm-up was deleted from the tiles: the pills may be below the
+    /// screen's edge there, and Undo stands in the row under the tiles.
+    private var undoOnTitle: Bool { deletedHere.map { !$0.fromTiles } ?? false }
 
     private func undoWarmupDelete() {
         guard let deleted = deletedWarmup else { return }
@@ -3616,6 +3636,8 @@ struct DeletedWarmup: Equatable {
     /// The suggestion was not on screen before. It opens above the warm-ups, so it waits until Undo has gone: it pushed
     /// Undo behind the tab bar.
     let rampWaits: Bool
+    /// Deleted while its weight and reps stood on the tiles.
+    let fromTiles: Bool
 }
 
 /// A warm-up ramp just filled in, kept for Undo.
