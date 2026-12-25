@@ -2029,22 +2029,28 @@ struct ExerciseDetail: View {
         switch status {
         case .reached:
             if let next = nextGoal(after: goal, baseWeighed, scale: model.progressScale(for: key), units: units, now) {
-                goalButtons {
-                    Button("Next: \(goalWords(next)) by \(next.date.formatted(.dateTime.month(.abbreviated).day()))") {
-                        setGoal(next)
+                goalButtons { oneLine in
+                    Button { setGoal(next) } label: {
+                        Text("Next: \(goalWords(next)) by \(next.date.formatted(.dateTime.month(.abbreviated).day()))")
+                            .font(.headline)
+                            .fixedSize(horizontal: oneLine, vertical: false)
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
                 }
             }
         case .past:
-            goalButtons {
-                Button("Four more weeks") {
+            goalButtons { oneLine in
+                Button {
                     var longer = goal
                     longer.date = Calendar.current.date(byAdding: .day, value: 28, to: Calendar.current.startOfDay(for: now)) ?? now
                     setGoal(longer)
+                } label: {
+                    Text("Four more weeks").font(.headline).fixedSize(horizontal: oneLine, vertical: false)
                 }
                 .buttonStyle(PrimaryButtonStyle(height: 52, radius: Theme.radiusSmall + 2))
-                Button("Change goal") { showGoal = true }
+                Button { showGoal = true } label: {
+                    Text("Change goal").fixedSize(horizontal: oneLine, vertical: false)
+                }
                     .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
             }
         default:
@@ -2052,12 +2058,14 @@ struct ExerciseDetail: View {
         }
     }
 
-    /// Side by side; one under the other at accessibility text sizes.
-    private func goalButtons<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(spacing: 16) {
+    /// Side by side when each fits on one line; else one under the other (a small iPhone, large text).
+    private func goalButtons<Buttons: View>(@ViewBuilder _ buttons: (_ oneLine: Bool) -> Buttons) -> some View {
+        VStack(spacing: 16) {
             Divider()
-            layout { buttons() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons(true) }
+                VStack(spacing: 8) { buttons(false) }
+            }
         }
         .padding([.horizontal, .bottom], 20)
         .transition(Theme.unfold)

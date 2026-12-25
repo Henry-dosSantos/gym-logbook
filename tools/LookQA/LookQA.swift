@@ -647,7 +647,12 @@ final class LookQA: XCTestCase {
             guard row.exists else { print("QA no goal \(name)"); shot("\(tag)-missing"); return }
             row.tap(); sleep(2)
             let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal:'")).firstMatch
-            for _ in 0..<4 where !(card.isHittable && card.frame.maxY < app.frame.height - 180) { scroll(up: true) }
+            // In short steps: a whole swipe carried the goal and its buttons under the title.
+            for _ in 0..<8 where card.exists && card.frame.maxY > app.frame.height - 240 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.6)).press(forDuration: 0.02,
+                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.48)), withVelocity: .slow, thenHoldForDuration: 0.2)
+                usleep(400_000)
+            }
             shot("\(tag)-goal"); print("QA GOAL \(tag) \(card.label)")
             act(); back()
         }

@@ -81,10 +81,11 @@ struct SetupFlow: View {
             GeometryReader { room in
                 let pair = room.size.width >= 740 && !typeSize.isAccessibilitySize
                 ScrollView {
-                    page(step, paired: pair)
+                    page(step, paired: pair, short: room.size.height < 540)
                         .frame(maxWidth: columnWidth, alignment: .leading)
                         .padding(.horizontal, margin)
-                        .padding(.vertical, Theme.section)
+                        .padding(.top, Theme.section)
+                        .padding(.bottom, Theme.group)
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -136,17 +137,18 @@ struct SetupFlow: View {
         .animation(motion, value: step)
     }
 
+    /// `short`: a small iPhone, where the picked choice of the first page has to show without scrolling.
     @ViewBuilder
-    private func page(_ step: Step, paired: Bool) -> some View {
+    private func page(_ step: Step, paired: Bool, short: Bool) -> some View {
         switch step {
         case .welcome:
             let layout = paired ? AnyLayout(HStackLayout(spacing: 40))
                                 : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.section))
             layout {
                 VStack(alignment: .leading, spacing: 8) {
-                    DossierPlate(size: 80)
+                    DossierPlate(size: short ? 56 : 80)
                         // The half plate's straight edge stands over the text's, not in the middle of its own square.
-                        .padding(.leading, -80 * DossierPlate.hub.x)
+                        .padding(.leading, -(short ? 56 : 80) * DossierPlate.hub.x)
                         .accessibilityHidden(true)
                     Text("Dossier")
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
@@ -161,9 +163,9 @@ struct SetupFlow: View {
                 .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
                 SetupChoices(options: [
                     SetupOption(.ai, "Import with AI", symbol: "sparkles",
-                                detail: "From any app, notes or spreadsheet. A chatbot converts it and asks you before changing anything."),
+                                detail: "From any app, notes or spreadsheet, with a chatbot."),
                     SetupOption(.file, "Import a file", symbol: "doc",
-                                detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
+                                detail: "From Strong, Hevy, Excel or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
                                 detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "No history yet. Dossier learns as you go."),
                 ], suggested: .fresh, selection: $history)
@@ -236,7 +238,7 @@ struct SetupFlow: View {
     private func unitTile(_ value: String, _ title: String) -> some View {
         let picked = units == value
         return Button { withAnimation(Theme.quick) { units = value } } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Image(systemName: "scalemass")
                     .font(.title3.weight(.semibold))
                 Text(title)
@@ -244,7 +246,8 @@ struct SetupFlow: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
             .picked(picked, in: Theme.squircle, off: Theme.tile)
             .overlay {
