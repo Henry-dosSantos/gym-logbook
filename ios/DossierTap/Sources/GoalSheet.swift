@@ -312,12 +312,15 @@ struct GoalSheet: View {
     private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: assisted ? .actual : mode) }
 
     private var removeButton: some View {
-        Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
+        Button {
             if confirmRemove {
                 dismiss { withAnimation(Theme.spring) { model.goals.remove(for: key) } }
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
             }
+        } label: {
+            Text(confirmRemove ? "Tap again to remove" : "Remove goal").rolls(confirmRemove, alignment: .center)
+                .animation(Theme.snappy, value: confirmRemove)
         }
         .buttonStyle(.glassSquircle)
     }

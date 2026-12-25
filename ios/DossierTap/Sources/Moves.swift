@@ -7,6 +7,7 @@ import UIKit
 //
 //   a button, badge or tick              .transition(Theme.grow(.trailing))
 //   rows under a title, a row in a list  .transition(Theme.unfold)
+//   what comes up as that closes         .transition(Theme.follow(height))
 //   a page, a form after a list          .transition(Theme.slide(.trailing)), in something clipped
 //   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
 //   one drawing over another             .transition(Theme.sweep)
@@ -22,6 +23,10 @@ extension Theme {
     /// Uncovered from its top edge down as the page makes room for it, and covered again from the bottom up as the
     /// room closes. It stands still meanwhile, so it never runs over what is above or below it.
     static var unfold: AnyTransition { transition(AnyTransition(Uncover(arrives: .top, leaves: .top))) }
+
+    /// What takes the place of something above it that closes (`unfold`), `height` tall: it comes up right under that
+    /// one's edge as it is uncovered. It goes back down, out of the way of what opens there.
+    static func follow(_ height: CGFloat) -> AnyTransition { transition(AnyTransition(Follow(height: height))) }
 
     /// Uncovered from one edge, and covered again toward the same one.
     static func uncover(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Uncover(arrives: edge, leaves: edge))) }
@@ -229,6 +234,17 @@ private struct Uncover: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: phase == .didDisappear ? leaves : arrives))
+    }
+}
+
+private struct Follow: Transition {
+    let height: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .clipShape(Uncovered(part: phase == .willAppear ? 0 : 1, edge: .top))
+            // What opens there has not been measured yet: at least a screen.
+            .offset(y: phase == .willAppear ? height : phase == .didDisappear ? max(height, 900) : 0)
     }
 }
 
