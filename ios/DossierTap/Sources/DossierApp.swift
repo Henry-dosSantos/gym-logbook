@@ -1007,7 +1007,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard let current = selectedViewController, current !== target, view.window != nil,
               let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
               let old = current.viewIfLoaded, old.window != nil else {
-            UIView.performWithoutAnimation { selectedViewController = target }
+            select(target)
             return
         }
         let picture = old.snapshotView(afterScreenUpdates: false)
@@ -1019,10 +1019,15 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // iOS 26 fades to a page selected in code, over half a second, and puts it in place only after this: there was
         // nothing to slide yet, and the fade was all that showed. (iOS 27 does neither.)
-        UIView.performWithoutAnimation { selectedViewController = target }
+        select(target)
         view.layoutIfNeeded()
         guard let picture else { return }
         glide(target, over: picture, at: oldFrame, forward: to > from)
+    }
+
+    private func select(_ page: UIViewController) {
+        if #available(iOS 27, *) { selectedViewController = page }
+        else { UIView.performWithoutAnimation { selectedViewController = page } }
     }
 
     /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced.
