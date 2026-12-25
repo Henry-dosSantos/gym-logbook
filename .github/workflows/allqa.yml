@@ -25,6 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         runs:
+          - "se:se-light:light:large:testRound8:longfilm se:se-xxxl:dark:extra-extra-extra-large:testRound8:adv"
           - "se:se-light:light:large:testRound7:longfilm"
           - "max:max-long:dark:large:testRound7:longfilm"
           - "se:se-light:light:large:testRound6,testRound9:longfilm"
