@@ -340,8 +340,19 @@ private struct SummaryContent: View {
         }
     }
 
-    @ViewBuilder
     private func fitted(width: CGFloat) -> some View {
+        fittedPage(width: width)
+            .task(id: [size.width, size.height, largeText ? 1 : 0]) {
+                opened = nil
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                opened = Opened(density: density, steps: recap.steps.count, bestsGrouped: plainBests > 1,
+                                top: recap.steps.count <= 3 ? max(0, (size.height - pageHeight) / 2) : 0)
+            }
+    }
+
+    @ViewBuilder
+    private func fittedPage(width: CGFloat) -> some View {
         if largeText {
             scrolling(.standard, width: width)
         } else {
@@ -356,13 +367,6 @@ private struct SummaryContent: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
-            .task(id: size) {
-                opened = nil
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                opened = Opened(density: density, steps: recap.steps.count, bestsGrouped: plainBests > 1,
-                                top: recap.steps.count <= 3 ? max(0, (size.height - pageHeight) / 2) : 0)
-            }
             // A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so
             // the room left over is in one place. Once up, a page in the middle keeps its top: as it closed up it slid
             // down, over the words that were on their way out.
