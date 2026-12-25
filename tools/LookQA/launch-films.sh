@@ -3,6 +3,9 @@
 #
 #   bash tools/LookQA/launch-films.sh            FILMS="se:dark max:light" picks which
 #
+# dark, light and reduced (Reduce Motion) open on Today with a workout to start; finished on Today with one done today;
+# running inside a workout; setup on an app that was never opened.
+#
 # For each: open-<name>.mp4 (60 frames a second, cut to the opening) and open-<name>.jpg (its frames side by side) in
 # $QA_DIR/shots, and both in base64 in the output.
 # SLOW=10 plays the opening ten times slower and speeds the film up again: every frame of it even on a Mac too slow to
@@ -16,8 +19,8 @@ mkdir -p "$qa/shots"
 cd "$root/ios/DossierTap"
 slow="${SLOW:-1}"
 if [ "$slow" != 1 ]; then  # only in this checkout
-  grep -q "linear(duration: OpeningLines.end)" Sources/IntroView.swift || { echo "QA cannot slow the opening down"; exit 1; }
-  sed -i '' "s/linear(duration: OpeningLines.end)/linear(duration: OpeningLines.end * $slow)/" Sources/IntroView.swift
+  grep -q "linear(duration: OpeningMoment.end)" Sources/IntroView.swift || { echo "QA cannot slow the opening down"; exit 1; }
+  sed -i '' "s/linear(duration: OpeningMoment.end)/linear(duration: OpeningMoment.end * $slow)/" Sources/IntroView.swift
 fi
 echo "QA cores $(sysctl -n hw.ncpu) $(xcodebuild -version | tr '\n' ' ')"
 xcodegen generate > /dev/null || exit 1
@@ -61,9 +64,13 @@ for film in $films; do
   data=$(xcrun simctl get_app_container "$u" "$bundle" data)
   [ -d "$data" ] || { echo "QA $film: the app is not on the simulator"; exit 1; }
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
-  python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look\"}" \
-    > "$data/Library/Application Support/Dossier/prefs.json"
+  prefs="$data/Library/Application Support/Dossier/prefs.json"
+  if [ "$mode" != setup ]; then
+    python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+    echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$look\"}" > "$prefs"
+  fi
+  case $mode in running|finished) printf '%s\nPush\nBench-225-5/225-5/\nIncline DB-80s-8/\n\n' "$(date +%-m/%-d/%y)" >> "$data/Documents/Dossier log.txt";; esac
+  [ "$mode" = finished ] && sed -i '' "s|^{|{\"finished\":\"$(date +%-m/%-d)\",|" "$prefs"
   # Twice to fill the caches a first install fills, then the one that counts.
   for _ in $([ "$slow" = 1 ] && echo 1 2 || echo 1); do xcrun simctl launch "$u" "$bundle" > /dev/null; sleep 12; xcrun simctl terminate "$u" "$bundle"; sleep 3; done
   mp4="$qa/raw-$dev-$mode.mp4"; rm -f "$mp4" "$qa/rec.err"

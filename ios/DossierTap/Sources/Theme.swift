@@ -273,14 +273,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .font(.title3.weight(.semibold))
-            .fontDesign(.rounded)
-            .foregroundStyle(Theme.onText)
-            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
-            // workout name shrinks further: at 0.85 it ended in dots.
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.5)
+            .primaryWords()
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
@@ -289,6 +282,20 @@ struct PrimaryButtonStyle: ButtonStyle {
             .glassEffectTransition(.identity)
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
+    }
+}
+
+extension View {
+    /// How the main button sets its words. The opening draws them the same way.
+    func primaryWords() -> some View {
+        font(.title3.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.onText)
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
+            // workout name shrinks further: at 0.85 it ended in dots.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
     }
 }
 

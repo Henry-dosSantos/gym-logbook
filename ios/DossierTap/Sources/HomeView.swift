@@ -1059,10 +1059,11 @@ struct HomeView: View {
                 withAnimation(Theme.spring) { model.start(choice.name) }
             }
         } label: {
-            Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
+            OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
+        .opensFromMark(radius: 30)
         .coachMark(rests == nil ? .start : nil, radius: 30)
     }
 
@@ -1189,10 +1190,11 @@ struct HomeView: View {
         Button {
             model.atHome = false
         } label: {
-            Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                  systemImage: "play.fill")
+            OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                         symbol: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+        .opensFromMark(radius: 30)
     }
 
     // MARK: Two columns (a turned iPhone, an iPad, a foldable open)
@@ -1923,10 +1925,11 @@ struct HomeView: View {
             Button {
                 withAnimation(Theme.spring) { model.resume() }
             } label: {
-                Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
-                      systemImage: "play.fill")
+                OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
+                             symbol: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            .opensFromMark(radius: 21)
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize
