@@ -835,6 +835,10 @@ struct HomeView: View {
             if trainAnyway, let key { overrideKey = key; return }
             trainAnyway = false
             model.pickToday(key)
+            // Worked out here, before the change is drawn (the model keeps both). While it was drawn, the next workout
+            // a rest day shows took so long that the page's movement was over before its first frame.
+            _ = model.weekStrip()
+            if key == nil { _ = nextPlan(after: model.todayDate) }
         }
     }
 
