@@ -23,10 +23,9 @@ make_sim() {  # <name to give it> <device>...
   return 1
 }
 se=$(make_sim look-small "iPhone SE (3rd generation)" "iPhone 16e" "iPhone 17e") || exit 1
-max=$(make_sim look-large ${LOOK_LARGE:+"$LOOK_LARGE"} "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
+max=$(make_sim look-large "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max") || exit 1
 
 cp "$root/tools/LookQA/LookQA.swift" UITests/
-python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av pillow > /dev/null
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
@@ -39,8 +38,6 @@ app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release
 tests=$(find "$qa/dd/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)
 
 for u in $se $max; do
-  [ $u = $se ] && [[ "$LOOK_RUNS" != *se:* ]] && continue
-  [ $u = $max ] && [[ "$LOOK_RUNS" != *max:* ]] && continue
   xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1
   xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
 done
@@ -57,8 +54,7 @@ seed() {  # <udid> <look> [new]
   # LOOK_LONG: a long workout name and a long exercise name.
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
-  [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
 
@@ -115,8 +111,8 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
     if [ $t = testSetup ]; then seed "$u" "$3" new; else seed "$u" "$3"; fi
     # LOOK_FILM: film the whole test; every movement comes out as a strip of frames.
     if [ -n "${LOOK_FILM:-}" ]; then
-      rm -f "$qa/film-$u.err"
-      xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/film-$u.mp4" 2> "$qa/film-$u.err" & film=$!
+      rm -f "$qa/film.err"
+      xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/film.mp4" 2> "$qa/film.err" & film=$!
     fi
     TEST_RUNNER_LOOK_SHORT="${LOOK_SHORT:-}" TEST_RUNNER_LOOK_PREFIX="$name-${t#test}" TEST_RUNNER_LOOK_SHOTS="$qa/shots" \
     xcodebuild -xctestrun "$tests" -destination "platform=iOS Simulator,id=$u" \
@@ -126,7 +122,7 @@ look() {  # <udid> <prefix> <look> <text size> <tests>
     grep -E "QA |error:|crashed|Executed" "$qa/$name-$t.log" | cut -c1-260 | sort -u | head -n 60
     if [ -n "${LOOK_FILM:-}" ]; then
       kill -INT $film; wait $film 2>/dev/null
-      "$qa/venv/bin/python" "$root/${LOOK_STRIPS:-tools/LookQA/strips.py}" "$qa/film-$u.mp4" "$qa/shots/film-$name-${t#test}"
+      "$qa/venv/bin/python" "$root/tools/LookQA/strips.py" "$qa/film.mp4" "$qa/shots/film-$name-${t#test}"
       send "$qa"/shots/film-"$name-${t#test}"*.jpg
     fi
     send "$qa"/shots/"$name-${t#test}"-*.png
@@ -144,17 +140,14 @@ large() {
 if [ -n "${LOOK_RUNS:-}" ]; then
   # e.g. LOOK_RUNS="se:se-light:light:large:testPages max:max-light:light:large:testWorkout". A last field holds
   # any of short (one Settings page only), long (long names) and film.
-  for d in se max; do ( for r in $LOOK_RUNS; do
-    [ "${r%%:*}" = $d ] || continue
+  for r in $LOOK_RUNS; do
     IFS=: read -r dev name lk size which how <<< "$r"
     LOOK_SHORT=; LOOK_LONG=; LOOK_FILM=
     case "$how" in *short*) LOOK_SHORT=1 ;; esac
     case "$how" in *long*) LOOK_LONG=1 ;; esac
     case "$how" in *film*) LOOK_FILM=1 ;; esac
-    LOOK_ROWS=; case "$how" in *rows*) LOOK_ROWS=1 ;; esac
-    LOOK_ADV=; case "$how" in *adv*) LOOK_ADV=1 ;; esac
     look "$([ "$dev" = se ] && echo "$se" || echo "$max")" "$name" "$lk" "$size" "${which//,/ }"
-  done ) > "$qa/$d.out" 2>&1 & done; wait; cat "$qa/se.out" "$qa/max.out"
+  done
 elif [ "$(sysctl -n hw.ncpu)" -ge 6 ]; then
   small & large & wait
 else
