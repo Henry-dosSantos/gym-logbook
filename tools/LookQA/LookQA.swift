@@ -593,6 +593,84 @@ final class LookQA: XCTestCase {
         shot("end")
     }
 
+    /// Round eleven: the learned list and what is offered under it, the place kept, the Weight card's switches, the note on
+    /// the finish card.
+    func testRound11() {
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func tile(_ label: String) -> XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.first { $0.isHittable }
+        }
+        func weightCard(_ name: String) {
+            guard let weight = tile("Weight") else { print("QA no weight \(name)"); shot("\(name)-no-weight"); return }
+            move("\(name)-opens"); weight.tap(); sleep(2); shot("\(name)-card")
+            if tap(["Switch between"], wait: 1) { move("\(name)-kg"); shot("\(name)-card-kg") }
+            if tap(["Each", "Total"], wait: 1) { move("\(name)-each"); shot("\(name)-card-each"); _ = tap(["Each", "Total"], wait: 1) }
+            _ = tap(["Switch between"], wait: 1); shot("\(name)-card-back")
+            for key in ["1", "4", "5"] where app.keyboards.keys[key].exists { app.keyboards.keys[key].tap() }
+            _ = tap(["Switch between"], wait: 1); shot("\(name)-typed-switched"); _ = tap(["Switch between"], wait: 1)
+            _ = tap(["Done"], wait: 1); sleep(1); shot("\(name)-done")
+            print("QA WEIGHT \(name) \(tile("Weight")?.value ?? "none")")
+        }
+        func rows() -> [String] {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.'")).allElementsBoundByIndex.map { String($0.identifier.dropFirst(11)) }
+        }
+        start()
+        shot("today-home")
+        if tap(["Place", "Home"]) { shot("places"); move("place-gym"); _ = tap(["Gym"]); shot("today-gym") }
+        scroll(up: true); shot("today-gym-down"); scroll(up: false, fast: true)
+        if tap(["Edit plan"]) {
+            sleep(1); shot("plan")
+            let sets = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1'")).allElementsBoundByIndex.first { $0.isHittable }
+            sets?.tap(); sleep(1); weightCard("plan"); close(); _ = tap(["Discard"], wait: 1)
+        }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout"); logSetClear("workout")
+        print("QA ROWS start \(rows())")
+        weightCard("bar")
+        // Far short of the target: nothing may come up above Log set.
+        for _ in 0..<6 { _ = tap(["Decrease reps"], wait: 1) }
+        let before = app.buttons["Log set"].firstMatch.frame
+        _ = tap(["Log set"]); sleep(1); shot("short-set")
+        print("QA LOGSET \(before) then \(app.buttons["Log set"].firstMatch.frame) banner \(app.staticTexts["Tough day?"].exists)")
+        let extras = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label != 'Add exercise' AND label != 'Add note' AND NOT (label CONTAINS 'warm-up')"))
+        print("QA EXTRAS \(extras.allElementsBoundByIndex.map(\.label))")
+        scroll(up: true); scroll(up: true); shot("extras")
+        if let one = extras.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            move("extra-added"); one.tap(); sleep(2); shot("extra-added")
+            print("QA ROWS added \(rows())")
+            weightCard("extra")
+            _ = tap(["Log set"]); sleep(1); scroll(up: true); scroll(up: true); shot("extras-after")
+            print("QA EXTRAS after \(extras.allElementsBoundByIndex.map(\.label))")
+            for _ in 0..<3 { scroll(up: false, fast: true) }
+        }
+        for name in ["Hammer Curls", "DB Lat Raises", "Leg press"] {
+            if let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND label BEGINSWITH[c] %@", name)).allElementsBoundByIndex.first(where: { $0.exists }) {
+                if !row.isHittable { scroll(up: true) }
+                if row.isHittable { row.tap(); sleep(2); weightCard("dumbbell"); break }
+            }
+        }
+        move("finish"); guard tap(["Finish workout", "Finish"]) else { shot("no-finish"); return }
+        sleep(4); shot("summary")
+        func write(_ words: String, _ name: String, clear: Bool = false) {
+            sleep(1)
+            let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+            guard field.waitForExistence(timeout: 4) else { shot("\(name)-no-field"); return }
+            if clear, let old = field.value as? String { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+            field.typeText(words); sleep(1); shot("\(name)-typed")
+            move("\(name)-saved"); _ = tap(["Done"]); sleep(2); shot(name)
+        }
+        move("note-opens"); if tap(["Add note"]) { shot("note-card"); _ = tap(["Cancel"], wait: 1); shot("note-cancelled") }
+        if tap(["Add note"]) { write("Shoulder felt fine on the incline. Go up five pounds next time, and start with the press while the rack is free.", "noted") }
+        move("note-tapped"); if tap(["Note: "]) { write("Good one.", "note-changed", clear: true) }
+        if tap(["Note: "]) { write("", "note-cleared", clear: true) }
+        if tap(["Add note"]) { write("Kept.", "note-again") }
+        if tap(["Cooldown"], wait: 1) { shot("cooldown"); close() }
+        if !app.buttons["tab.today"].isHittable { close() }
+        shot("finished")
+        tab("history"); shot("history"); tab("today")
+        app.terminate(); start(); shot("later")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()

@@ -1,0 +1,26 @@
+name: Eleventh round pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-hzlade]
+concurrency: {group: round11qa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mac: macos-26-intel, runs: "max:max-long:dark:large:testRound11:longfilm"}
+          - {mac: macos-26-intel, runs: "se:se-light:light:large:testRound11:longfilm se:se-xxxl:dark:extra-extra-extra-large:testRound11:advrows"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_ROUND11: 1
+          QA_STACK_FLAGS: "-Wl,-stack_size,0x100000"
+          LOOK_RUNS: ${{ matrix.runs }}
