@@ -1,0 +1,39 @@
+name: Twelfth round pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-e6b338]
+concurrency: {group: round12qa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mac: macos-26-intel, runs: "max:max-long:dark:large:testRound12:longfilm max:max-new:dark:large:testSetup:film"}
+          - {mac: macos-26-intel, runs: "se:se-light:light:large:testRound12:longfilm se:se-new:light:large:testSetup se:se-xxxl:dark:extra-extra-extra-large:testRound12:long se:se-ax:dark:accessibility-extra-large:testSetup"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_ROUND12: 1
+          QA_STACK_FLAGS: "-Wl,-stack_size,0x100000"
+          LOOK_RUNS: ${{ matrix.runs }}
+  watch:
+    needs: look
+    if: always()
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcrun simctl list runtimes available | grep -q watchOS || xcodebuild -downloadPlatform watchOS | tail -2
+      - run: STATES="face" SIZES="42mm 46mm" bash tools/WatchQA/run.sh
+      - if: always()
+        run: |
+          for f in /tmp/watchqa/shots/*.png; do b=$(basename $f .png); sips -s format jpeg -s formatOptions 60 $f --out /tmp/$b.jpg >/dev/null; echo "QA IMG $b.jpg BEGIN"; base64 -i /tmp/$b.jpg | tr -d '\n'; echo; echo "QA IMG $b.jpg END"; done

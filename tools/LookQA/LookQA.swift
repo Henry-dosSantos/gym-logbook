@@ -671,6 +671,87 @@ final class LookQA: XCTestCase {
         app.terminate(); start(); shot("later")
     }
 
+    /// Round twelve: goals reached and overdue, a report without a picture, the X of every card, the catalog by body part.
+    func testRound12() {
+        func move(_ name: String) { print("QA MOVE \(name) \(Date().timeIntervalSince1970)") }
+        func hold(_ label: String) -> Bool {
+            guard let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                print("QA no \(label) to hold"); return false
+            }
+            b.press(forDuration: 1.0); sleep(1); return true
+        }
+        start()
+        tab("progress"); shot("progress")
+        func goal(_ name: String, _ tag: String, _ act: () -> Void) {
+            tab("progress"); for _ in 0..<2 { scroll(up: false, fast: true) }
+            let row = app.buttons.matching(NSPredicate(format: "identifier == 'progress.goal' AND label CONTAINS[c] %@", name)).firstMatch
+            for _ in 0..<3 where row.exists && !row.isHittable { scroll(up: true) }
+            guard row.exists else { print("QA no goal \(name)"); shot("\(tag)-missing"); return }
+            row.tap(); sleep(2)
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal:'")).firstMatch
+            for _ in 0..<4 where !(card.isHittable && card.frame.maxY < app.frame.height - 180) { scroll(up: true) }
+            shot("\(tag)-goal"); print("QA GOAL \(tag) \(card.label)")
+            act(); back()
+        }
+        goal("Bench", "reached") {
+            move("next"); if tap(["Next:"]) { sleep(1); shot("reached-next") }
+            if tap(["Goal:"]) { shot("goal-card"); move("goal-cancel"); _ = tap(["Cancel"]) }
+        }
+        goal("Squats", "past") { move("four-weeks"); if tap(["Four more weeks"]) { sleep(1); shot("past-longer") } }
+        goal("Rear Delt Rows", "past-long") {
+            move("change"); if tap(["Change goal"]) { shot("past-long-card"); _ = tap(["More weight"]); _ = tap(["Done"]); shot("past-long-changed") }
+            for _ in 0..<5 { scroll(up: true) }
+            if tap(["Combine other"]) { shot("combine"); _ = tap(["Close"]) }
+        }
+        tab("progress"); for _ in 0..<2 { scroll(up: false, fast: true) }
+        if hold("Chest") || hold("Shoulders") { shot("group-menu"); if tap(["Edit pins"]) { shot("pins"); _ = tap(["Close"]) } }
+
+        tab("settings")
+        if reach(["Feedback"], swipes: 6) {
+            shot("feedback"); move("send"); if tap(["Send feedback"]) {
+                sleep(1); shot("report")
+                app.typeText("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
+                move("submit"); if tap(["Submit"]) { shot("report-send"); _ = tap(["Cancel"]) }
+                move("report-close"); _ = tap(["Close"]); shot("report-closed")
+            }
+            if tap(["Feedback reports"]) { shot("reports"); back() }
+            back()
+        }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Places"], swipes: 4) { shot("places"); back() }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Schedule"], swipes: 4) { if reach(["Edit your workouts"], swipes: 4) { shot("day-list"); _ = tap(["Close"]) }; back() }
+        for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Help and tips"], swipes: 6) { if tap(["Lifting basics"]) { shot("basics"); _ = tap(["Close"]) }; back() }
+
+        tab("today")
+        if tap(["Edit plan"]) {
+            sleep(1); if reach(["Add exercise"], swipes: 5) { shot("plan-add"); _ = tap(["Close"]) }
+            close(); _ = tap(["Discard"], wait: 1)
+        }
+        if reach(["Log cardio"], swipes: 3) { shot("cardio"); if tap(["Indoor Walk"]) { sleep(1); shot("cardio-form") }; _ = tap(["Close"]) }
+        for _ in 0..<2 { scroll(up: false, fast: true) }
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("workout"); scroll(up: true)
+        move("options"); if tap(["Workout options"]) { shot("options"); move("options-close"); _ = tap(["Close"]) }
+        else { for _ in 0..<2 { scroll(up: true) }; if tap(["Workout options"]) { shot("options"); _ = tap(["Close"]) } }
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        if tap(["1RM calculator"]) { sleep(1); shot("one-rm"); _ = tap(["Close"]) }
+        if tap(["Progress for"]) { shot("progress-card"); _ = tap(["Close progress"]) }
+        if reach(["Add exercise"], swipes: 6) {
+            shot("picker"); move("catalog"); if tap(["Catalog"]) { shot("catalog") }
+            move("chest"); if tap(["Chest"]) { shot("catalog-chest") }
+            move("legs"); if tap(["Legs"]) { shot("catalog-legs") }
+            for _ in 0..<2 { scroll(up: true) }; shot("catalog-legs-down"); for _ in 0..<3 { scroll(up: false, fast: true) }
+            _ = tap(["Legs"]); move("arms"); if tap(["Arms"]) { shot("catalog-arms") }
+            app.textFields.firstMatch.tap(); sleep(1); move("typing"); app.typeText("curl"); sleep(1); shot("catalog-search")
+            move("cleared"); _ = tap(["Clear"]); shot("catalog-cleared")
+            app.typeText("zzz"); sleep(1); shot("catalog-none"); _ = tap(["Clear"])
+            _ = tap(["Close"])
+        }
+        shot("end")
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()

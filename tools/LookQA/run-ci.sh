@@ -59,6 +59,7 @@ seed() {  # <udid> <look> [new]
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
   [ -z "${LOOK_ROUND11:-}" ] || python3 "$root/tools/LookQA/round11-log.py" "$data/Documents/Dossier log.txt"
+  [ -z "${LOOK_ROUND12:-}" ] || python3 "$root/tools/LookQA/round12-goals.py" "$data/Library/Application Support/Dossier/goals.json"
   echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
