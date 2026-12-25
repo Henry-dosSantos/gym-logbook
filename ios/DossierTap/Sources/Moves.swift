@@ -63,11 +63,14 @@ extension View {
     /// `past`: for words that may take another number of lines than the ones before, or whose button changes its height
     /// with them (`Theme.lines`). They go up by their own height, which left "Log set" standing on "Next: ..." in its
     /// two lines until the movement was over.
-    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading, past: CGFloat = 0) -> some View {
+    /// `room`: how far past their line they stay in sight, inside a button. With `past` alone the old words were gone
+    /// before the new ones showed, and "Log set" stood empty for a moment after Undo.
+    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading, past: CGFloat = 0,
+                                room: CGFloat = 0) -> some View {
         ZStack(alignment: alignment) {
             RoomForWords { self }.id(words).transition(Theme.roll(past: past))
         }
-        .clipped()
+        .clipShape(Rectangle().inset(by: -room))
     }
 }
 

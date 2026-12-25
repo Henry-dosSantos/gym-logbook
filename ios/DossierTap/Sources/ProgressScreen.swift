@@ -1912,6 +1912,10 @@ struct ExerciseDetail: View {
                             // The app hides scroll bars; this list can run to hundreds of sessions, so its bar shows
                             // (hold it to drag through the list fast).
                             .scrollIndicators(.visible, axes: .vertical)
+                            // As on Today. Left open out of sight above, the places took the first tap on a card below.
+                            .onScrollPhaseChange { _, phase in
+                                if phase.isScrolling, placeMenu.open != nil { placeMenu.open = nil }
+                            }
                             .modifier(BackToTop(margin: screen.margin, reveal: reveal, proxy: proxy))
                     }
                 }
@@ -2014,8 +2018,10 @@ struct ExerciseDetail: View {
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
-                .transition(Theme.grow())
                 .coachMark(.goal, radius: Theme.radiusButton)
+                // Under the goal's card, which folds up off it: growing over the card, its glass smeared the goal's words.
+                .zIndex(-1)
+                .transition(.asymmetric(insertion: Theme.transition(.identity), removal: Theme.grow()))
         }
     }
 
@@ -2270,6 +2276,8 @@ struct ExerciseDetail: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
+                // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
+                .clipShape(Theme.squircle)
                 // The session the chart is stopped on: outlined where it is, nothing moves.
                 .overlay {
                     if focused == session.entryIndex {
@@ -2668,6 +2676,10 @@ private struct TrendExplorer: View {
                                 .lineLimit(1).minimumScaleFactor(0.46)
                                 .fliesTo(.value)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
+                                // the words after it jumped aside.
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .swept(units)
                         }
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()

@@ -340,7 +340,7 @@ final class LookQA: XCTestCase {
             _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")
         }
         for _ in 0..<4 { scroll(up: false, fast: true) }
-        let free = app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]+$'"))
+        let free = app.buttons.matching(NSPredicate(format: "label MATCHES 'December (2|3)(,.*)?'"))
         free.allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); sleep(1)
         if tap(["Log workout"]) || reach(["Log workout"], swipes: 3) {
             sleep(1); _ = tap(["Push", "Legs", "Upper", "Pull"]); shot("missed-day"); scroll(up: true); shot("missed-day-down")
@@ -401,15 +401,16 @@ final class LookQA: XCTestCase {
         if tap(["kg"]) { note("kg"); scroll(up: true); shot("rep-bests-kg"); for _ in 0..<2 { scroll(up: false, fast: true) }; _ = tap(["lb"]) }
         if tap(["Places", "Place", "Gym"]) { shot("places"); _ = tap(["Home"]); note("place-home"); scroll(up: true); shot("rep-bests-places") }
         if bests.firstMatch.exists, bests.element(boundBy: min(4, bests.count - 1)).isHittable {
-            bests.element(boundBy: min(4, bests.count - 1)).tap(); sleep(2); note("rep-best-day")
+            bests.element(boundBy: min(4, bests.count - 1)).tap(); shot("rep-best-tap"); sleep(2); note("rep-best-day")
         }
         tab("progress"); back(); tab("today")
-        icon("icon-before")
+        app.terminate(); icon("icon-before")
+        let begin = home.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start '")).firstMatch
+        if begin.exists { begin.tap(); sleep(6); note("icon-start") }
         home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); sleep(1)
-        XCUIDevice.shared.press(.home); sleep(1)
         app.activate(); sleep(2)
 
-        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        guard app.buttons["Log set"].firstMatch.exists || tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         shot("workout")
         print("QA buttons \(app.buttons.allElementsBoundByIndex.prefix(60).map(\.label))")
         func weights(_ name: String) {
@@ -439,6 +440,9 @@ final class LookQA: XCTestCase {
         app.terminate()
         icon("icon-closed")
         if cardio.exists { cardio.tap(); sleep(8); note("icon-cardio-cold"); close(); sleep(1); note("icon-cardio-cold-closed") }
+        tab("today"); icon("icon-back")
+        let again = home.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back to'")).firstMatch
+        if again.exists { again.tap(); sleep(3); note("icon-back-tapped") }
     }
 
     func testRound9() {
@@ -782,8 +786,19 @@ final class LookQA: XCTestCase {
 
         tab("today")
         if tap(["Edit plan"]) {
-            sleep(1); if reach(["Add exercise"], swipes: 5) { shot("plan-add"); _ = tap(["Close"]) }
-            close(); _ = tap(["Discard"], wait: 1)
+            // The button ends lower than `reach` looks. The plan has no Discard: Undo takes a change back.
+            sleep(1); for _ in 0..<4 { scroll(up: true) }
+            move("plan-add"); if tap(["Add exercise"]) {
+                shot("plan-add")
+                app.textFields.firstMatch.tap(); sleep(1); move("plan-add-typing"); app.typeText("curl"); sleep(1); shot("plan-add-search")
+                move("plan-add-close"); _ = tap(["Close"]); shot("plan-add-closed")
+                if tap(["Add exercise"]) {
+                    app.textFields.firstMatch.tap(); sleep(1); app.typeText("preacher"); sleep(1)
+                    move("plan-added"); if tap(["Preacher Curl"]) { shot("plan-added"); move("plan-undo"); _ = tap(["Undo"]); shot("plan-undone") }
+                    else { _ = tap(["Close"]) }
+                }
+            }
+            move("plan-done"); close()
         }
         if reach(["Log cardio"], swipes: 3) { shot("cardio"); if tap(["Indoor Walk"]) { sleep(1); shot("cardio-form") }; _ = tap(["Close"]) }
         for _ in 0..<2 { scroll(up: false, fast: true) }

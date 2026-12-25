@@ -80,7 +80,9 @@ import UIKit
             }
         }
         if waits, let chosen { pending = { choose(chosen) } }
-        withAnimation(.smooth(duration: 0.28)) {
+        // A curve that ends when it says so: a spring counts as over while the name still has a few points to go, and
+        // the page's work held it there.
+        withAnimation(.timingCurve(0.2, 0.75, 0.25, 1, duration: 0.3)) {
             place = CGFloat(page)
         } completion: {
             guard self.turn == this else { return }

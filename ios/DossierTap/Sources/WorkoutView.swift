@@ -1051,7 +1051,7 @@ struct WorkoutView: View {
                     Text("\(index + 1) of \(model.workoutSteps.count)")
                         .foregroundStyle(Theme.mid)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .rolls(index)
                         .animation(reduceMotion ? nil : Theme.snappy, value: index)
                         .fixedSize()
                         .accessibilityHidden(true)
@@ -1062,6 +1062,9 @@ struct WorkoutView: View {
                         .clipShape(AfterCount()))
                 }
                 .font(.subheadline)
+                // Moves as one line when the name above takes more or fewer lines: the count was torn apart, its number
+                // left behind.
+                .geometryGroup()
                 .transition(Theme.unfold)
             }
             if let name = model.current {
@@ -2184,10 +2187,12 @@ struct WorkoutView: View {
         // Warm-ups come before the first real set: once one is logged, Warm-up goes and Log set grows
         // down into part of its room. The next exercise brings both back.
         let warming = model.currentSets.isEmpty
+        // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
+        let skips = logs || main == .logWarmup(editing: false)
         return VStack(spacing: Theme.group) {
             HStack(spacing: Theme.group) {
                 Button { press(main) } label: {
-                    Text(words(main)).rolls(words(main), alignment: .center, past: 32)
+                    Text(words(main)).rolls(words(main), alignment: .center, past: 32, room: 8)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !filled ? Theme.actionHeight + 20 : Theme.actionHeight,
@@ -2197,10 +2202,16 @@ struct WorkoutView: View {
                 .accessibilityActions {
                     if logs { Button("Log as warm-up") { enterWarmupMode() } }
                 }
-                // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
-                if canSkip, logs || main == .logWarmup(editing: false) {
-                    SkipExerciseButton(next: model.workoutNextName) { turnPage(forward: true) }
-                        // Draws in to its own edge as the main button takes its room, so the two never meet.
+                if canSkip, skips { Color.clear.frame(width: Theme.actionHeight, height: Theme.actionHeight) }
+            }
+            // Over the room kept for it, and there all along: taken out of the page, its glass was gone in one frame.
+            .overlay(alignment: .trailing) {
+                if canSkip {
+                    // Draws in to its own edge as the main button takes its room, so the two never meet.
+                    AnyView(SkipExerciseButton(next: model.workoutNextName) { turnPage(forward: true) }
+                        .grown(skips, .trailing)
+                        .allowsHitTesting(skips)
+                        .accessibilityHidden(!skips))
                         .transition(Theme.grow(.trailing))
                 }
             }

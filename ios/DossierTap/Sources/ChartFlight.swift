@@ -521,6 +521,21 @@ private struct FlightCard: View, Animatable {
 
     private func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * at }
 
+    /// How far the parts that fly are on their way: they reach their places before the page has come to rest and ride up
+    /// with it from there, so they stay clear of its buttons and beside its lines.
+    private var joined: CGFloat {
+        let left = 1 - min(1, at / 0.6)
+        return 1 - left * left
+    }
+
+    private func join(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * joined }
+
+    /// How far below its place the page still is.
+    private var drop: CGFloat {
+        guard let row = scene.from[.card], !scene.bare else { return 0 }
+        return (row.maxY - scene.pageRect.minY) * (1 - at)
+    }
+
     private func place(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -corner.x, dy: -corner.y) }
 
     var body: some View {
@@ -550,7 +565,7 @@ private struct FlightCard: View, Animatable {
                                             style: .continuous))
                 .offset(x: card.minX, y: card.minY)
             }
-            if flying.contains(.line) { FlightCurve(scene: scene, corner: corner, at: at) }
+            if flying.contains(.line) { FlightCurve(scene: scene, corner: corner, at: joined, drop: drop) }
             if flying.contains(.name) { name }
             if flying.contains(.value) { value }
         }
@@ -577,11 +592,11 @@ private struct FlightCard: View, Animatable {
         let to = scene.nameTo.count == from.count ? scene.nameTo : from
         return ForEach(from.indices, id: \.self) { i in
             Text(from[i].text)
-                .font(.system(size: mix(from[i].size, to[i].size), weight: .semibold))
+                .font(.system(size: join(from[i].size, to[i].size), weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .fixedSize()
                 .frame(width: 0, height: 0)
-                .offset(x: mix(from[i].center.x, to[i].center.x) - corner.x, y: mix(from[i].center.y, to[i].center.y) - corner.y)
+                .offset(x: join(from[i].center.x, to[i].center.x) - corner.x, y: join(from[i].center.y, to[i].center.y + drop) - corner.y)
         }
     }
 
@@ -589,12 +604,12 @@ private struct FlightCard: View, Animatable {
         if let text = scene.value, let from = scene.from[.value].map(place) {
             let to = scene.to[.value].map(place) ?? from
             Text(text)
-                .font(FlightValue.font(mix(scene.small, scene.large), at: at))
+                .font(FlightValue.font(join(scene.small, scene.large), at: joined))
                 .contentTransition(.numericText())
-                .foregroundStyle(Theme.mid.mix(with: scene.picked ? Theme.accent : Theme.text, by: at))
+                .foregroundStyle(Theme.mid.mix(with: scene.picked ? Theme.accent : Theme.text, by: joined))
                 .fixedSize()
                 .frame(width: 0, height: 0, alignment: .leading)
-                .offset(x: mix(from.minX, to.minX), y: mix(from.midY, to.midY))
+                .offset(x: join(from.minX, to.minX), y: join(from.midY, to.midY + drop))
         }
     }
 }
@@ -604,10 +619,11 @@ private struct FlightCurve: View {
     let scene: ChartFlight.Scene
     let corner: CGPoint
     let at: CGFloat
+    let drop: CGFloat
 
     var body: some View {
         let from = (scene.from[.line] ?? .zero).offsetBy(dx: -corner.x, dy: -corner.y)
-        let to = scene.to[.line].map { $0.offsetBy(dx: -corner.x, dy: -corner.y) } ?? from
+        let to = scene.to[.line].map { $0.offsetBy(dx: -corner.x, dy: drop - corner.y) } ?? from
         let small = FlightCourse.along(Sparkline.points(scene.content.spark, in: from.size))
         Canvas { context, _ in
             guard !small.isEmpty else { return }
