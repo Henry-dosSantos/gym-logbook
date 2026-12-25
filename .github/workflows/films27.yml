@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         runs:
-          - "max:max-long:dark:large:testFlight10,testRound7,testRound6:longfilm"
-          - "se:se-light:light:large:testFlight10,testRound7,testRound11:longfilm"
+          - "max:max-long:dark:large:testHistoryProbe,testFlight10,testRound7,testRound6:longfilm"
+          - "se:se-light:light:large:testHistoryProbe,testFlight10,testRound7,testRound9:longfilm"
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen

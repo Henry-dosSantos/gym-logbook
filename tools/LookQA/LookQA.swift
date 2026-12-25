@@ -263,6 +263,12 @@ final class LookQA: XCTestCase {
             shot("again")
         }
         enter("curl"); at("typed"); shot("typed")
+        func again(_ what: String) { glass.tap(); sleep(2); at(what); shot(what); _ = tap(["Close search"]); at(what + " X"); shot(what + "-x") }
+        let found = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' AND label CONTAINS 'workouts'"))
+        if found.count > 0 { found.element(boundBy: 0).tap(); sleep(2); at("picked"); shot("picked") }
+        again("second-scrolled")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        again("third-top"); again("fourth-top")
     }
 
     func testRound7() {
@@ -319,14 +325,14 @@ final class LookQA: XCTestCase {
             if tap(["Set 1, "]) { shot("edit-card"); _ = tap(["Increase reps", "More reps", "One more rep", "Increase"]); _ = tap(["Save", "Done", "Save set"]); shot("edit-saved") }
             _ = tap(["Add set"]); shot("edit-added"); _ = tap(["Add set"]); shot("edit-added2")
             if tap(["Set 4, ", "Set 5, "]) { _ = tap(["Delete", "Delete set"]); _ = tap(["Delete"], wait: 1); shot("edit-deleted") }
-            if tap(["Warm-up 1", "Set 2, "]) { shot("edit-warmup"); _ = tap(["Make regular", "Make set", "Make it a regular", "Make warm-up", "Make it a warm-up"]); shot("edit-switched") }
+            if tap(["Warm-up 1", "Set 2, "]) { shot("edit-warmup"); _ = tap(["Warm-up"]); shot("edit-switched"); _ = tap(["Done"]); shot("edit-switched-done") }
             scroll(up: true); shot("edit-down")
             _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")
         }
         for _ in 0..<4 { scroll(up: false, fast: true) }
         let free = app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]+$'"))
         free.allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); sleep(1)
-        if reach(["Log workout"], swipes: 3) {
+        if tap(["Log workout"]) || reach(["Log workout"], swipes: 3) {
             sleep(1); _ = tap(["Push", "Legs", "Upper", "Pull"]); shot("missed-day"); scroll(up: true); shot("missed-day-down")
             _ = tap(["Add set"]); shot("missed-day-added"); close(); _ = tap(["Discard"], wait: 1)
         }
@@ -548,7 +554,10 @@ final class LookQA: XCTestCase {
             print("QA FLIGHT \(name) bar=\(app.navigationBars.firstMatch.exists) title=\(app.staticTexts[words].exists)")
         }
         let long = "Single Arm Incline"
-        start(); tab("progress"); sleep(1); shot("list")
+        start(); tab("progress"); sleep(1)
+        // The long name and RDLs are in groups that start closed.
+        for group in ["Back", "Legs"] { if let b = row(group) { b.tap(); sleep(1) } }
+        up(); shot("list")
         for name in ["Bench", long, "RDLs"] {
             guard let b = row(name) else { continue }
             shot("\(name.prefix(6))-before"); sleep(1)
@@ -558,7 +567,7 @@ final class LookQA: XCTestCase {
         up()
         // Pinned: hold the row, then Pin.
         for name in ["Bench", long] {
-            if let b = row(name) { b.press(forDuration: 0.8); sleep(1); _ = tap(["Pin"]); sleep(1) }
+            if let b = row(name) { b.press(forDuration: 0.8); sleep(1); _ = tap(["Pin \(name)"]); sleep(1) }
         }
         up(); shot("pins")
         for name in ["Bench", long] {
