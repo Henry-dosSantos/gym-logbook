@@ -485,8 +485,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
         let tabs = PhoneTabs()
         tabs.route = route
         tabs.prepareContent = { [weak model] in
-            _ = model?.historyByDate
-            _ = model?.progressExercises
+            model?.warmSoon(after: .zero)
         }
         tabs.endUntouched = { [weak model] in
             guard let model, model.sessionProvisional else { return false }
@@ -722,11 +721,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         if active, viewIfLoaded?.window != nil {
             // Starting a workout invalidates the log indexes built at launch. Rebuilt once the slide to Workout has
-            // landed, so laying out the other pages never competes with it.
+            // landed, away from the main thread. The pages themselves were laid out here too, both at once, and the first
+            // taps of the workout waited for them.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 guard let self, self.transition == nil, !self.settling, self.transitionCoordinator == nil else { return }
                 self.prepareContent?()
-                self.preparePages([.history, .progress])
             }
         }
     }
@@ -880,7 +879,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             }
             if content {
                 self.prepareContent?()
-                self.prepareInTurns(targets, content: false)
+                // The pages are laid out with what that is working out.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.prepareInTurns(targets, content: false) }
                 return
             }
             guard let first = targets.first else { return }

@@ -203,6 +203,7 @@ extension Glass {
 /// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
 /// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
 /// Only the buttons of the top bars keep `.interactive()`; tools/UICheck/rules.py fails CI on any other use.
+/// A main button (Start, Log set) answers the touch itself: see `answersTouch`.
 struct GlassPress: ViewModifier {
     let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -280,9 +281,84 @@ struct PrimaryButtonStyle: ButtonStyle {
             .contentShape(shape)
             .glassEffect(.regular.tint(tint), in: shape)
             .glassEffectTransition(.identity)
-            .modifier(GlassPress(isPressed: configuration.isPressed))
+            .modifier(AnswersTouch(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
+}
+
+/// `GlassPress` from the moment the finger lands. In a page that scrolls, iOS holds a button's own press state back for
+/// about 0.15 s, and a quick tap is over by then: the button showed nothing until its work was done. A finger that moves
+/// on to scroll lets go of it again.
+private struct AnswersTouch: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var touched = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(GlassPress(isPressed: isPressed || touched && enabled))
+            .gesture(TouchDown { touched = $0 })
+    }
+}
+
+/// Tells when a finger is on a view and still. It never takes the touch: taps, holds and scrolls go on as without it.
+private struct TouchDown: UIGestureRecognizerRepresentable {
+    let changed: (Bool) -> Void
+
+    final class Watcher: UIGestureRecognizer {
+        var changed: (Bool) -> Void = { _ in }
+        private var start: CGPoint?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard start == nil, let touch = touches.first else { return }
+            start = touch.location(in: nil)
+            changed(true)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let start, let now = touches.first?.location(in: nil), hypot(now.x - start.x, now.y - start.y) > 8 else { return }
+            over()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { over() }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { over() }
+        override func reset() {
+            super.reset()
+            letGo()
+        }
+
+        private func over() {
+            letGo()
+            state = .failed
+        }
+
+        private func letGo() {
+            guard start != nil else { return }
+            start = nil
+            changed(false)
+        }
+
+        override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> Watcher {
+        let watcher = Watcher()
+        watcher.cancelsTouchesInView = false
+        watcher.delaysTouchesEnded = false
+        watcher.delegate = context.coordinator
+        watcher.changed = changed
+        return watcher
+    }
+
+    func updateUIGestureRecognizer(_ watcher: Watcher, context: Context) { watcher.changed = changed }
 }
 
 extension View {

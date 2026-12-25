@@ -142,16 +142,20 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// A rest that ended longer ago than this is not announced (the app was away when it ran out).
     static let latestCue: TimeInterval = 2
 
-    private let synth = AVSpeechSynthesizer()
+    /// Made for the first phrase: iOS loads its voices with it, which held up the first set logged.
+    private lazy var synth: AVSpeechSynthesizer = {
+        let synth = AVSpeechSynthesizer()
+        synth.delegate = self
+        spoke = true
+        return synth
+    }()
+    private var spoke = false
     /// A rest is in progress and should be announced when it ends.
     private var armed = false
     /// The next synthesizer callback was caused by us stopping speech, so it must not release the session.
     private var ignoreNextEnd = false
 
-    private override init() {
-        super.init()
-        synth.delegate = self
-    }
+    private override init() { super.init() }
 
     /// Call when a rest starts. Does nothing when the cue is off.
     func beginRest() {
@@ -166,7 +170,7 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// The rest was skipped or turned off. No phrase.
     func cancel() {
         armed = false
-        guard synth.isSpeaking else { return }
+        guard spoke, synth.isSpeaking else { return }
         stopSpeech()
         release()
     }
@@ -209,7 +213,7 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func stopSpeech() {
-        guard synth.isSpeaking else { return }
+        guard spoke, synth.isSpeaking else { return }
         ignoreNextEnd = true
         synth.stopSpeaking(at: .immediate)
     }
