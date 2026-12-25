@@ -818,9 +818,11 @@ struct WorkoutView: View {
         return Text("\(day)\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
-    /// The compact bar of a small phone: beside the time, the tools and the two buttons the name has some 50 pt, so the
-    /// time takes no more than the ring, whatever the name is. A longer name's words go under each other in small type.
-    private var tinyBar: Bool { barHoldsTools && smallPhone }
+    /// The compact bar on all but the largest phones: beside the time, the tools and the two buttons the name has little
+    /// room (some 50 pt on a small phone), so the time after a rest takes no more than the ring, whatever the name is.
+    /// With a wider one the name got smaller, or broke into two lines, the moment a rest ran out.
+    private var tinyBar: Bool { barHoldsTools && smallTime }
+    private var smallTime: Bool { barWidth < 430 && !buttonsOnSide }
     private var smallPhone: Bool { barWidth < 380 && !buttonsOnSide }
 
     private var nameInset: CGFloat { longTitle ? (barWidth < 380 ? 8 : 11) : 14 }
@@ -858,7 +860,7 @@ struct WorkoutView: View {
         let date = model.sessionDate.date().formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)
         // The words "Rest over" stand only at the top of the page, but the bar may be on its way there.
         let long = max(width(date) + 28, over && roomForOverWords ? overWordsWidth : 0)
-        let short: CGFloat = over && !smallPhone ? 68 : 50
+        let short: CGFloat = over && !smallTime ? 68 : 50
         return BarNameFit.of(titleText, category: category, tiny: tiny,
                              full: nameRoom(beside: long),
                              // The gaps, the calculator and chart. The name's own glass is in it.
