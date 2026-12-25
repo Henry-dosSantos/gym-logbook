@@ -38,7 +38,7 @@ extension Theme {
     static func roll(past: CGFloat = 0) -> AnyTransition { transition(AnyTransition(Roll(past: past))) }
 
     /// Comes in from a side of what holds it, and leaves by the same side.
-    static func slide(_ edge: Edge) -> AnyTransition { transition(.move(edge: edge)) }
+    static func slide(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Slide(edge: edge))) }
 
     /// A button pinned at the bottom of the screen: up from under the edge, past the strip below it, and back down.
     static var rise: AnyTransition { transition(.move(edge: .bottom).combined(with: .offset(y: 60))) }
@@ -251,6 +251,16 @@ private struct Uncovered: Shape {
             shown.size.width *= part
         }
         return Path(shown)
+    }
+}
+
+/// Moved as one group: the button that was tapped is still coming back from its press, with that spring for all it does,
+/// and lagged behind the rest of its page. In History's months it slid over the month under it.
+private struct Slide: Transition {
+    let edge: Edge
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        MoveTransition(edge: edge).apply(content: content.geometryGroup(), phase: phase)
     }
 }
 
