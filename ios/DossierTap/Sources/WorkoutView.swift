@@ -59,6 +59,8 @@ struct WorkoutView: View {
     @State private var slim = false
     /// A short phone (iPhone SE): a cardio's tiles are lower, so Log stands above the tab bar.
     @State private var lowPage = false
+    /// The exercise whose note from last time is open, where it is folded away (see `NoteSpot`).
+    @State private var noteOpen: String?
     @State private var bookFold: BookFold?
     @State private var titleWidth: CGFloat = 0
     @State private var newDay = ""
@@ -271,20 +273,65 @@ struct WorkoutView: View {
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
     /// Where last time's note stands: under the name. A short phone has no point to spare above Log set, so there a
-    /// short one shares the line with "2 of 5" and a longer one goes under Log set.
-    private enum NoteSpot { case underName, onCount, underLog }
+    /// short one shares the line with "2 of 5", and a longer one opens from a word on that line.
+    private enum NoteSpot { case underName, onCount, folded, underLog }
 
     private var noteSpot: NoteSpot {
         guard lowPage, !columns else { return .underName }
+        guard model.workoutSteps.count > 1 else { return .underLog }
         let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 34
-        return short && typeSize <= .large && model.workoutSteps.count > 1 ? .onCount : .underLog
+        return short && typeSize <= .large ? .onCount : .folded
+    }
+
+    /// Beside "2 of 5" on a short phone: last time's note, or a cardio's last numbers.
+    @ViewBuilder
+    private var besideCount: some View {
+        if lowPage, !columns, let name = model.current {
+            Group {
+                if cardioSpec(name) != nil {
+                    if typeSize <= .xLarge, let last = model.lastBout(name, before: model.currentEntry) {
+                        Text("Last: \(last.entry.summary)")
+                            .foregroundStyle(Theme.mid).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                } else if let note = model.lastNote(name) {
+                    let mark = Text(Image(systemName: "note.text")).foregroundStyle(Theme.finished)
+                    if noteSpot == .onCount {
+                        Text("\(mark) \(note)")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .accessibilityLabel("Note from last time: \(note)")
+                    } else {
+                        let open = noteOpen == name
+                        Button {
+                            withAnimation(Theme.spring) { noteOpen = open ? nil : name }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("\(mark) Last time's note").fontWeight(.semibold)
+                                Image(systemName: "chevron.down").font(.caption.bold())
+                                    .rotationEffect(.degrees(open ? 180 : 0))
+                            }
+                            .foregroundStyle(Theme.finished)
+                            .fixedSize()
+                            // As tall to a finger as any button, on a line no taller than its words.
+                            .padding(12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .padding(-12)
+                        .accessibilityHint(open ? "Closes it" : "Opens it")
+                    }
+                }
+            }
+            .id("beside-" + name)
+            .transition(Theme.transition(.push(way)))
+        }
     }
 
     /// What was written on this exercise the last time it was done.
     @ViewBuilder
     private var lastNote: some View {
         if let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
-            let mark = Text("\(Image(systemName: "pencil.line")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
+            let mark = Text("\(Image(systemName: "note.text")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
             Text("\(mark)  \(note)")
                 .font(.subheadline)
                 .foregroundStyle(Theme.text)
@@ -293,7 +340,7 @@ struct WorkoutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Note from last time: \(note)")
                 .id("note-" + name)
-                .transition(Theme.transition(.push(way)))
+                .transition(noteSpot == .folded ? Theme.unfold : Theme.transition(.push(way)))
         }
     }
 
@@ -306,7 +353,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: pageGap) {
                 VStack(alignment: .leading, spacing: 4) {
                     AnyView(pager)
-                    if noteSpot == .underName { AnyView(lastNote) }
+                    if noteSpot == .underName || noteSpot == .folded && noteOpen == model.current { AnyView(lastNote) }
                 }
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
@@ -970,7 +1017,9 @@ struct WorkoutView: View {
                 .transition(Theme.unfold)
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
-                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) }, last: model.lastBout(name)) { entry in
+                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
+                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name),
+                       saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -989,13 +1038,7 @@ struct WorkoutView: View {
                         .animation(reduceMotion ? nil : Theme.snappy, value: index)
                         .fixedSize()
                         .accessibilityHidden(true)
-                    if noteSpot == .onCount, let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
-                        Text("\(Text(Image(systemName: "pencil.line")).foregroundStyle(Theme.finished)) \(note)")
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .accessibilityLabel("Note from last time: \(note)")
-                            .id("note-" + name)
-                            .transition(Theme.transition(.push(way)))
-                    }
+                    AnyView(besideCount)
                 }
                 .font(.subheadline)
                 .transition(Theme.unfold)

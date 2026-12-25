@@ -745,10 +745,10 @@ final class AppModel: ObservableObject {
     }
 
     /// The last bout of this cardio, in the units on now, for the form that logs the next one. Nil for a class, whose
-    /// length comes with the class picked.
-    func lastBout(_ name: String) -> LastBout? {
+    /// length comes with the class picked. `before`: only in workouts before that entry.
+    func lastBout(_ name: String, before entry: Int? = nil) -> LastBout? {
         guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
-        for day in history.reversed().prefix(400) {
+        for day in history.reversed().prefix(400) where day.entry < entry ?? .max {
             guard var bout = cardio(on: day.entry).last(where: { $0.activity == spec.activity && $0.place == spec.place })
             else { continue }
             bout.avgHeartRate = nil
