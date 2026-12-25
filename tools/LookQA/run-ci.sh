@@ -58,8 +58,10 @@ seed() {  # <udid> <look> [new]
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
   [ -z "${LOOK_COPIES:-}" ] || python3 "$root/tools/LookQA/round5-copies.py" "$data/Documents/Dossier log.txt" "$data/Documents/Backups" /tmp/dossier-import.txt
+  # A rest long enough to look at on a slow Mac.
+  local rest=; case "${t:-}" in testRound9*) rest=',"restSeconds":300,"warmupSeconds":300' ;; esac
   [ -z "${LOOK_ROUND9:-}" ] || sed -i '' -e 's/^Squats/Paused High Bar Back Squats/' "$data/Documents/Dossier log.txt"
-  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
+  echo "{\"onboarded\":true,\"setupDone\":true,\"tutorialSeen\":true,\"beginnerTipsSeen\":true$rest,\"appearance\":\"$2\"${LOOK_NOSUM:+,\"showSummary\":false}${LOOK_ADV:+,\"showRPE\":true,\"showOneRM\":true}${LOOK_ROWS:+,\"finishedLayout\":\"rows\",\"showRPE\":true,\"cooldownChosen\":true}}" \
     > "$data/Library/Application Support/Dossier/prefs.json"
 }
 
