@@ -1060,7 +1060,7 @@ struct HomeView: View {
             }
         } label: {
             OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
-                .rolls(words, alignment: .center, past: 32)
+                .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .opensFromMark(radius: 30)

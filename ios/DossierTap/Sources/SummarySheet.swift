@@ -651,8 +651,15 @@ private struct SummaryContent: View {
                 Image(systemName: "trophy.fill")
                     .font(density.dense ? .body.bold() : .title3.bold())
                     .accessibilityHidden(true)
-                Text(bests.count == 1 ? "1 personal best" : "\(bests.count) personal bests").font(density.dense ? .subheadline.bold() : .headline)
-                    .contentTransition(.numericText())
+                // Only the number and the last letter change: as one text every letter rolled.
+                HStack(spacing: 0) {
+                    Text("\(bests.count)").monospacedDigit().rolls(bests.count)
+                    Text(" personal best")
+                    if bests.count != 1 { Text("s").transition(Theme.uncover(.leading)) }
+                }
+                .font(density.dense ? .subheadline.bold() : .headline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(bests.count == 1 ? "1 personal best" : "\(bests.count) personal bests")
             }
             .foregroundStyle(reward)
             .padding(.vertical, gap)

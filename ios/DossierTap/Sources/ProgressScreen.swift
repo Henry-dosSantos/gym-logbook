@@ -2018,8 +2018,10 @@ struct ExerciseDetail: View {
         } else {
             Button { showGoal = true } label: { Label("Set a goal", systemImage: "target") }
                 .buttonStyle(.glassSquircle)
-                .transition(Theme.grow())
                 .coachMark(.goal, radius: Theme.radiusButton)
+                // Under the goal's card, which folds up off it: growing over the card, its glass smeared the goal's words.
+                .zIndex(-1)
+                .transition(.asymmetric(insertion: Theme.transition(.identity), removal: Theme.grow()))
         }
     }
 
@@ -2274,6 +2276,8 @@ struct ExerciseDetail: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.tile, in: Theme.squircle)
+                // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
+                .clipShape(Theme.squircle)
                 // The session the chart is stopped on: outlined where it is, nothing moves.
                 .overlay {
                     if focused == session.entryIndex {
@@ -2672,6 +2676,10 @@ private struct TrendExplorer: View {
                                 .lineLimit(1).minimumScaleFactor(0.46)
                                 .fliesTo(.value)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
+                                // the words after it jumped aside.
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .swept(units)
                         }
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
