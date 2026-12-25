@@ -390,9 +390,7 @@ extension SettingsScreen {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 4)
+                    .fixedSize()
                     .frame(maxWidth: .infinity)
                 Button { stepRest(1) } label: { Image(systemName: "plus") }
                     .buttonStyle(QuickStepStyle())
@@ -419,8 +417,8 @@ extension SettingsScreen {
             orderChoice
         }
         return VStack(alignment: .leading, spacing: 10) {
-            if typeSize.isAccessibilitySize {
-                // One tile per line at accessibility text sizes, so nothing is cut short.
+            if typeSize >= .xxLarge {
+                // One tile per line at large text sizes: half a small iPhone has no room for the time between − and +.
                 restTile
                 unitsTile
                 lookTile
