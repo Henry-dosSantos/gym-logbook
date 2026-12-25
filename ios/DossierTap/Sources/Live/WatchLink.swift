@@ -14,6 +14,8 @@ final class WatchLink: NSObject {
     private var model: AppModel?
     private var cancellable: AnyCancellable?
     private var lastSent: WatchState?
+    /// What the watch face was last told (`WatchState.faceKey`).
+    private var lastFace: String?
 
     /// Idempotent. Called at launch next to the Live Activity.
     func attach(_ model: AppModel) {
@@ -44,7 +46,12 @@ final class WatchLink: NSObject {
         try? session.updateApplicationContext(payload)
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        } else if session.isComplicationEnabled, state.faceKey != lastFace, session.remainingComplicationUserInfoTransfers > 0 {
+            // On the watch face, with the watch app closed: only this wakes it. Without any left today the face follows
+            // when the watch app opens.
+            session.transferCurrentComplicationUserInfo(payload)
         }
+        lastFace = state.faceKey
     }
 
     /// Runs a message from the watch and answers with the state after it. Everything the watch waits for happens
@@ -207,19 +214,23 @@ extension AppModel {
     var watchPlan: WatchPlan? {
         guard prefs.setupDone, logProblem == nil else { return nil }
         let date = WatchPlan.dayKey(todayDate.date())
+        let days = WidgetPublisher.shared.comingDays
         if today.started {
             guard workoutFinished else { return nil }
-            return WatchPlan(kind: .done, date: date, name: today.day ?? "Workout", tomorrow: tomorrowName)
+            return WatchPlan(kind: .done, date: date, name: today.day ?? "Workout",
+                             exercises: today.exercises.filter { !$0.sets.isEmpty }.count, tomorrow: tomorrowName,
+                             sets: today.setCount > 0 ? today.setCount : nil, days: days)
         }
-        if todayRest { return WatchPlan(kind: .rest, date: date, tomorrow: tomorrowName) }
+        if todayRest { return WatchPlan(kind: .rest, date: date, tomorrow: tomorrowName, days: days) }
         guard let day = selectedChoice else { return nil }
         let items = plan(for: day)
         // Logged once it is over, on the iPhone: neither starts a workout.
-        if isActivityDay(day.name), items.isEmpty { return WatchPlan(kind: .activity, date: date, name: day.name) }
+        if isActivityDay(day.name), items.isEmpty { return WatchPlan(kind: .activity, date: date, name: day.name, days: days) }
         return WatchPlan(kind: .workout, date: date, name: day.name, exercises: items.count, first: items.first?.name,
                          firstSet: items.first.flatMap { item in
                              item.set.map { Format.short(scale(for: item.name).set($0)) }
-                         })
+                         },
+                         names: items.isEmpty ? nil : shortList(items.map { properName($0.name) }, limit: 28), days: days)
     }
 
     private var tomorrowName: String? {

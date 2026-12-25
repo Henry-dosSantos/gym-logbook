@@ -348,6 +348,7 @@ struct ProgressScreen: View {
                     } else {
                         let groups = sections(all)
                         Group {
+                            goalsSection(all)
                             pinSection(all)
                             HStack {
                                 Text("By muscle group").font(.headline)
@@ -568,6 +569,44 @@ struct ProgressScreen: View {
             if drop { model.organizeProgress { $0.togglePin(current.item.key) } }
         }
         if drop { Haptics.success() }
+    }
+
+    /// Every goal with how it is going, the next one due first and those reached last. A tap opens the exercise.
+    @ViewBuilder
+    private func goalsSection(_ all: [ExerciseProgress]) -> some View {
+        let rows = all.compactMap { item -> (item: ExerciseProgress, goal: Goal, standing: GoalStanding)? in
+            guard let goal = goals.goals[item.key] else { return nil }
+            let weighed = model.chart(for: item.key).weighed
+            guard !weighed.isEmpty else { return nil }
+            return (item, goal, GoalStanding(goal, measured: goalPoints(weighed, goal), assisted: isAssisted(item.key), now: model.now))
+        }.sorted { a, b in
+            let done = (a.standing.status == .reached, b.standing.status == .reached)
+            return done.0 != done.1 ? done.1 : a.goal.date != b.goal.date ? a.goal.date < b.goal.date : a.item.name < b.item.name
+        }
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Goals").font(.headline).frame(minHeight: 30)
+                VStack(spacing: 0) {
+                    ForEach(rows, id: \.item.key) { row in
+                        VStack(spacing: 0) {
+                            if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
+                            exerciseLink(row.item) {
+                                GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
+                                        scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
+                                        assisted: isAssisted(row.item.key))
+                            }
+                            .accessibilityIdentifier("progress.goal")
+                        }
+                        .background(isShown(row.item) ? Theme.text.opacity(0.08) : .clear)
+                        .transition(Theme.unfold)
+                    }
+                }
+                .background(Theme.tile)
+                .clipShape(Theme.squircleSmall)
+            }
+            .padding(.bottom, 4)
+            .transition(Theme.unfold)
+        }
     }
 
     private func pinSection(_ all: [ExerciseProgress]) -> some View {
@@ -1795,6 +1834,7 @@ struct ExerciseDetail: View {
                             VStack(alignment: .leading, spacing: Theme.group) {
                                 if model.showsOneRM(key) { oneRMSummary }
                                 if !weighed.isEmpty { goalSection }
+                                repBestsCard(columns: 5)
                                 recentTile(columns: 1)
                                 if showsCombine { combineButton }
                             }
@@ -1895,6 +1935,7 @@ struct ExerciseDetail: View {
                         if model.showsOneRM(key) { oneRMSummary }
                         // A goal is a weight: not for a machine only ever done with its whole stack.
                         if !weighed.isEmpty { goalSection }
+                        repBestsCard(columns: columns > 1 ? 10 : 5)
                         recentTile(columns: columns)
                     } else {
                         if !reps.isEmpty {
@@ -1947,13 +1988,9 @@ struct ExerciseDetail: View {
     }
 
     private func goalCard(_ goal: Goal) -> some View {
-        let series = measured
-        let status = goalStatus(goal, series, now)
-        let latest = series.last?.load ?? 0
-        let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
-        let base = series.first(where: { $0.date >= since })?.load ?? series.first?.load ?? latest
-        let span = goal.load(assisted: assisted) - base
-        let progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (latest - base) / span)) : 0
+        let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+        let status = standing.status
+        let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
@@ -2046,12 +2083,8 @@ struct ExerciseDetail: View {
                 ReachedBadge(phase: badgePhase ?? 2, reduceMotion: reduceMotion)
                 Text("Reached")
             }
-        case .onPace:
-            Text("On pace")
-        case let .behind(perWeek):
-            Text("Behind · \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed")
-        case .noTrend:
-            Text("Not enough data yet")
+        default:
+            Text(GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted))
         }
     }
 
@@ -2086,6 +2119,21 @@ struct ExerciseDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Rep bests
+
+    /// Every place counts, as it does for a record, until places are picked over the chart. With one workout they would
+    /// only repeat its card.
+    @ViewBuilder
+    private func repBestsCard(columns: Int) -> some View {
+        let sessions = placeFilter == nil ? recent : recent.filter { shownPlaces.contains($0.tags.place) }
+        let bests = recent.count > 1 ? repBests(sessions, assisted: assisted) : []
+        if !bests.isEmpty {
+            RepBestsCard(bests: bests, scale: model.progressScale(for: key), units: units, assisted: assisted, columns: columns,
+                         date: { model.entryDate($0) }, now: now, open: { openWorkout(entry: $0) })
+                .transition(Theme.unfold)
+        }
     }
 
     // MARK: Recent
@@ -2234,7 +2282,7 @@ private struct ReachedBadge: View {
 }
 
 /// How far the lift is on its way to the goal: a bar with a dot where it stands.
-private struct GoalBar: View {
+struct GoalBar: View {
     static let dot: CGFloat = 14
     let progress: Double
     let reached: Bool
@@ -2963,7 +3011,7 @@ private extension Date {
     }
 }
 
-private extension ProgressPoint {
+extension ProgressPoint {
     /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
     var load: Double {
         if assisted { return 0 - (best.weight?.value ?? 0) }
@@ -2982,7 +3030,7 @@ private extension [ProgressPoint] {
     }
 }
 
-private extension Goal {
+extension Goal {
     func load(assisted: Bool) -> Double {
         assisted ? 0 - weight : weight > 0 ? weight : Double(reps)
     }

@@ -67,9 +67,11 @@ enum AppTab: String, Hashable {
     }
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
     var progressExercise: String?
+    /// The cardio card over the whole app, on whatever tab is showing: asked for from the Home Screen icon.
+    var logsCardio = false
 
     /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`,
-    /// `dossier://settings`. Unknown links are ignored.
+    /// `dossier://cardio`, `dossier://settings`. Unknown links are ignored.
     func open(_ url: URL) {
         guard url.scheme == "dossier" else { return }
         leaveTour()
@@ -79,6 +81,7 @@ enum AppTab: String, Hashable {
         case "workout": startWorkout()
         case "history": tab = .history
         case "progress": tab = .progress
+        case "cardio": logCardio()
         case "settings": tab = .settings
         default: break
         }
@@ -109,6 +112,15 @@ enum AppTab: String, Hashable {
         }
     }
 
+    /// The cardio card, once the opening has cleared. Left on the tab it is on: a workout going on stays open under it.
+    private func logCardio() {
+        LaunchGate.afterIntro { [weak self] in
+            guard let self, self.model.prefs.setupDone, self.model.logProblem == nil else { return }
+            self.progressExercise = nil
+            self.logsCardio = true
+        }
+    }
+
     /// Something outside the app asks for a place in it: the walkthrough makes way.
     func leaveTour() {
         if sample == nil { Walkthrough.shared.end() }
@@ -123,7 +135,7 @@ enum AppTab: String, Hashable {
 // MARK: - Home Screen quick actions
 
 /// Hands quick actions to `AppRoute`, both on a cold launch and when the app was already running. The items are
-/// static, in Info.plist (project.yml), so they show before the app is first opened.
+/// `QuickActions`.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The watch link starts here, not in the scene, because a tap on the Apple Watch can launch the app in the
     /// background with no window.

@@ -65,4 +65,13 @@ final class RepBestsTests: XCTestCase {
         XCTAssertEqual(recentWeights(doc, defaultSettings, "Leg Press", place: .home), [200])
         XCTAssertEqual(recentWeights(doc, defaultSettings, "Leg Press", place: .apartment), [200, 400])
     }
+
+    func testShortList() {
+        XCTAssertEqual(shortList(["Bench", "Incline DB", "Dips", "Skull Crushers"]), "Bench, Incline DB and 2 more")
+        XCTAssertEqual(shortList(["Bench", "Dips"]), "Bench and Dips")
+        XCTAssertEqual(shortList(["Bench"]), "Bench")
+        XCTAssertEqual(shortList(["Single Arm Incline Dumbbell Rear Delt Rows", "Bench"]), "2 exercises")
+        XCTAssertEqual(shortList(["Single Arm Incline Dumbbell Rear Delt Rows"]), "1 exercise")
+        XCTAssertEqual(shortList([]), "")
+    }
 }

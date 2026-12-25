@@ -616,16 +616,6 @@ private struct ExerciseName: View {
 /// Sets kept on the watch until the iPhone has them.
 private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" : "\(count) sets to send" }
 
-private extension WatchState {
-    var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
-
-    /// The set being built as the phone's pills write it: "205 × 5", "60s × 10" for a pair, "12 reps" for bodyweight.
-    var shortSet: String {
-        guard !needsWeight, weight != "BW" else { return failure ? "Failure" : "\(reps) \(repsUnit)" }
-        return "\(weight)\(unit.hasSuffix(" each") ? "s" : "") \u{00D7} \(failure ? "F" : reps)"
-    }
-}
-
 /// "Set 3 of 4" beside the clock, "Warm-up 2" while the phone is on warm-ups, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
