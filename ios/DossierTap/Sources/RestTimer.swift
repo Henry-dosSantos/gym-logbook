@@ -135,16 +135,16 @@ private struct RestNext: View {
         let set = model.displaySet(model.draft)
         let place = model.warmupMode ? "Warm-up \(model.currentWarmups.count + 1)" : "Set \(model.currentSets.count + 1)"
         let plates = model.restPlates
-        let words = plates.map(Self.words) ?? []
+        let words = plates.map { Self.words($0) } ?? []
         return Next(over: current, place: place, big: Format.short(set),
                     spoken: "\(current), \(place), \(Format.set(set, units: model.liftUnit))"
                         + (words.isEmpty ? "" : ". Each side: " + words.joined(separator: ", ")), plates: plates)
     }
 
     /// "Take off 45", "Add 35 + 10". Empty when nothing changes.
-    private static func words(_ change: PlateChange) -> [String] {
+    private static func words(_ change: PlateChange, broken: Bool = false) -> [String] {
         [("Take off", change.off), ("Add", change.on)].compactMap { word, plates in
-            plates.isEmpty ? nil : "\(word) " + plates.map(jsNumber).joined(separator: " + ")
+            plates.isEmpty ? nil : word + (broken ? "\n" : " ") + plates.map(jsNumber).joined(separator: " + ")
         }
     }
 
@@ -193,24 +193,36 @@ private struct RestNext: View {
     private func change(_ plates: PlateChange) -> some View {
         VStack(spacing: 10) {
             Divider()
-            HStack(spacing: Theme.group) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Each side")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.mid)
-                    ForEach(Self.words(plates), id: \.self) { line in
-                        Text(line)
-                            .font(.title3.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(Theme.restOver)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .transition(Theme.unfold)
-                    }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
-                NextPlates(steps: plates.steps, unit: model.liftUnit, large: true)
+            // The bar is the point of it: before it goes, the words put their plates on a line of their own.
+            ViewThatFits(in: .horizontal) {
+                eachSide(plates, drawing: 0)
+                eachSide(plates, drawing: 1)
+                eachSide(plates, drawing: 2)
+                eachSide(plates, broken: true, drawing: 1)
+                eachSide(plates, broken: true, drawing: 2)
+                eachSide(plates)
             }
+        }
+    }
+
+    /// `drawing`: the size of the bar beside the words. Nil: more plates than there is room for.
+    private func eachSide(_ plates: PlateChange, broken: Bool = false, drawing: Int? = nil) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Each side")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                ForEach(Self.words(plates, broken: broken), id: \.self) { line in
+                    Text(line)
+                        .font(.title3.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(Theme.restOver)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(Theme.unfold)
+                }
+            }
+            Spacer(minLength: drawing == nil ? 0 : Theme.group)
+            if let drawing { NextPlates(steps: plates.steps, unit: model.liftUnit, large: drawing) }
         }
     }
 }
