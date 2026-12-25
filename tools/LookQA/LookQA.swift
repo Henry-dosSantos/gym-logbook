@@ -543,7 +543,9 @@ final class LookQA: XCTestCase {
         shot("set-1"); line()
         for i in 1...6 { _ = tap(["Decrease weight"], wait: 1); if i < 4 || i == 6 { shot("less-\(i)") }; line() }
         for i in 1...10 { _ = tap(["Increase weight"], wait: 1); line(); if i > 6 { shot("more-\(i)") } }
-        _ = tap(["Log set"], wait: 1); sleep(1); shot("set-2"); line()
+        _ = tap(["Log set"], wait: 1); sleep(1)
+        let allowed = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]; if allowed.waitForExistence(timeout: 3) { allowed.tap(); sleep(1) }
+        shot("set-2"); line()
         _ = tap(["Rest timer"], wait: 1); shot("rest"); close()
         _ = tap(["Log set"], wait: 1); sleep(1); shot("set-3"); line()
         _ = tap(["Undo"], wait: 1); sleep(1); shot("undone"); line()
@@ -585,7 +587,9 @@ final class LookQA: XCTestCase {
         // Far short of the target: nothing may come up above Log set.
         for _ in 0..<6 { _ = tap(["Decrease reps"], wait: 1) }
         let before = app.buttons["Log set"].firstMatch.frame
-        _ = tap(["Log set"]); sleep(1); shot("short-set")
+        _ = tap(["Log set"]); sleep(1)
+        let allowed = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]; if allowed.waitForExistence(timeout: 3) { allowed.tap(); sleep(1) }
+        shot("short-set")
         print("QA LOGSET \(before) then \(app.buttons["Log set"].firstMatch.frame) banner \(app.staticTexts["Tough day?"].exists)")
         let extras = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label != 'Add exercise' AND label != 'Add note' AND NOT (label CONTAINS 'warm-up')"))
         print("QA EXTRAS \(extras.allElementsBoundByIndex.map(\.label))")
