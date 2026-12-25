@@ -180,8 +180,8 @@ final class LookQA: XCTestCase {
         if tap(["Pull Ups"]) || reach(["Pull Ups"], swipes: 12) {
             sleep(1); shot("reps")
             let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
-            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point"); _ = tap(["Today"])
-            _ = tap(["1Y", "1 year", "6M", "All"]); sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point")
+            let year = app.staticTexts["1Y"].firstMatch; if year.exists { year.tap() }; sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
             back()
         }
     }
