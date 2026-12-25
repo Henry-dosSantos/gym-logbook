@@ -2160,7 +2160,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case let .behind(perWeek):
-            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
+            return "Behind, \(GoalStanding.weekly(perWeek, scale: model.progressScale(for: key))) \(units) \(assisted ? "less " : "")a week needed."
         case .past: return GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted)
         case .noTrend: return "Not enough data yet."
         }
