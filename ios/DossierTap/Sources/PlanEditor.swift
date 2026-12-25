@@ -342,7 +342,9 @@ struct PlanEditor: View {
                 if range != self.range(edit.name) { change { $0.ranges[model.key(edit.name)] = range } }
             }
         }
-        .cardCover(item: $typing, pageStays: true) { typing in numberCard(typing) }
+        .cardCover(item: $typing, pageStays: true) { typing in
+            if typing.weight, showsBand(typing.pick) { bandCard(typing) } else { numberCard(typing) }
+        }
     }
 
     // MARK: Header
@@ -839,6 +841,10 @@ struct PlanEditor: View {
         let pair = sets.first?.pair ?? false
         let range = range(row.name)
         let weight = boxWeight(sets, row.name), reps = boxReps(sets)
+        let banded = showsBand(pick)
+        // Different bands read "Mixed", as different weights that have no numbers do.
+        var band: Band?
+        if case let .band(one)? = sets.first?.weight, sets.allSatisfy({ $0.weight == .band(one) }) { band = one }
         let label = every ? "All sets" : "Set \((index ?? 0) + 1)"
         return VStack(spacing: lowPage ? 8 : 10) {
             HStack(spacing: 12) {
@@ -858,15 +864,17 @@ struct PlanEditor: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             HStack(spacing: Theme.group) {
                 ValueTile(
-                    label: pair ? "\(unit(row.name)) each" : unit(row.name), value: weight.text, numeric: weight.numeric,
+                    label: banded ? "Band" : pair ? "\(unit(row.name)) each" : unit(row.name), value: weight.text, numeric: weight.numeric,
                     labelAction: nil,
                     tap: { typing = Typing(pick: pick, weight: true) },
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
-                    noun: "weight", spoken: weight.spoken, tapHint: "Type the weight, or change its unit",
+                    noun: banded ? "band" : "weight", spoken: weight.spoken,
+                    tapHint: banded ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
-                    platesAction: loadsPlates(row.name) && !pair ? { typing = Typing(pick: pick, weight: true) } : nil
+                    platesAction: loadsPlates(row.name) && !pair && !banded ? { typing = Typing(pick: pick, weight: true) } : nil,
+                    band: band
                 )
                 ValueTile(
                     label: "reps", value: reps.text, numeric: reps.numeric,
@@ -1060,6 +1068,9 @@ struct PlanEditor: View {
                 return
             }
             switch scale.weight(set.weight) {
+            case let .band(band)?: set.weight = .band(band.stepped(up ? 1 : -1))
+            case nil where usesBand(model.settings, name):
+                if up { set.weight = Band(color: nil, thickness: .medium).map(Weight.band) }
             case nil: if up { set.weight = scale.input(.number(size)) }
             case .max: if !up { set.weight = .number(heaviest(model.doc, model.settings, name) ?? 100) }
             case let .number(w)?:
@@ -1130,6 +1141,12 @@ struct PlanEditor: View {
                 return
             }
             guard from.weight != .max else { return }
+            if case let .band(band)? = from.weight {
+                set.weight = .band(band.stepped(steps))
+                return
+            }
+            // No band picked yet: nothing to slide.
+            if from.weight == nil, usesBand(model.settings, name) { return }
             let value = dragAdjustedValue(start: scale.weight(from.weight)?.value ?? 0, steps: steps, increment: size,
                                           lower: allowsBodyweight(name) ? 0 : size, upper: 2000)
             set.weight = value > 0 ? scale.input(.number((value * 100).rounded() / 100), original: from.weight) : nil
@@ -1150,6 +1167,42 @@ struct PlanEditor: View {
         }
     }
 
+    private func picked(_ pick: PlanPick) -> [SetInput] {
+        let sets = draft.rows.first { $0.id == pick.row }?.sets ?? []
+        let one = sets.filter { $0.id == pick.set }
+        return (one.isEmpty ? sets : one).map(\.value)
+    }
+
+    /// The picked sets are done with a band: their first one has one, or none yet on an exercise that takes one.
+    private func showsBand(_ pick: PlanPick) -> Bool {
+        switch picked(pick).first?.weight {
+        case .band?: return true
+        case nil: return usesBand(model.settings, name(pick))
+        case .number?, .max?: return false
+        }
+    }
+
+    private func bandCard(_ typing: Typing) -> some View {
+        let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
+        let index = row?.sets.firstIndex { $0.id == typing.pick.set }
+        var band: Band?
+        if case let .band(one)? = picked(typing.pick).first?.weight { band = one }
+        return BandCard(band: band, subtitle: "\(properName(name)), \(index.map { "Set \($0 + 1)" } ?? "All sets")",
+                        useWeight: { useBand(false, typing.pick) }) { band in
+            set(typing.pick, nil) { set, _ in
+                set.weight = .band(band)
+                set.pair = false
+            }
+        }
+    }
+
+    /// With a band or by weight, for the exercise from now on and for all its sets in this plan.
+    private func useBand(_ on: Bool, _ pick: PlanPick) {
+        let name = name(pick)
+        model.setUsesBand(name, on)
+        set(PlanPick(row: pick.row, set: nil), nil) { set, _ in set = bandFitted(set, model.doc, model.settings, name) }
+    }
+
     private func numberCard(_ typing: Typing) -> some View {
         let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
         let index = row?.sets.firstIndex { $0.id == typing.pick.set }
@@ -1158,7 +1211,8 @@ struct PlanEditor: View {
                               which: index.map { "Set \($0 + 1)" } ?? "All sets",
                               allowsBodyweight: allowsBodyweight(name), pair: supportsEach(name) ? first.pair : nil,
                               switchUnit: { switchUnit(name) },
-                              switchPair: { togglePair(typing.pick.row, to: !first.pair) }) { new in
+                              switchPair: { togglePair(typing.pick.row, to: !first.pair) },
+                              useBand: offersBand(model.settings, name) ? { useBand(true, typing.pick) } : nil) { new in
             let scale = scale(name)
             set(typing.pick, nil) { set, _ in
                 switch new {
@@ -1623,6 +1677,8 @@ private struct PlanNumberCard: View {
     let pair: Bool?
     let switchUnit: () -> Void
     let switchPair: () -> Void
+    /// Turns the weight into a band; nil for an exercise that is never done with one.
+    let useBand: (() -> Void)?
     let save: (Change) -> Void
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
@@ -1673,9 +1729,18 @@ private struct PlanNumberCard: View {
             if weight, loadsPlates(name), !set.pair {
                 BarLoader(weight: typed, weightUnit: unit, fit: short ? .row : .full)
             }
-            if showsMax {
-                MaxButton(selected: set.weight == .max) { save(.weight(.max)); dismiss() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if showsMax || weight && useBand != nil {
+                HStack(spacing: Theme.group) {
+                    if showsMax {
+                        MaxButton(selected: set.weight == .max) { save(.weight(.max)); dismiss() }
+                    }
+                    if weight, let useBand {
+                        BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                            dismiss { useBand() }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !weight {
                 FailureButton(selected: set.failure) { save(set.failure ? .reps(1) : .failure); dismiss() }

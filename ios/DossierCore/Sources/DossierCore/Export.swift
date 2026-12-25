@@ -70,6 +70,7 @@ private func weightText(_ w: Weight?) -> String {
     switch w {
     case nil: return "BW"
     case .max: return "max"
+    case let .band(band): return band.phrase
     case let .number(n): return jsNumber(n)
     }
 }

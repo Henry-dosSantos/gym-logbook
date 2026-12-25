@@ -206,6 +206,8 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
 private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter,
                             plainPlace: Place = .gym, assisted: Bool, max: Bool = false) -> [ProgressPoint] {
+    // A band has no weight: such an exercise is charted by its reps (`repsPoints`).
+    if hasBands(sessions) { return [] }
     var all: [(point: ProgressPoint, plain: Bool)] = []
     for s in sessions {
         let full = max && !assisted ? bestMax(s.sets).map { (set: $0, oneRm: 0.0) } : nil
@@ -250,16 +252,17 @@ public struct RepsPoint: Equatable, Sendable {
 }
 
 /// For exercises with no estimated 1RM (pull ups, dips): one point per session with a bodyweight set, the most
-/// reps in a single bodyweight set, oldest first. Every session counts, whatever its effort or place.
+/// reps in a single bodyweight set, oldest first. For one done with bands every set counts. Every session counts, whatever its effort or place.
 public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                        calendar: Calendar = .log) -> [RepsPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard !sessions.isEmpty else { return [] }
     let dates = entryDates(doc, now, calendar: calendar)
     let label = dayFormatter(calendar)
+    let bands = hasBands(sessions)
     let points: [RepsPoint] = sessions.compactMap { s in
         guard dates.indices.contains(s.entry.index),
-              let reps = setInputs(s.sets).filter({ $0.weight == nil }).map(\.count).max() else { return nil }
+              let reps = setInputs(s.sets).filter({ bands || $0.weight == nil }).map(\.count).max() else { return nil }
         let date = dates[s.entry.index]
         return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date), place: tagsOf(s.entry).place)
     }
@@ -484,15 +487,15 @@ public func exerciseFacts(_ doc: Doc, _ settings: Settings, _ now: Date, calenda
     let dates = entryDates(doc, now, calendar: calendar)
     return exerciseList(doc, settings.aliases).map { ex in
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
-        let assisted = isAssisted(ex.key)
+        let assisted = isAssisted(ex.key), bands = hasBands(sessions)
         // The whole stack ("Max") stands over every weight, as on the chart.
         func top(_ sets: [SetEntry]) -> SetInput? {
-            assisted ? leastAssisted(sets)?.set : bestMax(sets) ?? bestEstimate(sets)?.set
+            bands ? nil : assisted ? leastAssisted(sets)?.set : bestMax(sets) ?? bestEstimate(sets)?.set
         }
         let last = sessions.last
         return ExerciseFact(key: ex.key, name: ex.name,
                             best: top(sessions.flatMap(\.sets))
-                                ?? setInputs(sessions.flatMap(\.sets)).filter { $0.weight == nil }.max { $0.count < $1.count },
+                                ?? setInputs(sessions.flatMap(\.sets)).filter { bands || $0.weight == nil }.max { $0.count < $1.count },
                             last: last.flatMap { top($0.sets) ?? setInputs($0.sets).last },
                             lastDate: last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil })
     }

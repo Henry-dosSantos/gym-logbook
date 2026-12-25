@@ -2873,6 +2873,7 @@ enum Format {
         switch w {
         case nil: return "BW"
         case .max: return "Max"
+        case let .band(band): return band.title
         case let .number(n): return jsNumber(n)
         }
     }
@@ -2885,6 +2886,7 @@ enum Format {
         switch s.weight {
         case nil: return s.failure ? "To failure" : reps
         case .max: return "Max" + joiner + reps
+        case let .band(band): return band.phrase + joiner + reps
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")" + joiner + reps
         }
     }
@@ -2900,6 +2902,7 @@ enum Format {
         switch s.weight {
         case nil: return nil
         case .max: return "Max"
+        case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
     }

@@ -117,9 +117,16 @@ private func removingMarks(_ s: String) -> String { s.utf16.contains(markUnit) ?
 /// so a line with set slashes is read without its notes too: such a line was not an exercise at all before, and its
 /// sets were gone from the app.
 private func beginsSets(_ after: String) -> Bool {
-    if startsLikeSet(after) { return true }
+    if startsLikeSet(after) || startsLikeBand(after) { return true }
     let u = after.utf16
-    return u.contains(markUnit) && u.contains(0x2F) && startsLikeSet(removingMarks(after))
+    return u.contains(markUnit) && u.contains(0x2F) && (startsLikeSet(removingMarks(after)) || startsLikeBand(removingMarks(after)))
+}
+
+/// "red thick band-12/": a band in the weight's place, then its reps.
+private func startsLikeBand(_ s: String) -> Bool {
+    guard let cut = s.firstIndex(of: "-"), s[..<cut].contains(where: { $0 == "b" || $0 == "B" }),
+          Band(logText: String(s[..<cut])) != nil else { return false }
+    return startsLikeSet(String(s[s.index(after: cut)...]))
 }
 
 /// `P.setStart` for ASCII text, without a regular expression: whitespace, then a number (with an optional decimal
@@ -289,6 +296,8 @@ private func parseSets(_ input: String) -> ParsedSets {
                 set.pair = true
             } else if isMax(w) {
                 set.weight = .max
+            } else if let band = Band(logText: w) {
+                set.weight = .band(band)
             } else if startsWithDigit(w) {
                 flags.append(.badNumber)
             }

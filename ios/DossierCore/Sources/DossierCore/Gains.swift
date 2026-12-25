@@ -11,7 +11,7 @@ public struct SetGain: Equatable, Sendable {
 }
 
 /// What `set` gained on `last`, or nil when it gained nothing or the two can't be compared: a set to failure (its reps
-/// are not known), a timed one, one dumbbell against two, or Max against a number.
+/// are not known), a timed one, one dumbbell against two, Max against a number, or two different bands.
 /// `bodyweight`: the exercise can be done with no weight, so a set without one counts as 0 and added weight is a gain.
 public func setGain(_ set: SetInput, over last: SetInput, assisted: Bool = false, bodyweight: Bool = false,
                     units: String = "lb") -> SetGain? {
@@ -20,6 +20,11 @@ public func setGain(_ set: SetInput, over last: SetInput, assisted: Bool = false
     switch (set.weight, last.weight) {
     case (.max, .max), (nil, nil):
         more = 0
+    case let (.band(now), .band(before)):
+        guard now == before else { return nil }
+        more = 0
+    case (.band, _), (_, .band):
+        return nil
     case let (now, before):
         guard now != .max, before != .max, bodyweight || assisted || (now != nil && before != nil) else { return nil }
         if now != nil, before != nil, set.pair != last.pair { return nil }

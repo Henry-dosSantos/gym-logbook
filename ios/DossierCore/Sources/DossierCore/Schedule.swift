@@ -700,7 +700,7 @@ public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ no
     let count = effort == .full ? usual : max(1, usual - 1)
     if out.count > count { out.removeLast(out.count - count) }
     while out.count < count, let last = out.last { out.append(last) }
-    return out
+    return out.map { bandFitted($0, doc, settings, name) }
 }
 
 /// The prediction for the set after `today`'s, or nil when last time had no set with that number. When the set just
@@ -728,6 +728,12 @@ public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, t
         return effort == .light ? lightened(set, step: step, assisted: assisted) : set
     }
     let before = repeated(today.count - 1)
+    // Another band than last time: on with that one.
+    if case .band? = previous.weight {
+        var out = next
+        if previous.weight != before.weight { out.weight = previous.weight }
+        return out
+    }
     var out = repeated(today.count)
     // No weight on an assisted exercise is no help: 0. On any other it is bodyweight, which has no number to compare.
     func number(_ set: SetInput) -> Double? { assisted ? assistance(set.weight) : set.weight?.value }

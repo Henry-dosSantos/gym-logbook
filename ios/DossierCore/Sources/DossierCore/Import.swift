@@ -874,7 +874,13 @@ private struct WorkoutShape {
                 exercises.insert(key)
                 for set in line.sets ?? [] {
                     // To a tenth, so a weight changed from pounds to kilograms and back is still the same.
-                    let weight = set.weight.map { $0.value.map { jsNumber(($0 * 10).rounded() / 10) } ?? "max" } ?? ""
+                    let weight: String
+                    switch set.weight {
+                    case nil: weight = ""
+                    case let .number(n)?: weight = jsNumber((n * 10).rounded() / 10)
+                    case .max?: weight = "max"
+                    case let .band(band)?: weight = band.logText
+                    }
                     add(key, weight + "-" + (set.measure?.logText ?? (set.failure ? "failure" : jsNumber(set.reps ?? 0))))
                 }
             }
