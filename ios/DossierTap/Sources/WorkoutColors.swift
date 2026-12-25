@@ -1,16 +1,31 @@
 import SwiftUI
 
-/// A set of eight workout colors. A split with up to eight different days gets one color per day.
+/// A set of up to eight workout colors, one per slot. A split with no more days than colors gets one color per day.
 struct DayPalette: Identifiable, Equatable {
     let id: String
     let name: String
-    let colors: [Color]
+    /// By slot. Picks are saved as slot numbers, so a color that was taken out leaves nil and the rest keep theirs.
+    let colors: [Color?]
 
+    /// The slots that have a color, in the order the picker shows them.
+    var offered: [Int] { colors.indices.filter { colors[$0] != nil } }
+
+    /// Only for a slot in `offered`.
+    func color(_ slot: Int) -> Color { colors[slot] ?? .gray }
+
+    // Slot 6 was iOS pink, which looks like a second red.
     static let classic = DayPalette(id: "classic", name: "Classic", colors: [
-        .red, .blue, .green, .purple, .cyan, .yellow, .pink, Color(hex: 0x7D7AFF)
+        .red, .blue, .green, .purple, .cyan, .yellow, nil, Color(hex: 0x7D7AFF)
     ])
     static let all: [DayPalette] = [
         classic,
+        // Sign-bright in Dark, a step deeper in Light so they still read on a white page. No two look alike.
+        DayPalette(id: "neon", name: "Neon", colors: [
+            Color(light: 0xFF0052, dark: 0xFF1F5A), Color(light: 0x00B4E0, dark: 0x00E5FF),
+            Color(light: 0x1CC800, dark: 0x39FF14), Color(light: 0x9000FF, dark: 0xA63DFF),
+            Color(light: 0xECC000, dark: 0xFFF200), Color(light: 0xFF6A00, dark: 0xFF8A00),
+            Color(light: 0xF000D0, dark: 0xFF4DF0), Color(light: 0x1463FF, dark: 0x2F7BFF)
+        ]),
         // Deep gem tones in Light, lit up in Dark so they still read on a dark tile.
         DayPalette(id: "jewel", name: "Jewel", colors: [
             Color(light: 0xB0122B, dark: 0xE0405A), Color(light: 0x0F4FB8, dark: 0x4C86F0),
@@ -29,7 +44,7 @@ struct DayPalette: Identifiable, Equatable {
         ]),
     ]
 
-    /// Pastel, Soft and Neon were removed; anyone who had one gets Classic, with their own color per day kept.
+    /// Pastel and Soft were removed; anyone who had one gets Classic, with their own color per day kept.
     static func named(_ id: String) -> DayPalette { all.first { $0.id == id } ?? classic }
 }
 
@@ -77,7 +92,17 @@ struct DayColors: Equatable {
                 out[k] = Self.spare.first { !taken.contains($0) } ?? Self.hashed(k)
             }
         }
+        // Last, so only a day on a color that was taken out moves, and every other day keeps its own.
+        for k in keys { if let slot = out[k] { out[k] = Self.offered(slot, in: palette, used: out.values) } }
         slots = out
+    }
+
+    /// `slot`, or the least used color (a free one while there is one) if the palette no longer has it.
+    private static func offered(_ slot: Int, in palette: DayPalette, used: some Sequence<Int>) -> Int {
+        guard palette.colors[slot] == nil else { return slot }
+        var days: [Int: Int] = [:]
+        for s in used { days[s, default: 0] += 1 }
+        return spare.filter { palette.colors[$0] != nil }.min { days[$0, default: 0] < days[$1, default: 0] } ?? 0
     }
 
     private static func hashed(_ key: String) -> Int {
@@ -86,10 +111,10 @@ struct DayColors: Equatable {
 
     func slot(_ name: String) -> Int {
         let k = Self.key(name)
-        return slots[k] ?? Self.meaning(k) ?? Self.hashed(k)
+        return slots[k] ?? Self.offered(Self.meaning(k) ?? Self.hashed(k), in: palette, used: slots.values)
     }
 
-    func color(_ name: String) -> Color { palette.colors[slot(name)] }
+    func color(_ name: String) -> Color { palette.color(slot(name)) }
 }
 
 extension Color {
@@ -109,7 +134,7 @@ extension Color {
 }
 
 /// The user's own week, as Today draws it, over the palettes and a pill per workout: each pick shows on it at once. The
-/// workout that is on has its eight colors under the pills. Picking a color another day has swaps the two. Used in
+/// workout that is on has the palette's colors under the pills. Picking a color another day has swaps the two. Used in
 /// Settings.
 struct WorkoutColorPicker: View {
     @EnvironmentObject private var model: AppModel
@@ -139,7 +164,7 @@ struct WorkoutColorPicker: View {
                         HStack(spacing: 6) {
                             HStack(spacing: 2) {
                                 ForEach(0..<3, id: \.self) { i in
-                                    Circle().fill(palette.colors[i]).frame(width: 8, height: 8)
+                                    Circle().fill(palette.color(i)).frame(width: 8, height: 8)
                                 }
                             }
                             Text(palette.name).font(.subheadline.weight(.semibold)).fixedSize()
@@ -185,13 +210,13 @@ struct WorkoutColorPicker: View {
 
     private func swatches(_ name: String, _ colors: DayColors) -> some View {
         HStack(spacing: 0) {
-            ForEach(0..<8, id: \.self) { slot in
+            ForEach(Array(colors.palette.offered.enumerated()), id: \.element) { index, slot in
                 let picked = colors.slot(name) == slot
                 Button {
                     Haptics.lightTap()
                     withAnimation(Theme.snappy) { model.setDayColor(name, slot: slot) }
                 } label: {
-                    Circle().fill(colors.palette.colors[slot])
+                    Circle().fill(colors.palette.color(slot))
                         .frame(width: 28, height: 28)
                         .padding(4)
                         .overlay { if picked { Circle().strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow()) } }
@@ -199,7 +224,7 @@ struct WorkoutColorPicker: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
-                .accessibilityLabel("Color \(slot + 1) for \(name)")
+                .accessibilityLabel("Color \(index + 1) for \(name)")
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
