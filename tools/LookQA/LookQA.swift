@@ -222,7 +222,13 @@ final class LookQA: XCTestCase {
         if find.exists { find.tap(); sleep(1); find.typeText("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
         if tap(["Leg curls"]) {
             sleep(1); shot("max-chart")
-            for period in ["1Y", "All", "3M"] { _ = tap([period], wait: 1); shot("max-chart-\(period)") }
+            // One control to the system, not a button for each period: touched where the period's name stands.
+            let slider = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+            for (period, x) in [("1Y", 0.5), ("All", 0.96), ("3M", 0.19)] {
+                if slider.exists { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.8)).tap(); sleep(1) }
+                print("QA period \(period) \(slider.exists ? "\(slider.value ?? "none")" : "no slider")")
+                shot("max-chart-\(period)")
+            }
             let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42))
             mid.press(forDuration: 0.5, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.42))); shot("max-chart-touched")
             scroll(up: true); shot("max-chart-down"); back()

@@ -164,9 +164,31 @@ large() {
   look "$max" max-ax5 light accessibility-extra-extra-extra-large "testPages testWorkout"
   look "$max" max-xxxl dark extra-extra-extra-large "testPages testWorkout"
 }
+# Says what the app's main thread is doing whenever it is busy or stuck, once a minute: a frozen app only shows as a
+# test that times out. An idle main thread waits in __CFRunLoopServiceMachPort.
+watch_hangs() {  # <udid> <name>
+  local pid file="$qa/sample-$2.txt" shown=0 stuck=0
+  while [ $shown -lt 4 ]; do
+    sleep 60
+    pid=$(pgrep -f "$1.*Dossier.app/Dossier" | head -1); [ -n "$pid" ] || continue
+    sample "$pid" 1 -mayDie -file "$file" > /dev/null 2>&1 || continue
+    awk '/Thread_.*(main-thread|com.apple.main-thread)/ {on=1} on && /Thread_/ && !/main-thread/ {exit} on' "$file" > "$file.main"
+    if [ ! -s "$file.main" ] || grep -q "__CFRunLoopServiceMachPort" "$file.main"; then stuck=0; continue; fi
+    stuck=$((stuck + 1)); [ $stuck -ge 2 ] || continue
+    shown=$((shown + 1))
+    echo "QA HANG $2 $(date +%T) cpu $(ps -o %cpu= -p "$pid")"
+    cut -c1-220 "$file.main" | grep -vE "^ *$" | head -n 160
+  done
+}
 if [ -n "${LOOK_RUNS:-}" ]; then
   # e.g. LOOK_RUNS="se:se-light:light:large:testPages max:max-light:light:large:testWorkout". A last field holds
   # any of short (one Settings page only), long (long names) and film.
+  watchers=
+  for d in se max; do
+    [[ "$LOOK_RUNS" == *$d:* ]] || continue
+    watch_hangs "$([ $d = se ] && echo "$se" || echo "$max")" $d > "$qa/hang-$d.out" 2>&1 & watchers="$watchers $!"
+  done
+  tours=
   for d in se max; do ( for r in $LOOK_RUNS; do
     [ "${r%%:*}" = $d ] || continue
     IFS=: read -r dev name lk size which how <<< "$r"
@@ -177,7 +199,8 @@ if [ -n "${LOOK_RUNS:-}" ]; then
     LOOK_ROWS=; case "$how" in *rows*) LOOK_ROWS=1 ;; esac
     LOOK_ADV=; case "$how" in *adv*) LOOK_ADV=1 ;; esac
     look "$([ "$dev" = se ] && echo "$se" || echo "$max")" "$name" "$lk" "$size" "${which//,/ }"
-  done ) > "$qa/$d.out" 2>&1 & done; wait; cat "$qa/se.out" "$qa/max.out"
+  done ) > "$qa/$d.out" 2>&1 & tours="$tours $!"; done; wait $tours; kill $watchers 2>/dev/null
+  cat "$qa"/hang-*.out "$qa/se.out" "$qa/max.out"
 elif [ "$(sysctl -n hw.ncpu)" -ge 6 ]; then
   small & large & wait
 else
