@@ -173,16 +173,20 @@ large() {
   look "$max" max-ax5 light accessibility-extra-extra-extra-large "testPages testWorkout"
   look "$max" max-xxxl dark extra-extra-extra-large "testPages testWorkout"
 }
-# Says what the app's main thread is doing whenever it is busy or stuck, once a minute: a frozen app only shows as a
+# Says what the app's main thread is doing whenever it is busy or stuck, six times a minute: a frozen app only shows as a
 # test that times out. An idle main thread waits in __CFRunLoopServiceMachPort.
 watch_hangs() {  # <udid> <name>
-  local pid file="$qa/sample-$2.txt" shown=0 stuck=0
+  local pid file="$qa/sample-$2.txt" shown=0 stuck=0 idle=0
   while [ $shown -lt 4 ]; do
-    sleep 15
+    sleep 10
     pid=$(pgrep -f "$1.*Dossier.app/Dossier" | head -1); [ -n "$pid" ] || continue
     sample "$pid" 1 -mayDie -file "$file" > /dev/null 2>&1 || continue
     awk '/Thread_.*(main-thread|com.apple.main-thread)/ {on=1} on && /Thread_/ && !/main-thread/ {exit} on' "$file" > "$file.main"
-    if [ ! -s "$file.main" ] || grep -q "__CFRunLoopServiceMachPort" "$file.main"; then stuck=0; continue; fi
+    if [ ! -s "$file.main" ] || grep -q "__CFRunLoopServiceMachPort" "$file.main"; then
+      # Waiting for two minutes on end: said once, so a standstill that is not the app's own work shows too.
+      stuck=0; idle=$((idle + 1)); [ $idle = 12 ] && echo "QA IDLE $2 $(date +%T): the main thread only waits"; continue
+    fi
+    idle=0
     stuck=$((stuck + 1)); [ $stuck -ge 2 ] || continue
     shown=$((shown + 1))
     echo "QA HANG $2 $(date +%T) cpu $(ps -o %cpu= -p "$pid")"
