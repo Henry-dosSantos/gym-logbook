@@ -89,6 +89,9 @@ card and a glass "Keep going".
   delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
 - **Max.** The weight keypad and the set editor have a Max button: the whole stack, for a machine you have maxed
   out. Logged as `max-8`, shown as "Max".
+- **Bands.** An exercise with "band" in its name is logged with a band in place of a weight: a color, a thickness or
+  both. Logged as `red thick band-12`, shown as "Red thick". Minus and plus change the thickness. "Use weight" on the
+  Band card goes back to pounds, and "Use band" on the Weight card the other way. Sets already logged stay as they are.
 - **Notes.** A note on the exercise (the pencil in the Sets card, or Note on a Today row) and on any set (tap the
   set; the note field is under the numbers). They are kept in brackets on the exercise's line, which the parser
   already ignores: `Bench (felt heavy)-290-3 (paused)/270-5/` (`lineNotes`, `setExerciseNote`, `setSetNote`).
