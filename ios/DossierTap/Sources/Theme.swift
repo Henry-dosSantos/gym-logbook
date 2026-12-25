@@ -303,6 +303,8 @@ extension View {
 struct GlassSquircleStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var radius: CGFloat = Theme.radiusButton
+    /// The least room beside the label.
+    var inset: CGFloat = 16
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
@@ -313,7 +315,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular, in: shape)
