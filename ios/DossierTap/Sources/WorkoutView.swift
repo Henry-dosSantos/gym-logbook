@@ -270,11 +270,13 @@ struct WorkoutView: View {
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
+    private var pageGap: CGFloat { crowded ? 4 : snug ? 7 : Theme.group }
+
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
     private var oneColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: snug ? 7 : Theme.group) {
+            VStack(alignment: .leading, spacing: pageGap) {
                 AnyView(pager)
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
@@ -1402,7 +1404,7 @@ struct WorkoutView: View {
     }
 
     /// Between the row with the range in it and the card, like every other gap on the page.
-    private var rangeGap: CGFloat { snug ? 7 : Theme.group }
+    private var rangeGap: CGFloat { pageGap }
 
     /// Opens the rep range under its row. Where the card would stand behind the tab bar (a long name on a small iPhone),
     /// the page moves up with it until the weight and reps are right under the top bar, so both show.
