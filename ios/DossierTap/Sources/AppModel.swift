@@ -3003,6 +3003,16 @@ final class AppModel: ObservableObject {
     func logWeight(_ weight: Weight?) -> Weight? { liftScale.input(weight) }
     func displaySet(_ set: SetInput) -> SetInput { liftScale.set(set) }
 
+    /// What each of today's sets of `name` gained on the same set last time, in the unit it is shown in.
+    func gains(_ name: String, _ sets: [SetInput]) -> [SetGain?] {
+        let isCurrent = current.map { key($0) == key(name) } ?? false
+        let before = isCurrent ? last : lastTime(doc, settings, name, now, place: place)
+        guard let before else { return [] }
+        let scale = scale(for: name)
+        return setGains(sets.map(scale.set), over: before.sets.map(scale.set), assisted: isAssisted(key(name)),
+                        bodyweight: isCurrent ? bodyweightOK : bodyweightPossible(doc, settings, name), units: unit(name))
+    }
+
     private var liftStep: Double { liftUnit == "kg" ? 2.5 : 5 }
 
     // Weight and reps buttons.

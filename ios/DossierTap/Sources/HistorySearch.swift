@@ -1,0 +1,369 @@
+import DossierCore
+import SwiftUI
+
+/// Search in History. At rest it is only the round magnifying glass beside the title, and History under it is as it
+/// always was. A tap grows the glass into the field, and the month makes room for it; the first letter brings the
+/// results up over the month. X puts everything back as it was, the month and how far it was scrolled included.
+@Observable final class HistorySearchState {
+    var isOpen = false
+    /// Opened on a page that was scrolled down, where the title is gone: the field takes the title's row, and nothing
+    /// under it has to move.
+    var inRow = false
+    var query = ""
+    /// The page is scrolled down (its bar's own word for it).
+    @ObservationIgnored var compact = false
+
+    var hasWords: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+}
+
+/// Where the search stands on the page, in the page bar's own measures: a title row of 52, 14 under it, the field.
+private enum SearchPlace {
+    static let row: CGFloat = 52
+    static let gap: CGFloat = 14
+    static let under: CGFloat = 8
+}
+
+struct HistorySearch: View {
+    let state: HistorySearchState
+    /// The page's margin at the sides, and over its title.
+    let margin: CGFloat
+    let top: CGFloat
+    /// Beside the day (iPad, an open iPhone Duo): the results stay up as days are picked.
+    var stays = false
+    let pick: (DayDate, Int) -> Void
+
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focused: Bool
+    @State private var field = CGSize(width: 300, height: SearchFold.size)
+    @State private var index: HistoryIndex?
+    /// The search whose exercises are all shown, past the first few.
+    @State private var allFor: String?
+
+    private var motion: Animation { reduceMotion ? Theme.fade : SearchFold.motion }
+    private var results: Bool { state.isOpen && state.hasWords }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if state.isOpen && !state.hasWords {
+                // The month still shows: touching it, by tap or scroll, is going back to it.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { close() }
+                    .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in if state.isOpen { close() } })
+                    .accessibilityHidden(true)
+            }
+            if results {
+                resultsPage
+                    .geometryGroup()
+                    .transition(Theme.transition(.offset(y: 1000)).animation(SearchResults.motion))
+                    .zIndex(1)
+            }
+            bar
+                .padding(.horizontal, margin)
+                .padding(.top, top + SearchPlace.row + SearchPlace.gap)
+                .zIndex(2)
+            glass
+                .padding(.trailing, margin)
+                .padding(.top, top + (SearchPlace.row - SearchFold.size) / 2)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .zIndex(3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityAction(.escape) { if state.isOpen { clear() } }
+        .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
+            if event.object as? String == AppTab.history.rawValue, state.isOpen { close() }
+        }
+        .task(id: IndexKey(open: state.isOpen, log: model.text)) { await read() }
+    }
+
+    // MARK: The glass and the field
+
+    /// The touch and the name of the closed search. What shows is the field itself, folded into its glass.
+    private var glass: some View {
+        Button { open() } label: {
+            Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!state.isOpen)
+        .accessibilityLabel("Search")
+        .accessibilityHint("Finds exercises, workouts and notes")
+        .accessibilityHidden(state.isOpen)
+        .accessibilityIdentifier("history.search")
+    }
+
+    private var bar: some View {
+        @Bindable var state = state
+        return HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                TextField("Search", text: $state.query, prompt: Text("Search").foregroundStyle(Theme.mid))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .onSubmit { focused = false }
+                    .accessibilityLabel("Search exercises, workouts and notes")
+            }
+            // The glass stands in the middle of the circle the field folds into.
+            .padding(.horizontal, 14)
+            .frame(minHeight: SearchFold.size)
+            .foldingSearch(past: SearchFold.size + 8, stays: state.inRow)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { field = $0 }
+            .zIndex(1)
+            Button { clear() } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: SearchFold.size, height: SearchFold.size)
+                    .background(Theme.tile, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.press)
+            .foldsBehindSearch(field, gap: 8, stays: state.inRow)
+            .accessibilityLabel("Close search")
+        }
+        .foregroundStyle(Theme.text)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .environment(\.searchFolded, !state.isOpen)
+        .allowsHitTesting(state.isOpen)
+        .accessibilityHidden(!state.isOpen)
+    }
+
+    private func open() {
+        state.inRow = state.compact
+        withAnimation(motion) { state.isOpen = true }
+        // With words still in it from the last time, their results are what was wanted, not the keyboard.
+        guard !state.hasWords else { return }
+        // Once the field is open: iOS builds the first keyboard on the main thread, and the field stood still for it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if state.isOpen { focused = true } }
+    }
+
+    /// The words stay for the next time: from one note's day to the next is two taps.
+    private func close() {
+        focused = false
+        withAnimation(motion) { state.isOpen = false }
+    }
+
+    private func clear() {
+        focused = false
+        withAnimation(motion) {
+            state.isOpen = false
+            state.query = ""
+        }
+    }
+
+    private struct IndexKey: Equatable { let open: Bool, log: String }
+
+    /// Reads the log for the search as it opens, away from the main thread, and again when the log changes.
+    private func read() async {
+        guard state.isOpen else { return }
+        let doc = model.doc, days = model.history
+        let made = await Task.detached(priority: .userInitiated) { HistoryIndex(doc, days) }.value
+        if !Task.isCancelled { index = made }
+    }
+
+    // MARK: Results
+
+    private var resultsPage: some View {
+        let start = state.inRow ? 0 : top + SearchPlace.row + SearchPlace.gap / 2
+        let end = top + (state.inRow ? (SearchPlace.row + field.height) / 2 : SearchPlace.row + SearchPlace.gap + field.height)
+        return ScrollView {
+            Group {
+                if let index { list(index.matches(state.query)) }
+            }
+            .padding(.horizontal, margin)
+            .padding(.top, 8)
+            .padding(.bottom, Theme.section)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .scrollingEndsSearch($focused)
+        .softEdges()
+        .padding(.top, end + SearchPlace.under - start)
+        .background(Theme.background)
+        .padding(.top, start)
+    }
+
+    @ViewBuilder
+    private func list(_ found: HistoryMatches) -> some View {
+        if found.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nothing found").font(.headline)
+                Text("Try part of an exercise, a workout or a word from a note.")
+                    .font(.subheadline).foregroundStyle(Theme.mid)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
+            .accessibilityElement(children: .combine)
+        } else {
+            // The notes are far down when a letter matches a hundred exercises: the first few, then the rest on a tap.
+            let few = 5
+            let whole = allFor == state.query || found.exercises.count <= few + 1
+            let exercises = whole ? found.exercises : Array(found.exercises.prefix(few))
+            VStack(alignment: .leading, spacing: 20) {
+                if !exercises.isEmpty {
+                    section("Exercises") {
+                        ForEach(exercises) { row($0, first: $0.id == exercises.first?.id) }
+                        if !whole {
+                            Button {
+                                focused = false
+                                withAnimation(reduceMotion ? nil : Theme.spring) { allFor = state.query }
+                            } label: {
+                                HStack {
+                                    Text("\(found.exercises.count - few) more").font(.body.weight(.semibold))
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                                }
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.fluid)
+                            .overlay(alignment: .top) { Divider() }
+                            .transition(Theme.unfold)
+                        }
+                    }
+                }
+                if !found.workouts.isEmpty {
+                    section("Workouts") {
+                        ForEach(found.workouts) { row($0, first: $0.id == found.workouts.first?.id) }
+                    }
+                }
+                if !found.notes.isEmpty {
+                    section("Notes") {
+                        ForEach(found.notes) { note($0, first: $0.id == found.notes.first?.id) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            LazyVStack(alignment: .leading, spacing: 0, content: rows)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .background(Theme.tile, in: Theme.squircle)
+                .clipShape(Theme.squircle)
+        }
+    }
+
+    private func row(_ item: HistoryMatches.Name, first: Bool) -> some View {
+        Button { go(item.last, item.entry) } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    named(item).fixedSize()
+                    Spacer(minLength: 0)
+                    side(date(item.last))
+                }
+                HStack(spacing: 12) {
+                    named(item)
+                    Spacer(minLength: 0)
+                    side(date(item.last))
+                }
+            }
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        .overlay(alignment: .top) { if !first { Divider() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(item.name), \(times(item)), last \(spoken(item.last))")
+        .accessibilityHint("Opens that day")
+    }
+
+    private func named(_ item: HistoryMatches.Name) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(lit(item.name)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(times(item)).font(.subheadline).foregroundStyle(Theme.mid)
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private func note(_ item: HistoryMatches.Note, first: Bool) -> some View {
+        Button { go(item.day, item.entry) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(date(item.day)).font(.body.weight(.semibold)).fixedSize()
+                    Spacer(minLength: 0)
+                    side(item.dayName ?? "Workout")
+                }
+                if let exercise = item.exercise {
+                    Text(exercise).font(.subheadline).foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(lit(item.text)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        .overlay(alignment: .top) { if !first { Divider() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel([spoken(item.day), item.dayName, item.exercise, item.text].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint("Opens that day")
+    }
+
+    /// What stands at the end of a row, and the arrow.
+    private func side(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Text(text).font(.subheadline).multilineTextAlignment(.trailing)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(Theme.mid)
+    }
+
+    private func go(_ day: DayDate, _ entry: Int) {
+        focused = false
+        pick(day, entry)
+        if !stays { close() }
+    }
+
+    // MARK: Words
+
+    /// The text with what was searched for in orange.
+    private func lit(_ text: String) -> AttributedString {
+        var out = AttributedString()
+        var from = text.startIndex
+        for hit in searchHits(state.query, in: text) {
+            out += AttributedString(String(text[from..<hit.lowerBound]))
+            var word = AttributedString(String(text[hit]))
+            word.foregroundColor = Theme.finished
+            out += word
+            from = hit.upperBound
+        }
+        out += AttributedString(String(text[from...]))
+        return out
+    }
+
+    private func times(_ item: HistoryMatches.Name) -> String {
+        item.workouts == 1 ? "1 workout" : "\(item.workouts) workouts"
+    }
+
+    /// "Oct 4", and "Aug 13, 2024" for another year.
+    private func date(_ day: DayDate) -> String {
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return day.date().formatted(day.year == model.todayDate.year ? style : style.year())
+    }
+
+    private func spoken(_ day: DayDate) -> String {
+        day.date().formatted(.dateTime.month(.wide).day().year())
+    }
+}
+
+/// The month and the day under it make room for the field under the title. Read here, not by the screen: opening the
+/// search would have the whole month worked out again.
+struct MakesRoomForSearch: ViewModifier {
+    let state: HistorySearchState
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: state.isOpen && !state.inRow ? SearchFold.size + SearchPlace.gap : 0)
+            .accessibilityHidden(state.isOpen)
+    }
+}

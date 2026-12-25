@@ -327,8 +327,14 @@ struct DayEditor: View {
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack(alignment: .firstTextBaseline) {
-                Text(properName(ex.name)).font(.headline)
+                Text(properName(ex.name)).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                if let side = EditPills.unit(ex.sets.map(model.scale(for: ex.name).set), units: model.unit(ex.name)) {
+                    Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+                        .rolls(side, alignment: .trailing)
+                        .transition(Theme.grow(.trailing))
+                        .accessibilityHidden(true)
+                }
                 Button {
                     exerciseMenu = ExerciseMenu(id: ex.id, name: ex.name)
                 } label: {
@@ -355,18 +361,12 @@ struct DayEditor: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    @ViewBuilder
     private func exerciseSets(_ exercise: DraftExercise) -> some View {
-        if exercise.sets.isEmpty {
-            Text("No sets yet.").font(.body)
-        } else {
-            SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name)) { index in
-                editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name,
-                                       index: index, set: exercise.sets[index])
-            }
-        }
-        Button("Add set", systemImage: "plus") { addSet(exercise.id) }
-            .buttonStyle(.glassCapsule)
+        EditPills(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name),
+                  onTap: { index, _ in
+            editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name,
+                                   index: index, set: exercise.sets[index])
+        }, onAdd: { addSet(exercise.id) })
     }
 
     private func add(_ name: String) {

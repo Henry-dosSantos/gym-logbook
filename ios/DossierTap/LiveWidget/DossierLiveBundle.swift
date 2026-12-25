@@ -8,5 +8,6 @@ struct DossierLiveBundle: WidgetBundle {
         NextWorkoutWidget()
         ScheduleWidget()
         TwoColumnWidget()
+        LogSetControl()
     }
 }

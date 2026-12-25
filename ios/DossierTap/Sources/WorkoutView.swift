@@ -1706,6 +1706,7 @@ struct WorkoutView: View {
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
                         rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name),
+                        gains: model.gains(name, sets),
                         newest: onRow ? AnyView(newestSetButtons(name, hasNote: exercise?.note != nil)) : nil)
             }
             // The newest row's shape follows the card's corners, 8 pt inside them.
