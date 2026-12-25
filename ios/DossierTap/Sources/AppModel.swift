@@ -3332,6 +3332,9 @@ final class AppModel: ObservableObject {
         return Date(timeIntervalSince1970: last)
     }
 
+    /// `resume` comes back to the exercise that was on screen (the first case of `pickCurrent`).
+    var resumesHere: Bool { hasSessionOrder && prefs.selectedLift != nil && prefs.selectedLift == current.map(key) }
+
     func resume() {
         guard workoutFinished else { return }
         enter(text, newSession: false)

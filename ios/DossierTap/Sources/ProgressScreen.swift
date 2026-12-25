@@ -1254,6 +1254,8 @@ private struct SearchRow: View {
     /// The field's size and the button's width: the field folds over the button.
     @State private var searchSize: CGSize = .zero
     @State private var filtersWidth: CGFloat = 0
+    /// `count` as the chips were opened.
+    @State private var countBefore = 0
 
     var body: some View {
         let isOpen = menu.open != nil
@@ -1285,10 +1287,18 @@ private struct SearchRow: View {
             // Opens the chips in place, under the search: no sheet, and each pick filters the list at once.
             Button {
                 searching.wrappedValue = false
+                if !isOpen { countBefore = count }
                 withAnimation(Theme.snappy) { menu.open = menu.open == nil ? true : nil }
             } label: {
-                let words = isOpen ? "Done" : count > 0 ? "Filters \(count)" : "Filters"
-                ZStack(alignment: .leading) {
+                let on = isOpen ? countBefore : count
+                let filters = on > 0 ? "Filters \(on)" : "Filters"
+                let words = isOpen ? "Done" : filters
+                ZStack {
+                    // As wide with "Done" as before. Its width moved with the chips, and the search field beside it was
+                    // laid out and drawn again on every frame of that.
+                    Label(filters, systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .hidden()
                     Label(words, systemImage: isOpen ? "chevron.up" : "slider.horizontal.3")
                         .font(.subheadline.weight(.semibold))
                         .id(words)

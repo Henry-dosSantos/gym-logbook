@@ -1056,7 +1056,7 @@ struct HomeView: View {
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
-                withAnimation(Theme.spring) { model.start(choice.name) }
+                model.route.toWorkout { withAnimation(Theme.spring) { model.start(choice.name) } }
             }
         } label: {
             OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
@@ -1188,7 +1188,7 @@ struct HomeView: View {
 
     private func backButton(tight: Bool) -> some View {
         Button {
-            model.atHome = false
+            model.route.toWorkout { model.atHome = false }
         } label: {
             OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
                          symbol: "play.fill")
@@ -1628,8 +1628,10 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     Button {
-                        if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
-                        model.atHome = false
+                        model.route.toWorkout {
+                            if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
+                            model.atHome = false
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             if current == model.key(step.name) {
@@ -1947,7 +1949,7 @@ struct HomeView: View {
     private var completedActions: some View {
         VStack(spacing: 10) {
             Button {
-                withAnimation(Theme.spring) { model.resume() }
+                model.route.toWorkout { withAnimation(Theme.spring) { model.resume() } }
             } label: {
                 OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                              symbol: "play.fill")
@@ -2015,6 +2017,8 @@ struct WorkoutList: View {
     var onSwitch: ((String) -> Void)? = nil
     /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
     var onRegroup: (([[String]]?) -> Void)? = nil
+    /// The cards being deleted.
+    var leaving: LeavingCards? = nil
     let choose: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
@@ -2063,7 +2067,7 @@ struct WorkoutList: View {
         let groups = model.supersets.map { $0.map(model.key) }
         let leaving = lifted.map { leaves($0, keys, drawnGroups ?? groups) } ?? false
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
                     let group = (drawnGroups ?? groups).first { $0.contains(key) }
@@ -2175,12 +2179,15 @@ struct WorkoutList: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
+                    // The 10 pt between two cards belong to the one above.
+                    .closes(key, in: self.leaving, gap: 10)
                     .id(key)
                     .transition(Theme.unfold)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
                     .modifier(CardOnTop(key: key, carried: lifted == key, hold: hold))
                 }
             }
+            .padding(.bottom, -10)
             .coordinateSpace(name: "workoutRows")
             // A saved drop draws every card where it already is.
             .transaction(value: landed) { $0.animation = nil }

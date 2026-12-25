@@ -5,6 +5,103 @@ import SwiftUI
     var key: String?
 }
 
+/// How far a card is off its place. Read only by what moves with it: read by the list's row, the whole card was worked
+/// out again on every frame of a swipe.
+@MainActor @Observable private final class CardPlace {
+    private(set) var x: CGFloat = 0
+    /// Changes only as the card leaves its place and as it is back.
+    private(set) var aside = false
+
+    func move(to x: CGFloat) {
+        self.x = x
+        if aside != (x < 0) { aside = x < 0 }
+    }
+}
+
+private struct Aside: ViewModifier {
+    let place: CardPlace
+    func body(content: Content) -> some View { content.offset(x: place.x) }
+}
+
+private struct AsideRoom: ViewModifier {
+    let place: CardPlace
+    func body(content: Content) -> some View { content.clipShape(AsideClip(offset: place.x)) }
+}
+
+/// Only the strip the card has left free, so the buttons stand still and are uncovered.
+private struct AsideStrip: ViewModifier {
+    let place: CardPlace
+    let least: CGFloat
+    let gap: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: max(least, -place.x) - gap)
+            .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -place.x - gap)) }
+    }
+}
+
+/// The cards on their way out of the list (`closes`). The list closes over one first and what the delete changes comes
+/// after: done at once, the list stood still with a hole in it for a quarter of a second.
+@MainActor @Observable final class LeavingCards {
+    var keys: Set<String> = []
+    @ObservationIgnored private var waiting: [String: () -> Void] = [:]
+
+    /// Runs `delete` in `time`, once: sooner if `finish` is called.
+    func delete(_ key: String, after time: TimeInterval, _ delete: @escaping () -> Void) {
+        waiting[key] = delete
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) { self.waiting.removeValue(forKey: key)?() }
+    }
+
+    /// Every delete still waiting, now: the app is about to leave the screen, or the workout its page.
+    func finish() {
+        let left = waiting
+        waiting = [:]
+        for delete in left.values { delete() }
+    }
+}
+
+private struct CardRoom: Layout {
+    let closed: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let card = subviews.first else { return .zero }
+        let size = card.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: closed ? 0 : size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: proposal.width, height: nil))
+    }
+}
+
+/// Its own room from the moment it closes, and none before: a lifted card reaches past it. Nothing in between.
+private struct CardEdge: Shape {
+    let closed: Bool
+    func path(in rect: CGRect) -> Path { Path(closed ? rect : rect.insetBy(dx: -2000, dy: -2000)) }
+}
+
+private struct Closes: ViewModifier {
+    let key: String
+    let leaving: LeavingCards?
+    let gap: CGFloat
+
+    func body(content: Content) -> some View {
+        let closed = leaving?.keys.contains(key) == true
+        CardRoom(closed: closed) { content }
+            .clipShape(CardEdge(closed: closed))
+            .padding(.bottom, closed ? 0 : gap)
+            .allowsHitTesting(!closed)
+    }
+}
+
+extension View {
+    /// A card with the gap under it, which both close while it is one of `leaving`.
+    func closes(_ key: String, in leaving: LeavingCards?, gap: CGFloat) -> some View {
+        modifier(Closes(key: key, leaving: leaving, gap: gap))
+    }
+}
+
 /// The card's own room while it is off its place, everything otherwise. Follows the offset as drawn, so the edge stays until
 /// a closing card is back.
 private struct AsideClip: Shape {
@@ -33,7 +130,7 @@ struct NoteDeleteSwipe<Content: View>: View {
     let onDelete: () -> Void
     @ViewBuilder let content: () -> Content
 
-    @State private var offset: CGFloat = 0
+    @State private var place = CardPlace()
     @State private var width: CGFloat = 320
     /// Where the card sat when this swipe began. Nil: no swipe under way.
     @State private var dragBase: CGFloat?
@@ -48,7 +145,7 @@ struct NoteDeleteSwipe<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if offset < 0 {
+            if place.aside {
                 buttons
                     // The drag uncovers them; the card coming back covers them again.
                     .transition(.asymmetric(insertion: .identity, removal: Theme.uncover(.trailing)))
@@ -62,16 +159,16 @@ struct NoteDeleteSwipe<Content: View>: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .offset(x: offset)
+                .modifier(Aside(place: place))
         }
         // Only while it is moved aside: the outline that travels from card to card must not be cut.
-        .clipShape(AsideClip(offset: offset))
+        .modifier(AsideRoom(place: place))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
-        .gesture(RowSwipe(enabled: enabled && !removing, allowsRightward: isOpen || offset < 0, changed: track, ended: release))
+        .gesture(RowSwipe(enabled: enabled && !removing, allowsRightward: isOpen || place.aside, changed: track, ended: release))
         .reservesLeftwardDrag(enabled)
         .background { if isOpen { Color.clear.reservesHorizontalDrag() } }
         .onChange(of: open.key) { _, now in
-            if now != id, offset != 0, dragBase == nil, !removing { withAnimation(settle) { offset = 0 } }
+            if now != id, place.x != 0, dragBase == nil, !removing { withAnimation(settle) { place.move(to: 0) } }
         }
         // Its buttons changed under it, or it can't be swiped any more.
         .onChange(of: reveal) { _, _ in if isOpen { close() } }
@@ -95,9 +192,7 @@ struct NoteDeleteSwipe<Content: View>: View {
             }
             button("trash.fill", ink: .white, fill: .red, label: "Delete \(name)", action: delete)
         }
-        .frame(width: max(reveal, -offset) - gap)
-        // Only the strip the card has left free, so they stand still and are uncovered.
-        .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -offset - gap)) }
+        .modifier(AsideStrip(place: place, least: reveal, gap: gap))
         .accessibilityHidden(!isOpen)
     }
 
@@ -120,26 +215,27 @@ struct NoteDeleteSwipe<Content: View>: View {
             guard !HoldGate.justHeld else { return }
             // Another open card closes. This one is named at release, not in the frame it starts to move.
             if open.key != nil, open.key != id { open.key = nil }
-            dragBase = offset <= -reveal + 1 ? -reveal : 0
+            dragBase = place.x <= -reveal + 1 ? -reveal : 0
         }
         // Under the finger as far as the buttons, then it resists; a little give to the right of closed.
         let raw = (dragBase ?? 0) + dx
-        offset = raw > 0 ? raw * 0.2 : raw < -reveal ? -reveal - min(40, (-raw - reveal) * 0.25) : raw
+        place.move(to: raw > 0 ? raw * 0.2 : raw < -reveal ? -reveal - min(40, (-raw - reveal) * 0.25) : raw)
     }
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         guard let base = dragBase else { return }
         dragBase = nil
         // Pulled most of the way to the first button, or flicked there. Open already: a pull back closes it.
+        let offset = place.x
         let opens = base < 0 ? offset < -reveal * 0.75 && velocity < 400
                              : offset < -slot * 0.7 || velocity < -700 && offset < -slot * 0.35
         guard opens else { return close() }
-        withAnimation(settle) { offset = -reveal }
+        withAnimation(settle) { place.move(to: -reveal) }
         open.key = id
     }
 
     private func close() {
-        withAnimation(settle) { offset = 0 }
+        withAnimation(settle) { place.move(to: 0) }
         if isOpen { open.key = nil }
     }
 
@@ -152,13 +248,14 @@ struct NoteDeleteSwipe<Content: View>: View {
         removing = true
         open.key = nil
         let time = reduceMotion ? 0 : 0.18
-        withAnimation(reduceMotion ? nil : .easeIn(duration: time)) { offset = -width - gap }
-        DispatchQueue.main.asyncAfter(deadline: .now() + time) {
+        withAnimation(reduceMotion ? nil : .easeIn(duration: time)) { place.move(to: -width - gap) }
+        // The list closes behind the card as it goes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + time * 0.55) {
             onDelete()
             // It could not be deleted: the card is still there, and comes back.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 removing = false
-                withAnimation(settle) { offset = 0 }
+                withAnimation(settle) { place.move(to: 0) }
             }
         }
     }

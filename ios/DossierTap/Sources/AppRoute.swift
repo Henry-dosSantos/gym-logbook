@@ -44,6 +44,14 @@ enum AppTab: String, Hashable {
         }
     }
 
+    /// Set by the tabs: moves the pages, then runs the change that opens the workout.
+    @ObservationIgnored var leadIn: ((() -> Void) -> Void)?
+
+    /// For a button that opens the workout from another tab. The pages move at once, whatever `change` takes.
+    func toWorkout(_ change: () -> Void) {
+        if let leadIn { leadIn(change) } else { change() }
+    }
+
     /// A workout day History should open on, requested from Home. History takes it and clears it.
     var historyDay: DayDate?
     var historyEntry: Int?
