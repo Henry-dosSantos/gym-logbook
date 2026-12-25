@@ -180,8 +180,6 @@ struct HistoryScreen: View {
                         .padding(.top, Theme.group)
                         .onChange(of: compact, initial: true) { _, down in search.compact = down }
                 }
-                // The search's keyboard comes up over the month, which stays as it is.
-                .ignoresSafeArea(.keyboard, edges: .bottom)
                 .overlay {
                     HistorySearch(state: search, margin: screen.margin, top: Theme.group, pick: openFound)
                 }
