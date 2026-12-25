@@ -11,66 +11,57 @@ import SwiftUI
 struct PageBar<Buttons: View, Search: View>: View {
     let title: String
     let compact: Bool
-    /// Tapping the magnifying glass (shown only while compact). Nil: the page has no search.
-    var openSearch: (@MainActor () -> Void)?
+    /// What the magnifying glass opens (shown only while compact). Nil: the page has no search.
+    var openSearch: PageSearch?
     /// Search has text in it: the magnifying glass shows it, so a filtered list is never a surprise.
     var searching = false
     @ViewBuilder var buttons: () -> Buttons
     @ViewBuilder var search: () -> Search
     @Environment(\.unfoldPageBar) private var unfold
-    /// The title's width at the top of the page.
-    @State private var titleWidth: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.largeTitle.bold()).fontDesign(.rounded)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                        // Only on the narrowest phones with every button showing; it never shrinks on scroll.
-                        .minimumScaleFactor(0.7)
-                        .frame(minHeight: 52)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                            if !compact { titleWidth = width.rounded(.up) }
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.largeTitle.bold()).fontDesign(.rounded)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    // Only on the narrowest phones with every button showing; it never shrinks on scroll.
+                    .minimumScaleFactor(0.7)
+                    .frame(minHeight: 52)
+                    // Scrolls away with the page, like the content under it. The edge it goes behind stays where
+                    // it is, just under the clock: the title is never see-through as a whole.
+                    .modifier(RidesWithPage())
+                    .mask {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 14)
+                            Color.black
                         }
-                        // Compact, the magnifying glass takes its room: it keeps the width it had at the top and leaves
-                        // the row, or Progress was cut to "Progr..." on its way out.
-                        .frame(width: compact ? titleWidth : nil, alignment: .leading)
-                        // Scrolls away with the page, like the content under it. The edge it goes behind stays where
-                        // it is, just under the clock: the title is never see-through as a whole.
-                        .modifier(RidesWithPage())
-                        .mask {
-                            VStack(spacing: 0) {
-                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 14)
-                                Color.black
-                            }
-                            .padding(.top, -12)
-                            .padding([.horizontal, .bottom], -20)
-                        }
-                        .frame(width: compact ? 0 : nil, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    buttons()
-                    // The room the folded search rises into. It is drawn by the search itself (`FoldingSearch`); this only
-                    // takes the touch.
-                    if let openSearch {
-                        Button {
-                            unfold()
-                            openSearch()
-                        } label: {
-                            Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Search")
-                        .accessibilityHint("Goes to the top and opens the search")
-                        .accessibilityHidden(!compact)
-                        .allowsHitTesting(compact)
-                        .frame(width: compact ? SearchFold.size : 0, alignment: .trailing)
-                        .padding(.leading, compact ? 0 : -8)
+                        .padding(.top, -12)
+                        .padding([.horizontal, .bottom], -20)
                     }
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                // They slide aside as they are. With a width that grew beside them, the whole row was laid out again
+                // for every frame.
+                buttons().modifier(SlidesAside(on: openSearch != nil))
+            }
+            // The room the folded search rises into. It is drawn by the search itself (`FoldingSearch`); this only takes
+            // the touch.
+            .overlay(alignment: .trailing) {
+                if let openSearch {
+                    Button {
+                        openSearch.goToTop()
+                        unfold(openSearch.focus)
+                    } label: {
+                        Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search")
+                    .accessibilityHint("Goes to the top and opens the search")
+                    .accessibilityHidden(!compact)
+                    .allowsHitTesting(compact)
                 }
             }
             // The title and up to four buttons share one row: at the largest text sizes the title was cut to "Prog...".
@@ -115,9 +106,11 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
     @State private var room: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func fold(_ down: Bool) {
+    /// `landed`: once it is there, unless it was turned round on the way.
+    private func fold(_ down: Bool, landed: (@MainActor () -> Void)? = nil) {
         guard down != place.compact else { return }
         withAnimation(reduceMotion ? nil : SearchFold.motion) { place.compact = down }
+        place.glide.go(folded: down, atOnce: reduceMotion, landed: landed)
     }
 
     private func isDown(_ page: ScrollGeometry) -> Bool {
@@ -157,9 +150,10 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
             .overlay(alignment: .top) {
                 PlacedBar(place: place, bar: bar)
                     .environment(\.pagePlace, place)
-                    .environment(\.unfoldPageBar) {
+                    .environment(\.searchGlide, place.glide)
+                    .environment(\.unfoldPageBar) { landed in
                         place.opening = true
-                        fold(false)
+                        fold(false, landed: landed)
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         // Settle on whole points: sub-point wobble here would nudge the content mid-bounce.
@@ -171,7 +165,9 @@ private struct PageBarScroll<Bar: View>: ViewModifier {
 }
 
 /// Where a page is.
-@Observable final class PagePlace {
+@MainActor @Observable final class PagePlace {
+    /// The bar's search on its way in or out of its magnifying glass.
+    let glide = SearchGlide()
     /// Scrolled down far enough for the bar to fold.
     var compact = false
     /// How far it is scrolled down, from 0 at the top. Only the first stretch.
@@ -212,8 +208,10 @@ private struct RidesWithPage: ViewModifier {
 extension EnvironmentValues {
     /// Where a `.pageBar` page is.
     @Entry var pagePlace: PagePlace? = nil
-    /// Opens a compact `PageBar` before the page is back at its top.
-    @Entry var unfoldPageBar: @MainActor () -> Void = {}
+    /// Opens a compact `PageBar` before the page is back at its top, then runs what it is given.
+    @Entry var unfoldPageBar: @MainActor (@escaping @MainActor () -> Void) -> Void = { _ in }
+    /// How far the bar's search is folded. Nil: it doesn't fold.
+    @Entry var searchGlide: SearchGlide? = nil
     /// Whether the bar's search is folded into its magnifying glass (set by `PageBar`).
     @Entry var searchFolded = false
     /// Whether the folded search has words in it (or filters on): its magnifying glass gets a dot.
@@ -318,13 +316,15 @@ enum PageTitleFont {
     static func lines(_ title: String) -> Int { long(title) ? 2 : 1 }
 }
 
-enum PageSearch {
-    /// The magnifying glass: the page glides to `tab`'s top as the field opens, then the keyboard comes. Not at once:
-    /// iOS builds the first keyboard on the main thread, and the page and the field stood still for as long, then jumped.
-    @MainActor static func open(_ tab: AppTab, focus: @escaping @MainActor () -> Void) {
-        NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { focus() }
-    }
+/// What a page's magnifying glass opens: the page glides to its top as the field opens, then the keyboard comes. Not at
+/// once: iOS builds the first keyboard on the main thread, and the page and the field stood still for as long, then
+/// jumped.
+struct PageSearch {
+    let tab: AppTab
+    /// Asks for the keyboard. Once the field is open.
+    let focus: @MainActor () -> Void
+
+    @MainActor func goToTop() { NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue) }
 }
 
 // MARK: - The search that folds into its magnifying glass
@@ -335,7 +335,7 @@ enum PageSearch {
 enum SearchFold {
     /// The magnifying glass, across.
     static let size: CGFloat = 48
-    /// No bounce: the field ends exactly on its place.
+    /// For what comes and goes with the field. The field itself goes by `SearchGlide`.
     static var motion: Animation { Theme.motion(.smooth(duration: 0.34)) ?? Theme.fade }
 
     /// 0 to 1 over a part of the way, soft at both ends.
@@ -343,10 +343,16 @@ enum SearchFold {
         let t = min(1, max(0, (fold - from) / (to - from)))
         return t * t * (3 - 2 * t)
     }
+    /// Soft at both ends, over the whole way.
+    static func ease(_ fold: CGFloat) -> CGFloat { part(fold, 0, 1) }
     /// How far it has drawn in: done at 0.7.
     static func narrow(_ fold: CGFloat) -> CGFloat { part(fold, 0, 0.7) }
     /// How far it has risen: from 0.45.
     static func rise(_ fold: CGFloat) -> CGFloat { part(fold, 0.45, 1) }
+    /// How far a page that makes room for the field has closed up again. Always less than the field has risen: the page
+    /// is ahead of it as it comes down, and after it as it goes up, or the two ran into each other, one tile on another
+    /// of the same color.
+    static func closed(_ fold: CGFloat) -> CGFloat { part(fold, 0.5, 1) }
 
     /// From the middle of a field this tall to the middle of the row of buttons: the row's half, and the gap under it.
     static func lift(_ height: CGFloat) -> CGFloat { 26 + 14 + height / 2 }
@@ -361,12 +367,93 @@ enum SearchFold {
     }
 }
 
+/// Takes a search field into its magnifying glass and back out, one step for each frame of the screen.
+///
+/// A SwiftUI animation of a number of our own (`fold`) leaves the rate to iOS, and at 60 frames a second the field's far
+/// edge moved up to 50 points between two of them. A display link can ask for 120, and does so only while the field moves. Only `fold` is observed, by the few small views that draw with it: read in a page's own body, the page
+/// would be worked out again for every frame.
+@MainActor @Observable final class SearchGlide: NSObject {
+    /// 0: the field stands open. 1: it is its magnifying glass.
+    private(set) var fold: CGFloat = 0
+    @ObservationIgnored private var folded: Bool
+    @ObservationIgnored private let seconds: Double
+    @ObservationIgnored private var landed: (@MainActor () -> Void)?
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval?
+    /// Folds a second. Below 0 it opens.
+    @ObservationIgnored private var speed: Double = 0
+
+    init(folded: Bool = false, seconds: Double = 0.36) {
+        self.folded = folded
+        self.seconds = seconds
+        super.init()
+        if folded { fold = 1 }
+    }
+
+    /// From wherever it is, and at the speed it has. `landed` runs once it is there, unless it is sent elsewhere first.
+    func go(folded: Bool, atOnce: Bool = false, landed: (@MainActor () -> Void)? = nil) {
+        self.folded = folded
+        self.landed = landed
+        if atOnce || (link == nil && fold == (folded ? 1 : 0)) { return finish() }
+        guard link == nil else { return }
+        speed = pace
+        last = nil
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    /// Quicker at first and slower as it arrives, `seconds` for the whole way. The parts of the way are soft at both
+    /// ends themselves (`SearchFold.part`), so it starts and ends still.
+    private var pace: Double {
+        let left = abs((folded ? 1 : 0) - Double(fold))
+        return (folded ? 1 : -1) * (0.7 + 0.6 * left) * 1.03 / seconds
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        // A late frame holds it up, and never makes it jump.
+        let time = min(link.targetTimestamp - (last ?? link.timestamp), 1 / 30)
+        last = link.targetTimestamp
+        // Sent back on its way, it slows down and turns round in a few frames.
+        let most = 2 / seconds * time / 0.06
+        speed += min(most, max(-most, pace - speed))
+        let next = Double(fold) + speed * time
+        if folded ? next >= 1 : next <= 0 { return finish() }
+        place(CGFloat(min(1, max(0, next))))
+    }
+
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        speed = 0
+        place(folded ? 1 : 0)
+        let then = landed
+        landed = nil
+        then?()
+    }
+
+    private func place(_ next: CGFloat) {
+        guard next != fold else { return }
+        withTransaction(Transaction(animation: nil)) { fold = next }
+    }
+}
+
+/// The buttons of a `PageBar` make room for the folded search beside them.
+private struct SlidesAside: ViewModifier {
+    let on: Bool
+    @Environment(\.searchGlide) private var glide
+
+    func body(content: Content) -> some View {
+        content.offset(x: on ? -(SearchFold.size + 8) * SearchFold.narrow(glide?.fold ?? 0) : 0)
+    }
+}
+
 private struct FoldOutline: Shape {
-    var fold: CGFloat
+    let fold: CGFloat
     let past: CGFloat
     /// Folded, this much is missing at its trailing end: the first letter would show there, after the symbol.
     var short: CGFloat = 0
-    var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func path(in rect: CGRect) -> Path {
         var box = SearchFold.outline(fold, in: rect.size, past: past)
@@ -378,9 +465,8 @@ private struct FoldOutline: Shape {
 /// Carries the field's symbol and words along with its leading edge. Text too big for the magnifying glass's circle
 /// shrinks into it.
 private struct FoldWords: GeometryEffect {
-    var fold: CGFloat
+    let fold: CGFloat
     let past: CGFloat
-    var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
         guard size.height > 0 else { return ProjectionTransform() }
@@ -392,10 +478,9 @@ private struct FoldWords: GeometryEffect {
 /// Up into the row of buttons. `from`: how much lower than the search this stands (Filters under it, at the largest text
 /// sizes); it goes behind the search first.
 private struct FoldRise: GeometryEffect {
-    var fold: CGFloat
+    let fold: CGFloat
     var from: CGFloat = 0
     var height: CGFloat?
-    var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
         let up = SearchFold.rise(fold) * SearchFold.lift(height ?? size.height) + SearchFold.narrow(fold) * from
@@ -408,9 +493,10 @@ private struct FoldingSearch: ViewModifier {
     let stays: Bool
     @Environment(\.searchFolded) private var folded
     @Environment(\.searchHasWords) private var hasWords
+    @Environment(\.searchGlide) private var glide
 
     func body(content: Content) -> some View {
-        let fold: CGFloat = folded ? 1 : 0
+        let fold = glide?.fold ?? 0
         content
             .modifier(FoldWords(fold: fold, past: past))
             .clipShape(FoldOutline(fold: fold, past: past, short: 7))
@@ -432,10 +518,10 @@ private struct FoldBehind: ViewModifier {
     /// It stands under the search, not after it.
     let below: Bool
     let stays: Bool
-    @Environment(\.searchFolded) private var folded
+    @Environment(\.searchGlide) private var glide
 
     func body(content: Content) -> some View {
-        let fold: CGFloat = folded ? 1 : 0
+        let fold = glide?.fold ?? 0
         content
             .clipShape(BehindOutline(fold: fold, field: field, gap: gap, below: below))
             .modifier(FoldRise(fold: stays ? 1 : fold, from: below ? field.height + gap : 0, height: field.height))
@@ -443,11 +529,10 @@ private struct FoldBehind: ViewModifier {
 }
 
 private struct BehindOutline: Shape {
-    var fold: CGFloat
+    let fold: CGFloat
     let field: CGSize
     let gap: CGFloat
     let below: Bool
-    var animatableData: CGFloat { get { fold } set { fold = newValue } }
 
     func path(in rect: CGRect) -> Path {
         // At rest its own outline and whatever its press grows it by.

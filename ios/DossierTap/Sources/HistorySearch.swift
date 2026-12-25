@@ -4,18 +4,36 @@ import SwiftUI
 /// Search in History. At rest it is only the round magnifying glass beside the title, and History under it is as it
 /// always was. A tap grows the glass into the field, and the month makes room for it; the first letter brings the
 /// results up over the month. X puts everything back as it was, the month and how far it was scrolled included.
-@Observable final class HistorySearchState {
+@MainActor @Observable final class HistorySearchState {
     var isOpen = false
     /// Opened on a page that was scrolled down, where the title is gone: the field takes the title's row, and nothing
     /// under it has to move.
     var inRow = false
     var query = ""
-    /// Goes up as the field has finished opening: time for the keyboard.
-    var landed = 0
+    /// The field has finished opening: the system's own text field takes the place of its words, and the keyboard comes.
+    /// Made on the tap, and carried along on the way, it held up the first frames.
+    private(set) var typing = false
+    /// The field on its way out of its glass and back.
+    let glide = SearchGlide(folded: true)
     /// The page is scrolled down (its bar's own word for it).
     @ObservationIgnored var compact = false
 
     var hasWords: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// In an animated change, for what comes and goes with the field.
+    func open(atOnce: Bool) {
+        guard !isOpen else { return }
+        // Still on its way back: it opens where it was.
+        if glide.fold == 1 { inRow = compact }
+        isOpen = true
+        glide.go(folded: false, atOnce: atOnce) { [weak self] in self?.typing = true }
+    }
+
+    func close(atOnce: Bool) {
+        isOpen = false
+        typing = false
+        glide.go(folded: true, atOnce: atOnce)
+    }
 }
 
 /// Where the search stands on the page, in the page bar's own measures: a title row of 52, 14 under it, the field.
@@ -77,8 +95,6 @@ struct HistorySearch: View {
         .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
             if event.object as? String == AppTab.history.rawValue, state.isOpen { close() }
         }
-        // With words still in it from the last time, their results are what was wanted, not the keyboard.
-        .onChange(of: state.landed) { _, _ in if state.isOpen, !state.hasWords { focused = true } }
         .task(id: IndexKey(open: state.isOpen, log: model.text)) { await read() }
     }
 
@@ -89,15 +105,17 @@ struct HistorySearch: View {
         return HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold).accessibilityHidden(true)
-                // Only its words while closed: the system's own field, folded away beside the glass, was still there for
-                // VoiceOver, half off the screen.
-                if state.isOpen {
+                // Only its words while closed or on its way: the system's own field, folded away beside the glass, was
+                // still there for VoiceOver, half off the screen.
+                if state.typing {
                     TextField("Search", text: $state.query, prompt: Text("Search").foregroundStyle(Theme.mid))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .focused($focused)
                         .submitLabel(.search)
                         .onSubmit { focused = false }
+                        // With words still in it from the last time, their results are what was wanted, not the keyboard.
+                        .onAppear { if !state.hasWords { focused = true } }
                         .accessibilityLabel("Search exercises, workouts and notes")
                         .transition(.identity)
                 } else {
@@ -133,6 +151,7 @@ struct HistorySearch: View {
         .foregroundStyle(Theme.text)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .environment(\.searchFolded, !state.isOpen)
+        .environment(\.searchGlide, state.glide)
         .allowsHitTesting(state.isOpen)
         // On the field and its X. On the whole search it brought the hidden field back for VoiceOver, right over the glass.
         .accessibilityElement(children: .contain)
@@ -143,13 +162,13 @@ struct HistorySearch: View {
     /// The words stay for the next time: from one note's day to the next is two taps.
     private func close() {
         focused = false
-        withAnimation(motion) { state.isOpen = false }
+        withAnimation(motion) { state.close(atOnce: reduceMotion) }
     }
 
     private func clear() {
         focused = false
         withAnimation(motion) {
-            state.isOpen = false
+            state.close(atOnce: reduceMotion)
             state.query = ""
         }
     }
@@ -362,10 +381,7 @@ struct HistorySearchGlass: View {
 
     var body: some View {
         Button {
-            guard !state.isOpen else { return }
-            state.inRow = state.compact
-            // iOS builds the first keyboard on the main thread: asked for on the way, the field stood still half open.
-            withAnimation(reduceMotion ? Theme.fade : SearchFold.motion) { state.isOpen = true } completion: { state.landed += 1 }
+            withAnimation(reduceMotion ? Theme.fade : SearchFold.motion) { state.open(atOnce: reduceMotion) }
         } label: {
             Color.clear.frame(width: SearchFold.size, height: SearchFold.size).contentShape(Circle())
         }
@@ -378,21 +394,15 @@ struct HistorySearchGlass: View {
     }
 }
 
-/// The month and the day under it make room for the field under the title. Read here, not by the screen: opening the
-/// search would have the whole month worked out again.
+/// The month and the day under it make room for the field under the title, by the field's own clock. Read here, not by the
+/// screen: opening the search would have the whole month worked out again.
 struct MakesRoomForSearch: ViewModifier {
     let state: HistorySearchState
 
-    /// Ahead of the field as it comes down, and after it as it goes up: at the field's own pace the two ran into each
-    /// other for a moment, one tile on another of the same color.
-    private var motion: Animation {
-        let motion: Animation = state.isOpen ? .smooth(duration: 0.26) : .smooth(duration: 0.34).delay(0.07)
-        return Theme.motion(motion) ?? Theme.fade
-    }
-
     func body(content: Content) -> some View {
+        let open = state.inRow ? 0 : 1 - SearchFold.closed(state.glide.fold)
         content
-            .animation(motion) { $0.offset(y: state.isOpen && !state.inRow ? SearchFold.size + SearchPlace.gap : 0) }
+            .offset(y: open * (SearchFold.size + SearchPlace.gap))
             .accessibilityHidden(state.isOpen)
     }
 }
