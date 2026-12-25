@@ -30,7 +30,7 @@ python3 -m venv "$qa/venv" > /dev/null && "$qa/venv/bin/pip" install -q numpy av
 xcodegen generate > /dev/null || exit 1
 # Release, like the phone, so the opening runs at its real speed.
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
-  -derivedDataPath "$qa/dd" build-for-testing > "$qa/build.log" 2>&1 || {
+  -derivedDataPath "$qa/dd" ${QA_STACK_FLAGS:+QA_STACK_FLAGS="$QA_STACK_FLAGS"} build-for-testing > "$qa/build.log" 2>&1 || {
     grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 80; tail -n 30 "$qa/build.log"; exit 1; }
 grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen|IntroView)" | sort -u | head -20
 app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)
@@ -54,6 +54,7 @@ seed() {  # <udid> <look> [new]
   data=$(xcrun simctl get_app_container "$1" "$bundle" data)
   mkdir -p "$data/Documents" "$data/Library/Application Support/Dossier"
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
+  [ -z "${LOOK_ROUND6:-}" ] || python3 "$root/tools/LookQA/round6-log.py" "$data/Documents/Dossier log.txt"
   # LOOK_LONG: a long workout name and a long exercise name.
   [ -z "${LOOK_LONG:-}" ] || sed -i '' -e 's/^Pull$/Upper Body Pull/' \
     -e 's/^Weighted Chin Ups/Single Arm Incline Dumbbell Rear Delt Rows/' "$data/Documents/Dossier log.txt"
