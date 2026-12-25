@@ -252,9 +252,14 @@ final class LookQA: XCTestCase {
         }
         at("start"); app.buttons["tab.history"].tap(); at("history tapped")
         let glass = app.buttons["history.search"].firstMatch
+        /// Where a finger would touch it: `tap()` scrolls the page first when it takes the glass for covered.
+        func touchGlass() {
+            let f = glass.frame; print("QA GLASS \(f) hittable \(glass.isHittable)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+        }
         _ = glass.waitForExistence(timeout: 120); at("glass there"); shot("history")
         print("QA PROBE glass \(glass.frame) hittable \(glass.isHittable) of \(app.buttons.matching(identifier: "history.search").count)")
-        glass.tap(); at("glass tapped"); shot("tapped")
+        touchGlass(); at("glass tapped"); shot("tapped")
         for i in 1...5 { sleep(4); at("after \(i)") }
         shot("after")
         if !app.buttons["Close search"].firstMatch.isHittable {
@@ -263,7 +268,7 @@ final class LookQA: XCTestCase {
             shot("again")
         }
         enter("curl"); at("typed"); shot("typed")
-        func again(_ what: String) { glass.tap(); sleep(2); at(what); shot(what); _ = tap(["Close search"]); at(what + " X"); shot(what + "-x") }
+        func again(_ what: String) { touchGlass(); sleep(2); at(what); shot(what); _ = tap(["Close search"]); at(what + " X"); shot(what + "-x") }
         let found = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' AND label CONTAINS 'workouts'"))
         if found.count > 0 { found.element(boundBy: 0).tap(); sleep(2); at("picked"); shot("picked") }
         again("second-scrolled")
@@ -301,20 +306,25 @@ final class LookQA: XCTestCase {
         let glass = app.buttons["history.search"].firstMatch
         func words(_ text: String) { let f = app.textFields.firstMatch; if f.waitForExistence(timeout: 3) { enter(text); sleep(1) } }
         func field(_ name: String) { print("QA MOVE \(name)"); shot(name) }
-        glass.tap(); sleep(2); field("search-open")
+        /// Where a finger would touch it: `tap()` scrolls the page first when it takes the glass for covered.
+        func touchGlass() {
+            let f = glass.frame; print("QA GLASS \(f) hittable \(glass.isHittable)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+        }
+        touchGlass(); sleep(2); field("search-open")
         words("s"); field("search-s"); words("houlder"); field("search-shoulder")
         scroll(up: true); shot("search-shoulder-down"); scroll(up: false)
         let results = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'shoulder'"))
         if results.count > 1 { results.element(boundBy: 1).tap(); sleep(2); field("search-picked") }
-        glass.tap(); sleep(2); field("search-again")
+        touchGlass(); sleep(2); field("search-again")
         _ = tap(["Close search"]); field("search-closed")
         for _ in 0..<3 { scroll(up: false, fast: true) }
         scroll(up: true); shot("history-down")
-        glass.tap(); sleep(2); field("search-scrolled"); words("curl"); field("search-scrolled-curl")
+        touchGlass(); sleep(2); field("search-scrolled"); words("curl"); field("search-scrolled-curl")
         _ = tap(["Close search"]); field("search-scrolled-closed")
         for _ in 0..<3 { scroll(up: false, fast: true) }
-        glass.tap(); sleep(2); words("zzz"); field("search-nothing"); _ = tap(["Close search"])
-        glass.tap(); sleep(2)
+        touchGlass(); sleep(2); words("zzz"); field("search-nothing"); _ = tap(["Close search"])
+        touchGlass(); sleep(2)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap(); sleep(1); field("search-tapped-away")
 
         let days = app.buttons.matching(NSPredicate(format:
@@ -561,10 +571,15 @@ final class LookQA: XCTestCase {
         }
         let long = "Single Arm Incline"
         start(); tab("progress"); sleep(1)
-        // The long name and RDLs are in groups that start closed.
-        for group in ["Back", "Legs"] { if let b = row(group) { b.tap(); sleep(1) } }
+        // One group is open at a time.
+        func open(_ name: String) {
+            guard let group = ["Bench": "Chest", long: "Shoulders", "RDLs": "Legs"][name] else { return }
+            if app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch.exists { return }
+            up(); if let b = row(group) { b.tap(); sleep(1) }
+        }
         up(); shot("list")
         for name in ["Bench", long, "RDLs"] {
+            open(name)
             guard let b = row(name) else { continue }
             shot("\(name.prefix(6))-before"); sleep(1)
             let words = b.label; b.tap(); there("\(name.prefix(6))-open", words)
@@ -573,6 +588,7 @@ final class LookQA: XCTestCase {
         up()
         // Pinned: hold the row, then Pin.
         for name in ["Bench", long] {
+            open(name)
             if let b = row(name) { b.press(forDuration: 0.8); sleep(1); _ = tap(["Pin \(name)"]); sleep(1) }
         }
         up(); shot("pins")
