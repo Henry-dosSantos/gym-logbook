@@ -1,17 +1,17 @@
 import SwiftUI
 
-// Seconds at 1×. The sweep takes 380 ms, the hold 45 ms and the fade 160 ms.
+// Seconds at 1×. The sweep takes 380 ms, the hold 45 ms and the fade 210 ms.
 private enum PlateMotion {
     static let sweep = 0.300
     static let sweepStep = 0.040
     static let hold = 0.045
-    static let fade = 0.160
+    static let fade = 0.210
     static let initialMarkScale = 0.86
     static let previewSpeed = 0.25
 
     static let draw = curve(0.26, 0, 0.16, 1)
     static let lift = curve(0.17, 0.52, 0.23, 1)
-    static let dissolve = curve(0.30, 0, 0.35, 1)
+    static let dissolve = curve(0.26, 0.08, 0.74, 0.92)
 
     static let drawn = sweep + 2 * sweepStep
     static let release = drawn + hold
