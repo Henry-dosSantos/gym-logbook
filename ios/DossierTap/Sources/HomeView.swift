@@ -88,8 +88,8 @@ struct HomeView: View {
         .onGeometryChange(for: Bool.self) { $0.size.height < 660 } action: { shortPage = $0 }
         .animation(changeOver, value: model.saveBlocked)
         // Back from another tab, Today slides in as it now is.
-        .onAppear { visit.began = Date() }
-        .onDisappear { visit.began = nil }
+        .onAppear { visit.appear() }
+        .onDisappear { visit.leave() }
         .cardCover(isPresented: $showSaveProblem) { SaveProblemSheet().environmentObject(model) }
         .task {
             HealthSync.shared.attach(model)
@@ -2518,12 +2518,26 @@ private struct Held<Page: View>: View, Equatable {
     nonisolated static func == (_: Self, new: Self) -> Bool { new.still }
 }
 
-/// When Today last came on screen; nil behind another tab. A reference, so noting it never redraws Today.
+/// Whether Today stands on screen. A reference, so noting it never redraws Today.
 private final class Visit {
-    var began: Date?
-
     /// On screen, and past the first moment, in which a change made meanwhile is drawn (before or after `onAppear`).
-    var settled: Bool { began.map { Date().timeIntervalSince($0) > 0.35 } ?? false }
+    /// Set by a timer, not read off the clock: a phone busy drawing that change used the time up before it was drawn, and
+    /// the page then landed a little high and dropped.
+    private(set) var settled = false
+    private var visits = 0
+
+    func appear() {
+        leave()
+        let visit = visits
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            if self?.visits == visit { self?.settled = true }
+        }
+    }
+
+    func leave() {
+        visits += 1
+        settled = false
+    }
 }
 
 /// See `HomeView.listFloor`. On screen; a reference, so measuring never redraws Today.
