@@ -238,8 +238,9 @@ private struct OpeningMoment {
         let way = (part - leaves) / (1 - leaves)
         let move = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.42, y: 0), endControlPoint: UnitPoint(x: 0.25, y: 1))
         let moved = CGFloat(move.value(at: Self.unit(way / 0.96)))
-        shrunk = CGFloat(move.value(at: Self.unit(way / 0.88)))
         plays = button.symbol == "play.fill"
+        // Sooner where it goes out, so that it has gone before the other symbol grows there.
+        shrunk = CGFloat(move.value(at: Self.unit(way / (plays ? 0.88 : 0.64))))
         // The symbol fills a little less than the room it takes. Any other symbol grows where the mark goes out.
         let icon = button.icon, fills: CGFloat = plays ? 0.88 : 0
         let last = CGSize(width: icon.width * fills, height: icon.height * fills / 2)
@@ -276,7 +277,7 @@ private struct OpeningMoment {
             symbol = CGRect(x: hub.x + (icon.minX - end.x) * scale, y: hub.y - icon.height / 2 * scale,
                             width: icon.width * scale, height: icon.height * scale)
         } else if !plays {
-            let scale = Self.settle((way - 0.4) / 0.55)
+            let scale = Self.settle((way - 0.48) / 0.48)
             symbol = CGRect(x: hub.x - icon.width / 2 * scale, y: hub.y - icon.height / 2 * scale,
                             width: icon.width * scale, height: icon.height * scale)
         }

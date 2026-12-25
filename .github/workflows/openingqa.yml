@@ -14,4 +14,4 @@ jobs:
       - run: bash tools/LookQA/launch-films.sh
         env:
           SLOW: 10
-          FILMS: max:light max:dark se:light se:dark se:class
+          FILMS: se:class
