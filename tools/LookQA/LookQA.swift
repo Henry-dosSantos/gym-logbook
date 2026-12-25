@@ -53,6 +53,9 @@ final class LookQA: XCTestCase {
         for label in labels {
             let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier == %@", label, label))
             guard all.firstMatch.waitForExistence(timeout: wait) else { continue }
+            // One button first: reading every one on the page takes a slow Mac minutes.
+            let one = all.firstMatch
+            if one.isHittable, one.frame.height < app.frame.height * 0.8 { one.tap(); usleep(1_300_000); return true }
             // Not the dimming layer behind a card, which is a whole-screen "Close".
             if let b = all.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.height < app.frame.height * 0.8 }) {
                 b.tap(); usleep(1_300_000); return true
@@ -68,6 +71,11 @@ final class LookQA: XCTestCase {
         for _ in 0..<swipes {
             for label in labels {
                 let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label))
+                let one = all.firstMatch
+                guard one.exists else { continue }
+                if one.isHittable, one.frame.midY > 70, one.frame.midY < app.frame.height - 100 {
+                    one.tap(); usleep(1_300_000); return true
+                }
                 if let b = all.allElementsBoundByIndex.first(where: {
                     $0.isHittable && $0.frame.midY > 70 && $0.frame.midY < app.frame.height - 100 }) {
                     b.tap(); usleep(1_300_000); return true
@@ -152,16 +160,17 @@ final class LookQA: XCTestCase {
     }
 
     func testRound6() {
+        quick = true
         start()
-        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         // History: the last workout's notes, then the months.
         tab("history")
-        let days = app.buttons.matching(NSPredicate(format:
-            "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
-        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); sleep(1) }
+        // The log ends yesterday. By its date: reading all 42 days took minutes.
+        let last = Calendar.current.date(byAdding: .day, value: -1, to: Date())!.formatted(.dateTime.month(.wide).day())
+        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", last + ",")).firstMatch
+        if day.exists { day.tap(); sleep(1) } else { print("QA \(prefix) no day \(last)") }
         shot("history"); scroll(up: true); shot("history-notes"); scroll(up: true); shot("history-notes2")
         for _ in 0..<3 { scroll(up: false, fast: true) }
-        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS '202' AND NOT (label CONTAINS 'workout')")).firstMatch
+        let title = app.buttons["history.month"].firstMatch
         if title.exists { title.tap(); sleep(1); shot("months"); _ = tap(["Previous year"]); shot("months-before"); _ = tap(["Previous year"])
             _ = tap(["Mar "]); sleep(1); shot("months-picked"); title.tap(); sleep(1); title.tap(); sleep(1) }
         // The chart without weight.
@@ -175,7 +184,12 @@ final class LookQA: XCTestCase {
             _ = tap(["1Y", "1 year", "6M", "All"]); sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
             back()
         }
-        // Settings: colors and the log.
+    }
+
+    /// Settings: colors and the log.
+    func testRound6Settings() {
+        quick = true
+        start()
         tab("settings")
         if reach(["Workout colors"], swipes: 10) {
             _ = tap(["Color"]); sleep(1); shot("colors")
@@ -188,7 +202,13 @@ final class LookQA: XCTestCase {
             for _ in 0..<6 { scroll(up: false, fast: true) }
             _ = tap(["The file as it is"]); sleep(2); shot("log-file"); back(); shot("log-back"); back()
         }
-        // The workout: last time's note, then cardio.
+    }
+
+    /// The workout: last time's note, then cardio.
+    func testRound6Workout() {
+        quick = true
+        start()
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         tab("today")
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         shot("note-1"); logSetClear("note-1")

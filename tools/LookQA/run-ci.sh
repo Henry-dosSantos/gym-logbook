@@ -66,7 +66,7 @@ seed() {  # <udid> <look> [new]
   python3 "$root/tools/LaunchTour/make-log.py" "$data/Documents/Dossier log.txt"
   local log="$data/Documents/Dossier log.txt" goals="$data/Library/Application Support/Dossier/goals.json" qaDir="$root/tools/LookQA"
   case "${4:-}" in
-    testRound6) python3 "$qaDir/round6-log.py" "$log" ;;
+    testRound6*) python3 "$qaDir/round6-log.py" "$log" ;;
     testRound7) python3 "$qaDir/round7-log.py" "$log" ;;
     testRound8) python3 "$qaDir/round8-goals.py" "$goals" ;;
     testRound9) sed -i '' -e 's/^Squats/Paused High Bar Back Squats/' "$log" ;;
