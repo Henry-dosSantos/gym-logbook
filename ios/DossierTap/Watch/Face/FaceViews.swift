@@ -56,7 +56,7 @@ struct RectangleFace: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.5)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -98,7 +98,7 @@ struct CircleFace: View {
                 }
             default:
                 Circle().fill(.white.opacity(0.14))
-                Mark().padding(8)
+                Mark().padding(7)
             }
         }
         .accessibilityElement(children: .ignore)
