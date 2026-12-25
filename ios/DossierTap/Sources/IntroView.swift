@@ -1,26 +1,34 @@
 import SwiftUI
 
-// Seconds. With content ready, 380 ms to draw + 55 ms locked + 540 ms to open.
+// Seconds at 1×. Sweep 380 ms, hold 45 ms, open 565 ms. A late load extends only the hold.
 private enum PlateMotion {
     static let sweep = 0.300
     static let sweepStep = 0.040
-    static let hold = 0.055
-    static let opening = 0.540
-    static let releaseStep = 0.043       // outer, middle, inner
-    static let turnFraction = 0.46       // fraction of each door's travel spent turning
-    static let hingeDuration = 0.160
-    static let settleDelay = 0.068
-    static let settleDuration = 0.225
+    static let hold = 0.045
+    static let opening = 0.565
+    static let releaseStep = 0.038       // outer, middle, inner
+    static let settleDelay = 0.036
+    static let settleDuration = 0.188
     static let initialScale = 0.96
     static let initialMarkScale = 0.86
     static let reducedFade = Animation.easeOut(duration: 0.16)
+    static let previewSpeed = 0.25
 
     static let draw = curve(0.26, 0, 0.16, 1)
     static let lift = curve(0.17, 0.52, 0.23, 1)
-    static let turn = curve(0.30, 0.21, 0.34, 1)
-    static let travel = curve(0.65, 0.025, 0.77, 1)
-    static let hinge = curve(0.48, 0, 0.41, 1)
-    static let settle = curve(0.35, 0.05, 0.22, 1)
+    static let stretch = curve(0.36, 0.07, 0.43, 1)
+    static let travel = curve(0.46, 0.075, 0.50, 1)
+    static let flex = curve(0.42, 0.04, 0.49, 1)
+    static let settle = curve(0.30, 0, 0.40, 1)
+    static let edgeFit = curve(0.42, 0, 0.58, 1)
+
+    // Fractions of a single ring's travel, except for the shared split in seconds.
+    static let splitTurn = 0.30
+    static let splitSlide = 0.32
+    static let splitSeam = 0.115
+    static let splitCenter = 0.63
+    static let splitJoin = 0.22
+    static let unwindTurn = 0.90
 
     static let drawn = sweep + 2 * sweepStep
     static let release = drawn + hold
@@ -33,27 +41,19 @@ private enum PlateMotion {
 }
 
 enum PlateEnding: String, CaseIterable {
-    case counterturn = "Counterturn"
-    case fan = "Fan"
-    case pinwheel = "Pinwheel"
-
-    // Angles in screen coordinates, then the fraction of the corner distance travelled by the hub.
-    fileprivate var doors: [(degrees: Double, offset: Double)] {
-        switch self {
-        case .counterturn: [(112, 0.32), (-112, 0.32), (24, 0.36)]
-        case .fan:        [(165, 0.34), (-75, 0.33), (46, 0.34)]
-        case .pinwheel:   [(239, 0.35), (119, 0.35), (15, 0.32)]
-        }
-    }
+    case peel = "Peel"
+    case split = "Split"
+    case unwind = "Unwind"
 }
 
 /// Use at the window root. The content keeps its identity during launch and after the doors leave.
-/// IntroView(ready: store.isReady, ending: .counterturn) { HomeView() }
+/// IntroView(ready: store.isReady, ending: .peel) { HomeView() }
 struct IntroView<Content: View>: View {
     private enum Phase { case idle, drawing, locked, opening, finished }
 
     private let ready: Bool
     private let ending: PlateEnding
+    private let speed: Double
     private let onFinish: () -> Void
     private let content: Content
 
@@ -64,10 +64,11 @@ struct IntroView<Content: View>: View {
     @State private var faded = false
     @State private var simpleLaunch = false
 
-    init(ready: Bool, ending: PlateEnding = .counterturn, enabled: Bool = true,
+    init(ready: Bool, ending: PlateEnding = .peel, enabled: Bool = true, speed: Double = 1,
          onFinish: @escaping () -> Void = {}, @ViewBuilder content: () -> Content) {
         self.ready = ready
         self.ending = ending
+        self.speed = max(0.1, speed)
         self.onFinish = onFinish
         self.content = content()
         _phase = State(initialValue: enabled ? .idle : .finished)
@@ -88,7 +89,7 @@ struct IntroView<Content: View>: View {
                     phase = .locked
                 } else {
                     phase = .drawing
-                    withAnimation(.linear(duration: PlateMotion.release), completionCriteria: .removed) {
+                    withAnimation(.linear(duration: PlateMotion.release / speed), completionCriteria: .removed) {
                         seconds = PlateMotion.release
                     } completion: {
                         if phase == .drawing { phase = .locked }
@@ -105,7 +106,7 @@ struct IntroView<Content: View>: View {
                         faded = true
                     } completion: { finish() }
                 } else {
-                    withAnimation(.linear(duration: PlateMotion.opening), completionCriteria: .removed) {
+                    withAnimation(.linear(duration: PlateMotion.opening / speed), completionCriteria: .removed) {
                         seconds = PlateMotion.finish
                     } completion: { finish() }
                 }
@@ -165,8 +166,42 @@ private struct PlateDoors: ViewModifier, Animatable {
     }
 }
 
+/// Two joined cubic curves describe a single moving edge. At rest they form a right-facing
+/// semicircle. The outer edge, inner edge and opening all use this same coordinate system.
+private struct PlateEdge {
+    var height: Double      // Half the distance between the flat ends, before shearing.
+    var bow: Double         // Distance from the line between the ends to the crown.
+    var offset = 0.0
+    var shear = 0.0
+    var angle = 0.0
+    var returnBow: Double?
+
+    func append(to path: inout Path, at hub: CGPoint, width: Double) {
+        let dx = cos(angle), dy = sin(angle)
+        let k = 0.5522847498307936
+        func point(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: hub.x + (offset + x) * dx - y * dy,
+                    y: hub.y + (offset + x) * dy + y * dx)
+        }
+
+        // Reverse the second edge to close the outline. The two sides share their end caps.
+        func side(_ path: inout Path, h: Double, b: Double, tilt: Double, first: Bool) {
+            let start = point(-tilt, -h)
+            if first { path.move(to: start) } else { path.addLine(to: start) }
+            path.addCurve(to: point(b, 0), control1: point(k * b - tilt, -h),
+                          control2: point(b - k * tilt, -k * h))
+            path.addCurve(to: point(tilt, h), control1: point(b + k * tilt, k * h),
+                          control2: point(k * b + tilt, h))
+        }
+        side(&path, h: height, b: bow, tilt: shear, first: true)
+        side(&path, h: -height - width, b: width > 0 ? bow + width : returnBow ?? bow,
+             tilt: -shear, first: false)
+        path.closeSubpath()
+    }
+}
+
 private struct PlateFrame {
-    // AppIcon-4B.svg, outer to inner. The 16-unit gaps and the 44-unit bore are empty.
+    // AppIcon-4B.svg in its 1024-unit space. The 16-unit gaps and the 44-unit bore stay empty.
     static let bands: [(inside: Double, outside: Double)] = [(270, 340), (126, 254), (44, 110)]
     static let hubX = 352.0 / 1024
     private typealias M = PlateMotion
@@ -179,73 +214,110 @@ private struct PlateFrame {
     init(size: CGSize, time: Double, ending: PlateEnding, iconSize: Double? = nil) {
         guard size.width > 0, size.height > 0 else { return }
         let side = iconSize ?? min(192, 0.54 * Double(min(size.width, size.height)))
-        let unit = side / 1024
+        let lift = M.initialMarkScale + (1 - M.initialMarkScale) * M.lift.value(at: time / M.drawn)
+        let unit = side * lift / 1024
         let mid = CGPoint(x: size.width / 2, y: size.height / 2)
         let hub = CGPoint(x: mid.x + side * (Self.hubX - 0.5), y: mid.y)
-        let reach = Double(hypot(size.width - hub.x, mid.y)) + 3
-        let lift = M.initialMarkScale + (1 - M.initialMarkScale) * M.lift.value(at: time / M.drawn)
+        let x = Double(size.width - hub.x)
+        let y = Double(mid.y)
         let elapsed = time - M.release
-        let hinge = M.hinge.value(at: (elapsed - 2 * M.releaseStep) / M.hingeDuration)
-        let doors = ending.doors
+        let step = M.releaseStep / M.doorDuration
 
         for (i, band) in Self.bands.enumerated() {
-            let drawn = M.draw.value(at: (time - Double(2 - i) * M.sweepStep) / M.sweep)
-            guard drawn > 0 else { continue }
-            let progress = (elapsed - Double(i) * M.releaseStep) / M.doorDuration
-            let growth = M.travel.value(at: progress)
-            let angle = doors[i].degrees * .pi / 180 * M.turn.value(at: progress / M.turnFraction)
-            let offset = doors[i].offset * growth * reach
-            let startRadius = band.inside * unit
-            let radius = startRadius * lift + growth * (reach - startRadius) * (1.26 - doors[i].offset)
-            let width = (band.outside - band.inside) * unit * lift * (1 + 2.3 * growth)
-            let dx = cos(angle), dy = sin(angle)
-            let center = CGPoint(x: hub.x + dx * offset, y: hub.y + dy * offset)
-            // Reversing the middle sweep changes its starting cap, never its winding.
-            let start = angle + (i == 1 ? 0.5 - drawn : -0.5) * .pi
-            let end = angle + (i == 1 ? 0.5 : drawn - 0.5) * .pi
-            let inside = Path { p in
-                p.addArc(center: center, radius: radius, startAngle: .radians(start),
-                         endAngle: .radians(end), clockwise: false)
+            let radius = band.inside * unit
+            let width = (band.outside - band.inside) * unit
+            let p = (elapsed - Double(i) * M.releaseStep) / M.doorDuration
+            if p <= 0 {
+                let draw = M.draw.value(at: (time - Double(2 - i) * M.sweepStep) / M.sweep)
+                guard draw > 0 else { continue }
+                let start = Double.pi * (i == 1 ? 0.5 - draw : -0.5)
+                let end = Double.pi * (i == 1 ? 0.5 : draw - 0.5)
+                var ring = Path()
+                ring.addArc(center: hub, radius: radius, startAngle: .radians(start),
+                            endAngle: .radians(end), clockwise: false)
+                ring.addArc(center: hub, radius: radius + width, startAngle: .radians(end),
+                            endAngle: .radians(start), clockwise: true)
+                ring.closeSubpath()
+                rims.addPath(ring)
+                continue
             }
-            var rim = inside
-            rim.addArc(center: center, radius: radius + width, startAngle: .radians(end),
-                       endAngle: .radians(start), clockwise: true)
-            rim.closeSubpath()
-            rims.addPath(rim)
-            guard progress > 0 else { continue }
 
-            // The inner edge is the moving front. Close it between its two caps with a half ellipse.
-            // At lock both curves coincide. As the last ring moves the back edge rolls past the hub.
-            let back = startRadius * (1 - hinge) - offset * (1 + 0.16 * hinge)
-            var cut = inside
-            let k = 0.5522847498307936
-            func local(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: center.x + x * dx - y * dy,
-                        y: center.y + x * dy + y * dx)
+            let travel = M.travel.value(at: p)
+            let stretch = M.stretch.value(at: p)
+            let flex = M.flex.value(at: p)
+            let bend = 4 * flex * (1 - flex)
+            var edge: PlateEdge
+            switch ending {
+            case .peel:
+                // The top end leads left while the trailing end rolls to the right.
+                edge = PlateEdge(height: radius + 1.27 * y * stretch,
+                                 bow: radius + x * (0.58 * travel + 0.71 * stretch),
+                                 offset: x * (1.28 * travel - 0.68 * stretch), shear: 0.55 * x * bend)
+                if i == 2 {
+                    let pull = Self.pairedTravel(p, step: step, curve: M.stretch)
+                    edge.returnBow = radius - (radius + 2.58 * x) * pull
+                }
+            case .split:
+                if i == 2 {
+                    // The small band crosses the hinge as the two big bands turn apart.
+                    edge = PlateEdge(height: radius + 0.55 * y * stretch, bow: radius + 1.34 * x * stretch,
+                                     offset: 0.12 * x * travel, angle: 0.94 * .pi * M.stretch.value(at: p / M.splitCenter))
+                    edge.returnBow = radius - (radius + 1.40 * x) * stretch
+                } else {
+                    let turn = M.stretch.value(at: p / M.splitTurn)
+                    let slide = M.travel.value(at: (p - M.splitSlide) / (1 - M.splitSlide))
+                    edge = PlateEdge(height: radius + 1.82 * x * stretch, bow: radius + 0.43 * y * stretch,
+                                     offset: 0.73 * y * slide, angle: (i == 0 ? 1 : -1) * .pi / 2 * turn)
+                    let join = M.stretch.value(at: (elapsed - 2 * M.releaseStep) / M.splitJoin)
+                    let seam = M.stretch.value(at: (p - M.splitTurn) / M.splitSeam)
+                    let back = radius * (1 - join) - edge.offset * (1 + 0.72 * join)
+                    if seam > 0 { edge.returnBow = edge.bow + (back - edge.bow) * seam }
+                }
+            case .unwind:
+                // The long axis turns with each band. Unequal axes keep the opening oblique.
+                let reach = hypot(x, y)
+                edge = PlateEdge(height: radius + 1.18 * reach * stretch,
+                                 bow: radius + reach * (0.80 * travel + 0.37 * flex),
+                                 offset: -0.025 * reach * bend, shear: -0.13 * reach * bend,
+                                 angle: 1.32 * .pi * M.stretch.value(at: p / M.unwindTurn))
+                if i == 2 {
+                    let pull = Self.pairedTravel(p, step: step, curve: M.travel)
+                    edge.returnBow = radius - (radius + 1.20 * reach) * pull * (0.5 + 0.5 * pull)
+                }
             }
-            cut.addCurve(to: local(back, 0), control1: local(k * back, radius), control2: local(back, k * radius))
-            cut.addCurve(to: local(0, -radius), control1: local(back, -k * radius), control2: local(k * back, -radius))
-            cut.closeSubpath()
-            openings.addPath(cut)
+            edge.append(to: &rims, at: hub, width: width * (1 + 0.4 * flex))
+            if edge.returnBow != nil { edge.append(to: &openings, at: hub, width: 0) }
         }
 
-        let settled = M.settle.value(at: (elapsed - M.settleDelay) / M.settleDuration)
+        let duration = ending == .split ? min(M.settleDuration, M.doorDuration * M.splitTurn - M.settleDelay) : M.settleDuration
+        let settled = M.settle.value(at: (elapsed - M.settleDelay) / duration)
         appScale = M.initialScale + (1 - M.initialScale) * settled
         guard !openings.isEmpty else { return }
-        // Finish the transform before an exposed edge could show beyond a full-bleed photo or map.
         if appScale < 1 {
+            // Ease the last fraction of the transform out before exposing any full-bleed edge.
             let box = openings.boundingRect
-            let x = max(mid.x - box.minX, box.maxX - mid.x) / mid.x
-            let y = max(mid.y - box.minY, box.maxY - mid.y) / mid.y
-            appScale = min(1, max(appScale, x, y))
+            let extentX = max(mid.x - box.minX, box.maxX - mid.x) / mid.x
+            let extentY = max(mid.y - box.minY, box.maxY - mid.y) / mid.y
+            let room = max(0, 1 - max(extentX, extentY))
+            appScale = 1 - min(room, (1 - appScale) * M.edgeFit.value(at: room / 0.38))
         }
-        // Test the actual cutouts across a central touch target. No guessed timer for tap-through.
         let pad: CGFloat = 22
         centerIsOpen = openings.contains(mid)
             && openings.contains(CGPoint(x: mid.x - pad, y: mid.y))
             && openings.contains(CGPoint(x: mid.x + pad, y: mid.y))
             && openings.contains(CGPoint(x: mid.x, y: mid.y - pad))
             && openings.contains(CGPoint(x: mid.x, y: mid.y + pad))
+    }
+
+    // Peel and Unwind share a single opening. The last rim is one side of it. The outer two
+    // pull the other side back from the instant the last one releases. This keeps text exposed
+    // instead of sending two more narrow bands across it as each rim passes.
+    private static func pairedTravel(_ p: Double, step: Double, curve: UnitCurve) -> Double {
+        func distance(_ lead: Double) -> Double {
+            let start = curve.value(at: lead)
+            return (curve.value(at: p + lead) - start) / max(0.0001, 1 - start)
+        }
+        return 0.55 * distance(2 * step) + 0.45 * distance(step)
     }
 }
 
@@ -256,7 +328,7 @@ struct DossierPlate: View {
 
     var body: some View {
         PlateFrame(size: CGSize(width: size, height: size), time: PlateMotion.drawn,
-                   ending: .counterturn, iconSize: size).rims
+                   ending: .peel, iconSize: size).rims
             .fill(.foreground)
             .frame(width: size, height: size)
     }
@@ -264,13 +336,14 @@ struct DossierPlate: View {
 
 #if DEBUG
 #Preview("Dossier • Opening") {
-    @Previewable @State var ending = PlateEnding.counterturn
+    @Previewable @State var ending = PlateEnding.peel
     @Previewable @State var replay = 0
     @Previewable @State var light = false
+    @Previewable @State var slow = false
     @Previewable @State var delayed = false
     @Previewable @State var ready = true
 
-    IntroView(ready: ready, ending: ending) {
+    IntroView(ready: ready, ending: ending, speed: slow ? PlateMotion.previewSpeed : 1) {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text("Push").font(.system(size: 52, weight: .bold, design: .rounded))
@@ -304,6 +377,7 @@ struct DossierPlate: View {
                 ForEach(PlateEnding.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
+            Toggle("Quarter speed", isOn: $slow)
             Toggle("Simulate slow loading", isOn: $delayed)
             Button {
                 ready = !delayed
@@ -324,7 +398,7 @@ struct DossierPlate: View {
     .preferredColorScheme(light ? .light : .dark)
     .task(id: replay) {
         guard !ready else { return }
-        try? await Task.sleep(for: .seconds(1.5))
+        try? await Task.sleep(for: .seconds(slow ? 3.0 : 1.5))
         if !Task.isCancelled { ready = true }
     }
 }
