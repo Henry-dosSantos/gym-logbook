@@ -2866,6 +2866,8 @@ struct SetPill: View {
             .overlay {
                 if planned || best { Capsule().strokeBorder(best ? Theme.finished : Theme.mid, lineWidth: best ? 1.5 : 1) }
             }
+            // On its way to another row it passes over a neighbor, whose words showed through its own.
+            .background { if changes { Capsule().fill(Theme.tile) } }
     }
 }
 
