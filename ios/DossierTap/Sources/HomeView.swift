@@ -969,6 +969,8 @@ struct HomeView: View {
         .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
+        // A longer plan on its way out stays inside the card as it closes up: its last rows showed through the week below.
+        .clipShape(Theme.squircle)
     }
 
     /// "3 sets · lb": the unit only beside pills, whose numbers carry none, and only when the card's heading doesn't
