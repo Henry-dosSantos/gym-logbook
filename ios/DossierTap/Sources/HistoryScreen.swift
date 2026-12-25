@@ -462,7 +462,7 @@ struct HistoryScreen: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(count > 0 || isNow ? Theme.text : Theme.mid)
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.text.opacity(count == 0 ? 0 : 0.06 + 0.22 * Double(count) / Double(most)), in: cell)
+                        .background(Theme.text.opacity(Self.shade(count, of: most)), in: cell)
                         .overlay {
                             if shown {
                                 cell.strokeBorder(Theme.text, lineWidth: 2.5).transition(Theme.grow())
@@ -485,6 +485,12 @@ struct HistoryScreen: View {
         }
         .padding(.top, 2)
         .sensoryFeedback(.selection, trigger: jumpYear)
+    }
+
+    /// Squared, so 24 workouts and 15 read as different at a glance; in proportion most months looked the same.
+    private static func shade(_ count: Int, of most: Int) -> Double {
+        let part = Double(count) / Double(most)
+        return count == 0 ? 0 : 0.05 + 0.27 * part * part
     }
 
     private static func workouts(_ count: Int) -> String { count == 1 ? "1 workout" : "\(count) workouts" }

@@ -1,0 +1,26 @@
+name: Sixth round pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-ich6ya]
+concurrency: {group: round6qa, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runs:
+          - max:max-long:dark:large:testRound6:longfilm
+          - se:se-light:light:large:testRound6:longfilm
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: python3 tools/LookQA/strip27.py
+      - run: bash tools/LookQA/run-ci.sh
+        env:
+          LOOK_SKIP_OPENING: 1
+          LOOK_ROUND6: 1
+          QA_STACK_FLAGS: "-Wl,-stack_size,0x100000"
+          LOOK_RUNS: ${{ matrix.runs }}

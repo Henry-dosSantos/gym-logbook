@@ -593,6 +593,66 @@ final class LookQA: XCTestCase {
         shot("end")
     }
 
+    /// Round six (temporary): notes, the chart without weight, cardio's last numbers, the months, colors, the log.
+    func testRound6() {
+        start()
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // History: the last workout's notes, then the months.
+        tab("history")
+        let days = app.buttons.matching(NSPredicate(format:
+            "(label CONTAINS ', Push' OR label CONTAINS ', Pull' OR label CONTAINS ', Upper' OR label CONTAINS ', Legs') AND NOT (label CONTAINS 'Planned') AND NOT (label CONTAINS 'Suggested')"))
+        if let day = days.allElementsBoundByIndex.last(where: { $0.isHittable }) { day.tap(); sleep(1) }
+        shot("history"); scroll(up: true); shot("history-notes"); scroll(up: true); shot("history-notes2")
+        for _ in 0..<3 { scroll(up: false, fast: true) }
+        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS '202' AND NOT (label CONTAINS 'workout')")).firstMatch
+        if title.exists { title.tap(); sleep(1); shot("months"); _ = tap(["Previous year"]); shot("months-before"); _ = tap(["Previous year"])
+            _ = tap(["Mar "]); sleep(1); shot("months-picked"); title.tap(); sleep(1); title.tap(); sleep(1) }
+        // The chart without weight.
+        tab("progress")
+        if reach(["Pull Ups"], swipes: 12) {
+            sleep(1); shot("reps")
+            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1); sleep(1); shot("reps-point"); _ = tap(["Today"])
+            _ = tap(["1Y", "1 year", "6M", "All"]); sleep(1); shot("reps-period"); scroll(up: true); shot("reps-down")
+            back()
+        }
+        // Settings: colors and the log.
+        tab("settings")
+        if reach(["Workout colors"], swipes: 10) {
+            _ = tap(["Color"]); sleep(1); shot("colors")
+            _ = tap(["Jewel"]); shot("colors-jewel"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
+            _ = tap(["Classic"]); scroll(up: true); shot("colors-down"); back()
+        }
+        tab("settings"); for _ in 0..<5 { scroll(up: false, fast: true) }
+        if reach(["Your log"], swipes: 12), reach(["View log"], swipes: 4) {
+            sleep(1); shot("log"); scroll(up: true); shot("log-down"); for _ in 0..<4 { scroll(up: true, fast: true) }; shot("log-far")
+            for _ in 0..<6 { scroll(up: false, fast: true) }
+            _ = tap(["The file as it is"]); sleep(2); shot("log-file"); back(); shot("log-back"); back()
+        }
+        // The workout: last time's note, then cardio.
+        tab("today")
+        guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
+        shot("note-1"); logSetClear("note-1")
+        for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)") }
+        for _ in 0..<2 { let name = app.descendants(matching: .any)["workout.exercise"].firstMatch; if name.exists { name.swipeRight(); sleep(1) } }
+        shot("note-again"); _ = tap(["Log set"])
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap(); sleep(1) }
+        shot("note-logged"); scroll(up: true); shot("note-logged-down")
+        for name in ["Indoor Walk", "Outdoor Jog"] {
+            for _ in 0..<3 { scroll(up: false, fast: true) }
+            guard reach(["Add exercise"], swipes: 6) else { continue }
+            let field = app.textFields.firstMatch
+            if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(name); sleep(1) }
+            guard tap([name]) else { shot("no-\(name)"); close(); continue }
+            sleep(1); shot(name); for _ in 0..<4 { _ = tap(["More"], wait: 1) }; shot("\(name)-moved"); scroll(up: true); shot("\(name)-down")
+            for _ in 0..<2 { scroll(up: false, fast: true) }
+            _ = tap(["Log"]); shot("\(name)-logged")
+        }
+        tab("today")
+        if reach(["Log cardio"], swipes: 4) { _ = tap(["Outdoor Jog"]); sleep(1); shot("cardio-card"); mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 60, dy: 0))); sleep(1); shot("cardio-card-slid"); close() }
+    }
+
     /// A brand new phone: setup page by page, then the tutorial.
     func testSetup() {
         app.launch()

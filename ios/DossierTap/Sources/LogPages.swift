@@ -99,7 +99,7 @@ private struct LogWorkout: View {
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 line(bout.name, sets: bout.summary)
             }
-            if let note = PeekDay.note(workout.entry, model) { line("Note", sets: note) }
+            if let note = PeekDay.note(workout.entry, model) { line("Note", sets: "", notes: [note]) }
         }
         .padding(.bottom, 28)
     }
@@ -109,46 +109,59 @@ private struct LogWorkout: View {
     private func line(_ name: String, warmups: String = "", sets: String, notes: [String] = []) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text(name).font(.subheadline.weight(.semibold)).fixedSize()
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 3) { numbers(warmups, sets, notes) }.fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        Text(name).font(.subheadline.weight(.semibold)).fixedSize()
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 3) { numbers(warmups, sets) }.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name).font(.subheadline.weight(.semibold))
+                        numbers(warmups, sets)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.subheadline.weight(.semibold))
-                    numbers(warmups, sets, notes)
+                // Under the sets, so a long note never moves them.
+                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                    Text(note).font(.subheadline).foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 9)
         }
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func numbers(_ warmups: String, _ sets: String, _ notes: [String]) -> some View {
+    @ViewBuilder private func numbers(_ warmups: String, _ sets: String) -> some View {
         Group {
             if !warmups.isEmpty { Text("W \(warmups)").foregroundStyle(Theme.mid) }
             if !sets.isEmpty { Text(sets) }
-            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in Text(note).foregroundStyle(Theme.mid) }
         }
         .font(.subheadline.monospacedDigit())
         .multilineTextAlignment(.leading)
     }
 }
 
-/// The log file itself, as it is stored.
+/// The log file itself, as it is stored. A workout at a time: as one text, a log of years was taller than the system
+/// draws, and the page stood empty on a large iPhone.
 private struct LogFile: View {
     let text: String
 
     var body: some View {
         ScrollView {
-            Text(text.isEmpty ? "Nothing logged yet." : text)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if text.isEmpty { Text("Nothing logged yet.") }
+                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, part in
+                    // With the empty line that stood between it and the next.
+                    Text(part + "\n")
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.system(.footnote, design: .monospaced))
+            .padding(20)
         }
         .defaultScrollAnchor(.bottom)
         .pageTitle("File")
