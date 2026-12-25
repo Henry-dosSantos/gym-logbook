@@ -658,12 +658,15 @@ final class LookQA: XCTestCase {
             if tap(["Combine other"]) { shot("combine"); _ = tap(["Close"]) }
         }
         tab("progress"); for _ in 0..<2 { scroll(up: false, fast: true) }
+        for _ in 0..<5 where !app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Chest'")).allElementsBoundByIndex.contains(where: { $0.isHittable }) { scroll(up: true) }
         if hold("Chest") || hold("Shoulders") { shot("group-menu"); if tap(["Edit pins"]) { shot("pins"); _ = tap(["Close"]) } }
 
         tab("settings")
         if reach(["Feedback"], swipes: 6) {
             shot("feedback"); move("send"); if tap(["Send feedback"]) {
                 sleep(1); shot("report")
+                let note = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'What went wrong' OR placeholderValue BEGINSWITH 'What happened'")).firstMatch
+                (note.exists ? note : app.textViews.firstMatch).tap(); sleep(1); shot("report-typing")
                 app.typeText("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
                 move("submit"); if tap(["Submit"]) { shot("report-send"); _ = tap(["Cancel"]) }
                 move("report-close"); _ = tap(["Close"]); shot("report-closed")
