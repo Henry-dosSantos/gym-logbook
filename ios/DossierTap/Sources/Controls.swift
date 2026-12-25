@@ -280,6 +280,10 @@ struct SymbolWheel: View {
         .frame(width: size, height: size, alignment: .top)
         .offset(y: -CGFloat(index) * size)
         .clipped()
+        // Clipping hides the other icons and no more: their column still took touches and counted as part of the button,
+        // so a tap on the card under the place button opened its menu.
+        .allowsHitTesting(false)
+        .contentShape([.interaction, .accessibility], Rectangle())
         .animation(reduceMotion ? nil : Theme.spring, value: index)
         .accessibilityHidden(true)
     }

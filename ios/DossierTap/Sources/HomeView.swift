@@ -2607,6 +2607,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(isOpen, off: Theme.tile)
                 .animation(MenuMotion.button(isOpen), value: isOpen)
+                .contentShape([.interaction, .accessibility], Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("\(name), \(current.title)")
