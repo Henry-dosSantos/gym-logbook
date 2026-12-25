@@ -3420,7 +3420,7 @@ private struct PlaceChoices: View {
                     }
                 }
                 .padding(.top, 8)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 20)
                 .frame(maxWidth: width ?? .infinity)
                 .offset(x: shift)
             }

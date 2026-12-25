@@ -119,6 +119,9 @@ struct ChoiceBar<Value: Hashable>: View {
 struct NoWider: Layout {
     let most: CGFloat
 
+    /// For a name in a menu that opens beside its button: 232 on the smallest phone, more on a wider one.
+    @MainActor static var menuName: CGFloat { min(320, max(232, (ScreenPicture.window?.bounds.width ?? 375) - 143)) }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let view = subviews.first else { return .zero }
         let ideal = view.sizeThatFits(.unspecified)

@@ -1421,7 +1421,7 @@ private struct PlaceFilter: View {
         return Button { toggle(place) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").frame(width: 20).grown(on)
-                NoWider(most: 232) { Text(place.title).lineLimit(1).minimumScaleFactor(0.5) }
+                NoWider(most: NoWider.menuName) { Text(place.title).lineLimit(1).minimumScaleFactor(0.5) }
                 Image(systemName: place.symbol).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
