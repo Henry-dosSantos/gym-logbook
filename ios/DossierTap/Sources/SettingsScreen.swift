@@ -401,7 +401,9 @@ extension SettingsScreen {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .fixedSize()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
                 Button { stepRest(1) } label: { Image(systemName: "plus") }
                     .buttonStyle(QuickStepStyle())

@@ -715,6 +715,9 @@ struct CardioCard: View {
         }
     }
 
+    /// Room for two lines ("Stair Climber") at every text size, so the tiles of a row stay one height.
+    @ScaledMetric(relativeTo: .body) private var tileHeight: CGFloat = 56
+
     /// Indoor or Outdoor, two to a row, each just the activity ("Walk").
     @ViewBuilder
     private func group(_ title: String, _ names: [String]) -> some View {
@@ -735,8 +738,8 @@ struct CardioCard: View {
                                 Spacer(minLength: 0)
                             }
                             .foregroundStyle(Theme.text)
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .leading)
                             .background(Theme.tile, in: Theme.squircleSmall)
                             .contentShape(Theme.squircleSmall)
                         }
