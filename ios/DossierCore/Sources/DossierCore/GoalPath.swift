@@ -25,8 +25,7 @@ public struct GoalPath: Equatable, Sendable {
         let week: TimeInterval = 7 * 86400
         let assisted = points.last?.assisted == true
         let measured = goalPoints(points, goal)
-        // An estimate at the goal's reps: 211 lb for 5 for a goal at 5 reps, when the set was 205 for 6.
-        let share = !assisted && goal.mode == .estimated && goal.oneRm > 0 ? goal.weight / goal.oneRm : 1
+        let share = assisted ? 1 : goal.share
         let since = now.addingTimeInterval(-max(12 * week, goal.date.timeIntervalSince(now)))
         let recent = measured.filter { $0.date >= since }
         steps = (recent.isEmpty ? Array(measured.suffix(1)) : recent).map { Step(date: $0.date, value: $0.oneRm * share) }

@@ -157,12 +157,18 @@ private enum FlightValue {
 
     /// The size at which `text` is `width` wide, in the row's letters or the page's.
     static func size(_ text: String, width: CGFloat, page: Bool) -> CGFloat {
-        var face = UIFont.systemFont(ofSize: 100, weight: page ? .bold : .regular).fontDescriptor
-        if page { face = face.withDesign(.rounded) ?? face }
-        face = face.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
-                                                          UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]])
-        let wide = (text as NSString).size(withAttributes: [.font: UIFont(descriptor: face, size: 100)]).width
-        return wide > 0 ? width / wide * 100 : 15
+        // Measured at the size itself: the system sets small letters wider apart than large ones.
+        var size: CGFloat = page ? 32 : 15
+        for _ in 0..<3 {
+            var face = UIFont.systemFont(ofSize: size, weight: page ? .bold : .regular).fontDescriptor
+            if page { face = face.withDesign(.rounded) ?? face }
+            face = face.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                                                              UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]])
+            let wide = (text as NSString).size(withAttributes: [.font: UIFont(descriptor: face, size: size)]).width
+            guard wide > 0 else { break }
+            size *= width / wide
+        }
+        return size
     }
 }
 

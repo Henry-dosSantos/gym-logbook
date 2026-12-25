@@ -22,13 +22,20 @@ struct GoalStanding {
         progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (load - base) / span)) : 0
     }
 
-    /// "On pace", "Behind · 3 lb a week needed".
-    static func words(_ status: GoalStatus, scale: WeightScale, units: String, assisted: Bool) -> String {
+    /// "3", or "under 1", as the goal's own sheet says it.
+    static func weekly(_ load: Double, scale: WeightScale) -> String {
+        let shown = scale.shown(load)
+        return shown < 1 ? "under 1" : jsNumber(shown.rounded(.up))
+    }
+
+    /// "On pace", "Behind · 3 lb a week needed": pounds of the goal's own weight (`Goal.share`), not of
+    /// the estimated max it is worth.
+    static func words(_ status: GoalStatus, share: Double, scale: WeightScale, units: String, assisted: Bool) -> String {
         switch status {
         case .reached: return "Reached"
         case .onPace: return "On pace"
         case let .behind(perWeek):
-            return "Behind \u{00B7} \(jsNumber(max(1, scale.shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed"
+            return "Behind \u{00B7} \(weekly(perWeek * share, scale: scale)) \(units) \(assisted ? "less " : "")a week needed"
         case let .past(toGo):
             guard let toGo else { return "The date has passed." }
             // Whole pounds or half kilos, and never "0 to go".
@@ -62,7 +69,7 @@ struct GoalRow: View {
 
     private var now: String? { standing.latest.map { Format.short(scale.set($0.best)) + " now" } }
 
-    private var words: String { GoalStanding.words(standing.status, scale: scale, units: units, assisted: assisted) }
+    private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {

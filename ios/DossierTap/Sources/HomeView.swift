@@ -1722,14 +1722,11 @@ struct HomeView: View {
                 }
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
+                // One list of tries: with a second one beside it SwiftUI stopped the app as the card came up.
                 ViewThatFits(in: .vertical) {
-                    if !byRow {
-                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
-                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
-                    }
-                    // Exercises come closer together before one is left out.
-                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
+                    ForEach(finishedTries(byRow: byRow, total: total), id: \.self) { size in
+                        finishedCard(byRow: byRow, shown: size.shown, total: total, roomy: size.roomy, close: size.close,
+                                     brief: size.brief)
                     }
                 }
                 .padding(.top, 14)
@@ -1752,6 +1749,25 @@ struct HomeView: View {
         model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
     }
 
+    private struct FinishedTry: Hashable {
+        let shown: Int
+        var roomy = false
+        var close = true
+        var brief = false
+    }
+
+    /// The ways to draw the Completed card, fullest first. Exercises come closer together before one is left out; at
+    /// large text, where not one fits with its sets, their names do.
+    private func finishedTries(byRow: Bool, total: Int) -> [FinishedTry] {
+        let fewer = Array(stride(from: total, through: 1, by: -1))
+        var tries = fewer.map { FinishedTry(shown: $0) }
+        if !byRow {
+            tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
+                + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        }
+        return tries + [FinishedTry(shown: 0)]
+    }
+
     /// Set by set: every warm-up, set and cardio entry is one line of the card.
     private var recapLineCount: Int {
         model.loggedSteps.reduce(0) { sum, step in
@@ -1763,7 +1779,8 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
+                              brief: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
@@ -1795,7 +1812,7 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
             }
             if steps.isEmpty {
                 Divider()
@@ -1805,7 +1822,9 @@ struct HomeView: View {
                 Button { openCompleted() } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                        let left = total - shown
+                        Text(verbatim: shown == 0 && !byRow ? "See \(left == 1 ? "the exercise" : "all \(left) exercises")"
+                             : byRow ? "+\(left) more" : "+\(left) more \(left == 1 ? "exercise" : "exercises")")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
@@ -1860,9 +1879,9 @@ struct HomeView: View {
         }
     }
 
-    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap. `brief`: without the pills.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool, brief: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1883,16 +1902,20 @@ struct HomeView: View {
                     }
                     .font(.subheadline)
                     .padding(.top, roomy ? 20 : close ? 9 : 13)
-                    PillFlow(spacing: roomy ? 10 : 8) {
-                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                    if brief {
+                        Color.clear.frame(height: 9)
+                    } else {
+                        PillFlow(spacing: roomy ? 10 : 8) {
+                            ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                            }
+                            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: Format.short(scale.set(set)), roomy: roomy)
+                            }
                         }
-                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: Format.short(scale.set(set)), roomy: roomy)
-                        }
+                        .padding(.top, roomy ? 13 : close ? 6 : 9)
+                        .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                     }
-                    .padding(.top, roomy ? 13 : close ? 6 : 9)
-                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -2350,8 +2373,8 @@ struct WorkoutList: View {
                 .foregroundStyle(Theme.mid)
                 .accessibilityLabel("Last changed \(clock)")
             // The time and the unit go to a second line together: "· lb" stood there alone.
-            return Text("\(Text(name))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
-        } ?? Text("\(Text(name))\(small(unit, after: "\u{2002}"))")
+            return Text("\(Text(properName(name)))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
+        } ?? Text("\(Text(properName(name)))\(small(unit, after: "\u{2002}"))")
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {

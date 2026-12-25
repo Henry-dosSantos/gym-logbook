@@ -2,7 +2,7 @@ name: Films on iOS 27 (temporary)
 on:
   push:
     branches: [claude/project-thread-85x36m]
-concurrency: {group: films27, cancel-in-progress: true}
+concurrency: {group: "films27-${{ github.sha }}"}
 permissions: {contents: read}
 jobs:
   film:
@@ -12,8 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         runs:
-          - "max:max-long:dark:large:testFlight10,testRound7,testRound6:longfilm"
-          - "se:se-light:light:large:testFlight10,testRound7,testRound11:longfilm"
+          - "se:se-light:light:large:testSetup,testRound12,testRound11,testRound9:longfilm"
+          - "max:max-long:dark:large:testFlight10,testRound7,testRound9,testRound9Search:longfilm"
+          - "se:se-light:light:large:testFlight10,testRound7,testRound6,testRound6Settings,testRound6Workout:longfilm"
     steps:
       - uses: actions/checkout@v4
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen

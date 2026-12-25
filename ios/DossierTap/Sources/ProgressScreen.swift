@@ -2155,13 +2155,16 @@ struct ExerciseDetail: View {
         }
     }
 
+    /// Pounds of the goal's own weight, not of the estimated max it is worth.
+    private var goalShare: Double { assisted ? 1 : goal?.share ?? 1 }
+
     private func statusSentence(_ status: GoalStatus) -> String {
         switch status {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case let .behind(perWeek):
-            return "Behind, \(jsNumber(max(1, model.progressScale(for: key).shown(perWeek).rounded(.up)))) \(units) \(assisted ? "less " : "")a week needed."
-        case .past: return GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted)
+            return "Behind, \(GoalStanding.weekly(perWeek * goalShare, scale: model.progressScale(for: key))) \(units) \(assisted ? "less " : "")a week needed."
+        case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted)
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -2175,7 +2178,7 @@ struct ExerciseDetail: View {
                 Text("Reached")
             }
         default:
-            Text(GoalStanding.words(status, scale: model.progressScale(for: key), units: units, assisted: assisted))
+            Text(GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted))
         }
     }
 

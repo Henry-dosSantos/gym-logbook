@@ -220,7 +220,8 @@ struct BarLoader: View {
 struct NextPlates: View {
     let steps: [PlateChange.Step]
     let unit: String
-    var large = false
+    /// One size of the larger drawing, 0 the largest, for a card that sees itself what fits.
+    var large: Int?
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
@@ -228,12 +229,19 @@ struct NextPlates: View {
         let plates = steps.enumerated().map {
             ShownPlate(id: $0, spec: PlateSpec(size: $1.size, unit: unit), mark: $1.mark)
         }
-        // Many plates stand closer; more than fit are left out whole, never cut.
-        ViewThatFits(in: .horizontal) {
-            if large { drawing(plates, height: 0.57, thickness: 0.5, numbers: 12) }
-            drawing(plates, height: 0.49, thickness: large ? 0.4 : 0.6)
-            drawing(plates, height: 0.42, thickness: large ? 0.3 : 0.4)
-            Color.clear.frame(width: 0, height: 0)
+        Group {
+            switch large {
+            case 0?: drawing(plates, height: 0.57, thickness: 0.5, numbers: 12)
+            case 1?: drawing(plates, height: 0.49, thickness: 0.4)
+            case .some: drawing(plates, height: 0.42, thickness: 0.3)
+            case nil:
+                // Many plates stand closer; more than fit are left out whole, never cut.
+                ViewThatFits(in: .horizontal) {
+                    drawing(plates, height: 0.49, thickness: 0.6)
+                    drawing(plates, height: 0.42, thickness: 0.4)
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityHidden(true)
@@ -241,7 +249,7 @@ struct NextPlates: View {
 
     private func drawing(_ plates: [ShownPlate], height: CGFloat, thickness: CGFloat, numbers: CGFloat = 11) -> some View {
         BarDrawing(plates: plates, colored: model.prefs.weekColors, height: height, thickness: thickness,
-                   gap: large ? 3 : 2, numbers: numbers)
+                   gap: large == nil ? 2 : 3, numbers: numbers)
             .fixedSize()
     }
 }

@@ -534,7 +534,7 @@ extension SettingsScreen {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            withAnimation(Theme.quick) { exportURL = url }
+            exportURL = url
         } catch {
             exportURL = nil
         }
@@ -1223,16 +1223,14 @@ extension SettingsScreen {
                                  detail: "Save a plain text copy.")
             }
             .buttonStyle(.press)
-            if let exportURL {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Divider()
-                    ShareLink(item: exportURL) {
-                        SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
+            Divider()
+            // In its place from the start; it opens once the summary is written, a moment after the page.
+            let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
                                          detail: "Share a readable training summary.")
-                    }
-                    .buttonStyle(.press)
-                }
-                .transition(Theme.unfold)
+            if let exportURL {
+                ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
+            } else {
+                forAI
             }
             Divider()
             NavigationLink {

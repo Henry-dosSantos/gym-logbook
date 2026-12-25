@@ -309,7 +309,9 @@ struct WorkoutEditor: View {
         let side = EditPills.unit((warmups + exercise.sets).map(scale.set), units: unit)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
+                // Under one line the minus makes this room; two lines reached the pills.
                 Text(properName(exercise.name)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
                 Spacer(minLength: 8)
                 if let side {
                     Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
@@ -333,6 +335,8 @@ struct WorkoutEditor: View {
                     model.addToWorkout(entry: target.entry, [PlannedExercise(name: exercise.name, sets: [next])])
                 }
             })
+            // As far from the card's edge as on the other side: the padding under it leaves room for the minus only.
+            .padding(.trailing, 8)
         }
         // The minus and the pills bring some of their own room.
         .padding(EdgeInsets(top: 8, leading: 16, bottom: 11, trailing: 8))
