@@ -386,7 +386,7 @@ struct MakesRoomForSearch: ViewModifier {
     /// Ahead of the field as it comes down, and after it as it goes up: at the field's own pace the two ran into each
     /// other for a moment, one tile on another of the same color.
     private var motion: Animation {
-        let motion: Animation = state.isOpen ? .smooth(duration: 0.26) : .smooth(duration: 0.46).delay(0.1)
+        let motion: Animation = state.isOpen ? .smooth(duration: 0.26) : .smooth(duration: 0.34).delay(0.07)
         return Theme.motion(motion) ?? Theme.fade
     }
 

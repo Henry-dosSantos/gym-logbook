@@ -487,7 +487,8 @@ struct ExercisePicker: View {
     @ViewBuilder
     private func exerciseGrid<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
         if hSize != .regular || typeSize.isAccessibilitySize {
-            VStack(spacing: 8, content: rows)
+            // Only the rows on screen are built: every exercise at once held up the card as it opened.
+            LazyVStack(spacing: 8, content: rows)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.group)], spacing: 8, content: rows)
         }

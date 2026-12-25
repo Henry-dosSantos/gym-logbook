@@ -92,6 +92,7 @@ private final class NameFacts<Fact>: @unchecked Sendable {
 
 private let knownParts = NameFacts<BodyPart>()
 private let knownEquipment = NameFacts<Equipment?>()
+private let knownAssisted = NameFacts<Bool>()
 
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
 public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBodyPart) }
@@ -153,7 +154,9 @@ public func offersMax(_ name: String) -> Bool {
 
 /// Assisted pull-ups, dips and the like: the weight is the help the machine (or band) gives, so less of it is
 /// progress and none at all (a bodyweight set) is best. Judged by the name, or for a group by the name it goes by.
-public func isAssisted(_ name: String) -> Bool {
+public func isAssisted(_ name: String) -> Bool { knownAssisted.fact(name, findAssisted) }
+
+private func findAssisted(_ name: String) -> Bool {
     let words = padded(name).split { !$0.isLetter && !$0.isNumber }
     guard let i = words.firstIndex(where: { ["assisted", "assist", "gravitron"].contains($0) }) else { return false }
     return i == 0 || !["non", "not", "no", "un"].contains(words[i - 1])

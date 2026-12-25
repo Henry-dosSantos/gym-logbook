@@ -60,7 +60,7 @@ struct PlacesList: View {
     }
 
     /// Rows come from the side and leave by it, whole, like those of Your workouts.
-    private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.4))) }
+    private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.32))) }
 
     private func placeRow(_ place: Place, listed: Bool) -> some View {
         // The workout under way keeps its place on the list until it is over.

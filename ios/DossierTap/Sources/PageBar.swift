@@ -276,7 +276,6 @@ private struct PageTitle: ViewModifier {
     /// ScrollView and the navigation bar's title under it, and the page jumped.
     @State private var place = PagePlace()
     @Environment(\.cardTall) private var cardTall
-    @Environment(\.chartFlies) private var flies
 
     func body(content: Content) -> some View {
         content
@@ -301,10 +300,7 @@ private struct PageTitle: ViewModifier {
                         .multilineTextAlignment(.center)
                         .lineLimit(PageTitleFont.lines(title))
                         .minimumScaleFactor(0.8)
-                        .fliesTo(.name, size: PageTitleFont.size(title), style: PageTitleFont.style(title))
                         .foregroundStyle(Theme.text)
-                        // The bar's own room does not hand this down.
-                        .environment(\.chartFlies, flies)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
                         .glassEffect(.regular, in: Capsule())
@@ -320,9 +316,6 @@ enum PageTitleFont {
     private static func long(_ title: String) -> Bool { title.count > 24 }
     static func font(_ title: String) -> Font { long(title) ? .footnote.weight(.semibold) : .headline }
     static func lines(_ title: String) -> Int { long(title) ? 2 : 1 }
-    static func style(_ title: String) -> Font.TextStyle { long(title) ? .footnote : .headline }
-    /// In points, at the usual text size.
-    static func size(_ title: String) -> CGFloat { long(title) ? 13 : 17 }
 }
 
 enum PageSearch {
@@ -330,7 +323,7 @@ enum PageSearch {
     /// iOS builds the first keyboard on the main thread, and the page and the field stood still for as long, then jumped.
     @MainActor static func open(_ tab: AppTab, focus: @escaping @MainActor () -> Void) {
         NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focus() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { focus() }
     }
 }
 
@@ -343,7 +336,7 @@ enum SearchFold {
     /// The magnifying glass, across.
     static let size: CGFloat = 48
     /// No bounce: the field ends exactly on its place.
-    static var motion: Animation { Theme.motion(.smooth(duration: 0.46)) ?? Theme.fade }
+    static var motion: Animation { Theme.motion(.smooth(duration: 0.34)) ?? Theme.fade }
 
     /// 0 to 1 over a part of the way, soft at both ends.
     private static func part(_ fold: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
@@ -524,5 +517,5 @@ extension View {
 }
 
 enum SearchResults {
-    static var motion: Animation { Theme.motion(.smooth(duration: 0.4)) ?? Theme.fade }
+    static var motion: Animation { Theme.motion(.smooth(duration: 0.32)) ?? Theme.fade }
 }

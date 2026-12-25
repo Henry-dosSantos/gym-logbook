@@ -33,6 +33,24 @@ private enum WorkoutCover: Identifiable {
     }
 }
 
+/// Which card is up. A class of its own, read only by `CoverHost`: held in the workout's own state, every card that opened
+/// or closed had the whole page behind it worked out again first, and the card waited for that.
+@MainActor @Observable private final class WorkoutCovers {
+    var up: WorkoutCover?
+}
+
+private struct CoverHost: ViewModifier {
+    @Bindable var covers: WorkoutCovers
+    let opens: () -> Void
+    let card: (WorkoutCover) -> AnyView
+
+    func body(content: Content) -> some View {
+        content
+            .cardCover(item: $covers.up, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }, card: card)
+            .onChange(of: covers.up?.id) { _, new in if new != nil { opens() } }
+    }
+}
+
 /// The workout: one exercise at a time, the next set already filled in. Most sets are one tap on Log set.
 /// Once you have done as many sets as last time, the big button turns into the next exercise.
 struct WorkoutView: View {
@@ -41,7 +59,12 @@ struct WorkoutView: View {
     let onFinish: () -> Void
 
     /// The one card over this workout.
-    @State private var cover: WorkoutCover?
+    @State private var covers = WorkoutCovers()
+    /// Set here, read only by `CoverHost`.
+    private var cover: WorkoutCover? {
+        get { covers.up }
+        nonmutating set { covers.up = newValue }
+    }
     /// The place button and its choices: read only by the two of them (see `MenuState`).
     @State private var placeState = MenuState<Bool>()
     /// How far the page is scrolled, as far as the top bar cares. Read only inside a `Follows`.
@@ -161,9 +184,7 @@ struct WorkoutView: View {
 
     private var coveredPage: some View {
         AnyView(barredPage)
-            .cardCover(item: $cover, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }) { item in
-                AnyView(coverBody(item))
-            }
+            .modifier(CoverHost(covers: covers, opens: hideTrash) { AnyView(coverBody($0)) })
     }
 
     private var content: some View {
@@ -179,7 +200,6 @@ struct WorkoutView: View {
                 new >= 1 && new <= 3 && new < old
             }
             .onChange(of: model.restFinished) { Haptics.restOver() }
-            .sensoryFeedback(.warning, trigger: cover?.id) { (_: String?, new: String?) -> Bool in new == "finish" }
     }
 
     /// The set just logged earned the star. In a superset the screen has already moved on to the next exercise.
@@ -651,7 +671,7 @@ struct WorkoutView: View {
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
                 .environmentObject(model)
         case .options:
-            WorkoutOptionsSheet(cover: $cover, newDay: $newDay, sessionName: $sessionName)
+            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
             ExercisePicker(willPick: { pickedBehindCard = !columns && $0 != model.current }).environmentObject(model)
@@ -1182,7 +1202,6 @@ struct WorkoutView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: trashShown) { _, new in new }
         // The trash goes away by itself: another exercise, a card opening, or a few seconds untouched.
         .onChange(of: model.current) { _, _ in hideTrash() }
-        .onChange(of: cover?.id) { _, new in if new != nil { hideTrash() } }
         .task(id: trashShown) {
             guard trashShown else { return }
             try? await Task.sleep(for: .seconds(5))

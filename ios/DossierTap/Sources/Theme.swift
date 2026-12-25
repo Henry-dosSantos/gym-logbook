@@ -48,9 +48,9 @@ enum Theme {
     /// The motion system: three named curves. Each one turns into a short cross-fade timing (no travel, no bounce)
     /// when Reduce Motion is on, so every call site respects it without its own check.
     /// `move`: things that change place or size (cards, rows, pages). The one spring every change rides on.
-    static var move: Animation { reduceMotion ? fade : .spring(duration: 0.42, bounce: 0.22) }
+    static var move: Animation { reduceMotion ? fade : .spring(duration: 0.34, bounce: 0.16) }
     /// `pop`: small state changes (a chip, a toggle, a label swap).
-    static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.28) }
+    static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.24) }
     /// `fade`: what `move` and `pop` become under Reduce Motion. Nothing else fades (Moves.swift).
     static let fade = Animation.easeInOut(duration: 0.2)
     /// Older names for `move` and `pop`, kept so existing call sites read the same.
@@ -156,7 +156,7 @@ private struct NameRoom: Shape {
 extension AnyTransition {
     /// Without the page's bounce: past its place, the new name's first letters were cut off at the edge for a moment.
     @MainActor static func push(_ way: PageWay) -> AnyTransition {
-        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.38))
+        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.3))
     }
     @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }

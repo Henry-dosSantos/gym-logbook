@@ -673,13 +673,12 @@ private struct OpensKeypad: ViewModifier {
 }
 
 enum CardMotion {
-    static let open = Animation.spring(duration: 0.38, bounce: 0.08)
-    /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no
-    /// room to spring past its place.
-    static let openTall = Animation.smooth(duration: 0.46)
+    static let open = Animation.spring(duration: 0.3, bounce: 0.06)
+    /// A tall card has the whole screen to cross, and no room to spring past its place.
+    static let openTall = Animation.smooth(duration: 0.34)
     /// The keypad's own curve.
-    static let keypad = Animation.smooth(duration: 0.34)
-    static let close = Animation.smooth(duration: 0.26)
+    static let keypad = Animation.smooth(duration: 0.28)
+    static let close = Animation.smooth(duration: 0.24)
 
     /// `close` for a card let go at `speed` with `distance` still to go: it goes on at the finger's speed and gathers
     /// pace. A curve, because a spring takes over whatever speed the system has tracked.

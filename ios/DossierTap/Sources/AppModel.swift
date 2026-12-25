@@ -380,7 +380,7 @@ final class AppModel: ObservableObject {
             // History, Progress and the charts show what was logged, whatever the rep ranges are. Worked out again from
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
             guard !onlyRangeChanges else { return }
-            progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil
+            progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil
         }
     }
     /// `settings` is taking a new rep range and nothing else (`setRepRange`).
@@ -505,7 +505,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll(); weightCache = nil } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil; rampCache.removeAll(); weightCache = nil } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -786,7 +786,10 @@ final class AppModel: ObservableObject {
     /// The entries a chart point's date belongs to, oldest first.
     func entries(on date: Date) -> [Int] {
         let dates = entryLookup.dates
-        return dates.indices.filter { Calendar.log.isDate(dates[$0], inSameDayAs: date) }
+        let calendar = Calendar.log
+        let day = calendar.startOfDay(for: date)
+        guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return [] }
+        return dates.indices.filter { dates[$0] >= day && dates[$0] < next }
     }
 
     /// Entry `index`'s date as the chart dates it, so a session card and its chart point agree on a period.
@@ -1020,7 +1023,14 @@ final class AppModel: ObservableObject {
         saveNote(note)
     }
 
-    var allNames: [String] { allExercises(doc, settings).map(properName) }
+    /// Kept until the log changes: the exercise card asks for it several times each time it is drawn.
+    var allNames: [String] {
+        if let namesCache { return namesCache }
+        let names = allExercises(doc, settings).map(properName)
+        namesCache = names
+        return names
+    }
+    private var namesCache: [String]?
 
     /// The workouts Today's name list and its swipe go through, in order: the user's own list, or the ones picked from
     /// the log with Cardio and the studio classes.

@@ -222,13 +222,8 @@ struct ProgressScreen: View {
             } else {
                 NavigationStack(path: chartPath) {
                     library(all, items: items)
-                        .navigationDestination(for: String.self) { key in
-                            detail(key, all)
-                                .environment(\.chartFlies, true)
-                                .foldsBack { foldBack(model.key(key), all) }
-                        }
+                        .navigationDestination(for: String.self) { detail($0, all) }
                 }
-                .overlay { FlightStage() }
             }
         }
         .onGeometryChange(for: Bool.self) { geo in
@@ -595,11 +590,10 @@ struct ProgressScreen: View {
                     ForEach(rows, id: \.item.key) { row in
                         VStack(spacing: 0) {
                             if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
-                            exerciseLink(row.item, in: "goal") {
+                            exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
                                         assisted: isAssisted(row.item.key))
-                                    .fliesFrom(ChartFlight.id("goal", row.item.key), .card)
                             }
                             .accessibilityIdentifier("progress.goal")
                         }
@@ -633,18 +627,15 @@ struct ProgressScreen: View {
                 LazyVGrid(columns: [typeSize.isAccessibilitySize ? GridItem(.flexible())
                                         : GridItem(.adaptive(minimum: 144), spacing: 10)], spacing: 10) {
                     ForEach(pinned, id: \.key) { item in
-                        let spot = ChartFlight.id("pin", item.key)
-                        exerciseLink(item, in: "pin") {
+                        exerciseLink(item) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(item.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                                        .fliesFrom(spot, .name, size: 15, bold: true, style: .subheadline)
                                     if goals.goals[item.key] != nil { Spacer(minLength: 0); GoalTarget() }
                                 }
                                 if let set = latest(item) {
                                     Text(set)
                                         .font(.caption.monospacedDigit()).foregroundStyle(Theme.mid)
-                                        .fliesFrom(spot, .value)
                                 }
                                 Spacer(minLength: 0)
                                 if item.spark.count < 2 {
@@ -652,14 +643,12 @@ struct ProgressScreen: View {
                                         .font(.caption)
                                 } else {
                                     Sparkline(values: item.spark.map { Double?($0) }).frame(height: 36)
-                                        .fliesFrom(spot, .line)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
                             .padding(13)
                             .background(isShown(item) ? Theme.text.opacity(0.1) : .clear, in: Theme.squircleSmall)
                             .background(Theme.tile, in: Theme.squircleSmall)
-                            .fliesFrom(spot, .card)
                         }
                         // Hold and drag a pin over another: they swap places live, and the order is kept.
                         .onDrag {
@@ -692,19 +681,9 @@ struct ProgressScreen: View {
         }
     }
 
-    private func flying(_ item: ExerciseProgress, pinned: Bool = false) -> ChartFlight.Content {
-        ChartFlight.Content(name: item.name, value: latest(item), spark: item.spark, radius: pinned ? Theme.radiusSmall : 0)
-    }
-
-    /// The chart closes into the row it was opened from.
-    private func foldBack(_ key: String, _ all: [ExerciseProgress]) -> Bool {
-        guard let item = all.first(where: { $0.key == key }), ChartFlight.shared.row?.hasSuffix("/" + key) == true else { return false }
-        return ChartFlight.shared.close(flying(item, pinned: ChartFlight.shared.row == ChartFlight.id("pin", key))) { selection = nil }
-    }
-
-    /// `place`: which list the row is in, as an exercise can be in several.
+    /// The system's own push: it moves as soon as it is tapped, and back.
     @ViewBuilder
-    private func exerciseLink<Content: View>(_ item: ExerciseProgress, in place: String, @ViewBuilder content: () -> Content) -> some View {
+    private func exerciseLink<Content: View>(_ item: ExerciseProgress, @ViewBuilder content: () -> Content) -> some View {
         if splits {
             Button { selection = item.key } label: { content() }
                 .buttonStyle(.fluid)
@@ -712,7 +691,7 @@ struct ProgressScreen: View {
         } else {
             Button {
                 guard !HoldGate.justHeld else { return }
-                ChartFlight.shared.open(ChartFlight.id(place, item.key), flying(item, pinned: place == "pin")) { selection = item.key }
+                selection = item.key
             } label: { content() }
                 .buttonStyle(.fluid)
         }
@@ -761,7 +740,7 @@ struct ProgressScreen: View {
                 // what made the drop-downs stutter.
                 VStack(spacing: 0) {
                     Divider().padding(.leading, 16)
-                    exerciseRows(group.items, in: "group \(group.id)", lazy: false)
+                    exerciseRows(group.items, lazy: false)
                     if !group.older.isEmpty { olderRows(group) }
                 }
                 .transition(Theme.unfold)
@@ -805,7 +784,7 @@ struct ProgressScreen: View {
                 if open {
                     VStack(spacing: 0) {
                         Divider().padding(.leading, 16)
-                        exerciseRows(group.older, in: "group \(group.id)", lazy: false)
+                        exerciseRows(group.older, lazy: false)
                     }
                     .transition(Theme.unfold)
                 }
@@ -821,11 +800,11 @@ struct ProgressScreen: View {
     }
 
     @ViewBuilder
-    private func exerciseRows(_ items: [ExerciseProgress], in place: String, lazy: Bool = true, searched: Bool = false) -> some View {
+    private func exerciseRows(_ items: [ExerciseProgress], lazy: Bool = true, searched: Bool = false) -> some View {
         if lazy {
-            LazyVStack(spacing: 0) { exerciseRowList(items, in: place, searched: searched) }
+            LazyVStack(spacing: 0) { exerciseRowList(items, searched: searched) }
         } else {
-            VStack(spacing: 0) { exerciseRowList(items, in: place) }
+            VStack(spacing: 0) { exerciseRowList(items) }
         }
     }
 
@@ -839,14 +818,14 @@ struct ProgressScreen: View {
                     .padding(16)
                     .slidesOver(fill: Theme.tile)
             }
-            exerciseRows(items, in: "search", searched: true)
+            exerciseRows(items, searched: true)
         }
         .background(Theme.tile)
         .clipShape(Theme.squircleSmall)
     }
 
     /// `searched`: the rows a search narrows as it is typed.
-    private func exerciseRowList(_ items: [ExerciseProgress], in place: String, searched: Bool = false) -> some View {
+    private func exerciseRowList(_ items: [ExerciseProgress], searched: Bool = false) -> some View {
             ForEach(items, id: \.key) { item in
                 let open = menuKey == item.key
                 let pinned = layout.pins.contains(item.key)
@@ -854,7 +833,7 @@ struct ProgressScreen: View {
                     if item.key != items.first?.key { Divider().padding(.leading, 16) }
                     ActionsRow(isOpen: open, button: Theme.tap / 2) {
                         HStack(spacing: 0) {
-                            exerciseLink(item, in: place) { row(item, in: place) }
+                            exerciseLink(item) { row(item) }
                                 // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
                                 .gesture(HoldToDrag(coordinateSpace: .named("progress"),
                                                     began: { beginHold(item, at: $0) },
@@ -876,7 +855,6 @@ struct ProgressScreen: View {
                             .accessibilityLabel("Actions for \(item.name)")
                             .accessibilityValue(open ? "expanded" : "collapsed")
                         }
-                        .fliesFrom(ChartFlight.id(place, item.key), .card)
                     } actions: { button in
                         rowActions(item, pinned: pinned, from: button)
                     }
@@ -963,17 +941,14 @@ struct ProgressScreen: View {
         .staysPutBehindCards()
     }
 
-    private func row(_ item: ExerciseProgress, in place: String) -> some View {
+    private func row(_ item: ExerciseProgress) -> some View {
         let hasGoal = goals.goals[item.key] != nil
-        let spot = ChartFlight.id(place, item.key)
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name).font(.body.weight(.semibold))
-                    .fliesFrom(spot, .name)
                 if let set = latest(item) {
                     Text(set)
                         .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.mid)
-                        .fliesFrom(spot, .value)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -985,7 +960,6 @@ struct ProgressScreen: View {
                     .equatable()
                     // The same in every row, so the lines stand in one column; less where large words need the room.
                     .frame(width: typeSize.isAccessibilitySize ? 48 : 76, height: 40)
-                    .fliesFrom(spot, .line)
             } else {
                 Image(systemName: "chart.line.uptrend.xyaxis").foregroundStyle(Theme.mid).accessibilityHidden(true)
             }
@@ -1870,7 +1844,7 @@ struct ExerciseDetail: View {
                         .scrollIndicators(.visible, axes: .vertical)
                         .onChange(of: reveal) { _, request in
                             guard let request else { return }
-                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
                                 proxy.scrollTo(request.entry, anchor: .center)
                             }
                         }
@@ -2489,14 +2463,14 @@ private struct BackToTop: ViewModifier {
                 BackToTopButton(place: place, margin: margin) {
                     // To the edge, not to a view at the top: that one's place was worked out at the tap, and the cards
                     // change their guessed heights on the way up.
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { position.scrollTo(edge: .top) }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.5)) { position.scrollTo(edge: .top) }
                 }
             }
             .onChange(of: reveal) { _, request in
                 guard let request else { return }
                 // Lets go of the top edge, which would hold the page there.
                 position = ScrollPosition()
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
                     proxy.scrollTo(request.entry, anchor: .center)
                 }
             }
@@ -2596,7 +2570,6 @@ private struct TrendExplorer: View {
     @State private var scrubbing = false
     /// What each zoom in (hold or pinch) came from, so the zoom-out button steps back one level per tap.
     @State private var zoomTrail: [ZoomWindow?] = []
-    @Environment(\.chartFlies) private var flies
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where the sessions with the whole stack stand: from the whole line, so a period never moves them.
@@ -2657,10 +2630,6 @@ private struct TrendExplorer: View {
             return oneDay ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
-        if flies {
-            let line = ChartFlight.shared.line
-            (line.words, line.picked) = (readout, held != nil || onGoal)
-        }
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
             HStack(alignment: .top, spacing: 8) {
                 Button {
@@ -2674,7 +2643,6 @@ private struct TrendExplorer: View {
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
                                 .contentTransition(.numericText())
                                 .lineLimit(1).minimumScaleFactor(0.46)
-                                .fliesTo(.value)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
                                 // the words after it jumped aside.
@@ -2748,9 +2716,7 @@ private struct TrendExplorer: View {
                               duration: duration, holdsSpot: zoomGlides,
                               goalShown: target == nil || zoom != nil ? 0 : 1,
                               goalLoad: goal?.load(assisted: assisted) ?? series.last?.load(full) ?? 0, inspecting: inspection != nil || held != nil,
-                              selected: shown?.date, goalSelected: onGoal, lead: lead,
-                              flight: flies ? ChartFlight.shared.line : nil, bare: flies && ChartFlight.shared.hidden.contains(.line))
-                        .fliesTo(.line)
+                              selected: shown?.date, goalSelected: onGoal, lead: lead)
                         .id(line)
                         .transition(Theme.sweep)
                 }
@@ -3208,10 +3174,6 @@ private struct TrendPlot: View, Animatable {
     var goalSelected = false
     /// Room for the weights at the left, which the line stays out of.
     var lead: CGFloat = 0
-    /// Told where the line runs, for `ChartFlight`.
-    var flight: FlightLine? = nil
-    /// Without the line and its dot: they are still flying.
-    var bare = false
 
     var animatableData: AnimatablePair<AnimatablePair<Double, AnimatablePair<Double, Double>>, AnimatablePair<Double, Double>> {
         get {
@@ -3313,7 +3275,6 @@ private struct TrendPlot: View, Animatable {
             var previous: CGPoint?
             var firstPoint: CGPoint?
             var highlight: CGPoint?
-            var course: [CGPoint] = []
             for sample in samples.reversed() {
                 let point = CGPoint(x: sample.x, y: y(sample.value))
                 if let previous {
@@ -3326,20 +3287,12 @@ private struct TrendPlot: View, Animatable {
                     firstPoint = point
                 }
                 previous = point
-                course.append(point)
                 if sample.date == selected { highlight = point }
-            }
-            if let flight {
-                flight.points = course
-                flight.dot = highlight
-                flight.left = left
             }
             // Zoomed in, the line runs on to sessions before this stretch: it ends where the weights begin.
             var line = context
             line.clip(to: Path(CGRect(x: left - 6, y: 0, width: size.width - left + 6, height: size.height)))
-            if bare {
-                // Only the guides.
-            } else if let firstPoint, let previous, previous.x > firstPoint.x {
+            if let firstPoint, let previous, previous.x > firstPoint.x {
                 var area = path
                 area.addLine(to: CGPoint(x: previous.x, y: size.height))
                 area.addLine(to: CGPoint(x: firstPoint.x, y: size.height))
@@ -3351,7 +3304,7 @@ private struct TrendPlot: View, Animatable {
                 // One session on screen: no line to fill, so it gets its dot.
                 dot(previous, 4, Theme.text)
             }
-            if !bare { line.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)) }
+            line.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             // The line starts right of the weights. One too wide for its room (large text, "1,002.5") still goes over
             // it, and the line parts softly around the number.
             for label in labels {
@@ -3385,7 +3338,7 @@ private struct TrendPlot: View, Animatable {
                     dot(endPoint, 2.5 * ring, Theme.accent)
                 }
             }
-            if let highlight, !bare {
+            if let highlight {
                 if inspecting {
                     var cursor = Path()
                     cursor.move(to: CGPoint(x: highlight.x, y: 0))
