@@ -51,6 +51,10 @@ public struct Goal: Codable, Equatable, Sendable {
 
     /// The value to reach on the goal's own measure: the estimated 1RM, or the weight itself for a real set.
     public var target: Double { mode == .actual ? weight : oneRm }
+
+    /// What a pound of that measure is worth at the goal's own reps: 211 lb for 5 for a goal at 5 reps, when the set
+    /// was 205 for 6. 1 for a real set.
+    public var share: Double { mode == .estimated && oneRm > 0 ? weight / oneRm : 1 }
 }
 
 /// One session of an exercise: its best set by estimated 1RM, on a real date.
