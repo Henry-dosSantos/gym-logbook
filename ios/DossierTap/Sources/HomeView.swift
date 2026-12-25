@@ -861,7 +861,7 @@ struct HomeView: View {
                          uniquingKeysWith: { first, _ in first })
             : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        let words = VStack(alignment: .leading, spacing: 0) {
+        let words = SharedStack {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
@@ -894,7 +894,7 @@ struct HomeView: View {
             if gives { Give(6, 12) }
             // Another workout's exercises take over from the last one's, under a line that runs across. So do the words of a
             // workout without any: unfolding above the list, they lay over the exercises on their way out.
-            VStack(alignment: .leading, spacing: 0) {
+            SharedStack {
                 if exercises.isEmpty && !plan.isRest {
                     Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
                          : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -2861,6 +2861,41 @@ private struct SetLine: View {
             Text(text).font(.subheadline.monospacedDigit())
         }
         .padding(.bottom, 6)
+    }
+}
+
+/// Rows under each other that first all get the height they need, then share what is left. A `VStack` offers every row
+/// the same height: on a small iPhone a row with one line of pills took spare room that a two-line row needed, and the
+/// plan's last exercise was cut off by the card's end.
+private struct SharedStack: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights(width: width, height: proposal.height, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (row, height) in zip(subviews, heights(width: bounds.width, height: bounds.height, subviews)) {
+            row.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(width: CGFloat, height: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard let height else { return heights }
+        var spare = height - heights.reduce(0, +)
+        guard spare > 0 else { return heights }
+        let room = zip(subviews, heights).map {
+            max(0, $0.sizeThatFits(ProposedViewSize(width: width, height: .infinity)).height - $1)
+        }
+        // Whoever can take least goes first, so what it leaves goes to the others.
+        for (turn, index) in room.indices.sorted(by: { room[$0] < room[$1] }).enumerated() {
+            let share = min(room[index], spare / CGFloat(room.count - turn))
+            heights[index] += share
+            spare -= share
+        }
+        return heights
     }
 }
 
