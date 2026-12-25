@@ -1,3 +1,4 @@
+import DossierStore
 import Foundation
 
 extension Notification.Name {
@@ -51,5 +52,52 @@ enum StorageProblem {
     static func recovered(_ what: String) {
         shown = shown.filter { !$0.hasPrefix("Could not save \(what):") }
         waiting.removeAll { $0.hasPrefix("Could not save \(what):") }
+    }
+}
+
+/// The app's own files are written through here, one after the other and off the main thread (`FileWriter`).
+@MainActor
+enum Disk {
+    private static let writer = FileWriter()
+    /// The newest write of each file: what came of an older one says nothing any more.
+    private static var newest: [String: Int] = [:]
+    private static var count = 0
+    /// Off the screen iOS can stop the app the moment it has answered a tap on the Lock Screen or the watch, so there
+    /// a file is written before going on. So it is at launch, until the app is on the screen.
+    static var waits = true
+
+    /// Writes the file `key`. `done` comes on the main thread, with the error if it failed.
+    static func write(_ key: String, _ work: @escaping @Sendable () throws -> Void,
+                      done: @escaping @MainActor (Error?) -> Void) {
+        let id = take(key)
+        if waits {
+            do {
+                try writer.writeNow(key, work)
+                done(nil)
+            } catch {
+                done(error)
+            }
+            return
+        }
+        writer.write(key, work) { error in
+            Task { @MainActor in
+                if newest[key] == id { done(error) }
+            }
+        }
+    }
+
+    /// Writes the file `key` before returning, after everything handed over earlier.
+    static func writeNow(_ key: String, _ work: () throws -> Void) throws {
+        _ = take(key)
+        try writer.writeNow(key, work)
+    }
+
+    /// Returns once everything handed over so far is written.
+    static func finish() { writer.finish() }
+
+    private static func take(_ key: String) -> Int {
+        count += 1
+        newest[key] = count
+        return count
     }
 }

@@ -11,10 +11,6 @@ import Foundation
 // writes the exercises without indentation, so a line logged after a block must go above the block, or it would
 // join it: `newLineSpot` takes care of that for every line the app writes.
 
-private func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
-    text.jsSlice(0, from) + with + text.jsSlice(to)
-}
-
 /// One "Superset:" block of a workout: its header line and its run of exercise lines (warm-ups included).
 struct SupersetBlock {
     let header: Line

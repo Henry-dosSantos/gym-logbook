@@ -110,13 +110,14 @@ public struct PlaceList: Codable, Equatable, Sendable {
 
 /// The user's own places in the log, in the order they first appear.
 public func customPlaces(_ doc: Doc) -> [Place] {
-    var seen = Set<Place>()
-    return doc.entries.compactMap { entry in
-        // Most days have no tag: only a line with an own place's mark is read.
-        guard entry.dayLine?.text.range(of: Place.mark, options: .caseInsensitive) != nil else { return nil }
-        let place = tagsOf(entry).place
-        return !place.isBuiltIn && seen.insert(place).inserted ? place : nil
+    func add(_ entry: Entry, to places: inout [Place]) {
+        let place = entry.tags.place
+        if !place.isBuiltIn, !places.contains(place) { places.append(place) }
     }
+    guard let last = doc.entries.last else { return [] }
+    var places = doc.cache.earlier(last.index, .ownPlaces) { doc.entries.dropLast().reduce(into: [Place]()) { add($1, to: &$0) } }
+    add(last, to: &places)
+    return places
 }
 
 /// Where the last workout was: a new day starts there. A class or a run says nothing about the place. The gym for an

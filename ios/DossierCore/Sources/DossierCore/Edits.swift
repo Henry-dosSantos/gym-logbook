@@ -2,10 +2,6 @@ import Foundation
 
 // Edits to sets already logged today, and renaming an exercise across the whole log.
 
-private func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
-    text.jsSlice(0, from) + with + text.jsSlice(to)
-}
-
 /// Replaces set number `index` (0-based, in today's order for `name`) with `set`, or removes it when `set` is nil.
 /// The line holding it is rewritten as "Name-135-8/135-8/"; a line left with no sets is removed. Returns the text
 /// unchanged when there is no such set, or when the line is shorthand ("3x8") or has a set the buttons cannot
@@ -263,27 +259,15 @@ public func lastExerciseNote(_ days: [WorkoutDay], _ key: String, before: Int? =
 /// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
 /// last one takes `now`'s year, or the one before if it would be in the future.
 public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> [WorkoutDay] {
-    let today = calendar.dateComponents([.year, .month, .day], from: now)
-    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
-    var out: [WorkoutDay] = []
-    for entry in doc.entries.reversed() {
-        let year: Int
-        if let y = entry.year {
-            year = y
-        } else {
-            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
-        }
-        later = (year, entry.month, entry.day)
-        let exercises = exercisesOf(entry, settings, includeWarmups: true)
-        if exercises.isEmpty && cardioEntries(entry).isEmpty { continue }
-        out.append(WorkoutDay(entry: entry.index, year: year, month: entry.month, day: entry.day,
-                              dayName: entry.dayRaw, exercises: exercises))
-    }
-    return out.reversed()
+    doc.cache.days(doc, settings.aliases, on: DayDate(now, calendar: calendar))
 }
 
 /// An entry's exercises in order, lines of the same exercise merged.
 public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bool = false) -> [TodayExercise] {
+    readExercises(entry, aliasIndex(settings.aliases), includeWarmups: includeWarmups)
+}
+
+func readExercises(_ entry: Entry, _ aliases: AliasIndex, includeWarmups: Bool) -> [TodayExercise] {
     var order: [String] = []
     var names: [String: String] = [:]
     var sets: [String: [SetInput]] = [:]
@@ -291,7 +275,7 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     var setNotes: [String: [String?]] = [:]
     var rpes: [String: [Double?]] = [:]
     for line in countingLines(entry) {
-        let key = exerciseKey(line.name!, settings.aliases)
+        let key = aliases.key(line.name!)
         if names[key] == nil {
             order.append(key)
             names[key] = line.name!
@@ -311,7 +295,7 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     if includeWarmups {
         for line in entry.lines where isWarmupLine(line) {
             guard let name = line.name else { continue }
-            let key = exerciseKey(name, settings.aliases)
+            let key = aliases.key(name)
             if names[key] == nil {
                 order.append(key)
                 names[key] = name

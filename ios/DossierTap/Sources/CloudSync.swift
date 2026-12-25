@@ -49,10 +49,7 @@ final class CloudSync: ObservableObject {
 
     private var folder: URL?
     private var attached = false
-    private var lastPushed: String?
-    private var lastPushedSetup: Data?
-    /// The day the last daily copy was written for, so an unchanged log still gets a copy with a new day's settings.
-    private var lastPushedDay: String?
+    private let pushed = Pushed()
     /// Copies are written one after the other, so an older one never lands on a newer one.
     private var pushing: Task<Void, Never>?
     /// The other phone's log last kept as a snapshot, so a failing upload cannot fill Earlier versions with copies.
@@ -76,7 +73,7 @@ final class CloudSync: ObservableObject {
                                                  withIntermediateDirectories: true)
         folder = docs
         status = .on
-        model.onSaved = { [weak self] text, setup in self?.push(text, setup) }
+        model.onSaved = { [weak self] log, setup in self?.push(log, setup) }
         model.onWake = { [weak self, weak model] in
             guard let self, let model else { return }
             Task { await self.check(model) }
@@ -114,26 +111,25 @@ final class CloudSync: ObservableObject {
     /// An empty log is never backed up, so it can never replace a real backup. Heart rate (read from Apple Health) is
     /// taken off first: Guideline 5.1.3(ii) keeps HealthKit data out of iCloud, so the copies there carry everything
     /// else.
-    func push(_ log: String, _ setup: Data?) {
-        let text = CardioEntry.withoutHeartRate(log)
-        guard joined, let url = fileURL, let daily = dailyFolder, !text.isEmpty else { return }
+    /// The setup is made, and everything compared and written, off the main thread.
+    func push(_ log: String, _ makeSetup: @escaping AppModel.SetupMaker) {
+        guard joined, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
-            guard logFingerprint(text) != bareLog else { return }
+            guard logFingerprint(CardioEntry.withoutHeartRate(log)) != bareLog else { return }
             self.bareLog = nil
         }
         let today = Self.day.string(from: Date())
-        let newLog = text != lastPushed
-        let newSetup = setup != nil && setup != lastPushedSetup
-        let newDay = today != lastPushedDay
-        guard newLog || newSetup else { return }
-        lastPushed = text
-        if let setup { lastPushedSetup = setup }
-        lastPushedDay = today
-        let dayURL = daily.appendingPathComponent("\(logFileName) \(today)").appendingPathExtension("txt")
-        let before = pushing
+        let before = pushing, pushed = self.pushed
         pushing = Task.detached(priority: .utility) {
             await before?.value
+            let text = CardioEntry.withoutHeartRate(log), setup = makeSetup()
+            let last = pushed.last
+            let newLog = text != last.log
+            let newSetup = setup != nil && setup != last.setup
+            let newDay = today != last.day
+            guard newLog || newSetup else { return }
+            let dayURL = daily.appendingPathComponent("\(logFileName) \(today)").appendingPathExtension("txt")
             var wrote = true
             // The setup goes first, so a log that has reached another phone has it there too.
             if let setup, newSetup || newDay {
@@ -143,16 +139,32 @@ final class CloudSync: ObservableObject {
             if newLog { wrote = Self.write(Data(text.utf8), to: url) && wrote }
             if newLog || newDay { wrote = Self.write(Data(text.utf8), to: dayURL) && wrote }
             Self.prune(daily)
-            let done = wrote
-            await MainActor.run {
-                if done {
-                    CloudSync.shared.lastBackup = Date()
-                } else {
-                    CloudSync.shared.lastPushed = nil
-                    CloudSync.shared.lastPushedSetup = nil
-                    CloudSync.shared.lastPushedDay = nil
-                }
-            }
+            // After a failure nothing is taken as written, so the next save writes all of it again.
+            pushed.last = wrote ? .init(log: text, setup: setup ?? last.setup, day: today) : .init()
+            if wrote { await MainActor.run { CloudSync.shared.lastBackup = Date() } }
+        }
+    }
+
+    /// What is in iCloud's folder already.
+    private final class Pushed: @unchecked Sendable {
+        struct Copy {
+            var log: String?
+            var setup: Data?
+            /// The day the last daily copy was written for, so an unchanged log still gets a copy with a new day's
+            /// settings.
+            var day: String?
+        }
+        private let lock = NSLock()
+        private var copy = Copy()
+        var last: Copy {
+            get { lock.lock(); defer { lock.unlock() }; return copy }
+            set { lock.lock(); copy = newValue; lock.unlock() }
+        }
+        func found(_ log: String, _ setup: Data?) {
+            lock.lock()
+            copy.log = log
+            copy.setup = setup
+            lock.unlock()
         }
     }
 
@@ -209,8 +221,7 @@ final class CloudSync: ObservableObject {
             // Set first: putting the log back saves it, and that must not reach iCloud before the setup is here.
             bareLog = result.setup == nil ? logFingerprint(cloudText) : nil
             if model.adoptFromCloud(cloudText, setup: result.setup) {
-                lastPushed = cloudText
-                lastPushedSetup = result.setup
+                pushed.found(cloudText, result.setup)
             } else {
                 bareLog = nil
                 joined = false
@@ -218,8 +229,7 @@ final class CloudSync: ObservableObject {
         case .restoreSetup:
             if let setup = result.setup, model.adoptSetupFromCloud(setup) {
                 bareLog = nil
-                lastPushed = shared
-                lastPushedSetup = setup
+                pushed.found(shared, setup)
             }
         case .keepOther:
             // Another phone wrote it. Keep it where Earlier versions can put it back; this phone's log stays.
@@ -231,13 +241,12 @@ final class CloudSync: ObservableObject {
                 }
                 lastKeptOther = cloudText
             }
-            push(local, model.setupBackup())
+            push(local, model.setupMaker())
         case .backUp:
             if result.text == shared {
-                lastPushed = shared
-                lastPushedSetup = result.setup
+                pushed.found(shared, result.setup)
             }
-            push(local, model.setupBackup())
+            push(local, model.setupMaker())
         }
     }
 

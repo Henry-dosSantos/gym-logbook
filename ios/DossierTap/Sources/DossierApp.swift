@@ -53,6 +53,7 @@ struct DossierApp: App {
             // Behind the system's picture of the app, so it opens on Today and never turns to it in view.
             if old == .background { model.showForgotten() }
             // Write the log out as soon as the app leaves the foreground; pick up a new day on return.
+            Disk.waits = phase != .active
             if phase != .active {
                 model.saveNow()
                 WidgetPublisher.shared.publish(model)
