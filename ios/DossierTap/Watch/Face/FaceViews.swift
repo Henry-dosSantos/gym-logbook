@@ -85,7 +85,9 @@ struct CircleFace: View {
                     let start = min(glance.date, end.addingTimeInterval(-max(glance.total, 1)))
                     ProgressView(timerInterval: start...end, countsDown: true) { EmptyView() } currentValueLabel: {
                         Countdown(glance: glance)
-                            .font(.system(.footnote, design: .rounded, weight: .bold))
+                            // Four digits stood on the ring in the size three have room for.
+                            .font(end.timeIntervalSince(glance.date) >= 600 ? .system(size: 10, weight: .bold, design: .rounded)
+                                  : .system(.footnote, design: .rounded, weight: .bold))
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
