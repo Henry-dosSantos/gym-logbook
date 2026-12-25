@@ -84,7 +84,7 @@ struct BarLoader: View {
     private var drawing: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.6 : 1.2,
-                       thickness: fit == .short ? 1 : 1.2)
+                       thickness: fit == .short ? 1 : 1.2, holdsNumbers: !load.plates.isEmpty)
                 .padding(.vertical, 2)
                 // In the middle; a bar too long for the card starts at its left edge and scrolls.
                 .frame(minWidth: room)
@@ -117,7 +117,24 @@ struct BarLoader: View {
     }
 
     /// The plates' numbers under them say the sum; only a load that comes up light gets a word, under the switch.
+    /// Always as tall as with plates on and a word under the switch: both go and come back when the plates are changed for
+    /// others, and the whole card dropped and rose with them.
     private var row: some View {
+        HStack(spacing: 10) {
+            BarDrawing(plates: [ShownPlate(id: 0, spec: PlateSpec(size: 45, unit: "lb"))], colored: false, height: 0.36,
+                       thickness: 0.6)
+                .padding(.vertical, 2)
+            VStack(spacing: 2) {
+                UnitSwitch(unit: .constant(plateUnit))
+                Text("0").font(.caption2.weight(.semibold)).fontDesign(.rounded)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .hidden()
+        .overlay { rowParts }
+    }
+
+    private var rowParts: some View {
         HStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 BarDrawing(plates: shown, colored: model.prefs.weekColors, height: 0.36, thickness: 0.6, gap: 5)
@@ -250,6 +267,8 @@ private struct BarDrawing: View {
     var thickness: CGFloat = 1
     var gap: CGFloat = 2
     var numbers: CGFloat = 15
+    /// Keeps the line of numbers while the plates are changed for others and there are none for a moment.
+    var holdsNumbers = false
 
     /// The tallest plate's height at full size; the others are a share of it.
     @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
@@ -258,7 +277,12 @@ private struct BarDrawing: View {
     var body: some View {
         HStack(alignment: .top, spacing: gap) {
             // A short stub of bar, then the collar.
-            Color.clear.frame(width: 10, height: tallest)
+            VStack(spacing: height < 0.6 ? 4 : 6) {
+                Color.clear.frame(width: 10, height: tallest)
+                if holdsNumbers {
+                    Text("0").font(.system(size: numbers, weight: .bold, design: .rounded)).fixedSize().hidden()
+                }
+            }
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(Color(light: 0x8E8E93, dark: 0x8E8E93))
                 .frame(width: 10, height: min(30, tallest * 0.6))

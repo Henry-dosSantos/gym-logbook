@@ -2658,6 +2658,8 @@ struct WeightEntrySheet: View {
                     fill = NumberField.Fill(text: jsNumber(weight), count: (fill?.count ?? 0) + 1)
                     focused = true
                 }
+                // In all and in each hand have their own last weights.
+                .transition(Theme.unfold)
             }
             if loadsPlates(model.current), !model.draft.pair {
                 BarLoader(weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1))
