@@ -318,6 +318,8 @@ struct WorkoutView: View {
                         }
                         .buttonStyle(.press)
                         .padding(-12)
+                        // Without the icon's own name in front.
+                        .accessibilityLabel("Last time's note")
                         .accessibilityHint(open ? "Closes it" : "Opens it")
                     }
                 }
@@ -1053,7 +1055,11 @@ struct WorkoutView: View {
                         .animation(reduceMotion ? nil : Theme.snappy, value: index)
                         .fixedSize()
                         .accessibilityHidden(true)
-                    AnyView(besideCount)
+                    // In a place of its own that starts after the count: as the exercise changed, the old line and the
+                    // new one ran across "2 of 6".
+                    AnyView(ZStack(alignment: .leadingFirstTextBaseline) { besideCount }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(AfterCount()))
                 }
                 .font(.subheadline)
                 .transition(Theme.unfold)
@@ -3834,4 +3840,11 @@ private struct WarmupPick: Identifiable {
     let index: Int
     let set: SetInput
     var id: Int { index }
+}
+
+/// Cut off only at its start. Above, below and after it there is room, for the touch around a button in it.
+private struct AfterCount: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - 14, width: rect.width + 40, height: rect.height + 28))
+    }
 }

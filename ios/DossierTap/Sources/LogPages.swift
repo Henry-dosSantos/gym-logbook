@@ -150,20 +150,31 @@ private struct LogFile: View {
     let text: String
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if text.isEmpty { Text("Nothing logged yet.") }
-                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, part in
-                    // With the empty line that stood between it and the next.
-                    Text(part + "\n")
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let parts = text.components(separatedBy: "\n\n")
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if text.isEmpty { Text("Nothing logged yet.") }
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        // With the empty line that stood between it and the next.
+                        Text(part + "\n")
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .font(.system(.footnote, design: .monospaced))
+                .padding(20)
+            }
+            .defaultScrollAnchor(.bottom)
+            // The anchor goes by a guess at the heights not laid out yet, and stopped five workouts short of the end.
+            // Again once the last ones are there, before the page has slid in.
+            .task {
+                for _ in 0..<2 {
+                    reader.scrollTo(parts.count - 1, anchor: .bottom)
+                    try? await Task.sleep(for: .milliseconds(34))
                 }
             }
-            .font(.system(.footnote, design: .monospaced))
-            .padding(20)
         }
-        .defaultScrollAnchor(.bottom)
         .pageTitle("File")
     }
 }
