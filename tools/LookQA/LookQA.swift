@@ -340,7 +340,7 @@ final class LookQA: XCTestCase {
             _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")
         }
         for _ in 0..<4 { scroll(up: false, fast: true) }
-        let free = app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]+$'"))
+        let free = app.buttons.matching(NSPredicate(format: "label MATCHES 'December (2|3)(,.*)?'"))
         free.allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); sleep(1)
         if tap(["Log workout"]) || reach(["Log workout"], swipes: 3) {
             sleep(1); _ = tap(["Push", "Legs", "Upper", "Pull"]); shot("missed-day"); scroll(up: true); shot("missed-day-down")
@@ -786,8 +786,19 @@ final class LookQA: XCTestCase {
 
         tab("today")
         if tap(["Edit plan"]) {
-            sleep(1); if reach(["Add exercise"], swipes: 5) { shot("plan-add"); _ = tap(["Close"]) }
-            close(); _ = tap(["Discard"], wait: 1)
+            // The button ends lower than `reach` looks. The plan has no Discard: Undo takes a change back.
+            sleep(1); for _ in 0..<4 { scroll(up: true) }
+            move("plan-add"); if tap(["Add exercise"]) {
+                shot("plan-add")
+                app.textFields.firstMatch.tap(); sleep(1); move("plan-add-typing"); app.typeText("curl"); sleep(1); shot("plan-add-search")
+                move("plan-add-close"); _ = tap(["Close"]); shot("plan-add-closed")
+                if tap(["Add exercise"]) {
+                    app.textFields.firstMatch.tap(); sleep(1); app.typeText("preacher"); sleep(1)
+                    move("plan-added"); if tap(["Preacher Curl"]) { shot("plan-added"); move("plan-undo"); _ = tap(["Undo"]); shot("plan-undone") }
+                    else { _ = tap(["Close"]) }
+                }
+            }
+            move("plan-done"); close()
         }
         if reach(["Log cardio"], swipes: 3) { shot("cardio"); if tap(["Indoor Walk"]) { sleep(1); shot("cardio-form") }; _ = tap(["Close"]) }
         for _ in 0..<2 { scroll(up: false, fast: true) }
