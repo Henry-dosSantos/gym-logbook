@@ -145,7 +145,10 @@ private struct PushStep: ViewModifier, Animatable {
 }
 
 extension AnyTransition {
-    @MainActor static func push(_ way: PageWay) -> AnyTransition { AnyTransition(PagePush(way: way)) }
+    /// Without the page's bounce: past its place, the new name's first letters were cut off at the edge for a moment.
+    @MainActor static func push(_ way: PageWay) -> AnyTransition {
+        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.38))
+    }
     @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }
 
