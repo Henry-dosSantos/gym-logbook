@@ -12,16 +12,18 @@ struct WorkoutEditTarget: Identifiable {
 /// Tap a set to fix it, add an exercise or a set, remove an exercise or a bout (minus, or swipe the card left), or
 /// delete the workout. Changes show in the log as they're made, but only "Save changes" keeps them: X puts the log
 /// back as it was when the screen opened (after asking, if anything changed). Deleting the whole workout is the
-/// exception: it asks on the spot (the button turns red), then saves and closes.
+/// exception: it asks on the spot (the button turns red), then closes, and the workout leaves its day in History.
 struct WorkoutEditor: View {
     let target: WorkoutEditTarget
+    /// Takes this workout out of the log, given the date line it had. Run once the card is gone, so it is seen to go.
+    let delete: (String) -> Void
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var cardioPick: String?
     @State private var editing: LoggedSet?
-    /// The delete waiting for its second tap: "ex-<key>", "bout-<n>" or "workout".
+    /// The delete waiting for its second tap: "ex-<key>" or "bout-<n>". The whole workout's is its button's own.
     @State private var armed: String?
     /// The name is being changed: a field in its place, with the other workout names one tap away.
     @State private var renaming = false
@@ -54,29 +56,14 @@ struct WorkoutEditor: View {
         var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
     }
 
-    /// What was here when the workout was deleted: the closing card keeps showing it, where the log's next workout
-    /// has moved up to this one's place.
-    private struct Deleted {
-        let workout: WorkoutDay?
-        let bouts: [CardioEntry]
-        let warmups: [String: [SetInput]]
-        let records: [String: Int]
-    }
-    @State private var deleted: Deleted?
+    /// The workout is on its way out with this card: nothing else is changed any more. The card keeps showing it, and
+    /// History takes it out of the log, and off the day, once the card is gone.
+    @State private var deleting = false
 
-    private var workout: WorkoutDay? {
-        if let deleted { return deleted.workout }
-        return model.history.first { $0.entry == target.entry }
-    }
-    private var bouts: [CardioEntry] { deleted?.bouts ?? model.cardio(on: target.entry) }
-    private func warmups(_ exercise: TodayExercise) -> [SetInput] {
-        if let deleted { return deleted.warmups[exercise.key] ?? [] }
-        return model.warmups(entry: target.entry, exercise.name)
-    }
-    private func recordIndex(_ exercise: TodayExercise) -> Int? {
-        if let deleted { return deleted.records[exercise.key] }
-        return model.recordIndex(entry: target.entry, exercise.name)
-    }
+    private var workout: WorkoutDay? { model.history.first { $0.entry == target.entry } }
+    private var bouts: [CardioEntry] { model.cardio(on: target.entry) }
+    private func warmups(_ exercise: TodayExercise) -> [SetInput] { model.warmups(entry: target.entry, exercise.name) }
+    private func recordIndex(_ exercise: TodayExercise) -> Int? { model.recordIndex(entry: target.entry, exercise.name) }
     private var animation: Animation? { reduceMotion ? nil : Theme.spring }
 
     var body: some View {
@@ -147,6 +134,7 @@ struct WorkoutEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
+                        guard !deleting else { return }
                         if hasEdits { discarding = true } else { dismiss() }
                     }
                     .accessibilityHint("Discards the changes made here")
@@ -293,7 +281,7 @@ struct WorkoutEditor: View {
 
     /// Writes the new name on this workout only, and puts the field away.
     private func commitName(_ name: String) {
-        guard renaming else { return }
+        guard renaming, !deleting else { return }
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             renaming = false
             model.renameWorkout(entry: target.entry, to: name)
@@ -390,31 +378,14 @@ struct WorkoutEditor: View {
     }
 
     private var deleteWorkout: some View {
-        let on = armed == "workout"
-        return Button {
-            if on {
-                armed = nil
-                // A name still being typed goes with it, or it would land on the next workout.
-                renaming = false
-                nameFocused = false
-                let exercises = workout?.exercises ?? []
-                deleted = Deleted(workout: workout, bouts: bouts,
-                                  warmups: Dictionary(exercises.map { ($0.key, warmups($0)) }) { a, _ in a },
-                                  records: Dictionary(exercises.compactMap { e in recordIndex(e).map { (e.key, $0) } }) { a, _ in a })
-                withAnimation(animation) { model.deleteWorkout(entry: target.entry) }
-                dismiss()
-            } else {
-                armed = "workout"
-            }
-        } label: {
-            Label(on ? "Tap again to delete this workout" : "Delete workout", systemImage: "trash")
-                .font(.body.weight(.semibold))
-                .rolls(on, alignment: .center)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
-                .contentShape(Theme.squircleSmall)
+        DeleteWorkoutButton(disarmed: armed != nil, arm: { if armed != nil { armed = nil } }) {
+            guard !deleting else { return }
+            // A name still being typed goes with it, or it would land on the next workout.
+            deleting = true
+            // Which workout it is, read now: the log is changed only when the card is gone.
+            let date = model.dateLine(entry: target.entry)
+            dismiss { [delete] in if let date { delete(date) } }
         }
-        .buttonStyle(.fluid)
         .disabled(workout == nil && bouts.isEmpty)
     }
 
@@ -427,5 +398,42 @@ struct WorkoutEditor: View {
         withAnimation(animation) {
             model.addToWorkout(entry: target.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name))])
         }
+    }
+}
+
+/// Asks on the spot: the first tap turns it red, the second deletes. It keeps its own state, so the tap draws only the
+/// button again and not every exercise over it.
+private struct DeleteWorkoutButton: View {
+    /// Another delete on the page waits for its second tap: only one at a time.
+    let disarmed: Bool
+    let arm: () -> Void
+    let delete: () -> Void
+    @State private var on = false
+
+    var body: some View {
+        Button {
+            if on {
+                delete()
+            } else {
+                arm()
+                on = true
+            }
+        } label: {
+            // The trash stays, and only the words roll.
+            HStack(spacing: 8) {
+                Image(systemName: "trash")
+                Text(on ? "Tap again to delete" : "Delete workout").rolls(on)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
+            .contentShape(Theme.squircleSmall)
+            // In here: the button is coming back from its press, and its loose spring took the words and the red past
+            // their place and back.
+            .animation(Theme.snappy, value: on)
+        }
+        .buttonStyle(.fluid)
+        .onChange(of: disarmed) { _, other in if other { on = false } }
+        .sensoryFeedback(.impact(weight: .light), trigger: on) { _, now in now }
     }
 }

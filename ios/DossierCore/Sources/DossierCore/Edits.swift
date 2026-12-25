@@ -220,6 +220,14 @@ public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
     return splice(text, from, to, "")
 }
 
+extension Entry {
+    /// Nothing was logged in it, or all of it was taken back: only its date and name are left. Warm-ups, cardio, a class
+    /// and anything written by hand (a note) are something.
+    public var isBare: Bool {
+        lines.allSatisfy { $0 === dateLine || $0 === dayLine || $0.kind == .blank || $0.kind == .superset }
+    }
+}
+
 // MARK: - Past workouts
 
 /// One workout in the log, for the calendar: its date (the year worked out when the date line has none), day type,

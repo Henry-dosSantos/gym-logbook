@@ -25,6 +25,9 @@ import SwiftUI
         }
     }
 
+    /// Differs once the page would look different.
+    var mark: Int { behind ? news + 1 : news }
+
     func show(_ on: Bool) {
         shown = on
         if on { catchUp() }

@@ -27,6 +27,8 @@ struct HistoryScreen: View {
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
     @State private var spots = SwitcherSpots()
+    /// The places of the workouts deleted here, in order (`steady`).
+    @State private var deleted: [Int] = []
     /// Room under the page while the workout list opens or closes. Opening: the page can scroll at once, not only when
     /// the list has unfolded. Closing: the shorter page can't drop in one frame.
     @State private var switcherRoom: CGFloat = 0
@@ -103,6 +105,7 @@ struct HistoryScreen: View {
                          allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
                 withAnimation(Theme.spring) {
                     model.editSet(entry: edit.entry, edit.name, at: edit.index, to: model.scale(for: edit.name).edit(set, original: edit.set))
+                    model.endIfNothingLeft()
                 }
             }
             .environmentObject(model)
@@ -115,8 +118,10 @@ struct HistoryScreen: View {
         // The app's own card, not a system cover: it slides up and slides away however it is closed. Only its
         // own buttons close it, so its Discard changes? question can't be skipped.
         .cardCover(item: $editingWorkout, tall: true, dragToClose: false) { target in
-            WorkoutEditor(target: target).environmentObject(model)
+            WorkoutEditor(target: target) { deleteWorkout(target, dateLine: $0) }.environmentObject(model)
         }
+        // Once it closes: until then exercises can still be added, or X puts back what was taken out.
+        .onChange(of: editingWorkout == nil) { _, closed in if closed { model.endIfNothingLeft() } }
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
@@ -281,7 +286,7 @@ struct HistoryScreen: View {
             expandedExercise = exercise
             route.historyExercise = nil
             if let entry {
-                scrollPosition.scrollTo(id: "session-\(entry)", anchor: .top)
+                scrollPosition.scrollTo(id: "session-\(steady(entry))", anchor: .top)
             } else {
                 scrollPosition.scrollTo(id: day, anchor: .top)
             }
@@ -707,24 +712,70 @@ struct HistoryScreen: View {
                 .foregroundStyle(Theme.mid)
                 .accessibilityAddTraits(.isHeader)
             if !workouts.isEmpty {
-                ForEach(workouts, id: \.entry) { workout in
-                    loggedWorkout(workout, on: day).id("session-\(workout.entry)")
+                ForEach(workouts.map { LoggedDay(id: "session-\(steady($0.entry))", workout: $0) }) { logged in
+                    loggedWorkout(logged.workout, on: day)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { spots.workouts[logged.id] = $0 }
+                        .id(logged.id)
+                        .transition(Theme.unfold)
                 }
-            } else if day < today {
-                let rest = plans.plan(on: day)?.isRest == true
-                Text(rest ? "Rest day" : "No workout logged").font(.headline)
-                // A rest day can still get a walk or a workout: the editor renames the day when something is added.
-                Button("Log workout", systemImage: "plus") {
-                    editor = DayEditorTarget(mode: .past, date: day,
-                        start: PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
-                }
-                .buttonStyle(.glassSquircle)
             } else {
-                upcoming(day)
+                // One piece, that comes up under the workout as that one closes.
+                VStack(alignment: .leading, spacing: 8) { notLogged(day, today: today) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(Theme.follow(spots.closing))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
+    }
+
+    /// Under the date of a day with no workout in the log.
+    @ViewBuilder private func notLogged(_ day: DayDate, today: DayDate) -> some View {
+        if day < today {
+            let rest = plans.plan(on: day)?.isRest == true
+            Text(rest ? "Rest day" : "No workout logged").font(.headline)
+            // A rest day can still get a walk or a workout: the editor renames the day when something is added.
+            Button("Log workout", systemImage: "plus") {
+                editor = DayEditorTarget(mode: .past, date: day,
+                    start: PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
+            }
+            .buttonStyle(.glassSquircle)
+        } else {
+            upcoming(day)
+        }
+    }
+
+    /// A name for the workout at `entry` that stays its own when one before it is deleted: every later one moves up a
+    /// place in the log, and the next workout of the day was taken for the one deleted.
+    private func steady(_ entry: Int) -> Int {
+        deleted.reversed().reduce(entry) { place, gone in place >= gone ? place + 1 : place }
+    }
+
+    /// Edit workout has closed on its Delete: the workout closes up toward the date, what the day holds now comes up
+    /// under it, the day in the month loses its mark, and the page glides to its top, all as one movement.
+    private func deleteWorkout(_ target: WorkoutEditTarget, dateLine: String) {
+        let id = "session-\(steady(target.entry))"
+        spots.closing = (spots.workouts[id] ?? 0) + 8
+        spots.home = nil
+        spots.turn += 1
+        let turn = spots.turn
+        // The page gets shorter at once, and one scrolled down would drop by that in one frame.
+        if spots.y > 0 { switcherRoom = spots.y + spots.clear.height }
+        // No spring: it runs the height of a workout, and would swing past the date.
+        let motion = Theme.motion(.smooth(duration: 0.4))
+        withAnimation(motion) {
+            let before = model.text
+            model.deleteWorkout(entry: target.entry, dateLine: dateLine)
+            guard model.text != before else { return }
+            deleted.append(target.entry)
+            // With it, not after: what is next on this day would come in late.
+            refreshSuggestions()
+        }
+        withAnimation(reduceMotion ? nil : motion) { scrollPosition.scrollTo(edge: .top) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            if spots.turn == turn { switcherRoom = 0 }
+        }
     }
 
     private func title(_ name: String, status: String) -> some View {
@@ -970,6 +1021,12 @@ struct HistoryScreen: View {
     }
 }
 
+/// A workout under its date, by a name that stays its own (`steady`).
+private struct LoggedDay: Identifiable {
+    let id: String
+    let workout: WorkoutDay
+}
+
 /// One place in the month: a day, or an empty place before the 1st.
 private struct GridDay: Identifiable {
     let index: Int
@@ -993,6 +1050,10 @@ private final class SwitcherSpots {
     var clear: CGRect = .zero
     /// The bottom of each day's title, which the list opens under.
     var titles: [DayDate: CGFloat] = [:]
+
+    /// How tall each workout on the page is, and the one being deleted with the gap under it.
+    var workouts: [String: CGFloat] = [:]
+    var closing: CGFloat = 0
 
     /// How far the page is scrolled, and how far it can be.
     var y: CGFloat = 0
