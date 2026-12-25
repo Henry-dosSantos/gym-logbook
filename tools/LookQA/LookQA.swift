@@ -497,7 +497,7 @@ final class LookQA: XCTestCase {
         for name in ["Bench", long, "RDLs"] {
             guard let b = row(name) else { continue }
             shot("\(name.prefix(6))-before"); sleep(1)
-            b.tap(); there("\(name.prefix(6))-open", b.label)
+            let words = b.label; b.tap(); there("\(name.prefix(6))-open", words)
             app.navigationBars.buttons.firstMatch.tap(); sleep(2); shot("\(name.prefix(6))-back")
         }
         up()

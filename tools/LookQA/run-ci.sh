@@ -48,7 +48,7 @@ for u in $se $max; do
   xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
 done
 # A new simulator indexes and sets itself up for minutes, and tests time out meanwhile on a slow Mac. Wait for quiet.
-if [ -n "${LOOK_BUILT:-}" ]; then
+if [ -n "${LOOK_RUNS:-}" ]; then
   for _ in $(seq 40); do
     load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 5 ] && break; sleep 15
   done

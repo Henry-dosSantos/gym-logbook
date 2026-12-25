@@ -1,0 +1,21 @@
+name: Films on iOS 27 (temporary)
+on:
+  push:
+    branches: [claude/project-thread-85x36m]
+concurrency: {group: films27, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  film:
+    runs-on: xcode-27
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runs:
+          - "max:max-long:dark:large:testRound7,testFlight10:longfilm"
+          - "se:se-light:light:large:testFlight10,testRound7:longfilm"
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: bash tools/LookQA/run-ci.sh
+        env: {LOOK_SKIP_OPENING: 1, QA_STACK_FLAGS: "-Wl,-stack_size,0x100000", LOOK_RUNS: "${{ matrix.runs }}"}
