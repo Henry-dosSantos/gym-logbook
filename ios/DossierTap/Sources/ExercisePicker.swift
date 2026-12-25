@@ -36,6 +36,10 @@ struct ExercisePicker: View {
     @State private var openGroups: Set<String> = []
     @State private var position = ScrollPosition()
     @FocusState private var searching: Bool
+    @State private var typed = TypedName()
+    /// Add beside the field: 1 once it is out.
+    @State private var addGlide = SearchGlide(seconds: 0.24)
+    @State private var addWidth: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -96,18 +100,22 @@ struct ExercisePicker: View {
     private var cardio: [String] { offersCardio ? cardioCatalog.filter(matches) : [] }
 
     /// The typed name when it is new: not one of yours, not in the catalog.
-    private var newName: String? {
-        let name = cleanExerciseName(search)
-        guard !name.isEmpty else { return nil }
-        let k = model.key(name)
-        let known = yourNames + exerciseCatalog + cardioCatalog
-        return known.contains(where: { model.key($0) == k }) ? nil : properName(name)
-    }
+    private var newName: String? { read.new }
 
     /// A close name for a new one, yours before the catalog's. Offered, never forced.
-    private var didYouMean: String? {
-        guard let newName else { return nil }
-        return closeMatch(newName, among: yourNames + exerciseCatalog)
+    private var didYouMean: String? { read.close }
+
+    /// Every name there is, gone through once for each letter typed: asked for again by each part of the card, it held up
+    /// the frame in which the list and Add begin to move.
+    private var read: TypedName.Reading {
+        typed.reading(of: search, log: model.text) {
+            let name = cleanExerciseName(search)
+            guard !name.isEmpty else { return .init() }
+            let k = model.key(name), yours = yourNames
+            guard !(yours + exerciseCatalog + cardioCatalog).contains(where: { model.key($0) == k }) else { return .init() }
+            let new = properName(name)
+            return .init(new: new, close: closeMatch(new, among: yours + exerciseCatalog))
+        }
     }
 
     var body: some View {
@@ -121,12 +129,14 @@ struct ExercisePicker: View {
     private var inlinePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             searchField
-            ForEach(Array(inlineMatches.prefix(12)), id: \.self) { name in
-                row(name, icon: "plus")
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(inlineMatches.prefix(12)), id: \.self) { name in
+                    row(name, icon: "plus")
+                }
             }
+            .clipped()
+            .animation(Theme.snappy, value: query)
         }
-        .clipped()
-        .animation(Theme.snappy, value: query)
     }
 
     private var inlineMatches: [String] {
@@ -251,7 +261,8 @@ struct ExercisePicker: View {
     /// The name field and Add: the main action. Add takes the typed name as it is; a name you already have (case
     /// and spacing aside) goes to that exercise instead of making a second one.
     private var searchField: some View {
-        HStack(spacing: 8) {
+        let adds = canAddTypedName
+        return ZStack(alignment: .trailing) {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .fontWeight(.bold)
@@ -262,32 +273,37 @@ struct ExercisePicker: View {
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .onSubmit(submit)
-                if !search.isEmpty {
-                    Button {
-                        search = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear")
-                    .transition(Theme.transition(.scale))
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
                 }
+                .buttonStyle(.press)
+                .scaleEffect(search.isEmpty ? 0 : 1)
+                .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
+                .allowsHitTesting(!search.isEmpty)
+                .accessibilityHidden(search.isEmpty)
+                .accessibilityLabel("Clear")
             }
             .font(.title3.weight(.semibold))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)
+            // The words get their new width at once and only the tile behind them moves: the system's text field was laid
+            // out again for every frame.
+            .padding(.trailing, adds ? addWidth + 8 : 0)
             .frame(minHeight: Theme.actionHeight)
-            .background(Theme.tile, in: Theme.squircleSmall)
+            .background { FieldTile(glide: addGlide, room: addWidth + 8) }
 
-            // Only there once there is a name to add, so it never shows greyed out.
-            if canAddTypedName {
-                Button("Add", action: add)
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
-                    .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
-                    .transition(Theme.transition(.scale(scale: 0, anchor: .trailing)))
-            }
+            // Only out once there is a name to add, so it never shows greyed out.
+            Button("Add", action: add)
+                .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { addWidth = $0 }
+                .modifier(ComesOut(glide: addGlide))
+                .allowsHitTesting(adds)
+                .accessibilityHidden(!adds)
         }
-        .animation(Theme.snappy, value: canAddTypedName)
+        .onChange(of: adds) { _, out in addGlide.go(folded: out, atOnce: reduceMotion) }
     }
 
     private func add() {
@@ -581,6 +597,42 @@ struct ExercisePicker: View {
             withTransaction(change) { model.select(pick) }
             dismiss()
         }
+    }
+}
+
+/// What a typed name comes to, kept until another letter or a change of the log.
+private final class TypedName {
+    struct Reading {
+        /// Nil when the name is already there.
+        var new: String?
+        var close: String?
+    }
+    private var last: (search: String, log: String, reading: Reading)?
+
+    func reading(of search: String, log: String, make: () -> Reading) -> Reading {
+        if let last, last.search == search, last.log == log { return last.reading }
+        let reading = make()
+        last = (search, log, reading)
+        return reading
+    }
+}
+
+/// The tile behind the name field: it draws back from Add as that comes out.
+private struct FieldTile: View {
+    let glide: SearchGlide
+    let room: CGFloat
+    var body: some View {
+        Theme.squircleSmall.fill(Theme.tile).padding(.trailing, room * SearchFold.ease(glide.fold))
+    }
+}
+
+/// Add grows out of the field's end. Gone, not only small, while there is nothing to add.
+private struct ComesOut: ViewModifier {
+    let glide: SearchGlide
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(max(0.01, SearchFold.ease(glide.fold)), anchor: .trailing)
+            .opacity(glide.fold > 0 ? 1 : 0)
     }
 }
 

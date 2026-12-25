@@ -188,6 +188,11 @@ private struct ProgressCards: ViewModifier {
     }
 }
 
+/// Where the pin button stands. Not observed: see `ProgressScreen.pinSpot`.
+private final class PinSpot {
+    var frame: CGRect = .zero
+}
+
 struct ProgressScreen: View {
     @PageModel private var model: AppModel
     private var goals: GoalStore { model.goals }
@@ -215,8 +220,10 @@ struct ProgressScreen: View {
     /// The muscle group whose actions are open under its header (opened by holding the header).
     @State private var groupMenu: String?
     @State private var hold: RowHold?
-    /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped.
-    @State private var pinFrame: CGRect = .zero
+    /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped. Looked up as the
+    /// finger moves, never observed: the button slides aside for the folded search, and kept as state, each frame of that
+    /// had the whole page worked out again.
+    @State private var pinSpot = PinSpot()
     /// The dotted box that opens at the top of the list while a row is dragged upward, in the "progress" space.
     @State private var dropFrame: CGRect = .zero
     /// The pinned tile being dragged to a new place among the pins.
@@ -241,7 +248,7 @@ struct ProgressScreen: View {
     /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
     private var overButton: Bool {
         guard let hold, hold.dragging else { return false }
-        return pinFrame.insetBy(dx: -22, dy: -22).contains(hold.point)
+        return pinSpot.frame.insetBy(dx: -22, dy: -22).contains(hold.point)
     }
     /// A dragged exercise is in the dotted box, or anywhere above its bottom edge (the box is the whole top).
     private var overBox: Bool {
@@ -423,7 +430,7 @@ struct ProgressScreen: View {
             .overlay(alignment: .top) { dropBox }
             .pageBar(margin: listMargin, half: splits) { compact in
                 PageBar(title: "Progress", compact: compact,
-                        openSearch: all.isEmpty ? nil : Optional(openSearch),
+                        openSearch: all.isEmpty ? nil : openSearch,
                         searching: !query.trimmingCharacters(in: .whitespaces).isEmpty || hasFilters) {
                     // Beside the chart (iPad, a foldable open) the chart's own lb/kg switch sets the same thing, and the
                     // list's column is too narrow for the title and a second switch: the title was cut to "Pro…".
@@ -466,9 +473,9 @@ struct ProgressScreen: View {
     }
 
     /// The bar's magnifying glass: back to the top, cursor in the search.
-    private var openSearch: @MainActor () -> Void {
+    private var openSearch: PageSearch {
         let focus = $searching
-        return { PageSearch.open(.progress) { focus.wrappedValue = true } }
+        return PageSearch(tab: .progress) { focus.wrappedValue = true }
     }
 
     private var searchBar: some View {
@@ -500,7 +507,7 @@ struct ProgressScreen: View {
         }
         .buttonStyle(.fluid)
         .scaleEffect(overButton && !reduceMotion ? 1.2 : 1)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinFrame = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinSpot.frame = $0 }
         .accessibilityLabel("Pin exercises")
     }
 

@@ -67,9 +67,9 @@ struct SettingsScreen: View {
     }
 
     /// The bar's magnifying glass: back to the top, cursor in the search.
-    private var openSearch: (@MainActor () -> Void)? {
+    private var openSearch: PageSearch {
         let focus = $searchFocused
-        return { PageSearch.open(.settings) { focus.wrappedValue = true } }
+        return PageSearch(tab: .settings) { focus.wrappedValue = true }
     }
 
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
