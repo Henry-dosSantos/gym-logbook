@@ -153,35 +153,39 @@ private struct Opening: View, Animatable {
         // The colors the button's tinted glass comes out in, read off the screen. In Light the black around the mark is
         // what turns into the button; in Dark a white button spreads under the mark, whose lines go black on it.
         let dark = colorScheme == .dark
-        let fill = Color(white: dark ? 249.0 / 255 : 14.0 / 255 * now.risen)
+        let fill = Color(white: dark ? 249.0 / 255 : 14.0 / 255 * now.risen), plate = dark ? Color.black : fill
         let spreads = now.pill.height > 0.5
         let shape = spreads ? Path(roundedRect: now.pill, cornerRadius: now.pillRadius, style: .continuous) : Path()
-        // Clear of what it passes over: today's day in the week strip has the button's own color.
-        let clears = spreads && now.margin > 0.05
-        if clears, !dark { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
+        /// Clear of what it passes over: today's day in the week strip has the button's own color.
+        func clearEdge() {
+            if spreads, now.margin > 0.05 { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
+        }
+
+        if !dark { clearEdge() }
         // Solid between the lines and a little around them, so the app's words never show through the mark.
         if now.opened > 0 {
-            canvas.fill(now.outline, with: .color(dark ? .black : fill))
-            canvas.stroke(now.outline, with: .color(dark ? .black : fill),
-                          style: StrokeStyle(lineWidth: 10 * (1 - now.shrunk), lineJoin: .round))
+            canvas.fill(now.outline, with: .color(plate))
+            canvas.stroke(now.outline, with: .color(plate), style: StrokeStyle(lineWidth: 10 * (1 - now.shrunk), lineJoin: .round))
         }
-        paint(now, .white, in: canvas)
+        if dark {
+            paint(now, .white, in: canvas)
+            clearEdge()
+        }
+        var inside = canvas
+        if spreads {
+            canvas.fill(shape, with: .color(fill))
+            inside.clip(to: shape)
+        }
+        // The mark on it, until the button's own symbol stands in for it.
+        if now.symbol == nil || !now.plays, spreads || !dark { paint(now, Theme.onText, in: dark ? inside : canvas) }
         guard spreads else { return }
 
-        if clears, dark { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
-        canvas.fill(shape, with: .color(fill))
-        var inside = canvas
-        inside.clip(to: shape)
         if let words = inside.resolveSymbol(id: Copy.words) {
             var shown = inside
             shown.clip(to: Path(now.wordsShown))
             shown.draw(words, at: now.words)
         }
-        guard let symbol = inside.resolveSymbol(id: Copy.symbol), let icon = now.symbol else {
-            return paint(now, Theme.onText, in: inside)
-        }
-        if !now.plays { paint(now, Theme.onText, in: inside) }
-        inside.draw(symbol, in: icon)
+        if let symbol = inside.resolveSymbol(id: Copy.symbol), let icon = now.symbol { inside.draw(symbol, in: icon) }
     }
 
     private func paint(_ now: OpeningMoment, _ color: Color, in canvas: GraphicsContext) {
