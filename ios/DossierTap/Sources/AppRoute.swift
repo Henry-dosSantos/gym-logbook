@@ -19,6 +19,7 @@ enum AppTab: String, Hashable {
     private var model: AppModel { sample ?? AppModel.shared }
     var tab: AppTab = .today {
         didSet {
+            if oldValue != tab { noteToday() }
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in
@@ -28,6 +29,21 @@ enum AppTab: String, Hashable {
             }
         }
     }
+    /// Today is the page on screen, and has been for a moment. False from the tap that leaves it: SwiftUI can tell Today
+    /// it appeared after it told it it left, and a workout finished later then moved Today up as it slid in from the side.
+    @ObservationIgnored private(set) var todayStands = true
+    @ObservationIgnored private var tabChanges = 0
+
+    private func noteToday() {
+        todayStands = false
+        tabChanges += 1
+        guard tab == .today else { return }
+        let change = tabChanges
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            if self?.tabChanges == change { self?.todayStands = true }
+        }
+    }
+
     /// A workout day History should open on, requested from Home. History takes it and clears it.
     var historyDay: DayDate?
     var historyEntry: Int?

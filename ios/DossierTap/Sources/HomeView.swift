@@ -216,7 +216,7 @@ struct HomeView: View {
     /// How Today goes from one state to the next: in view, a move. What changed behind another tab is only drawn as
     /// Today slides in, and has no move then: the old Start button rode in over the clock and left half way.
     /// The short wait is for the new page to be built: that took the move's first frames, and it began with a jump.
-    private var changeOver: Animation? { visit.settled ? Theme.spring.delay(0.06) : nil }
+    private var changeOver: Animation? { visit.settled && route.todayStands ? Theme.spring.delay(0.06) : nil }
 
     /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
     /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
