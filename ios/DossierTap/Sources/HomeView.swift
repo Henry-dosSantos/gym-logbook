@@ -535,7 +535,7 @@ struct HomeView: View {
             }
             .contentShape(Rectangle())
             .gesture(nameDrag(choice))
-            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }, began: {
+            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }, waits: true, began: {
                 // The swipe took the finger: what the touch had begun is off.
                 nameDragOpened = false
                 menus.highlighted = nil
@@ -829,6 +829,8 @@ struct HomeView: View {
     }
 
     private func chooseName(_ key: String?) {
+        // Started while the name was still on its way: the workout under way keeps its plan.
+        guard !model.sessionActive else { return }
         withAnimation(Theme.snappy) {
             if trainAnyway, let key { overrideKey = key; return }
             trainAnyway = false

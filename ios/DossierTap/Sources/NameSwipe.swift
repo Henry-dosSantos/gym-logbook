@@ -18,6 +18,8 @@ import UIKit
     @ObservationIgnored fileprivate var span: CGFloat = 320
     /// Counts swipes, so that the end of an earlier glide can't cut into a later one.
     @ObservationIgnored fileprivate var turn = 0
+    /// The name picked last, not told yet: see `settle`.
+    @ObservationIgnored private var pending: (() -> Void)?
     /// The way the last change went, for what changes with the name (`Theme.sweep(along:)`).
     @ObservationIgnored let way = SwipeWay()
 
@@ -47,8 +49,11 @@ import UIKit
         place = CGFloat(page) - min(1, max(-1, dx / max(1, span)))
     }
 
-    /// `way`: 1 to the next name, -1 to the one before, 0 back to where it was.
-    fileprivate func settle(_ way: Int, title: String, names: () -> [String], choose: (Int) -> Void) {
+    /// `way`: 1 to the next name, -1 to the one before, 0 back to where it was. `waits`: what a new name changes under
+    /// it follows once the name has arrived. Done as it set off, working out Today's new workout held up the first
+    /// frame until the glide's time had passed, and the name jumped into place. Of several quick swipes only the last
+    /// name is told.
+    fileprivate func settle(_ way: Int, title: String, names: () -> [String], waits: Bool, choose: @escaping (Int) -> Void) {
         turn += 1
         let this = turn, ring = names(), old = kept[page] ?? title
         var chosen: Int?
@@ -63,12 +68,16 @@ import UIKit
                 self.way.forward = way > 0
             }
         }
+        if waits, let chosen { pending = { choose(chosen) } }
         withAnimation(.smooth(duration: 0.28)) {
             place = CGFloat(page)
         } completion: {
-            if self.turn == this { self.kept = [:] }
+            guard self.turn == this else { return }
+            self.pending?()
+            self.pending = nil
+            self.kept = [:]
         }
-        if let chosen { choose(chosen) }
+        if !waits, let chosen { choose(chosen) }
     }
 }
 
@@ -151,9 +160,9 @@ extension View {
     /// A sideways swipe anywhere on this goes through `names`. `began`: the swipe has taken the finger from whatever else
     /// was waiting for it here.
     func swipesNames(_ slide: NameSlide, title: String, names: @escaping () -> [String], enabled: Bool = true,
-                     began: @escaping () -> Void = {}, choose: @escaping (Int) -> Void) -> some View {
+                     waits: Bool = false, began: @escaping () -> Void = {}, choose: @escaping (Int) -> Void) -> some View {
         contentShape(Rectangle())
-            .gesture(NameSwipe(slide: slide, title: title, names: names, enabled: enabled, began: began, choose: choose))
+            .gesture(NameSwipe(slide: slide, title: title, names: names, enabled: enabled, waits: waits, began: began, choose: choose))
     }
 }
 
@@ -162,6 +171,7 @@ private struct NameSwipe: UIGestureRecognizerRepresentable {
     let title: String
     let names: () -> [String]
     let enabled: Bool
+    let waits: Bool
     let began: () -> Void
     let choose: (Int) -> Void
 
@@ -211,10 +221,10 @@ private struct NameSwipe: UIGestureRecognizerRepresentable {
             if Theme.reduceMotion {
                 if goes { slide.step(dx < 0 ? 1 : -1, title: title, names: names, choose: choose) }
             } else {
-                slide.settle(goes ? (dx < 0 ? 1 : -1) : 0, title: title, names: names, choose: choose)
+                slide.settle(goes ? (dx < 0 ? 1 : -1) : 0, title: title, names: names, waits: waits, choose: choose)
             }
         case .cancelled, .failed:
-            slide.settle(0, title: title, names: names, choose: choose)
+            slide.settle(0, title: title, names: names, waits: waits, choose: choose)
         default: break
         }
     }
