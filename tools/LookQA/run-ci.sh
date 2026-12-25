@@ -47,6 +47,13 @@ for u in $se $max; do
   xcrun simctl boot "$u"; xcrun simctl bootstatus "$u" -b > /dev/null 2>&1
   xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
 done
+# A new simulator indexes and sets itself up for minutes, and tests time out meanwhile on a slow Mac. Wait for quiet.
+if [ -n "${LOOK_BUILT:-}" ]; then
+  for _ in $(seq 40); do
+    load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 5 ] && break; sleep 15
+  done
+  echo "QA settled at load $load after $SECONDS s"
+fi
 
 seed() {  # <udid> <look> [new]
   local data
@@ -169,7 +176,7 @@ large() {
 watch_hangs() {  # <udid> <name>
   local pid file="$qa/sample-$2.txt" shown=0 stuck=0
   while [ $shown -lt 4 ]; do
-    sleep 60
+    sleep 15
     pid=$(pgrep -f "$1.*Dossier.app/Dossier" | head -1); [ -n "$pid" ] || continue
     sample "$pid" 1 -mayDie -file "$file" > /dev/null 2>&1 || continue
     awk '/Thread_.*(main-thread|com.apple.main-thread)/ {on=1} on && /Thread_/ && !/main-thread/ {exit} on' "$file" > "$file.main"
