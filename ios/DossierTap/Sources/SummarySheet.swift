@@ -440,11 +440,35 @@ private struct SummaryContent: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
-            // A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so
-            // the room left over is in one place. Once up, a page in the middle keeps its top: as it closed up it slid
-            // down, over the words that were on their way out.
-            .padding(.top, opened?.top ?? 0)
-            .frame(maxHeight: .infinity, alignment: opened == nil && short ? .center : .top)
+            .modifier(Standing(top: opened?.top ?? (short ? nil : 0)))
+        }
+    }
+
+    /// A short workout, its check over the name, stands in the middle. A longer one starts under the grabber, so the
+    /// room left over is in one place. Once up, a page in the middle keeps its top: as it closed up it slid down, over
+    /// the words that were on their way out. It goes up only as far as a note needs: measured under a fixed top, a page
+    /// with room above it changed to a smaller size.
+    private struct Standing: ViewModifier {
+        let top: CGFloat?
+
+        func body(content: Content) -> some View {
+            Place(top: top) { content }
+        }
+
+        private struct Place: Layout {
+            let top: CGFloat?
+
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+                let page = subviews.first?.sizeThatFits(proposal) ?? .zero
+                return CGSize(width: page.width, height: max(page.height, proposal.height ?? 0))
+            }
+
+            func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+                guard let page = subviews.first else { return }
+                let room = ProposedViewSize(bounds.size)
+                let left = max(0, bounds.height - page.sizeThatFits(room).height)
+                page.place(at: CGPoint(x: bounds.minX, y: bounds.minY + min(top ?? left / 2, left)), proposal: room)
+            }
         }
     }
 
