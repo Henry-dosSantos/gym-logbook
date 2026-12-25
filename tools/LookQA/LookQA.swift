@@ -602,9 +602,9 @@ final class LookQA: XCTestCase {
             print("QA EXTRAS after \(extras.allElementsBoundByIndex.map(\.label))")
             for _ in 0..<3 { scroll(up: false, fast: true) }
         }
-        for name in ["Hammer Curls", "DB Lat Raises", "Leg press"] {
+        for name in ["DB Lunges", "Hammer Curls", "DB Lat Raises", "Leg press"] {
             if let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'workoutRow.' AND label BEGINSWITH[c] %@", name)).allElementsBoundByIndex.first(where: { $0.exists }) {
-                if !row.isHittable { scroll(up: true) }
+                for _ in 0..<3 where !row.isHittable { scroll(up: true) }
                 if row.isHittable { row.tap(); sleep(2); weightCard("dumbbell"); break }
             }
         }
