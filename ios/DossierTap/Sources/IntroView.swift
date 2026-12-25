@@ -14,8 +14,8 @@ struct IntroView: View {
     @State private var playing = false
 
     var body: some View {
-        Opening(time: playing && !reduceMotion ? OpeningMoment.end : 0, still: reduceMotion,
-                lands: route.tab == .today && !model.showWelcome && model.logProblem == nil)
+        Opening(time: playing && !reduceMotion ? OpeningMoment.end : 0, still: reduceMotion)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { OpeningSpot.shared.screen = $0 }
             .ignoresSafeArea()
             // A plain fade only under Reduce Motion.
             .opacity(reduceMotion && playing ? 0 : 1)
@@ -27,33 +27,41 @@ struct IntroView: View {
                 // screen still comes up behind it instead of staying black until that is answered.
                 if phase == .active { await Task.yield() } else { try? await Task.sleep(for: .seconds(1)) }
                 guard !Task.isCancelled else { return }
+                OpeningSpot.shared.inFlight = !reduceMotion && route.tab == .today && !model.showWelcome
+                    && model.logProblem == nil
                 let play = reduceMotion ? Animation.easeInOut(duration: 0.18).delay(0.08)
                     : .linear(duration: OpeningMoment.end)
                 withAnimation(play, completionCriteria: .removed) {
                     playing = true
                 } completion: {
+                    OpeningSpot.shared.inFlight = false
                     onFinish()
                     LaunchGate.open()
                 }
             }
+            .onDisappear { OpeningSpot.shared.inFlight = false }
     }
 }
 
 // MARK: - Where the mark lands
 
-/// Today's main button as it lies on screen, for the opening to draw the mark into. Nobody reads it afterwards.
-@MainActor
-enum OpeningSpot {
+/// Today's main button as it lies on screen, for the opening to draw the mark into.
+@MainActor @Observable
+final class OpeningSpot {
     struct Button: Equatable {
         var frame = CGRect.zero, icon = CGRect.zero, words = CGRect.zero
         var text = "", symbol = "", radius: CGFloat = 0
         var type = DynamicTypeSize.large
     }
-    static var button = Button()
+    static let shared = OpeningSpot()
+    var button = Button(), screen = CGRect.zero
+    /// The opening is playing on Today.
+    var inFlight = false
 
-    /// Nil on a page whose main button carries no symbol, or before it has been laid out.
-    static func landing(in screen: CGRect) -> Button? {
-        guard button.icon.width > 1, button.words.width > 1, screen.contains(button.frame),
+    /// Where the mark is on its way to. Nil once it is there, on a page whose main button carries no symbol, and before
+    /// the button has been laid out.
+    var landing: Button? {
+        guard inFlight, button.icon.width > 1, button.words.width > 1, screen.contains(button.frame),
               button.frame.contains(button.icon) else { return nil }
         return button
     }
@@ -69,28 +77,40 @@ struct OpeningLabel: View {
         Label {
             Text(words)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                    OpeningSpot.button.words = frame
-                    OpeningSpot.button.text = words
-                    OpeningSpot.button.type = type
+                    OpeningSpot.shared.button.words = frame
+                    OpeningSpot.shared.button.text = words
+                    OpeningSpot.shared.button.type = type
                 }
         } icon: {
             Image(systemName: symbol)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                    OpeningSpot.button.icon = frame
-                    OpeningSpot.button.symbol = symbol
+                    OpeningSpot.shared.button.icon = frame
+                    OpeningSpot.shared.button.symbol = symbol
                 }
         }
     }
 }
 
+/// The opening draws the button until the mark has landed on it: the button itself, or on iOS 26 only the shadow of its
+/// glass, would stand there waiting. Not quite gone, so that it takes a tap from the start.
+private struct OpensFromMark: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let flying = OpeningSpot.shared.landing != nil
+        content
+            .opacity(flying ? 0.001 : 1)
+            .animation(nil, value: flying)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                OpeningSpot.shared.button.frame = frame
+                OpeningSpot.shared.button.radius = radius
+            }
+    }
+}
+
 extension View {
     /// The button the opening's mark turns into. Its label is an `OpeningLabel`.
-    func opensFromMark(radius: CGFloat) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            OpeningSpot.button.frame = frame
-            OpeningSpot.button.radius = radius
-        }
-    }
+    func opensFromMark(radius: CGFloat) -> some View { modifier(OpensFromMark(radius: radius)) }
 }
 
 // MARK: - Drawing it
@@ -101,7 +121,6 @@ private struct Opening: View, Animatable {
     var time: Double
     /// Reduce Motion: the whole mark, standing still.
     let still: Bool
-    let lands: Bool
     @Environment(\.colorScheme) private var colorScheme
     var animatableData: Double {
         get { time }
@@ -111,25 +130,22 @@ private struct Opening: View, Animatable {
     private enum Copy { case words, symbol }
 
     var body: some View {
-        GeometryReader { page in
-            let screen = page.frame(in: .global)
-            let button = lands && !still ? OpeningSpot.landing(in: screen) : nil
-            Canvas { canvas, size in
-                let now = OpeningMoment(time: time, still: still, screen: size, button: button)
-                if let button { draw(button, now, in: canvas, size) } else { drawAlone(now, in: canvas, size) }
-            } symbols: {
-                if let button {
-                    Text(button.text)
-                        .primaryWords()
-                        // A hair more room than they took, or they are cut short.
-                        .frame(width: button.words.width + 2, height: button.words.height + 2)
-                        .dynamicTypeSize(button.type)
-                        .tag(Copy.words)
-                    Image(systemName: button.symbol)
-                        .primaryWords()
-                        .dynamicTypeSize(button.type)
-                        .tag(Copy.symbol)
-                }
+        let button = OpeningSpot.shared.landing
+        Canvas { canvas, size in
+            let now = OpeningMoment(time: time, still: still, screen: size, button: button)
+            if button != nil { draw(now, in: canvas, size) } else { drawAlone(now, in: canvas, size) }
+        } symbols: {
+            if let button {
+                Text(button.text)
+                    .primaryWords()
+                    // A hair more room than they took, or they are cut short.
+                    .frame(width: button.words.width + 2, height: button.words.height + 2)
+                    .dynamicTypeSize(button.type)
+                    .tag(Copy.words)
+                Image(systemName: button.symbol)
+                    .primaryWords()
+                    .dynamicTypeSize(button.type)
+                    .tag(Copy.symbol)
             }
         }
     }
@@ -142,18 +158,23 @@ private struct Opening: View, Animatable {
         outside.fill(now.lines, with: .color(.white))
     }
 
-    private func draw(_ button: OpeningSpot.Button, _ now: OpeningMoment, in canvas: GraphicsContext, _ size: CGSize) {
-        // The real button stands under all this. Its place stays empty until the one drawn here has reached it.
-        canvas.fill(Path(roundedRect: button.frame.insetBy(dx: -3, dy: -3), cornerRadius: button.radius + 3, style: .continuous),
-                    with: .color(Theme.background))
+    /// What the button's tinted glass comes out as, read off films: its white in Dark, its black in Light, and how dark
+    /// its shadow is there.
+    private static let glass: (white: Double, black: Double, shadow: Double) = {
+        if #available(iOS 27, *) { return (249, 14, 0) }
+        return (244, 26, 0.075)
+    }()
+
+    private func draw(_ now: OpeningMoment, in canvas: GraphicsContext, _ size: CGSize) {
         var cover = canvas
         cover.clip(to: now.hole, options: .inverse)
         cover.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
 
-        // The colors the button's tinted glass comes out in, read off the screen. In Light the black around the mark is
-        // what turns into the button; in Dark a white button spreads under the mark, whose lines go black on it.
+        // In Light the black around the mark is what turns into the button; in Dark a white button spreads under the
+        // mark, whose lines go black on it.
         let dark = colorScheme == .dark
-        let fill = Color(white: dark ? 249.0 / 255 : 14.0 / 255 * now.risen), plate = dark ? Color.black : fill
+        let fill = Color(white: (dark ? Self.glass.white : Self.glass.black * now.risen) / 255)
+        let plate = dark ? Color.black : fill
         let spreads = now.pill.height > 0.5
         let shape = spreads ? Path(roundedRect: now.pill, cornerRadius: now.pillRadius, style: .continuous) : Path()
         /// Clear of what it passes over: today's day in the week strip has the button's own color.
@@ -161,7 +182,12 @@ private struct Opening: View, Animatable {
             if spreads, now.margin > 0.05 { canvas.stroke(shape, with: .color(Theme.background), lineWidth: 2 * now.margin) }
         }
 
-        if !dark { clearEdge() }
+        if !dark, spreads {
+            clearEdge()
+            var raised = canvas
+            if Self.glass.shadow > 0 { raised.addFilter(.shadow(color: .black.opacity(Self.glass.shadow), radius: 9, y: 4)) }
+            raised.fill(shape, with: .color(fill))
+        }
         // Solid between the lines and a little around them, so the app's words never show through the mark.
         if now.opened > 0 {
             canvas.fill(now.outline, with: .color(plate))
@@ -170,12 +196,10 @@ private struct Opening: View, Animatable {
         if dark {
             paint(now, .white, in: canvas)
             clearEdge()
+            canvas.fill(shape, with: .color(fill))
         }
         var inside = canvas
-        if spreads {
-            canvas.fill(shape, with: .color(fill))
-            inside.clip(to: shape)
-        }
+        if spreads { inside.clip(to: shape) }
         // The mark on it, until the button's own symbol stands in for it.
         if now.symbol == nil || !now.plays, spreads || !dark { paint(now, Theme.onText, in: dark ? inside : canvas) }
         guard spreads else { return }
