@@ -170,6 +170,7 @@ struct CardStage<Card: View>: View {
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
                                      screen < 720 || (!spans && Fold.of(geo).above != nil))
+                        .environment(\.cardScreen, screen)
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -523,6 +524,8 @@ extension EnvironmentValues {
     /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
     /// height, so it doesn't change as the keypad comes and goes.
     @Entry var cardShort = false
+    /// The height of that screen, which stays the same as the keypad comes and goes too.
+    @Entry var cardScreen: CGFloat = 0
     /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
     @Entry var cardTall = false
 }

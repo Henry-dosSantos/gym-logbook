@@ -508,7 +508,7 @@ final class AppModel: ObservableObject {
     /// was changed by hand.
     private var filled: SetInput?
 
-    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll() } }
+    private(set) var doc: Doc { didSet { syncFinished(); progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; rampCache.removeAll(); weightCache = nil } }
 
     // A query, filter change or tab swipe should never rescan all sessions.
     private var progressCache: (day: DayDate, items: [ExerciseProgress])?
@@ -532,6 +532,21 @@ final class AppModel: ObservableObject {
     private var planCache: [String: [PlanItem]] = [:]
     /// Warm-up ramps worked out for this log, by exercise, working weight and units.
     private var rampCache: [String: WarmupRamp?] = [:]
+    /// The last weights of the exercise the Weight card is open on, by exercise, place and units: asked for at every key.
+    private var weightCache: (id: String, weights: [Double])?
+
+    /// The last five different weights of the exercise on screen, newest first, as shown.
+    var lastWeights: [Double] {
+        guard let current else { return [] }
+        let id = "\(key(current))|\(draft.pair)|\(place.key)|\(liftUnit)|\(prefs.logUnit)"
+        if let weightCache, weightCache.id == id { return weightCache.weights }
+        var shown: [Double] = []
+        for weight in DossierCore.recentWeights(doc, settings, current, pair: draft.pair, place: place).map(liftScale.shown)
+        where !shown.contains(weight) { shown.append(weight) }
+        let weights = Array(shown.prefix(5))
+        weightCache = (id, weights)
+        return weights
+    }
     /// Personal-record stars, worked out once per change to the log (see recordStars).
     private var recordCache: [RecordSlot: Int]?
     private var recordCacheText: String?

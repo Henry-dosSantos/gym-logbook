@@ -2469,7 +2469,17 @@ struct NumberField: View {
     /// Another keyboard than the number pad, for a pace ("8:30").
     var keyboard: UIKeyboardType? = nil
     var size: CGFloat = 48
+    /// A number put in by a button beside the field. It rolls in, and the next key replaces it like the first number.
+    var fill: Fill? = nil
     var onSubmit: () -> Void = {}
+
+    struct Fill: Equatable {
+        let text: String
+        /// Goes up with every tap, so the same number can be put in again after typing over it.
+        let count: Int
+    }
+    /// The number `fill` is putting in: this change to `text` is not typing.
+    @State private var filling: String?
     /// The next key replaces the number.
     @State private var fresh = true
     /// Something was typed or deleted.
@@ -2500,6 +2510,10 @@ struct NumberField: View {
                 // The first change is filling in `start`; the ones after it are the user.
                 if !touched, old.isEmpty, new == start { return }
                 touched = true
+                if let filling {
+                    self.filling = nil
+                    if new == filling { return }
+                }
                 var result = new
                 if fresh {
                     fresh = false
@@ -2507,6 +2521,15 @@ struct NumberField: View {
                 }
                 if result != new { text = result }
                 drawn = result
+            }
+            .onChange(of: fill) { _, now in
+                guard let now else { return }
+                touched = true
+                fresh = true
+                drawn = now.text
+                guard text != now.text else { return }
+                filling = now.text
+                text = now.text
             }
             .accessibilityLabel(label)
     }
@@ -2564,7 +2587,10 @@ struct WeightEntrySheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
+    @Environment(\.cardScreen) private var screen
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text = ""
+    @State private var fill: NumberField.Fill?
     @FocusState private var focused: Bool
 
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
@@ -2576,11 +2602,23 @@ struct WeightEntrySheet: View {
         return text.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
     }
 
+    /// The largest drawing of the plates that leaves the card above the keypad.
+    private func plates(beside pills: Bool) -> BarLoader.Fit {
+        if short { return showsMax || pills ? .row : .short }
+        guard pills else { return .full }
+        // What is left between the clock and a keypad, and what the card takes with the full drawing. The shorter plates
+        // take 70 less.
+        let room = screen - 374
+        let height = (442 + 56 + (showsMax ? 56 : 0)) * (typeSize > .xLarge ? 1.15 : 1)
+        return height <= room ? .full : height - 70 <= room ? .short : .row
+    }
+
     var body: some View {
+        let last = model.lastWeights
         SheetCard(title: "Weight", confirmTitle: logAfter ? "Log set" : "Done", onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.displayWeight(model.draft.weight)),
-                            size: 56, onSubmit: save)
+                            size: 56, fill: fill, onSubmit: save)
                     .focused($focused)
                 Text(model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit)
                     .font(.title3.weight(.semibold))
@@ -2591,8 +2629,15 @@ struct WeightEntrySheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
+            // One weight alone is the one already in the field.
+            if last.count > 1 {
+                LastWeights(weights: last, typed: typed) { weight in
+                    fill = NumberField.Fill(text: jsNumber(weight), count: (fill?.count ?? 0) + 1)
+                    focused = true
+                }
+            }
             if loadsPlates(model.current), !model.draft.pair {
-                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: short ? (showsMax ? .row : .short) : .full)
+                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1))
             }
             if showsMax {
                 MaxButton(selected: model.draft.weight == .max) {
@@ -2621,6 +2666,32 @@ struct WeightEntrySheet: View {
         } else {
             dismiss()
         }
+    }
+}
+
+/// The last different weights of the exercise, newest first: a tap puts one in the field. Solid when it is the number
+/// there now. Always in fifths, so two of them are not two wide bars.
+private struct LastWeights: View {
+    let weights: [Double]
+    let typed: Double?
+    let pick: (Double) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(weights, id: \.self) { weight in
+                let on = weight == typed
+                Button { pick(weight) } label: { Text(jsNumber(weight)).monospacedDigit() }
+                    .buttonStyle(MaxCapsuleStyle(selected: on, fills: true))
+                    .accessibilityHint("Puts this weight in")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            ForEach(weights.count..<max(5, weights.count), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
+            }
+        }
+        .animation(Theme.quick, value: typed)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Last weights")
     }
 }
 
@@ -2734,15 +2805,17 @@ private struct PillLabel: View {
 /// A glass capsule like `.glassCapsule`, tinted solid when selected (`Glass.choice`).
 private struct MaxCapsuleStyle: ButtonStyle {
     let selected: Bool
+    /// As wide as its place in a row of them, with larger words.
+    var fills = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font((fills ? Font.body : .subheadline).weight(.semibold))
             .fontDesign(.rounded)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.tap)
+            .padding(.horizontal, fills ? 6 : 14)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: Theme.tap)
             .contentShape(Capsule())
             .picked(selected, in: Capsule())
             .modifier(GlassPress(isPressed: configuration.isPressed))
