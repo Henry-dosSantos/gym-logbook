@@ -317,8 +317,8 @@ struct HomeView: View {
             }
             // A rest day has no place or effort.
             if !resting {
-                placeControl
-                effortControl
+                placeControl.transition(Theme.grow())
+                effortControl.transition(Theme.grow())
             }
         }
         .background { MenuBackdrop(state: menus, close: closeControls) }
@@ -861,7 +861,7 @@ struct HomeView: View {
                          uniquingKeysWith: { first, _ in first })
             : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 0) {
+        let words = VStack(alignment: .leading, spacing: 0) {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
@@ -960,6 +960,12 @@ struct HomeView: View {
             .id(plan.dayName)
             .transition(Theme.sweep(along: nameSlide.way))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Today's plan and the next one after a rest day have their headings at different heights: the card's words take
+        // over as one, or "Tomorrow" lay over "Plan".
+        return ZStack(alignment: .topLeading) {
+            words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
+        }
         .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
@@ -997,22 +1003,14 @@ struct HomeView: View {
             }
             if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
                 actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil, height: height) { showCardio = true }
+                    .transition(Theme.grow(.trailing))
             }
         }
     }
 
-    @ViewBuilder
     private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?,
                                     height: CGFloat = 74) -> some View {
-        if resting {
-            Button("Train anyway", systemImage: "play.fill") {
-                overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
-                trainAnyway = true
-            }
-            .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
-        } else {
-            startButton(choice, height: height)
-        }
+        startButton(choice, height: height, rests: resting ? plan : nil)
     }
 
     private func actionTile(_ name: String, _ symbol: String, detail: String?, height: CGFloat,
@@ -1036,11 +1034,18 @@ struct HomeView: View {
         .buttonStyle(.fluid)
     }
 
-    private func startButton(_ choice: DayChoice?, height: CGFloat = 74) -> some View {
+    /// `rests`: the next workout, on a rest day. One button for both: two of them faded into each other when the name was
+    /// swiped to Rest day.
+    private func startButton(_ choice: DayChoice?, height: CGFloat = 74, rests: PlannedWorkout? = nil) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
-        let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
-        let words = choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        let logsClass = rests == nil && (choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false)
+        let words = rests != nil ? "Train anyway" : choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
         return Button {
+            if let rests {
+                overrideKey = trainingChoices.first { $0.key == normalizeDay(rests.dayName).key }?.key
+                trainAnyway = true
+                return
+            }
             closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
@@ -1056,7 +1061,7 @@ struct HomeView: View {
                 .rolls(words, alignment: .center)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
-        .coachMark(.start, radius: 30)
+        .coachMark(rests == nil ? .start : nil, radius: 30)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
