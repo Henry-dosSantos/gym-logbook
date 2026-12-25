@@ -2630,6 +2630,9 @@ struct WeightEntrySheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text = ""
     @State private var fill: NumberField.Fill?
+    /// The weight in its new unit, on its way into the field: until it was there, the plates were worked out from the old
+    /// number in the new unit for a moment.
+    @State private var waiting: String?
     @FocusState private var focused: Bool
 
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
@@ -2637,8 +2640,9 @@ struct WeightEntrySheet: View {
 
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
-        if let w = NumberField.typedWeight(text) { return w?.value }
-        return text.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
+        let entered = waiting ?? text
+        if let w = NumberField.typedWeight(entered) { return w?.value }
+        return entered.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
     }
 
     /// The largest drawing of the plates that leaves the card above the keypad.
@@ -2689,6 +2693,7 @@ struct WeightEntrySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .onChange(of: text) { waiting = nil }
         .opensKeypad($focused)
         .ridesKeyboard()
     }
@@ -2698,7 +2703,9 @@ struct WeightEntrySheet: View {
         let before = NumberField.weightText(model.displayWeight(model.draft.weight))
         withAnimation(Theme.quick) { model.toggleLiftUnit() }
         guard text == before else { return }
-        fill = NumberField.Fill(text: NumberField.weightText(model.displayWeight(model.draft.weight)), count: (fill?.count ?? 0) + 1)
+        let now = NumberField.weightText(model.displayWeight(model.draft.weight))
+        waiting = now
+        fill = NumberField.Fill(text: now, count: (fill?.count ?? 0) + 1)
     }
 
     private func save() {

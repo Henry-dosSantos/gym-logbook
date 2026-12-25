@@ -1628,6 +1628,9 @@ private struct PlanNumberCard: View {
     @Environment(\.cardShort) private var short
     @State private var text = ""
     @State private var fill: NumberField.Fill?
+    /// The weight in its new unit, on its way into the field: until it was there, the plates were worked out from the old
+    /// number in the new unit for a moment.
+    @State private var waiting: String?
     /// The weight in the field before anything is typed.
     @State private var shown = ""
     @FocusState private var focused: Bool
@@ -1636,8 +1639,11 @@ private struct PlanNumberCard: View {
 
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
-        if let w = NumberField.typedWeight(text) { return w?.value }
-        return text.isEmpty ? nil : set.weight?.value
+        // The unit has just changed and the field has not followed yet.
+        if waiting == nil, !text.isEmpty, text == shown { return set.weight?.value }
+        let entered = waiting ?? text
+        if let w = NumberField.typedWeight(entered) { return w?.value }
+        return entered.isEmpty ? nil : set.weight?.value
     }
 
     var body: some View {
@@ -1680,8 +1686,10 @@ private struct PlanNumberCard: View {
         .onChange(of: unit) {
             guard weight, text == shown else { return }
             shown = NumberField.weightText(set.weight)
+            waiting = shown
             fill = NumberField.Fill(text: shown, count: (fill?.count ?? 0) + 1)
         }
+        .onChange(of: text) { waiting = nil }
         .onAppear { shown = NumberField.weightText(set.weight) }
         .opensKeypad($focused)
         .ridesKeyboard()

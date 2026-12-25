@@ -94,10 +94,14 @@ struct BarLoader: View {
         .accessibilityHidden(true)
     }
 
+    /// An empty bar is named once its plates have gone: its name and their numbers take turns, and with both there the
+    /// card jumped up and came back down.
+    private var named: Bool { shown.isEmpty && load.plates.isEmpty }
+
     /// The plates' numbers stand under them, so only an empty bar is named.
     private func words(centered: Bool) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: 4) {
-            if load.plates.isEmpty {
+            if named {
                 Text(sum)
                     .font(.title3.weight(.bold))
                     .transition(Theme.unfold)
@@ -110,7 +114,7 @@ struct BarLoader: View {
         .multilineTextAlignment(centered ? .center : .leading)
         .frame(maxWidth: centered ? .infinity : nil)
         .fontDesign(.rounded)
-        .animation(Theme.quick, value: sum)
+        .animation(Theme.quick, value: named)
         .animation(Theme.quick, value: status)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Each side: \(sum). \(status)")
