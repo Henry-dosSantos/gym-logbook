@@ -456,7 +456,8 @@ final class LookQA: XCTestCase {
         func rest(_ name: String) {
             let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rest'")).firstMatch
             guard pill.waitForExistence(timeout: 3) else { shot("no-\(name)"); return }
-            pill.tap(); sleep(2)
+            // Nothing is read until the card stands: reading the page kept the app from drawing it for over a minute.
+            pill.tap(); sleep(5)
             guard left() != nil else { shot("closed-\(name)"); return }
             move(name); shot(name)
         }
@@ -524,8 +525,13 @@ final class LookQA: XCTestCase {
             let field = search.textFields.firstMatch
             let typed = field.waitForExistence(timeout: 5) ? field : home.searchFields.firstMatch
             guard typed.exists else { print("QA no search field"); shot("\(name)-no-field"); return }
-            if let old = typed.value as? String, !old.isEmpty { enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24)) }
-            enter(words); sleep(5); shot("\(name)-found")
+            // The keyboard's own tip, on a new simulator. `enter` looks for the cursor in the app, never in this search.
+            for app in [search, home] where app.buttons["Continue"].firstMatch.exists { app.buttons["Continue"].firstMatch.tap(); sleep(1); break }
+            typed.tap()
+            if let old = typed.value as? String, !old.isEmpty, old != typed.placeholderValue {
+                typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
+            }
+            typed.typeText(words); sleep(5); shot("\(name)-found")
             let hit = search.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Best '")).allElementsBoundByIndex
             print("QA SEARCH \(name) \(hit.prefix(6).map { "\($0.elementType.rawValue) \($0.label)" })")
             guard let row = hit.last(where: { $0.isHittable }) else { return }
