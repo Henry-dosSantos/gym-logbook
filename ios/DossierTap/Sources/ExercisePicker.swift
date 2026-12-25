@@ -29,8 +29,10 @@ struct ExercisePicker: View {
     /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
     /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
     @State private var atClose: Shown?
-    /// The body part open in the catalog, one at a time as on Progress.
-    @State private var openGroup: String?
+    /// The body parts open in the catalog. One stays open as another opens: closed above it, it pulled the page up and
+    /// carried the name just tapped out of sight.
+    @State private var openGroups: Set<String> = []
+    @State private var position = ScrollPosition()
     @FocusState private var searching: Bool
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -173,6 +175,12 @@ struct ExercisePicker: View {
                 .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollPosition($position)
+            // What a search finds starts at the top: typed further down the list, it stood above the screen, which
+            // showed an empty page.
+            .onChange(of: query) { _, _ in
+                withAnimation(reduceMotion ? nil : SearchResults.motion) { position.scrollTo(edge: .top) }
+            }
         }
         .background(Theme.background)
         // The keyboard stays down until the field is tapped, so the whole list shows. With none of your own lifts
@@ -418,10 +426,12 @@ struct ExercisePicker: View {
 
     /// One body part of the catalog: its name and how many it holds, and its exercises under it once tapped.
     private func catalogGroup(_ group: CatalogGroup, mine: Set<String>) -> some View {
-        let open = openGroup == group.title
+        let open = openGroups.contains(group.title)
         return VStack(spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : Theme.move) { openGroup = open ? nil : group.title }
+                withAnimation(reduceMotion ? nil : Theme.move) {
+                    if open { openGroups.remove(group.title) } else { openGroups.insert(group.title) }
+                }
             } label: {
                 HStack {
                     Text(group.title).font(.body.weight(.semibold))
