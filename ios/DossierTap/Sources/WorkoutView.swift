@@ -3659,7 +3659,7 @@ struct WorkoutProgressCard: View {
     private func detail(scrolls: Bool) -> some View {
         let key = exerciseKey(name, model.settings.aliases)
         let chart = model.chart(for: key)
-        return ExerciseDetail(key: key, name: name, points: chart.points, recent: chart.history, reps: chart.reps,
+        return ExerciseDetail(key: key, name: name, points: chart.points, weighed: chart.weighed, recent: chart.history, reps: chart.reps,
                               firstDate: chart.firstDate, showsCombine: false, scrolls: scrolls)
     }
 }

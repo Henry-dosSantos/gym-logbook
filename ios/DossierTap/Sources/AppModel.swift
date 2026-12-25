@@ -789,20 +789,24 @@ final class AppModel: ObservableObject {
     var cachedWeek: (date: DayDate, days: [WeekDay])?
     var cachedPreview: PlannedWorkout?
     struct ChartData {
+        /// What the chart draws: sessions with the whole stack ("Max") stand above the weights.
         let points: [ProgressPoint]
+        /// The sessions with a weight, for goals and the 1RM.
+        let weighed: [ProgressPoint]
         let reps: [RepsPoint]
         let history: [RecentSession]
         let firstDate: Date?
         /// The places it was logged at (Gym, Apartment, Home, then the user's own by name).
         let places: [Place]
         /// One place's own line, once it has been picked in the filter.
-        var byPlace: [Place: [ProgressPoint]] = [:]
+        var byPlace: [Place: (points: [ProgressPoint], weighed: [ProgressPoint])] = [:]
     }
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
         if let hit = chartCache[key] { return hit }
         let date = now
-        let data = ChartData(points: progressPoints(doc, settings, key, date),
+        let data = ChartData(points: chartedPoints(doc, settings, key, date),
+                             weighed: progressPoints(doc, settings, key, date),
                              reps: repsPoints(doc, settings, key, date),
                              history: exerciseHistory(doc, settings, key, date),
                              firstDate: entryDates(doc, date).first,
@@ -815,11 +819,12 @@ final class AppModel: ObservableObject {
     func places(for key: String) -> [Place] { chart(for: key).places }
 
     /// One place's progress line for an exercise: only sessions done there.
-    func chartPoints(for key: String, at place: Place) -> [ProgressPoint] {
+    func chartPoints(for key: String, at place: Place) -> (points: [ProgressPoint], weighed: [ProgressPoint]) {
         if let hit = chart(for: key).byPlace[place] { return hit }
-        let points = progressPoints(doc, settings, key, now, place: place)
-        chartCache[key]?.byPlace[place] = points
-        return points
+        let line = (points: chartedPoints(doc, settings, key, now, place: place),
+                    weighed: progressPoints(doc, settings, key, now, place: place))
+        chartCache[key]?.byPlace[place] = line
+        return line
     }
 
     /// `classGroups`, until the log changes.

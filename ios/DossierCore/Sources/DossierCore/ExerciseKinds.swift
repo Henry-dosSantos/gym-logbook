@@ -47,11 +47,11 @@ private let bodyPartWords: [(BodyPart, [String])] = [
              "good morning", "nordic", "quad", "sldl", "stiff leg", "leg day", "sled", "pistol", "bulgarian"]),
     (.core, ["leg raise", "knee raise", "sit up", "situp", "crunch", "plank", "ab wheel", "rollout", "russian twist",
              "pallof", "hollow", "toes to bar", "dragon flag", "oblique", "woodchop", "dead bug", " abs", "core",
-             "v up", "flutter"]),
+             "v up", "flutter", "curl ups", "curl up "]),
     (.triceps, ["tricep", "pushdown", "push down", "skull", "close grip bench", "cgbp", "jm press", "kickback",
                 "french press", "overhead ext"]),
     (.biceps, ["curl", "bicep"]),
-    (.forearms, ["wrist", "forearm", "grip", "farmer"]),
+    (.forearms, ["wrist", "forearm", "gripper", "farmer"]),
     (.shoulders, ["shoulder", "overhead press", "ohp", "military", "arnold", "lateral", "lat raise", "side raise",
                   "front raise", "rear delt", "reverse fly", "reverse pec", "face pull", "upright row", "delt",
                   "landmine press"]),
@@ -63,6 +63,8 @@ private let bodyPartWords: [(BodyPart, [String])] = [
              // Traps: trained on pull days, so shrugs count as back.
              "shrug"]),
     (.fullBody, ["clean", "snatch", "jerk", "thruster", "burpee", "swing", "carry", "turkish", "box jump"]),
+    // Last: in most names it only says how the bar is held ("Close grip pull ups" are back).
+    (.forearms, ["grip"]),
 ]
 
 private func padded(_ name: String) -> String {
@@ -97,7 +99,9 @@ public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBod
 private func findBodyPart(_ name: String) -> BodyPart {
     let n = padded(name)
     // The short log name means a press. Longer names such as “Incline DB row” use the movement.
-    if n == " incline db " { return .chest }
+    if n == " incline db " || n == " close grip incline db " { return .chest }
+    // Lying on the pad is how a row is done, not what it works.
+    if n.contains(" row"), n.contains(" chest supported ") || n.contains(" chest support ") { return .back }
     for (part, words) in bodyPartWords where words.contains(where: { n.contains($0.hasPrefix(" ") ? $0 : " " + $0) }) {
         return part
     }

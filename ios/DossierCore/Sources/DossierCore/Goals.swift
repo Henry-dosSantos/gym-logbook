@@ -80,6 +80,10 @@ public struct ProgressPoint: Equatable, Sendable {
         self.setsText = setsText
         self.dayLabel = dayLabel
     }
+
+    /// Its best set used the machine's whole stack ("Max"), which has no number: only its reps compare, so `oneRm` is 0
+    /// and `MaxScale` gives it its place on a chart. Only `chartedPoints` makes these.
+    public var isMax: Bool { best.weight == .max }
 }
 
 private func dayFormatter(_ calendar: Calendar) -> DateFormatter {
@@ -117,6 +121,11 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
     return (SetInput(weight: .number(w), pair: set.pair, count: halfRounded(set.reps ?? 1)), oneRm)
 }
 
+/// The set with the whole stack ("Max") done for the most reps, or nil without one.
+private func bestMax(_ sets: [SetEntry]) -> SetInput? {
+    setInputs(sets).filter { $0.weight == .max }.max { $0.count < $1.count }
+}
+
 /// The set of an assisted exercise with the least help (ties: more reps), with that help below zero.
 private func leastAssisted(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)? {
     var best: (set: SetInput, score: Double)?
@@ -140,6 +149,49 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
                           plainPlace: place ?? .gym, assisted: isAssisted(key))
 }
 
+/// `progressPoints` with the sessions done with the whole stack in them too, for a chart: a session with a Max set
+/// stands for its Max set with the most reps, whatever else it had, since nothing on that machine is heavier. Goals and
+/// trends are weights, so those keep to `progressPoints`.
+public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
+                          place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
+    var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+    if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
+    guard !sessions.isEmpty else { return [] }
+    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar),
+                          plainPlace: place ?? .gym, assisted: isAssisted(key), max: true)
+}
+
+/// Where a chart draws the sessions done with the whole stack ("Max"): above every weight, higher with more reps.
+public struct MaxScale: Equatable, Sendable {
+    /// The Max line: over the heaviest weight, under every Max set.
+    public let base: Double
+    /// The step up for one more rep.
+    public let perRep: Double
+    /// The fewest reps done at Max: one step over the line.
+    public let fewest: Double
+
+    /// `weights`: what the other sessions stand at on the same chart. Nil without a Max set.
+    public init?(weights: [Double], reps: [Double]) {
+        guard let few = reps.min(), let many = reps.max() else { return nil }
+        fewest = few
+        guard let high = weights.max(), let low = weights.min() else {
+            // Nothing but Max: the chart is its reps.
+            base = 0
+            perRep = 1
+            return
+        }
+        // As much room for the reps as for the weights, and never so little that one weight fills the chart.
+        let span = max(high - low, abs(high) * 0.1, 1)
+        base = high + span * 0.2
+        perRep = span * 0.9 / max(5, many - few + 1)
+    }
+
+    public func load(_ reps: Double) -> Double { base + perRep * (reps - fewest + 1) }
+
+    /// The reps drawn at `load`, the other way around.
+    public func reps(_ load: Double) -> Double { (load - base) / perRep + fewest - 1 }
+}
+
 /// The places an exercise has been logged at: Gym, Apartment, Home, then the user's own by name.
 public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [Place] {
     let used = Set(sessionsOf(doc, key, doc.entries.count, settings.aliases, true).map { tagsOf($0.entry).place })
@@ -149,10 +201,11 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
 private func progressPoints(_ sessions: [Session], _ dates: [Date], _ label: DateFormatter,
-                            plainPlace: Place = .gym, assisted: Bool) -> [ProgressPoint] {
+                            plainPlace: Place = .gym, assisted: Bool, max: Bool = false) -> [ProgressPoint] {
     var all: [(point: ProgressPoint, plain: Bool)] = []
     for s in sessions {
-        guard let best = assisted ? leastAssisted(s.sets) : bestEstimate(s.sets), dates.indices.contains(s.entry.index) else { continue }
+        let full = max && !assisted ? bestMax(s.sets).map { (set: $0, oneRm: 0.0) } : nil
+        guard let best = full ?? (assisted ? leastAssisted(s.sets) : bestEstimate(s.sets)), dates.indices.contains(s.entry.index) else { continue }
         let date = dates[s.entry.index]
         let tags = tagsOf(s.entry)
         all.append((ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
@@ -344,7 +397,8 @@ public struct ExerciseProgress: Equatable, Sendable {
     public let key: String
     public let name: String
     public let latest: ProgressPoint?
-    /// The estimated 1RM of the last sessions, oldest first. Empty without estimates.
+    /// The estimated 1RM of the last sessions, oldest first, those with the whole stack above the rest (`MaxScale`).
+    /// Empty without either.
     public let spark: [Double]
     /// The last session's sets, for exercises without estimates.
     public let latestSets: [SetInput]
@@ -372,13 +426,28 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
     let label = dayFormatter(calendar)
     return exerciseList(doc, settings.aliases).map { ex in
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
-        let points = progressPoints(sessions, dates, label, assisted: isAssisted(ex.key))
+        let points = progressPoints(sessions, dates, label, assisted: isAssisted(ex.key), max: true)
         let last = sessions.last
         let lastDate = last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil }
         return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
-                                spark: points.suffix(12).map(\.oneRm), latestSets: setInputs(last?.sets ?? []),
+                                spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last?.sets ?? []),
                                 lastDate: lastDate, sessions: sessions.count)
     }
+}
+
+private func sparkLoads(_ points: [ProgressPoint]) -> [Double] {
+    let scale = MaxScale(weights: points.filter { !$0.isMax }.map(\.oneRm), reps: points.filter(\.isMax).map(\.best.count))
+    return points.map { $0.isMax ? scale?.load($0.best.count) ?? 0 : $0.oneRm }
+}
+
+/// The exercises done in the `months` up to the last one done, and the ones not done since, both in the order given.
+/// Counted from the last workout: after a long break the exercises done before it are still the current ones.
+public func currentAndOlder(_ items: [ExerciseProgress], in all: [ExerciseProgress], months: Int = 3,
+                            calendar: Calendar = .log) -> (current: [ExerciseProgress], older: [ExerciseProgress]) {
+    guard let last = all.compactMap(\.lastDate).max(),
+          let cutoff = calendar.date(byAdding: .month, value: -months, to: calendar.startOfDay(for: last)) else { return (items, []) }
+    let current = items.filter { ($0.lastDate ?? .distantPast) >= cutoff }
+    return (current, items.filter { ($0.lastDate ?? .distantPast) < cutoff })
 }
 
 /// The exercises used recently, for the top of the Progress list: those done in the last `days` days or in the last
