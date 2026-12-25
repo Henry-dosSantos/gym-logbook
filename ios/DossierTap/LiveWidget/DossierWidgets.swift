@@ -195,7 +195,7 @@ private struct Header: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .top, spacing: 6) {
                 Text(s.day ?? "Workout")
-                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .font(.system(.title, design: .rounded)).fontWeight(.bold)
                     .lineLimit(2)
                     .minimumScaleFactor(0.5)
                     .widgetAccentable()
@@ -210,7 +210,7 @@ private struct Header: View {
             }
             if let line {
                 Text(line)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .font(.system(.subheadline, design: .rounded)).fontWeight(.semibold)
                     .foregroundStyle(mid)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
@@ -310,7 +310,7 @@ private struct EmptyState: View {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "dumbbell.fill")
                 Text("Open Dossier once to fill this in.")
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    .font(.system(.footnote, design: .rounded)).fontWeight(.semibold)
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -362,7 +362,7 @@ private struct ScheduleWidgetView: View {
                 .multilineTextAlignment(.leading)
             let tomorrow = snapshot.workout(on: next, today: date)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
+                Text("Today").font(.system(.headline, design: .rounded)).fontWeight(.bold)
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
                     .month(small ? .abbreviated : .wide).day()))
                     .font(.subheadline.weight(.medium)).foregroundStyle(mid)
@@ -374,7 +374,7 @@ private struct ScheduleWidgetView: View {
                         Divider().frame(height: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Tomorrow:").font(.subheadline).foregroundStyle(mid)
-                            Text(tomorrow).font(.system(.title2, design: .rounded, weight: .bold))
+                            Text(tomorrow).font(.system(.title2, design: .rounded)).fontWeight(.bold)
                                 .lineLimit(2).minimumScaleFactor(0.6)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
