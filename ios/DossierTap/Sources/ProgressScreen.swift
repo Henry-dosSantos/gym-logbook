@@ -1260,8 +1260,9 @@ private struct SearchRow: View {
         row {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                // The narrow column beside the chart has room for "Search" only; the full prompt was cut with "…".
-                TextField("Search exercises", text: $query, prompt: Text(splits ? "Search" : "Search exercises"))
+                // The narrow column beside the chart has room for "Search" only, and so has a small iPhone with large
+                // words; the full prompt was cut with "…".
+                TextField("Search exercises", text: $query, prompt: Text(splits || typeSize > .xLarge ? "Search" : "Search exercises"))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused(searching)

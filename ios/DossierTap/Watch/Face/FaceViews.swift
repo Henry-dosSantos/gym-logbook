@@ -40,7 +40,7 @@ struct RectangleFace: View {
     var body: some View {
         // The smallest watch gives two lines of a name and the line under it less height than they ask for.
         ViewThatFits(in: .vertical) {
-            lines(spacing: 1, long: .footnote.weight(.semibold), under: .caption)
+            lines(spacing: 1, long: .footnote.weight(.semibold), under: .caption).padding(.vertical, 4)
             lines(spacing: 0, long: .system(size: 11, weight: .semibold), under: .system(size: 12))
             lines(spacing: 0, long: .system(size: 10, weight: .semibold), under: .system(size: 11))
         }
