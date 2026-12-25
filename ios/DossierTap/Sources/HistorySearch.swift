@@ -385,9 +385,16 @@ struct HistorySearchGlass: View {
 struct MakesRoomForSearch: ViewModifier {
     let state: HistorySearchState
 
+    /// Ahead of the field as it comes down, and after it as it goes up: at the field's own pace the two ran into each
+    /// other for a moment, one tile on another of the same color.
+    private var motion: Animation {
+        let motion: Animation = state.isOpen ? .smooth(duration: 0.26) : .smooth(duration: 0.46).delay(0.1)
+        return Theme.motion(motion) ?? Theme.fade
+    }
+
     func body(content: Content) -> some View {
         content
-            .offset(y: state.isOpen && !state.inRow ? SearchFold.size + SearchPlace.gap : 0)
+            .animation(motion) { $0.offset(y: state.isOpen && !state.inRow ? SearchFold.size + SearchPlace.gap : 0) }
             .accessibilityHidden(state.isOpen)
     }
 }
