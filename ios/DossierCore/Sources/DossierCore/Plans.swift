@@ -156,20 +156,7 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
 
 /// The date of every entry (written or worked out, as `workoutDays` does), in log order, empty entries included.
 func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [DayDate] {
-    let today = calendar.dateComponents([.year, .month, .day], from: now)
-    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
-    var out: [DayDate] = []
-    for entry in doc.entries.reversed() {
-        let year: Int
-        if let y = entry.year {
-            year = y
-        } else {
-            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
-        }
-        later = (year, entry.month, entry.day)
-        out.append(DayDate(year: year, month: entry.month, day: entry.day))
-    }
-    return out.reversed()
+    doc.cache.dates(doc, on: DayDate(now, calendar: calendar))
 }
 
 private func lines(_ exercises: [PlannedExercise]) -> [String] {
@@ -197,7 +184,7 @@ public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ e
     let block = ([date.logText] + (name.isEmpty ? [] : [name]) + body).joined(separator: "\n")
     if let next = dates.firstIndex(where: { $0 > date }) {
         let at = doc.entries[next].dateLine.from
-        return text.jsSlice(0, at) + block + "\n\n" + text.jsSlice(at)
+        return splice(text, at, at, block + "\n\n")
     }
     let trimmed = text.jsTrimEnd()
     return (trimmed.isEmpty ? "" : trimmed + "\n\n") + block + "\n"
@@ -211,7 +198,7 @@ public func addExercises(_ text: String, entry index: Int, _ exercises: [Planned
     guard !body.isEmpty, doc.entries.indices.contains(index) else { return text }
     let entry = doc.entries[index]
     let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-    return text.jsSlice(0, end.to) + "\n" + body.joined(separator: "\n") + text.jsSlice(end.to)
+    return splice(text, end.to, end.to, "\n" + body.joined(separator: "\n"))
 }
 
 // MARK: - Pattern

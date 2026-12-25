@@ -387,7 +387,7 @@ final class AppModel: ObservableObject {
             // the whole log at every step of a held range button, behind the workout, they stopped its rolling numbers.
             guard !onlyRangeChanges else { return }
             progressCache = nil; historyCache = nil; chartCache.removeAll(); noteCache.removeAll(); classCache = nil; entryCache = nil; namesCache = nil
-            recordCache = nil; recordBase = nil
+            recordCache = nil
             warmSoon()
         }
     }
@@ -526,7 +526,6 @@ final class AppModel: ObservableObject {
                 noteCache = noteCache.filter { $0.key.hasPrefix(last) }
             } else {
                 noteCache.removeAll()
-                recordBase = nil
             }
             warmSoon()
         }
@@ -545,14 +544,8 @@ final class AppModel: ObservableObject {
     private nonisolated static func progressItems(_ doc: Doc, _ settings: Settings, _ now: Date) -> [ExerciseProgress] {
         var items = progressList(doc, settings, now)
         // Warm-up-only exercises have history to browse, but no statistical series.
-        var known = Set(items.map(\.key))
-        for entry in doc.entries.reversed() {
-            for line in entry.lines where isWarmupLine(line) {
-                guard let name = line.name else { continue }
-                let key = exerciseKey(name, settings.aliases)
-                guard known.insert(key).inserted else { continue }
-                items.append(ExerciseProgress(key: key, name: properName(name), latest: nil, spark: []))
-            }
+        for (key, name) in warmupOnlyExercises(doc, settings, except: Set(items.map(\.key))) {
+            items.append(ExerciseProgress(key: key, name: properName(name), latest: nil, spark: []))
         }
         return items
     }
@@ -608,17 +601,12 @@ final class AppModel: ObservableObject {
     /// Personal-record stars, worked out once per change to the log (see recordStars).
     private var recordCache: [RecordSlot: Int]?
     private var recordCacheText: String?
-    /// The records up to the workout before the last one in the log.
-    private var recordBase: RecordRun?
 
     /// The set of an exercise in entry that set a personal record, if any.
     func recordIndex(entry: Int?, _ name: String) -> Int? {
         guard let entry else { return nil }
         if recordCache == nil || recordCacheText != doc.text {
-            var run = recordBase ?? doc.entries.dropLast().reduce(into: RecordRun()) { $0.add($1, settings) }
-            recordBase = run
-            if let last = doc.entries.last { run.add(last, settings) }
-            recordCache = run.stars
+            recordCache = recordStars(doc, settings)
             recordCacheText = doc.text
         }
         return recordCache?[RecordSlot(entry: entry, key: key(name))]

@@ -98,6 +98,11 @@ extension String {
         let a = clamp(start)
         let b = clamp(end ?? len)
         guard a < b else { return "" }
+        // Whole characters are cut from the text itself: through Foundation the log was copied twice for every edit.
+        let from = utf16.index(startIndex, offsetBy: a), to = utf16.index(from, offsetBy: b - a)
+        if from.samePosition(in: unicodeScalars) != nil, to.samePosition(in: unicodeScalars) != nil {
+            return String(self[from..<to])
+        }
         return asNSString.substring(with: NSRange(location: a, length: b - a))
     }
 

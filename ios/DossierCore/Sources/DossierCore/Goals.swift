@@ -99,6 +99,15 @@ private func dayFormatter(_ calendar: Calendar) -> DateFormatter {
     return f
 }
 
+/// What a chart or list shows of one exercise, kept until the exercise is done again: `last` is the last workout it is
+/// in, and `make` gets the date of each workout.
+private func kept<Answer>(_ kind: DocCache.Chart.Kind, _ doc: Doc, _ settings: Settings, _ key: String, last: Int, _ now: Date,
+                          _ calendar: Calendar, _ make: ([Date]) -> Answer) -> Answer {
+    let dates = entryDates(doc, now, calendar: calendar)
+    let chart = DocCache.Chart(kind: kind, key: key, aliases: aliasIndex(settings.aliases), date: dates[last], calendar: calendar)
+    return doc.cache.earlier(last + 1, .chart(chart)) { make(dates) }
+}
+
 /// The sets of a session as `SetInput`s: those with reps (a duration or empty set is left out).
 public func setInputs(_ sets: [SetEntry]) -> [SetInput] {
     sets.compactMap { s in
@@ -148,9 +157,10 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
                            place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
     var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
-    guard !sessions.isEmpty else { return [] }
-    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar),
-                          plainPlace: place ?? .gym, assisted: isAssisted(key))
+    guard let last = sessions.last else { return [] }
+    return kept(.points(max: false, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
+        progressPoints(sessions, dates, dayFormatter(calendar), plainPlace: place ?? .gym, assisted: isAssisted(key))
+    }
 }
 
 /// `progressPoints` with the sessions done with the whole stack in them too, for a chart: a session with a Max set
@@ -160,9 +170,10 @@ public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now
                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
     var sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     if let place { sessions = sessions.filter { tagsOf($0.entry).place == place } }
-    guard !sessions.isEmpty else { return [] }
-    return progressPoints(sessions, entryDates(doc, now, calendar: calendar), dayFormatter(calendar),
-                          plainPlace: place ?? .gym, assisted: isAssisted(key), max: true)
+    guard let last = sessions.last else { return [] }
+    return kept(.points(max: true, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
+        progressPoints(sessions, dates, dayFormatter(calendar), plainPlace: place ?? .gym, assisted: isAssisted(key), max: true)
+    }
 }
 
 /// Where a chart draws the sessions done with the whole stack ("Max"): above every weight, higher with more reps.
@@ -256,19 +267,20 @@ public struct RepsPoint: Equatable, Sendable {
 public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                        calendar: Calendar = .log) -> [RepsPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
-    guard !sessions.isEmpty else { return [] }
-    let dates = entryDates(doc, now, calendar: calendar)
-    let label = dayFormatter(calendar)
-    let bands = hasBands(sessions)
-    let points: [RepsPoint] = sessions.compactMap { s in
-        guard dates.indices.contains(s.entry.index),
-              let reps = setInputs(s.sets).filter({ bands || $0.weight == nil }).map(\.count).max() else { return nil }
-        let date = dates[s.entry.index]
-        return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date), place: tagsOf(s.entry).place)
+    guard let last = sessions.last else { return [] }
+    return kept(.reps, doc, settings, key, last: last.entry.index, now, calendar) { dates in
+        let label = dayFormatter(calendar)
+        let bands = hasBands(sessions)
+        let points: [RepsPoint] = sessions.compactMap { s in
+            guard dates.indices.contains(s.entry.index),
+                  let reps = setInputs(s.sets).filter({ bands || $0.weight == nil }).map(\.count).max() else { return nil }
+            let date = dates[s.entry.index]
+            return RepsPoint(date: date, reps: reps, dayLabel: label.string(from: date), place: tagsOf(s.entry).place)
+        }
+        return points.enumerated().sorted { a, b in
+            a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
+        }.map(\.element)
     }
-    return points.enumerated().sorted { a, b in
-        a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset
-    }.map(\.element)
 }
 
 private let week: TimeInterval = 7 * 86400
@@ -459,17 +471,24 @@ public struct ExerciseProgress: Equatable, Sendable {
 /// Every exercise with at least one session, most sessions first.
 public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
                          calendar: Calendar = .log) -> [ExerciseProgress] {
-    let dates = entryDates(doc, now, calendar: calendar)
-    let label = dayFormatter(calendar)
-    return exerciseList(doc, settings.aliases).map { ex in
+    exerciseList(doc, settings.aliases).map { ex in
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
-        let points = progressPoints(sessions, dates, label, assisted: isAssisted(ex.key), max: true)
-        let last = sessions.last
-        let lastDate = last.flatMap { dates.indices.contains($0.entry.index) ? dates[$0.entry.index] : nil }
-        return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
-                                spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last?.sets ?? []),
-                                lastDate: lastDate, sessions: sessions.count)
+        let last = sessions.last!
+        return kept(.progress(name: ex.name), doc, settings, ex.key, last: last.entry.index, now, calendar) { dates in
+            let points = progressPoints(sessions, dates, dayFormatter(calendar), assisted: isAssisted(ex.key), max: true)
+            return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
+                                    spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last.sets),
+                                    lastDate: dates[last.entry.index], sessions: sessions.count)
+        }
     }
+}
+
+/// The exercises that have warm-ups in the log and are not in `known`, as last written, the latest done first.
+public func warmupOnlyExercises(_ doc: Doc, _ settings: Settings, except known: Set<String>) -> [(key: String, name: String)] {
+    doc.cache.warmups(doc, settings.aliases).filter { !known.contains($0.key) }
+        .map { (key: $0.key, entry: $0.value.last!.entry.index, line: $0.value.last!.lines[0]) }
+        .sorted { a, b in a.entry != b.entry ? a.entry > b.entry : a.line.n < b.line.n }
+        .map { ($0.key, $0.line.name!) }
 }
 
 /// What a search outside the app says about an exercise.
@@ -578,29 +597,34 @@ public func recentSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ no
 /// Keep repeated dates separate. Warm-ups are independent of the statistics series.
 public func exerciseHistory(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                             calendar: Calendar = .log) -> [RecentSession] {
-    let dates = entryDates(doc, now, calendar: calendar)
-    let label = dayFormatter(calendar)
-    label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
-    var working: [Int: [SetInput]] = [:]
-    for session in sessions { working[session.entry.index, default: []] += shownSets(session.sets) }
-    return doc.entries.reversed().compactMap { entry in
-        let warm = warmups(entry, key, settings)
-        let sets = working[entry.index] ?? []
-        guard !sets.isEmpty || !warm.isEmpty else { return nil }
-        var row = RecentSession(dayLabel: label.string(from: dates[entry.index]), sets: sets,
-                                day: entry.dayRaw, tags: tagsOf(entry))
-        row.entryIndex = entry.index
-        row.warmups = warm
-        // Few workouts have a note, and it is the brackets that hold it.
-        if countingLines(entry).contains(where: { $0.text.utf16.contains(0x28) }),
-           let done = exercisesOf(entry, settings).first(where: { $0.key == key }) {
-            row.note = done.note
-            row.setNotes = done.sets.indices.compactMap { i in
-                done.setNote(i).map { RecentSession.SetNote(set: done.sets[i], note: $0) }
+    let warm = doc.cache.warmups(doc, settings.aliases)[exerciseKey(key, settings.aliases)] ?? []
+    guard let last = [sessions.last?.entry.index, warm.last?.entry.index].compactMap({ $0 }).max() else { return [] }
+    return kept(.history, doc, settings, key, last: last, now, calendar) { dates in
+        let label = dayFormatter(calendar)
+        label.setLocalizedDateFormatFromTemplate("MMMdyyyy")
+        var working: [Int: [SetInput]] = [:]
+        for session in sessions { working[session.entry.index, default: []] += shownSets(session.sets) }
+        let warmed = Set(warm.map(\.entry.index))
+        return warmed.union(working.keys).sorted(by: >).compactMap { index in
+            let entry = doc.entries[index]
+            let warm = warmed.contains(index) ? warmups(entry, key, settings) : []
+            let sets = working[index] ?? []
+            guard !sets.isEmpty || !warm.isEmpty else { return nil }
+            var row = RecentSession(dayLabel: label.string(from: dates[index]), sets: sets,
+                                    day: entry.dayRaw, tags: tagsOf(entry))
+            row.entryIndex = index
+            row.warmups = warm
+            // Few workouts have a note, and it is the brackets that hold it.
+            if countingLines(entry).contains(where: { $0.text.utf16.contains(0x28) }),
+               let done = exercisesOf(entry, settings).first(where: { $0.key == key }) {
+                row.note = done.note
+                row.setNotes = done.sets.indices.compactMap { i in
+                    done.setNote(i).map { RecentSession.SetNote(set: done.sets[i], note: $0) }
+                }
             }
+            return row
         }
-        return row
     }
 }
 

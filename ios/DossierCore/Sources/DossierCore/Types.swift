@@ -137,6 +137,8 @@ public final class Line {
     public let from: Int
     /// UTF-16 offset of the line end (before the "\n").
     public let to: Int
+    /// The same start, in UTF-8.
+    let byte: Int
     /// The raw line.
     public let text: String
     public internal(set) var kind: LineKind
@@ -162,13 +164,26 @@ public final class Line {
     public internal(set) var flags: [LintCode] = []
     /// Set only for a cardio line. Nil on every older line.
     public internal(set) var cardio: CardioEntry?
+    /// Answers asked of every line of the log many times per tap, worked out once when it is read
+    /// (`isWarmupLine`, `countsForHistory`, `isUsable`).
+    fileprivate(set) var warmup = false
+    fileprivate(set) var counts = false
+    fileprivate(set) var usable = false
 
-    init(n: Int, from: Int, to: Int, text: String) {
+    init(n: Int, from: Int, to: Int, byte: Int, text: String) {
         self.n = n
         self.from = from
         self.to = to
+        self.byte = byte
         self.text = text
         self.kind = .note
+    }
+
+    /// The last step of reading a line: its kind, name, sets and flags are settled.
+    func settle() {
+        warmup = readsAsWarmup(self)
+        counts = readsForHistory(self)
+        usable = counts && shorthand == nil && flags.allSatisfy { $0 == .dayAsName }
     }
 }
 
@@ -186,6 +201,18 @@ public final class Entry {
     public internal(set) var dayKey: String?
     /// Every line of the entry, date line first, up to the line before the next date line.
     public internal(set) var lines: [Line]
+    /// The lines that count as history (`countingLines`), and the tags (`tagsOf`) and the push, pull or legs (`trioOf`)
+    /// of the entry: asked of every workout of the log, so worked out once when it is read.
+    private(set) var counting: [Line] = []
+    private(set) var tags = DayTags()
+    private(set) var trio: String?
+
+    /// The last step of reading an entry, after its lines: nothing in it changes any more.
+    func settle() {
+        counting = lines.filter(\.counts)
+        tags = readTags(self)
+        trio = readTrio(self)
+    }
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
     public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
@@ -224,7 +251,9 @@ public struct Doc {
     public var finished: String? = nil
     /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
     /// tap asks of the same Doc share one pass over the log.
-    let cache = DocCache()
+    let cache: DocCache
+    /// What the next version of this text goes on from (`readDoc`).
+    let reading: Reading
     /// Read from the text once: a copy with another `finished` is still the same log.
     public func sameLog(as other: Doc) -> Bool { cache === other.cache }
     /// UTF-16 length of the text.

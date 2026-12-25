@@ -75,7 +75,9 @@ public struct DayName: Equatable, Sendable {
 }
 
 /// The day type in a line: "Heavy push - exam day" is raw "Heavy push", key "heavy push".
-public func normalizeDay(_ text: String) -> DayName {
+public func normalizeDay(_ text: String) -> DayName { dayMemo.value(text) { readDay(text) } }
+
+private func readDay(_ text: String) -> DayName {
     let norm = normalizeDashes(text)
     var cut = norm.jsLength
     for sep in ["-", ". ", "(", ","] {
@@ -331,77 +333,184 @@ private func nameFromNote(_ text: String) -> String {
 /// keystrokes only the edited line changes, so a long log is not re-read line by line on every keystroke (a two-year
 /// log took about 26 ms per parse without this, more than a frame). Everything that looks across lines (entries,
 /// dates, flags) is still worked out on every parse. Cleared when it grows past `limit` entries.
-private final class LineMemo<Value>: @unchecked Sendable {
-    private var store: [String: Value] = [:]
+final class LineMemo<Value>: @unchecked Sendable {
+    private var store: [String: (bytes: Int, value: Value)] = [:]
     private let lock = NSLock()
     private let limit = 20_000
 
     func value(_ key: String, _ make: () -> Value) -> Value {
         lock.lock()
-        if let hit = store[key] {
+        // Two spellings of one accent are equal as strings, but not as long.
+        if let hit = store[key], hit.bytes == key.utf8.count {
             lock.unlock()
-            return hit
+            return hit.value
         }
         lock.unlock()
         let made = make()
         lock.lock()
         if store.count >= limit { store.removeAll(keepingCapacity: true) }
-        store[key] = made
+        store[key] = (key.utf8.count, made)
         lock.unlock()
         return made
     }
 }
 
+private let dayMemo = LineMemo<DayName>()
 private let normMemo = LineMemo<String>()
 private let dateMemo = LineMemo<ParsedDate?>()
 private let exerciseMemo = LineMemo<ExerciseShape?>()
 private let setsMemo = LineMemo<ParsedSets>()
 
 /// The texts parsed last. A tap asks for the same one several times (logging a set reads the log it writes to, which is on
-/// screen), and nothing in a `Doc` changes once it is made but `finished`, which is the caller's own copy.
+/// screen), and nothing in a `Doc` changes once it is made but `finished`, which is the caller's own copy. A text that is
+/// new is read on from the one here it shares the most with, so a set logged today reads today's workout only.
 private final class ParsedLast: @unchecked Sendable {
     private var docs: [Doc] = []
     private let lock = NSLock()
 
-    func doc(_ text: String) -> Doc? {
+    /// `text` when it was read lately, and what else was.
+    func find(_ text: String) -> (known: Doc?, others: [Doc]) {
         lock.lock()
         defer { lock.unlock() }
-        // Two spellings of one accent are equal as strings, but not as long.
-        return docs.first { $0.text == text && $0.text.utf8.count == text.utf8.count }
+        guard let i = docs.firstIndex(where: { isSame($0.text, text) }) else { return (nil, docs) }
+        let doc = docs.remove(at: i)
+        docs.insert(doc, at: 0)
+        return (doc, [])
     }
 
     func keep(_ doc: Doc) {
         lock.lock()
         defer { lock.unlock() }
         docs.insert(doc, at: 0)
-        if docs.count > 2 { docs.removeLast() }
+        if docs.count > 3 { docs.removeLast() }
     }
 }
 
 private let parsedLast = ParsedLast()
 
 public func parseDoc(_ text: String) -> Doc {
-    if let known = parsedLast.doc(text) { return known }
-    let doc = readDoc(text)
+    var text = text
+    text.makeContiguousUTF8()
+    let (known, others) = parsedLast.find(text)
+    if let known { return known }
+    let doc = readOn(text, from: others) ?? readDoc(text)
     parsedLast.keep(doc)
     return doc
 }
 
-private func readDoc(_ text: String) -> Doc {
-    var lines: [Line] = []
+/// What reading a text settles for the workouts after each one. The next version of the text goes on from here.
+final class Reading: @unchecked Sendable {
+    typealias Latest = (ordinal: Int, month: Int)
+    /// Per workout, the day type its first line would be, before knowing which day types the log has.
+    fileprivate let provisional: [String?]
+    fileprivate let provisionalCounts: [String: Int]
+    fileprivate let dayCounts: [String: Int]
+    /// Per workout, the latest date up to and with it.
+    fileprivate let latest: [Latest]
+
+    fileprivate init(provisional: [String?], provisionalCounts: [String: Int], dayCounts: [String: Int], latest: [Latest]) {
+        self.provisional = provisional
+        self.provisionalCounts = provisionalCounts
+        self.dayCounts = dayCounts
+        self.latest = latest
+    }
+}
+
+/// `text` read on from the one of `known` it shares the most workouts with; nil when none helps.
+private func readOn(_ text: String, from known: [Doc]) -> Doc? {
+    var best: (doc: Doc, keep: Int)?
+    for doc in known where doc.entries.count > 1 {
+        let same = sharedBytes(doc.text, text)
+        // The workout the first change is in, and the ones after it, are read again.
+        var low = 0, high = doc.entries.count
+        while low < high {
+            let middle = (low + high) / 2
+            if doc.entries[middle].dateLine.byte <= same { low = middle + 1 } else { high = middle }
+        }
+        if low - 1 > best?.keep ?? 0 { best = (doc, low - 1) }
+    }
+    guard let best else { return nil }
+    // One more when the change took a date line away: what is left of that workout belongs to the one before.
+    return readDoc(text, after: best.keep, of: best.doc)
+        ?? (best.keep > 1 ? readDoc(text, after: best.keep - 1, of: best.doc) : nil)
+}
+
+/// `text` with what is between two UTF-16 offsets exchanged for `with`. The log is cut by its bytes, where the lines read
+/// from it say they are: in a text with any accent, finding an offset means counting through all of it first, and every
+/// edit makes a new one.
+func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
+    guard let doc = parsedLast.find(text).known, let a = byte(at: from, in: doc), let b = byte(at: to, in: doc), a <= b else {
+        return text.jsSlice(0, from) + with + text.jsSlice(to)
+    }
+    let start = doc.text.utf8.index(doc.text.startIndex, offsetBy: a), end = doc.text.utf8.index(doc.text.startIndex, offsetBy: b)
+    var out = ""
+    out.reserveCapacity(doc.text.utf8.count - (b - a) + with.utf8.count)
+    out += doc.text[..<start]
+    out += with
+    out += doc.text[end...]
+    return out
+}
+
+/// Nil inside a line whose units are not all one byte.
+private func byte(at offset: Int, in doc: Doc) -> Int? {
+    guard offset >= 0, offset <= doc.length else { return nil }
+    var low = 0, high = doc.lines.count
+    while low < high {
+        let middle = (low + high) / 2
+        if doc.lines[middle].from <= offset { low = middle + 1 } else { high = middle }
+    }
+    let line = doc.lines[low - 1], bytes = line.text.utf8.count
+    if offset == line.to { return line.byte + bytes }
+    return offset == line.from || bytes == line.to - line.from ? line.byte + offset - line.from : nil
+}
+
+/// Byte for byte: two spellings of one accent are equal as strings.
+private func isSame(_ a: String, _ b: String) -> Bool {
+    a.utf8.count == b.utf8.count && sharedBytes(a, b) == a.utf8.count
+}
+
+/// How many bytes two texts start with that are the same.
+private func sharedBytes(_ a: String, _ b: String) -> Int {
+    var a = a, b = b
+    return a.withUTF8 { a in
+        b.withUTF8 { b in
+            let count = min(a.count, b.count), block = 1024
+            guard count > 0, let x = a.baseAddress, let y = b.baseAddress else { return 0 }
+            var i = 0
+            while i + block <= count, memcmp(x + i, y + i, block) == 0 { i += block }
+            while i < count, x[i] == y[i] { i += 1 }
+            return i
+        }
+    }
+}
+
+func readDoc(_ text: String) -> Doc { readDoc(text, after: 0, of: nil)! }
+
+/// Reads `text`, taking its first `keep` workouts from `known`, whose text is the same up to the date line after them.
+/// Nil when that date line is gone, or when what comes after changes how a workout before it reads: which line names a
+/// workout and which exercise names are really day types go by the day types the whole log has at least twice.
+private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
+    let known = keep > 0 ? known : nil
+    let start = known?.entries[keep].dateLine
+    var lines = known.map { Array($0.lines[..<(start!.n - 1)]) } ?? []
+    let first = lines.count
     var norms: [String] = []
-    var from = 0
-    for (i, raw) in text.jsSplit("\n").enumerated() {
+    var from = start?.from ?? 0
+    var byte = start?.byte ?? 0
+    let rest = byte == 0 ? text : String(text[text.utf8.index(text.startIndex, offsetBy: byte)...])
+    for (i, raw) in rest.jsSplit("\n").enumerated() {
         let length = raw.jsLength
-        lines.append(Line(n: i + 1, from: from, to: from + length, text: raw))
+        lines.append(Line(n: first + i + 1, from: from, to: from + length, byte: byte, text: raw))
         norms.append(normMemo.value(raw) { normalizeDashes(raw) })
         from += length + 1
+        byte += raw.utf8.count + 1
     }
 
-    var year: Int?
+    var year = known?.year
     var shapes: [Int: ExerciseShape] = [:]
-    for (i, line) in lines.enumerated() {
-        let norm = norms[i]
+    for i in first..<lines.count {
+        let line = lines[i]
+        let norm = norms[i - first]
         if norm.unicodeScalars.allSatisfy({ isJSSpace($0.value) }) {
             line.kind = .blank
             continue
@@ -438,9 +547,11 @@ private func readDoc(_ text: String) -> Doc {
             shapes[i] = shape
         }
     }
+    if known != nil, lines[first].kind != .date { return nil }
 
-    var entries: [Entry] = []
-    for (i, line) in lines.enumerated() where line.kind == .date {
+    var entries = known.map { Array($0.entries[..<keep]) } ?? []
+    for i in first..<lines.count where lines[i].kind == .date {
+        let line = lines[i]
         let entry = Entry(index: entries.count, dateLine: line, month: line.month!, day: line.day!)
         var j = i + 1
         while j < lines.count && lines[j].kind != .date {
@@ -449,6 +560,7 @@ private func readDoc(_ text: String) -> Doc {
         }
         entries.append(entry)
     }
+    let read = entries[keep...]
 
     func candidatesOf(_ entry: Entry) -> [Line] {
         var out: [Line] = []
@@ -458,15 +570,27 @@ private func readDoc(_ text: String) -> Doc {
         }
         return out
     }
-    let provisional: [String?] = entries.map { e in
+    let provisional: [String?] = read.map { e in
         if let rest = e.dateLine.rest, !rest.isEmpty { return normalizeDay(rest).key }
         guard let first = candidatesOf(e).first(where: { $0.n == e.dateLine.n + 1 }) else { return nil }
         return normalizeDay(first.text).key
     }
-    var counts: [String: Int] = [:]
-    for k in provisional { if let k { counts[k, default: 0] += 1 } }
+    /// The counts of `old` with the keys of the workouts read again exchanged for `new`; nil when a key reaches two or
+    /// falls below it, which the workouts before have to be read again for.
+    func recount(_ old: [String: Int]?, _ gone: [String?], _ new: [String?]) -> [String: Int]? {
+        var counts = old ?? [:]
+        for case let k? in gone { counts[k] = counts[k] == 1 ? nil : counts[k]! - 1 }
+        for case let k? in new { counts[k, default: 0] += 1 }
+        guard let old else { return counts }
+        for case let k? in gone + new where (old[k, default: 0] >= 2) != (counts[k, default: 0] >= 2) { return nil }
+        return counts
+    }
+    let before = known?.reading
+    guard let counts = recount(before?.provisionalCounts, before.map { Array($0.provisional[keep...]) } ?? [], provisional) else {
+        return nil
+    }
 
-    for e in entries {
+    for e in read {
         var dayLine: Line?
         var dayText = ""
         if let rest = e.dateLine.rest, !rest.isEmpty {
@@ -499,7 +623,8 @@ private func readDoc(_ text: String) -> Doc {
         }
     }
 
-    for (i, line) in lines.enumerated() {
+    for i in first..<lines.count {
+        let line = lines[i]
         guard let shape = shapes[i], line.kind == .exercise else { continue }
         let parsed = setsMemo.value(shape.sets) { parseSets(shape.sets) }
         line.sets = parsed.sets
@@ -521,17 +646,18 @@ private func readDoc(_ text: String) -> Doc {
         if !name.isEmpty { line.inherited = true } else { line.flags.append(.noName) }
     }
 
-    var dayCounts: [String: Int] = [:]
-    for e in entries { if let k = e.dayKey { dayCounts[k, default: 0] += 1 } }
-    for l in lines {
+    guard let dayCounts = recount(before?.dayCounts, known.map { $0.entries[keep...].map(\.dayKey) } ?? [],
+                                  read.map(\.dayKey)) else { return nil }
+    for l in lines[first...] {
         guard l.kind == .exercise, !l.inherited, let name = l.name, !name.isEmpty else { continue }
         let key = name.lowercased().collapsingJSSpaces()
         if dayCounts[key, default: 0] >= 2 { l.flags.append(.dayAsName) }
         if let last = name.utf16.last, (0x30...0x39).contains(last) { l.flags.append(.missingDash) }
     }
 
-    var max: (ordinal: Int, month: Int)?
-    for l in lines where l.kind == .date {
+    var latest = before.map { Array($0.latest[..<keep]) } ?? []
+    var max = latest.last
+    for l in lines[first...] where l.kind == .date {
         let month = l.month!
         let ordinal = month * 31 + l.day!
         if let current = max {
@@ -545,16 +671,23 @@ private func readDoc(_ text: String) -> Doc {
         } else {
             max = (ordinal, month)
         }
+        latest.append(max!)
         if let ly = l.year, let year, ly % 100 != year % 100 { l.flags.append(.wrongYear) }
     }
 
     var flags: [LintFlag] = []
-    for l in lines {
+    for l in lines[first...] {
         for code in l.flags { flags.append(LintFlag(line: l.n, code: code, message: code.message)) }
     }
-    flags = flags.stableSorted { a, b in a.line != b.line ? a.line < b.line : a.code < b.code }
+    flags = (known?.flags.prefix { $0.line <= first } ?? [])
+        + flags.stableSorted { a, b in a.line != b.line ? a.line < b.line : a.code < b.code }
 
-    return Doc(text: text, lines: lines, entries: entries, year: year, flags: flags)
+    for l in lines[first...] { l.settle() }
+    for e in read { e.settle() }
+    let reading = Reading(provisional: (before.map { Array($0.provisional[..<keep]) } ?? []) + provisional,
+                          provisionalCounts: counts, dayCounts: dayCounts, latest: latest)
+    return Doc(text: text, lines: lines, entries: entries, year: year, flags: flags,
+               cache: known.map { DocCache(from: $0.cache, sharing: keep) } ?? DocCache(), reading: reading)
 }
 
 // MARK: - Notes in exercise lines

@@ -38,9 +38,14 @@ private struct Done {
 /// `unavailable` (exercise keys) are what the place has no equipment for; the gym has everything.
 func routine(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int, place: Place = .gym,
              unavailable: Set<String> = []) -> Routine? {
+    doc.cache.earlier(before, .routine(day: dayKey, place: place, unavailable: unavailable, aliasIndex(settings.aliases))) {
+        workedOutRoutine(doc, settings, dayKey: dayKey, before: before, place: place, unavailable: unavailable)
+    }
+}
+
+private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int, place: Place,
+                              unavailable: Set<String>) -> Routine? {
     let aliases = settings.aliases
-    let all = doc.entries.prefix(before).filter { $0.dayKey == dayKey && !countingLines($0).isEmpty }
-    guard !all.isEmpty else { return nil }
 
     var measured: [String: Bool] = [:]
     func done(_ entry: Entry) -> Done {
@@ -57,12 +62,14 @@ func routine(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int, plac
         }
         return out
     }
+    let all = latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && !$0.counting.isEmpty }
+    guard !all.isEmpty else { return nil }
     /// The newest workouts that have anything to list, newest first. Two years of a day done weekly is plenty.
     func newest(_ entries: [Entry]) -> [Done] {
-        entries.suffix(100).reversed().map(done).filter { !$0.order.isEmpty }
+        entries.reversed().map(done).filter { !$0.order.isEmpty }
     }
 
-    var past = newest(all.filter { tagsOf($0).place == place })
+    var past = newest(latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && !$0.counting.isEmpty && $0.tags.place == place })
     if past.isEmpty { past = newest(all) }
     guard !past.isEmpty else { return .empty }
 
