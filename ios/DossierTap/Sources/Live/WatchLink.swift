@@ -31,6 +31,11 @@ final class WatchLink: NSObject {
             }
     }
 
+    /// This iPhone has an Apple Watch, with Dossier on it or not.
+    var isPaired: Bool {
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isPaired
+    }
+
     private var state: WatchState { model?.watchState ?? .idle }
 
     /// Sends the state when it changed. The application context keeps the latest for a watch that is asleep; a
