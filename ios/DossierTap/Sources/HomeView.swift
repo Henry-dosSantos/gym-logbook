@@ -1029,7 +1029,7 @@ struct HomeView: View {
                 editPlan(plan)
             }
             if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
-                actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil, height: height) { showCardio = true }
+                actionTile("Log cardio", "waveform.path.ecg", detail: CardioClock.shared.run != nil ? "Timer on" : resting ? "Today" : nil, height: height) { showCardio = true }
                     .transition(Theme.grow(.trailing))
             }
         }
@@ -2004,7 +2004,7 @@ struct HomeView: View {
                     Label("New workout", systemImage: "plus")
                 }
                 .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
-                Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
+                Button(CardioClock.shared.run == nil ? "Log cardio" : "Cardio timer", systemImage: "waveform.path.ecg") { showCardio = true }
                 // Settings > Today's workout > Cooldown button. Small on purpose: an extra, not the next step.
                 if model.prefs.cooldownButton {
                     Button { showCooldown = true } label: {

@@ -17,9 +17,11 @@ struct FinishedWorkout: Equatable {
     let outdoor: Bool
 }
 
-/// Writes each finished workout to Apple Health and reads nothing. Off until turned on in Settings, which asks for
-/// permission. The log is never touched: Health gets the kind of workout, its name, start, end and number of sets.
-/// Settings > Apple Health says exactly this, so change its words with what is saved here.
+/// Writes each finished workout to Apple Health, and reads the walks, runs and rides an Apple Watch recorded so the
+/// Cardio card can offer them. Two switches in Settings, both off until turned on there (or on the Cardio card), which
+/// asks for permission. Health gets the kind of workout, its name, start, end and number of sets. Nothing read goes into
+/// the log until Add is tapped, and it never goes to iCloud (`logForICloud`). Settings > Apple Health says exactly this,
+/// so change its words with what is done here.
 ///
 /// Health workouts carry a sync identifier, so finishing, resuming and finishing again updates the one workout
 /// instead of adding a second. Only workouts finished on this phone with a known start time are written: the log
@@ -44,6 +46,12 @@ final class HealthSync: ObservableObject {
     @Published private(set) var lastSaved: Date?
     @Published private(set) var lastError: String?
 
+    /// The switch for reading. On its own: whether Health really lets the app read, iOS never says.
+    static let readsKey = "healthReadsCardio"
+    /// What the Watch recorded in the last week, newest first, whether or not it is in the log.
+    @Published private(set) var recorded: [RecordedBout] = []
+    var reads: Bool { UserDefaults.standard.bool(forKey: Self.readsKey) }
+
     private let store = HKHealthStore()
     private var attached = false
 
@@ -55,6 +63,8 @@ final class HealthSync: ObservableObject {
         refreshStatus()
         guard !attached else { return }
         attached = true
+        // Ahead of the Cardio card, so it opens with them in place.
+        Task { await refreshRecorded() }
         model.onFinished = { [weak self] workout in
             guard let self, self.enabled else { return }
             Task { await self.save(workout) }
@@ -89,6 +99,64 @@ final class HealthSync: ObservableObject {
         case .sharingDenied: status = .denied
         default: status = .off
         }
+    }
+
+    /// Turning it on asks for permission the first time.
+    func setReads(_ on: Bool) async {
+        if on {
+            guard HKHealthStore.isHealthDataAvailable() else {
+                status = .unavailable
+                return
+            }
+            let types: Set<HKObjectType> = [HKObjectType.workoutType(), HKQuantityType(.distanceWalkingRunning),
+                                            HKQuantityType(.distanceCycling), HKQuantityType(.distanceRowing)]
+            do {
+                try await store.requestAuthorization(toShare: [], read: types)
+            } catch {
+                lastError = "Couldn’t ask for Health access."
+                return
+            }
+            lastError = nil
+        }
+        UserDefaults.standard.set(on, forKey: Self.readsKey)
+        await refreshRecorded()
+    }
+
+    /// Reads the last week again: on launch, on coming back to the app and as the Cardio card opens.
+    func refreshRecorded() async {
+        guard reads, HKHealthStore.isHealthDataAvailable() else {
+            if !recorded.isEmpty { recorded = [] }
+            return
+        }
+        let since = Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now
+        let query = HKSampleQueryDescriptor(
+            predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: nil))],
+            sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 60)
+        // A locked iPhone keeps Health shut: what was read before stays.
+        guard let found = try? await query.result(for: store) else { return }
+        let bouts = found.compactMap(Self.bout)
+        if bouts != recorded { recorded = bouts }
+    }
+
+    /// Nil for anything but cardio recorded on an Apple Watch: not what this app or another one on the iPhone wrote.
+    private nonisolated static func bout(_ workout: HKWorkout) -> RecordedBout? {
+        guard workout.sourceRevision.productType?.hasPrefix("Watch") == true, workout.duration >= 60 else { return nil }
+        // `outdoor`: where it was done when the Watch doesn't say.
+        let kind: (activity: CardioActivity, distance: HKQuantityTypeIdentifier?, outdoor: Bool)
+        switch workout.workoutActivityType {
+        case .walking, .hiking: kind = (.walk, .distanceWalkingRunning, true)
+        case .running: kind = (.jog, .distanceWalkingRunning, true)
+        case .cycling: kind = (.cycling, .distanceCycling, true)
+        case .rowing: kind = (.row, .distanceRowing, false)
+        case .stairClimbing, .stairs: kind = (.stairClimber, nil, false)
+        case .elliptical: kind = (.elliptical, nil, false)
+        case .mixedCardio: kind = (.other, nil, false)
+        default: return nil
+        }
+        let indoor = workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool ?? !kind.outdoor
+        let meters = kind.distance.flatMap { workout.statistics(for: HKQuantityType($0))?.sumQuantity()?.doubleValue(for: .meter()) }
+        return RecordedBout(id: workout.uuid.uuidString, start: workout.startDate, activity: kind.activity,
+                            place: indoor ? .indoor : .outdoor, minutes: workout.duration / 60, meters: meters)
     }
 
     private func save(_ workout: FinishedWorkout) async {

@@ -78,9 +78,10 @@ public struct Goal: Codable, Equatable, Sendable {
     public var share: Double { mode == .estimated && oneRm > 0 ? weight / oneRm : 1 }
 }
 
-/// One session of an exercise: its best set by estimated 1RM, on a real date.
+/// One session of an exercise, on a real date: its best set by estimated 1RM, or on a chart its heaviest (`chartedPoints`).
 public struct ProgressPoint: Equatable, Sendable {
     public let date: Date
+    /// The session's best estimate, whichever set `best` is.
     public let oneRm: Double
     public let best: SetInput
     public let setsText: String
@@ -109,6 +110,17 @@ public struct ProgressPoint: Equatable, Sendable {
     /// Its best set used the machine's whole stack ("Max"), which has no number: only its reps compare, so `oneRm` is 0
     /// and `MaxScale` gives it its place on a chart. Only `chartedPoints` makes these.
     public var isMax: Bool { best.weight == .max }
+
+    /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
+    public var load: Double {
+        if assisted { return 0 - (best.weight?.value ?? 0) }
+        if let weight = best.weight?.value, weight > 0 { return weight }
+        return best.count
+    }
+
+    public func load(_ full: MaxScale?) -> Double {
+        isMax ? full?.load(best.count) ?? 0 : load
+    }
 }
 
 private func dayFormatter(_ calendar: Calendar) -> DateFormatter {
@@ -172,6 +184,19 @@ private func bestEstimate(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)?
     return (SetInput(weight: .number(w), pair: set.pair, count: halfRounded(set.reps ?? 1)), oneRm)
 }
 
+/// The set with the most weight (ties: more reps), with the best estimate of the whole session. Nil when no set can be
+/// estimated.
+private func heaviestSet(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)? {
+    guard let oneRm = bestEstimate(sets)?.oneRm else { return nil }
+    var best: (set: SetEntry, weight: Double, reps: Double)?
+    for s in sets {
+        guard let w = s.weight?.value, let r = s.reps, w > 0, r >= 1 else { continue }
+        if let b = best, w < b.weight || (w == b.weight && r <= b.reps) { continue }
+        best = (s, w, r)
+    }
+    return best.map { (SetInput(weight: .number($0.weight), pair: $0.set.pair, count: halfRounded($0.reps)), oneRm) }
+}
+
 /// The set with the whole stack ("Max") done for the most reps, or nil without one.
 private func bestMax(_ sets: [SetEntry]) -> SetInput? {
     setInputs(sets).filter { $0.weight == .max }.max { $0.count < $1.count }
@@ -196,9 +221,10 @@ public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ no
     points(doc, settings, key, now, place: place, calendar: calendar, max: false)
 }
 
-/// `progressPoints` with the sessions done with the whole stack in them too, for a chart: a session with a Max set
-/// stands for its Max set with the most reps, whatever else it had, since nothing on that machine is heavier. Goals and
-/// trends are weights, so those keep to `progressPoints`.
+/// The sessions of `progressPoints` for a chart, each at its heaviest set: at the weight of its best estimate, a day of
+/// 405 for 2 and 365 for 6 dipped to 365. Those done with the whole stack are in it too: a session with a Max set stands
+/// for its Max set with the most reps, whatever else it had, since nothing on that machine is heavier. Goals and trends
+/// keep to `progressPoints`.
 public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
     points(doc, settings, key, now, place: place, calendar: calendar, max: true)
@@ -261,7 +287,8 @@ private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ s
         rows(.points(max: max, assisted: assisted), doc, settings, key, sessions.map(\.entry.index), dates, calendar) { i, date in
             let s = sessions[i], tags = tagsOf(s.entry)
             let whole = max && !assisted ? bestMax(s.sets).map { (set: $0, oneRm: 0.0) } : nil
-            guard let best = whole ?? (assisted ? leastAssisted(s.sets) : bestEstimate(s.sets)) else { return nil }
+            guard let best = whole ?? (assisted ? leastAssisted(s.sets) : max ? heaviestSet(s.sets) : bestEstimate(s.sets))
+            else { return nil }
             return (ProgressPoint(date: date, oneRm: best.oneRm, best: best.set, setsText: s.setsText,
                                   dayLabel: label.string(from: date), sets: setInputs(s.sets), place: tags.place,
                                   assisted: assisted),
@@ -524,12 +551,36 @@ public func change(_ points: [ProgressPoint], since: Date) -> Double? {
     return last.oneRm - first.oneRm
 }
 
+/// How much further a lift has gone since one of its sessions.
+public enum GainSince: Equatable, Sendable {
+    case weight(Double)
+    /// Less help on an assisted exercise.
+    case help(Double)
+    case reps(Double)
+    /// From a weight to the whole stack ("Max"), which has no number to subtract.
+    case max
+}
+
+/// The best session after `point` against it, on the measure the chart draws. Against the best one, not the last, so a
+/// lighter day since changes nothing. Nil when none went further.
+public func gainSince(_ point: ProgressPoint, in points: [ProgressPoint]) -> GainSince? {
+    let later = points.filter { $0.date > point.date }
+    if point.isMax {
+        guard let most = later.filter(\.isMax).map(\.best.count).max(), most > point.best.count else { return nil }
+        return .reps(most - point.best.count)
+    }
+    if later.contains(where: \.isMax) { return .max }
+    guard let top = later.map(\.load).max(), top > point.load else { return nil }
+    let gain = top - point.load
+    return point.assisted ? .help(gain) : point.best.weight == nil ? .reps(gain) : .weight(gain)
+}
+
 public struct ExerciseProgress: Equatable, Sendable {
     public let key: String
     public let name: String
     public let latest: ProgressPoint?
-    /// The estimated 1RM of the last sessions, oldest first, those with the whole stack above the rest (`MaxScale`).
-    /// Empty without either.
+    /// The heaviest weight of each of the last sessions, as on the chart, oldest first, those with the whole stack above
+    /// the rest (`MaxScale`). Empty without either.
     public let spark: [Double]
     /// The last session's sets, for exercises without estimates.
     public let latestSets: [SetInput]
@@ -603,8 +654,8 @@ public func exerciseFacts(_ doc: Doc, _ settings: Settings, _ now: Date, calenda
 }
 
 private func sparkLoads(_ points: [ProgressPoint]) -> [Double] {
-    let scale = MaxScale(weights: points.filter { !$0.isMax }.map(\.oneRm), reps: points.filter(\.isMax).map(\.best.count))
-    return points.map { $0.isMax ? scale?.load($0.best.count) ?? 0 : $0.oneRm }
+    let scale = MaxScale(weights: points.filter { !$0.isMax }.map(\.load), reps: points.filter(\.isMax).map(\.best.count))
+    return points.map { $0.load(scale) }
 }
 
 /// The exercises done in the `months` up to the last one done, and the ones not done since, both in the order given.
