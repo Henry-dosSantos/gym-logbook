@@ -13,8 +13,8 @@ import Foundation
 /// - "Dossier setup.json" beside each of those: its plans, goals and settings. Backups made before these existed have
 ///   the log alone; putting one back leaves the phone's own plans, goals and settings as they are.
 ///
-/// Nothing read from Apple Health goes up (Guideline 5.1.3(ii)): the log is stripped of heart rate in `push`, and the
-/// setup only holds the settings listed in `Prefs` and `DeviceChoices`.
+/// Nothing read from Apple Health goes up (Guideline 5.1.3(ii)): `logForICloud` takes heart rates and the
+/// walks added from Apple Watch off the log, and the setup only holds the settings listed in `Prefs` and `DeviceChoices`.
 ///
 /// Needs the iCloud capability (iCloud Documents with a container), which Apple only gives a paid developer team:
 /// see the app's entitlements in project.yml. Without it
@@ -108,22 +108,24 @@ final class CloudSync: ObservableObject {
     }
 
     /// Backs up after a local save: the latest copy and today's copy, of the log and of the setup that goes with it.
-    /// An empty log is never backed up, so it can never replace a real backup. Heart rate (read from Apple Health) is
-    /// taken off first: Guideline 5.1.3(ii) keeps HealthKit data out of iCloud, so the copies there carry everything
-    /// else.
+    /// An empty log is never backed up, so it can never replace a real backup. What was read from Apple Health is
+    /// taken off first (`logForICloud`), so the copies there carry everything else.
     /// The setup is made, and everything compared and written, off the main thread.
     func push(_ log: String, _ makeSetup: @escaping AppModel.SetupMaker) {
         guard joined, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
-            guard logFingerprint(CardioEntry.withoutHeartRate(log)) != bareLog else { return }
+            guard logFingerprint(logForICloud(log)) != bareLog else { return }
             self.bareLog = nil
         }
         let today = Self.day.string(from: Date())
         let before = pushing, pushed = self.pushed
         pushing = Task.detached(priority: .utility) {
             await before?.value
-            let text = CardioEntry.withoutHeartRate(log), setup = makeSetup()
+            let text = logForICloud(log)
+            // Nothing but walks from the Watch: as good as empty, and never over a real backup.
+            guard !text.isEmpty else { return }
+            let setup = makeSetup()
             let last = pushed.last
             let newLog = text != last.log
             let newSetup = setup != nil && setup != last.setup
@@ -205,14 +207,15 @@ final class CloudSync: ObservableObject {
         joined = true
         // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
         let local = model.persistedText
-        // What this phone's log looks like in iCloud (no heart rate; see push), so an unchanged log is not mistaken
+        // What this phone's log looks like in iCloud (see push), so an unchanged log is not mistaken
         // for another phone's.
-        let shared = CardioEntry.withoutHeartRate(local)
+        let shared = logForICloud(local)
         for conflict in result.conflicts where !conflict.isEmpty && conflict != shared {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
         let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
-        switch cloudStep(local: shared, cloud: result.text, cloudIsNewer: cloudIsNewer || first,
+        // A log with only walks from the Watch looks empty there. It isn't: iCloud's must not take its place.
+        switch cloudStep(local: shared.isEmpty ? local : shared, cloud: result.text, cloudIsNewer: cloudIsNewer || first,
                          restoredWithoutSetup: bareLog == logFingerprint(shared), cloudHasSetup: result.setup != nil) {
         case .wait:
             break

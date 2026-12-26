@@ -13,6 +13,7 @@ struct SettingsScreen: View {
     @State private var importing = false
     @State private var search = ""
     @State private var exportURL: URL?
+    @State private var sheetURL: URL?
     @State private var addingDay = false
     @State private var editingList = false
     @State private var newDay = ""
@@ -23,6 +24,7 @@ struct SettingsScreen: View {
     @ObservedObject private var cloud = CloudSync.shared
     @ObservedObject private var health = HealthSync.shared
     @AppStorage(HealthSync.enabledKey) private var healthOn = false
+    @AppStorage(HealthSync.readsKey) private var healthReads = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
     @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultOpening
@@ -110,9 +112,9 @@ struct SettingsScreen: View {
         let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
-        let log = matches("workout data your log import export AI view")
+        let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings watch")
+        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
@@ -341,7 +343,7 @@ extension SettingsScreen {
             destination("Apple Watch", "applewatch", blurb: "How the logging buttons are laid out on your wrist.",
                         value: model.prefs.watchLayout == WatchLayout.both ? "Both at once" : "One at a time") { watchCard }
             rowDivider()
-            destination("Apple Health", "heart", blurb: "Saves a copy of each finished workout to Health.", value: healthOn ? "On" : "Off") { healthCard }
+            destination("Apple Health", "heart", blurb: "Saves your workouts to Health, and offers walks from your Watch.", value: healthOn || healthReads ? "On" : "Off") { healthCard }
         }
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
@@ -523,7 +525,7 @@ private struct QuickStepStyle: ButtonStyle {
 // MARK: - Cards
 
 extension SettingsScreen {
-    /// The readable Markdown export, written to a temporary file for the share sheet.
+    /// The readable Markdown export and the spreadsheet, written to temporary files for the share sheet.
     fileprivate func prepareExport() async {
         let source = model.text, settings = model.settings, now = model.now, units = model.prefs.units
         let stored = model.prefs.logUnit
@@ -538,6 +540,12 @@ extension SettingsScreen {
         } catch {
             exportURL = nil
         }
+        let table = await Task.detached(priority: .utility) {
+            spreadsheetExport(parseDoc(source), settings, now, units: units, from: stored)
+        }.value
+        guard !Task.isCancelled else { return }
+        let sheet = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.xlsx")
+        sheetURL = (try? table.write(to: sheet, options: .atomic)) != nil ? sheet : nil
     }
 
     /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.
@@ -1204,7 +1212,7 @@ extension SettingsScreen {
         }
     }
 
-    /// Four ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
+    /// Five ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
     /// has Copy.
     fileprivate var logCard: some View {
         SettingsCard(title: "Your log",
@@ -1221,7 +1229,16 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
             Divider()
-            // In its place from the start; it opens once the summary is written, a moment after the page.
+            // This one and the next are in their places from the start; they open once their files are written, a moment
+            // after the page.
+            let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells",
+                                           detail: "One row for each set. Opens in Excel and Numbers.")
+            if let sheetURL {
+                ShareLink(item: sheetURL) { asSheet }.buttonStyle(.press)
+            } else {
+                asSheet
+            }
+            Divider()
             let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
                                          detail: "Share a readable training summary.")
             if let exportURL {
@@ -1254,7 +1271,7 @@ extension SettingsScreen {
                         switch cloud.status {
                         case .starting: Text("Checking iCloud…")
                         case .on:
-                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.")
+                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")")
                             if let last = cloud.lastBackup {
                                 Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
@@ -1295,15 +1312,25 @@ extension SettingsScreen {
 }
 
 extension SettingsScreen {
-    /// Write-only link to Apple Health: each finished workout is saved there.
+    /// The two ways between Dossier and Apple Health: finished workouts go there, cardio from the Watch comes from there.
     fileprivate var healthCard: some View {
         SettingsCard(title: "Apple Health",
-                     explain: "Dossier uses Apple Health for one thing: saving a copy of each workout you finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It reads nothing from Health.") {
+                     explain: "Dossier can save a copy of each workout you finish to Health, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It can also read the walks, runs and other cardio your Apple Watch recorded: the kind, the time and the distance, nothing else.") {
             SettingToggle("Save workouts to Health", "Saved when you tap Finish. Workouts from before you turned it on are not added.", isOn: Binding(
                 get: { healthOn && health.status != .unavailable },
                 set: { on in Task { await health.setEnabled(on) } }
             ))
             .disabled(health.status == .unavailable)
+            Divider()
+            SettingToggle("Cardio from Apple Watch", "Walks, runs and rides your Watch recorded in the last week are offered on the Cardio card. Nothing is logged until you tap Add.", isOn: Binding(
+                get: { healthReads && health.status != .unavailable },
+                set: { on in Task { await health.setReads(on) } }
+            ))
+            .disabled(health.status == .unavailable)
+            if healthReads {
+                Text("If none show up, allow Workouts in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+                    .transition(Theme.unfold)
+            }
             switch health.status {
             case .unavailable: Text("Health isn’t available on this device.").font(.subheadline).transition(Theme.unfold)
             case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
@@ -1318,6 +1345,7 @@ extension SettingsScreen {
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
+        .animation(Theme.snappy, value: healthReads)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }

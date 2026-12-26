@@ -1229,7 +1229,7 @@ struct WorkoutView: View {
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
                        skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
-                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name),
+                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name), timed: !model.isSample,
                        saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }

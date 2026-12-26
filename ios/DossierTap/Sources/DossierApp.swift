@@ -64,6 +64,7 @@ struct DossierApp: App {
                 withAnimation(opened ? Theme.spring : nil) { model.wake() }
                 opened = true
                 RestNotifications.appOpened(model)
+                Task { await HealthSync.shared.refreshRecorded() }
             }
         }
     }

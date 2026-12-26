@@ -27,7 +27,8 @@ final class MaxChartTests: XCTestCase {
         let doc = parseDoc(log), s = defaultSettings
         let points = chartedPoints(doc, s, "leg extensions", now)
         XCTAssertEqual(points.map(\.isMax), [false, false, true, true])
-        XCTAssertEqual(points.map(\.best.count), [10, 8, 8, 10])
+        XCTAssertEqual(points.map(\.best.count), [8, 8, 8, 10])
+        XCTAssertEqual(points[0].best.weight, .number(210))
         // Goals and trends keep to weights.
         XCTAssertEqual(progressPoints(doc, s, "leg extensions", now).map(\.best.weight), [.number(200), .number(230), .number(230)])
         let row = progressList(doc, s, now)[0]

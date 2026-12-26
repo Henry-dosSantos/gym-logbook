@@ -869,7 +869,10 @@ final class AppModel: ObservableObject {
         guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
         let full = isSport(name) ? name : cardioName(spec.activity, spec.place)
         for day in history.reversed().prefix(400) where day.entry < entry ?? .max {
-            guard var bout = cardio(on: day.entry).last(where: { normName($0.name) == normName(full) })
+            guard var bout = cardio(on: day.entry).last(where: {
+                // A treadmill walk from the Watch has no incline or speed: the last one typed says more.
+                normName($0.name) == normName(full) && ($0.healthID == nil || $0.place == .outdoor)
+            })
             else { continue }
             bout.avgHeartRate = nil
             bout.maxHeartRate = nil
@@ -2701,6 +2704,33 @@ final class AppModel: ObservableObject {
         applyRemoval(DossierCore.deleteCardio(text, entry: entry, bout: index))
     }
 
+    // MARK: Walks, runs and rides from the Apple Watch (HealthSync.recorded)
+
+    /// The recorded ones that are not in the log yet, newest first.
+    func boutsToOffer(_ recorded: [RecordedBout]) -> [RecordedBout] {
+        logProblem == nil && !isSample ? DossierCore.boutsToOffer(recorded, doc, now) : []
+    }
+
+    /// Writes a recorded bout on the day it was done, as if it had been typed there. True when it is in the log.
+    func addRecorded(_ bout: RecordedBout) -> Bool {
+        guard logProblem == nil else { return false }
+        let entry = bout.entry(metric: speedUnit == "km/h"), day = DayDate(bout.start)
+        if day == todayDate { logCardio(entry) } else { logPastWorkout(on: day, dayName: "Cardio", [], cardio: [entry]) }
+        return recordedBout(doc, id: bout.id) != nil
+    }
+
+    /// Takes a recorded bout back out, with its workout when nothing else is in it.
+    func removeRecorded(_ bout: RecordedBout) {
+        guard let place = recordedBout(doc, id: bout.id) else { return }
+        let revised = DossierCore.deleteCardio(text, entry: place.entry, bout: place.bout)
+        let underWay = place.entry == currentEntry && sessionActive
+        if !underWay, parseDoc(revised).entries[place.entry].isBare, let line = dateLine(entry: place.entry) {
+            deleteWorkout(entry: place.entry, dateLine: line)
+        } else {
+            applyRemoval(revised)
+        }
+    }
+
     /// Writes a cardio bout. From Home it stays on Home. During a workout it stays on the workout.
     func logCardio(_ entry: CardioEntry) {
         let stayHome = !inWorkout
@@ -3702,7 +3732,9 @@ final class AppModel: ObservableObject {
         skipRest()
         finishedLate = sessionDate == todayDate ? nil : now
         setPrefs { $0.finished = today.date }
-        if let finished { onFinished?(finished) }
+        // Nothing but walks from the Watch: Health has them already.
+        let fromHealth = today.exercises.isEmpty && !todayCardio.isEmpty && todayCardio.allSatisfy { $0.healthID != nil }
+        if let finished, !fromHealth { onFinished?(finished) }
         // The Workout tab goes away; Today shows the completed day under the summary.
         route.tab = .today
         return true

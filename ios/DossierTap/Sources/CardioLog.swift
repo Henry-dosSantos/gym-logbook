@@ -38,6 +38,9 @@ struct CardioForm: View {
     @State private var last: LastBout?
     /// False where the page already says it, beside the name.
     let saysLast: Bool
+    /// The bout is happening now, so the form has its timer. Not for a past day, nor a class logged afterwards.
+    let timed: Bool
+    private let clock = CardioClock.shared
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,7 +84,7 @@ struct CardioForm: View {
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
          skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
-         last: LastBout? = nil, saysLast: Bool = true, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+         last: LastBout? = nil, timed: Bool = false, saysLast: Bool = true, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.other, .indoor)
         // Not a sport of the log yet the first time.
         let sport = isSport(name) || cardioSpec(name) == nil ? name : nil
@@ -100,6 +103,7 @@ struct CardioForm: View {
         let treadmill = spec.place == .indoor && (spec.activity == .walk || spec.activity == .jog)
         _last = State(initialValue: last)
         self.saysLast = saysLast
+        self.timed = timed
         let before = last?.entry
         _incline = State(initialValue: before?.incline ?? (treadmill ? 1 : 0))
         _speed = State(initialValue: before.flatMap(Self.speed))
@@ -184,7 +188,30 @@ struct CardioForm: View {
     /// Seconds per mile or km, worked out from the speed until pace is set itself.
     private var paceValue: Double { pace ?? (3600 / max(speedValue, 0.5) / 5).rounded() * 5 }
 
+    private var timing: Bool { timed && clock.isTiming(name) }
+    /// One timer at a time: another exercise's is still going.
+    private var canTime: Bool { timed && !activity.isClass && clock.run == nil }
+
     var body: some View {
+        ZStack(alignment: .top) {
+            if timing {
+                AnyView(CardioTimerPage(name: title ?? name, standalone: standalone, tight: tight, skipTo: skipTo,
+                                        onSkip: onSkip, onClose: { dismiss() }, onFinish: {
+                    // As counted, also past the slider's end.
+                    minutes = clock.finish()
+                }))
+                .transition(Theme.slide(.trailing))
+            } else {
+                form.transition(Theme.slide(.leading))
+            }
+        }
+        // The two pass each other inside the card, or from edge to edge of the workout's page.
+        .clipShape(Rectangle().inset(by: standalone ? 0 : -Theme.margin))
+        .animation(reduceMotion ? nil : Theme.snappy, value: timing)
+        .sensoryFeedback(.impact(weight: .medium), trigger: timing)
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
                 CardBar(title: title ?? name, close: { dismiss() })
@@ -223,6 +250,15 @@ struct CardioForm: View {
                     .accessibilityHint("Logs the class, then opens a cooldown")
                     .disabled(minutes < 1)
                 }
+                // During a workout beside Log: under it there is no room on a small iPhone.
+                if canTime, !standalone {
+                    Button { clock.start(name) } label: {
+                        Image(systemName: "stopwatch").font(.title3.weight(.semibold))
+                    }
+                    .buttonStyle(GlassCircleStyle(size: Theme.actionHeight))
+                    .accessibilityLabel("Start timer")
+                    .transition(Theme.grow(.leading))
+                }
                 Button(logged ? "Log another" : activity.isClass ? "Log class" : "Log") {
                     rememberClass()
                     onLog(entry)
@@ -234,6 +270,11 @@ struct CardioForm: View {
                     SkipExerciseButton(next: skipTo, action: onSkip)
                         .transition(Theme.grow(.trailing))
                 }
+            }
+            if canTime, standalone {
+                Button { clock.start(name) } label: { Label("Start now", systemImage: "stopwatch") }
+                    .buttonStyle(.glassSquircle)
+                    .accessibilityHint("Starts a timer that fills in the minutes")
             }
             // Under Log on a short phone, which has no height to spare above it.
             if tight, !standalone { lastLine }
@@ -704,6 +745,18 @@ struct CardioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pick: String?
+    @ObservedObject private var health = HealthSync.shared
+    @AppStorage(HealthSync.readsKey) private var readsHealth = false
+    /// Walks, runs and rides from the Watch, newest first. One that was added stays, so it can be taken back.
+    @State private var offers: [RecordedBout] = []
+    @State private var added: Set<String> = []
+    @State private var showsAll = false
+
+    init(onLog: @escaping (CardioEntry) -> Void) {
+        self.onLog = onLog
+        // Back to what is being timed.
+        _pick = State(initialValue: CardioClock.shared.run?.name)
+    }
 
     /// The three cardio bouts you logged most recently, newest first, without the ones in `training`. Classes are
     /// logged from their own workout name, not from this list.
@@ -744,7 +797,7 @@ struct CardioCard: View {
     var body: some View {
         ZStack {
             if let pick {
-                CardioForm(name: pick, standalone: true, last: model.lastBout(pick), onLog: onLog)
+                CardioForm(name: pick, standalone: true, last: model.lastBout(pick), timed: !model.isSample, onLog: onLog)
                     .transition(Theme.slide(.trailing))
             } else {
                 list.transition(Theme.slide(.leading))
@@ -762,16 +815,126 @@ struct CardioCard: View {
             CardBar(title: "Cardio", close: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
+                    if !offers.isEmpty { fromWatch.transition(Theme.unfold) }
                     rows("Your training", training, last: lastTraining(training))
                     rows("Recent", recent, last: lastNumbers(recent))
                     group("Indoor", others(.indoor, skipping: recent))
                     group("Outdoor", others(.outdoor, skipping: recent))
+                    if asksForWatch { watchQuestion.transition(Theme.unfold) }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { offers = currentOffers }
+        .task { await health.refreshRecorded() }
+        .onChange(of: health.recorded) {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { offers = currentOffers }
+        }
+        .animation(reduceMotion ? nil : Theme.snappy, value: readsHealth)
+    }
+
+    // MARK: From Apple Watch
+
+    private var currentOffers: [RecordedBout] {
+        (offers.filter { added.contains($0.id) } + model.boutsToOffer(health.recorded)).sorted { $0.start > $1.start }
+    }
+
+    /// Off so far, on an iPhone with a Watch.
+    private var asksForWatch: Bool { !readsHealth && !model.isSample && health.status != .unavailable && WatchLink.shared.isPaired }
+
+    private var fromWatch: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("From Apple Watch").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(showsAll ? offers : Array(offers.prefix(3))) { bout in
+                watchRow(bout).transition(Theme.unfold)
+            }
+            if !showsAll, offers.count > 3 {
+                Button("Show \(offers.count - 3) more") {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { showsAll = true }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .buttonStyle(.press)
+                .frame(minHeight: Theme.tap)
+                .transition(Theme.unfold)
+            }
+        }
+    }
+
+    private func watchRow(_ bout: RecordedBout) -> some View {
+        let entry = bout.entry(metric: model.speedUnit == "km/h"), isAdded = added.contains(bout.id)
+        let far = entry.distance.map { " · \(jsNumber($0)) \(entry.distanceUnit ?? "mi")" } ?? ""
+        let details = "\(Self.when(bout.start)) · \(jsNumber(entry.minutes)) min\(far)"
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            CardioSymbol(name: entry.name)
+                .foregroundStyle(Theme.onText)
+                .frame(width: 42, height: 42)
+                .background(Theme.text, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name).font(.body.weight(.semibold))
+                Text(details).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button { toggle(bout) } label: {
+                // As wide as the longer word, so nothing beside it moves.
+                Text("Added").hidden()
+                    .overlay { Text(isAdded ? "Added" : "Add").fixedSize().rolls(isAdded, alignment: .center) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: Theme.tap)
+                    .picked(!isAdded, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.press)
+            .sensoryFeedback(.impact(weight: .medium), trigger: isAdded)
+            .accessibilityLabel(isAdded ? "Take \(entry.name) out of the log" : "Add \(entry.name) to the log")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircleSmall)
+    }
+
+    /// Add, and tapped again back out.
+    private func toggle(_ bout: RecordedBout) {
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            if added.contains(bout.id) {
+                model.removeRecorded(bout)
+                added.remove(bout.id)
+            } else if model.addRecorded(bout) {
+                added.insert(bout.id)
+            }
+        }
+    }
+
+    /// "Today, 5:10 PM", "Yesterday, 5:10 PM", "Wed, 5:10 PM".
+    private static func when(_ date: Date) -> String {
+        let day = Calendar.current.isDateInToday(date) ? "Today" : Calendar.current.isDateInYesterday(date) ? "Yesterday"
+            : date.formatted(.dateTime.weekday(.abbreviated))
+        return "\(day), \(date.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Last on the card, so it is never in the way of logging.
+    private var watchQuestion: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("From Apple Watch").font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("See the walks, runs and rides your Watch recorded here, and add them with one tap.")
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Turn on") { Task { await health.setReads(true) } }
+                    .buttonStyle(.glassCapsule)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircleSmall)
+        }
     }
 
     /// "Last time 90 min" for each one done before.
