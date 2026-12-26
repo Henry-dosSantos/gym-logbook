@@ -115,6 +115,10 @@ struct WorkoutView: View {
     @State private var rangePlace = RangePlace()
     /// Room under the page while the range opens or closes and the page glides with it (see `openRange`).
     @State private var rangeRoom: CGFloat = 0
+    /// The last taps on Undo, and where it stands.
+    @State private var undos = UndoTaps()
+    /// The page is at least this tall: scrolled down, it got shorter with each Undo and slid down under the finger.
+    @State private var undoLeast: CGFloat?
     @Environment(AppRoute.self) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Namespace for the primary workout controls.
@@ -305,9 +309,6 @@ struct WorkoutView: View {
     /// or Log set reached in under the tab bar.
     private var snug: Bool { lowPage && !columns && typeSize > .large }
 
-    /// A short phone with no room under Log set for it to grow: a name this long can take three lines.
-    private var filled: Bool { snug || lowPage && !columns && (model.current?.count ?? 0) > 18 }
-
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
@@ -397,10 +398,12 @@ struct WorkoutView: View {
                     AnyView(pager)
                     if noteSpot == .underName || noteSpot == .folded && noteOpen == model.current { AnyView(lastNote) }
                 }
+                .modifier(KeepsHeight(on: supersetPage))
                 if let name = model.current, cardioSpec(name) != nil {
                     cardioLogger(name)
                         .id(name)
                         .transition(Theme.transition(.turn(way)))
+                    cardioArrival
                 } else if model.current != nil {
                     // From a lift to cardio the page turns with the name above it.
                     Group {
@@ -410,7 +413,8 @@ struct WorkoutView: View {
                             .environment(\.loggingHeight, crowded ? 465 : snug ? 470 : nil)
                         rpeRow
                         lastTime
-                        AnyView(bottomArea)
+                        // Over the warm-ups or the list that close up to where Undo was.
+                        AnyView(bottomArea).zIndex(1)
                     }
                     .transition(Theme.transition(.turn(way)))
                     if noteSpot == .underLog { AnyView(lastNote) }
@@ -425,6 +429,7 @@ struct WorkoutView: View {
             .padding(.top, 4)
             .padding(.bottom, Theme.group)
             .modifier(RangePage(place: rangePlace, room: rangeRoom))
+            .frame(minHeight: undoLeast, alignment: .top)
         }
         .modifier(RangeScroll(place: rangePlace))
         // An empty workout (nothing on screen, nothing to start): one full-width Add exercise at the bottom.
@@ -445,6 +450,8 @@ struct WorkoutView: View {
             if phase == .idle, bar.down, bar.on != model.current {
                 withAnimation(barMotion) { bar.on = model.current }
             }
+            // Scrolled to where the page reaches by itself again.
+            if phase == .idle, undoLeast != nil, rangePlace.y + rangePlace.height <= rangePlace.end { undoLeast = nil }
         }
         // No system fade at the top edge: `TopGlass` does it, behind the bar's glass items.
         .scrollEdgeEffectHidden(true, for: .top)
@@ -461,7 +468,13 @@ struct WorkoutView: View {
                 bar.on = model.current
             }
         }
-        .onChange(of: model.current) { _, _ in
+        .onChange(of: model.current) { _, new in
+            // Undo went back to the exercise before: the page stays where it is, and Undo with it.
+            if undos.wentBack(to: new) {
+                if bar.down { bar.on = new }
+                return
+            }
+            undoLeast = nil
             withAnimation(reduceMotion || pickedBehindCard ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
             pickedBehindCard = false
         }
@@ -490,9 +503,10 @@ struct WorkoutView: View {
             let compact = room.size.height < 490
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 7 : Theme.group) {
-                    AnyView(pager)
+                    AnyView(pager).modifier(KeepsHeight(on: supersetPage))
                     if let name = model.current, cardioSpec(name) != nil {
                         cardioLogger(name).id(name)
+                        cardioArrival
                     } else {
                         if model.current != nil {
                             // Grow the digits into the available height. Keep both steppers
@@ -507,7 +521,7 @@ struct WorkoutView: View {
                             // Straight under the steppers, so it stays where it is when Warm-up goes after the
                             // first set. Nothing on screen yet: the button waits at the bottom.
                             if model.current == nil { Spacer(minLength: 0) }
-                            AnyView(bottomArea)
+                            AnyView(bottomArea).zIndex(1)
                         }
                     }
                 }
@@ -519,7 +533,8 @@ struct WorkoutView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollPosition($scrollPosition)
             .onScrollPhaseChange { _, phase in if phase != .idle { hideTrash() } }
-            .onChange(of: model.current) { _, _ in
+            .onChange(of: model.current) { _, new in
+                guard !undos.wentBack(to: new) else { return }
                 withAnimation(reduceMotion ? nil : Theme.snappy) { scrollPosition.scrollTo(edge: .top) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .repeatTab)) { event in
@@ -534,7 +549,7 @@ struct WorkoutView: View {
         VStack(spacing: Theme.group) {
             // In a tabletop pose the numbers face the user and the buttons sit on the lower surface, just beyond the
             // fold. Above the list, not in it: Log set never scrolls away.
-            if stacked && model.current.flatMap(cardioSpec) == nil { AnyView(bottomArea) }
+            if stacked && model.current.flatMap(cardioSpec) == nil { AnyView(bottomArea).zIndex(1) }
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     // The logging side fits its page to the point, so the note stands on this one.
@@ -662,6 +677,66 @@ struct WorkoutView: View {
         }
         .animation(Theme.spring, value: model.currentDone)
         .animation(Theme.spring, value: model.warmupMode)
+        .coordinateSpace(.named(UndoTaps.space))
+        .overlay(alignment: .topLeading) { UndoGuard(taps: undos, shown: showsUndo) }
+    }
+
+    // MARK: Undo
+
+    /// Undo stands right under the main button, whatever is logged. On the newest set's row it moved up with every tap,
+    /// so the next tap met the pencil or a set. Before the first set it takes back the one a superset moved on from.
+    private var showsUndo: Bool { model.current != nil && !model.warmupMode && (!model.currentSets.isEmpty || model.arrivedFrom != nil) }
+
+    private func undoSet() {
+        let quick = undos.tapped()
+        let page = model.current
+        if let forward = model.undoPageForward() { way.forward = forward }
+        if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
+        // Tap after tap: each movement is over before the next one, or they piled up and the taps had to wait.
+        withAnimation(reduceMotion ? nil : quick ? Theme.quick : Theme.spring) { model.undo() }
+        if model.current != page { undos.back = model.current }
+    }
+
+    private var undoButton: some View {
+        Button(action: undoSet) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward")
+                Text("Undo")
+            }
+            .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+            .foregroundStyle(Theme.text)
+            .fixedSize()
+            .padding(.horizontal, 18)
+            .frame(minHeight: Theme.tap)
+            .background(Theme.tile, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Undo last set")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(UndoTaps.space)) } action: { undos.spot = $0 }
+    }
+
+    /// A superset moved on to a cardio, which has no main button to stand under.
+    @ViewBuilder
+    private var cardioArrival: some View {
+        if model.arrivedFrom != nil {
+            HStack { Spacer(minLength: 0); undoButton }.transition(Theme.unfold)
+        }
+    }
+
+    /// The exercises of a superset share the height of the tallest name, so Log set and Undo stay where they are from one
+    /// to the next. Nil outside a superset, and while warming up: its longer title is only there for that.
+    private var supersetPage: String? {
+        guard !model.warmupMode, let name = model.current else { return nil }
+        let group = superset(of: name)
+        return group.count > 1 ? group.map(model.key).sorted().joined(separator: "|") + (noteOpen ?? "") : nil
+    }
+
+    /// What stands between the name and Undo keeps its tallest height while the exercise is on screen: "Next: Romanian
+    /// Deadlift" can take a line more than "Log set".
+    private var steadyPage: String? {
+        guard !model.warmupMode, let name = model.current else { return nil }
+        return supersetPage ?? model.key(name)
     }
 
     // MARK: Navigation
@@ -1091,15 +1166,20 @@ struct WorkoutView: View {
         let logged = model.todayCardio.filter { model.key($0.name) == model.key(name) }
         return VStack(spacing: 12) {
             if let last = logged.last {
-                HStack {
+                // From the top: Undo stays where it is when the line beside it gets longer or shorter.
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(logged.count == 1 ? "Logged" : "\(logged.count) logged", systemImage: "checkmark.circle.fill")
                             .font(.headline)
                         Text(last.summary).font(.subheadline)
                     }
                     Spacer()
-                    Button("Undo") { withAnimation(Theme.spring) { model.undoCardio(named: name) } }
+                    Button("Undo") {
+                        let quick = undos.tapped()
+                        withAnimation(quick ? Theme.quick : Theme.spring) { model.undoCardio(named: name) }
+                    }
                         .buttonStyle(.glassCapsule)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(UndoTaps.space)) } action: { undos.spot = $0 }
                         .accessibilityLabel("Undo last cardio")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1112,6 +1192,8 @@ struct WorkoutView: View {
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
+        .coordinateSpace(.named(UndoTaps.space))
+        .overlay(alignment: .topLeading) { UndoGuard(taps: undos, shown: !logged.isEmpty) }
     }
 
     /// The exercise name. Swipe sideways to move through today's workout.
@@ -1460,7 +1542,7 @@ struct WorkoutView: View {
     /// as it starts to open.
     private var lastTime: some View {
         VStack(alignment: .leading, spacing: 0) {
-            lastRow
+            lastRow.modifier(KeepsHeight(on: steadyPage))
             if rangeOpen, !model.warmupMode, let name = model.current {
                 AnyView(rangeCard(name))
                     .modifier(RangeFold(place: rangePlace, gap: rangeGap))
@@ -1786,45 +1868,25 @@ struct WorkoutView: View {
         let warmups = warmupRows
         let undoable = undoOnTitle
             || shownRamp != nil
-        // A superset just moved here: Undo takes back the set logged on the exercise before.
-        let backUndo = model.arrivedFrom != nil
-        if !sets.isEmpty || !warmups.isEmpty || undoable || backUndo, let name = model.current {
+        if !sets.isEmpty || !warmups.isEmpty || undoable, let name = model.current {
             let exercise = model.currentExercise
-            // Undo and the note stand on the newest set, unless its row is full (RPE, 1RM, large text). An Undo with
-            // no set to stand on keeps a row of its own.
+            // The note button stands on the newest set, unless its row is full (RPE, 1RM, large text).
             let onRow = !sets.isEmpty && !columns && !model.prefs.rpeOn && !model.showsOneRM(name) && typeSize <= .xLarge
             VStack(alignment: .leading, spacing: 4) {
-                if !onRow { HStack {
+                if !onRow, columns || !sets.isEmpty { HStack {
                     // Beside the logging side it needs to say whose sets these are.
                     if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6) }
                     Spacer(minLength: 0)
-                    if !sets.isEmpty || backUndo {
-                        // A note on the exercise itself (sets get theirs from tapping the set).
-                        if !sets.isEmpty {
-                            Button {
-                                cover = .writeNote(.exercise(name, exercise?.note))
-                            } label: {
-                                Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
-                            }
-                            .buttonStyle(GlassCircleStyle())
-                            .transition(Theme.grow(.trailing))
-                            .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
-                        }
+                    // A note on the exercise itself (sets get theirs from tapping the set).
+                    if !sets.isEmpty {
                         Button {
-                            if let forward = model.undoPageForward() { way.forward = forward }
-                            withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
+                            cover = .writeNote(.exercise(name, exercise?.note))
                         } label: {
-                            Label("Undo", systemImage: "arrow.uturn.backward")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: Theme.tap)
-                                .background(Theme.text.opacity(0.10), in: Capsule())
-                                .contentShape(Capsule())
+                            Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
                         }
-                        .buttonStyle(.press)
+                        .buttonStyle(GlassCircleStyle())
                         .transition(Theme.grow(.trailing))
-                        .accessibilityLabel("Undo last set")
+                        .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                     }
                 } }
                 if let note = exercise?.note {
@@ -1845,11 +1907,14 @@ struct WorkoutView: View {
                 }
                 if !warmups.isEmpty || undoable { AnyView(warmupPills(warmups)).transition(Theme.unfold) }
                 SetRows(sets: sets.map(model.displaySet), units: model.liftUnit, notes: exercise?.setNotes ?? [], onTap: { i in
+                    // A row on its way out still takes taps: its set is gone, and its place may be another set's.
+                    let now = model.currentSets
+                    guard model.current == name, now.indices.contains(i), now[i] == sets[i] else { return }
                     cover = .edit(SetEdit(index: i, set: sets[i]))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
                         rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name),
                         gains: model.gains(name, sets),
-                        newest: onRow ? AnyView(newestSetButtons(name, hasNote: exercise?.note != nil)) : nil)
+                        newest: onRow ? AnyView(newestSetNote(name, hasNote: exercise?.note != nil)) : nil)
             }
             // The newest row's shape follows the card's corners, 8 pt inside them.
             .padding(.horizontal, onRow ? 16 : 12)
@@ -1863,38 +1928,18 @@ struct WorkoutView: View {
         }
     }
 
-    /// On the newest set's row: a note on the exercise (a set gets its own from tapping it), and Undo.
-    private func newestSetButtons(_ name: String, hasNote: Bool) -> some View {
-        HStack(spacing: 0) {
-            Button {
-                cover = .writeNote(.exercise(name, model.currentExercise?.note))
-            } label: {
-                Image(systemName: hasNote ? "pencil.line" : "square.and.pencil")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 40, height: Theme.tap)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel(hasNote ? "Edit the note on \(name)" : "Add a note to \(name)")
-            Button {
-                if let forward = model.undoPageForward() { way.forward = forward }
-                withAnimation(reduceMotion ? nil : Theme.spring) { model.undo() }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.uturn.backward")
-                    Text("Undo")
-                }
-                .font(.subheadline.weight(.semibold))
-                .fixedSize()
-                .padding(.horizontal, 11)
-                .frame(minHeight: 34)
-                .background(Theme.text.opacity(0.14), in: Capsule())
-                .frame(minHeight: Theme.tap)
+    /// On the newest set's row: a note on the exercise (a set gets its own from tapping it).
+    private func newestSetNote(_ name: String, hasNote: Bool) -> some View {
+        Button {
+            cover = .writeNote(.exercise(name, model.currentExercise?.note))
+        } label: {
+            Image(systemName: hasNote ? "pencil.line" : "square.and.pencil")
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: Theme.tap)
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel("Undo last set")
         }
+        .buttonStyle(.press)
+        .accessibilityLabel(hasNote ? "Edit the note on \(name)" : "Add a note to \(name)")
         .foregroundStyle(Theme.text)
     }
 
@@ -2293,12 +2338,31 @@ struct WorkoutView: View {
         }
     }
 
+    private var oneMoreSet: some View {
+        Button {
+            if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
+        } label: {
+            Text("One more set")
+                .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 16)
+                .frame(minHeight: Theme.tap)
+                // On the app's tile like Warm-up in the same place, not glass: beside Log set's, glass was
+                // gone at once as Undo took this away, and before that it melted into Log set.
+                .background(Theme.tile, in: Capsule())
+                .contentShape(Capsule())
+        }
+        // No press tap: the saved set already plays the success haptic (one haptic per set).
+        .buttonStyle(.press)
+    }
+
     private var actions: some View {
         let main = mainAction
         let logs = main == .logSet
         let warmsUp = model.current != nil && model.warmupMode
-        // Warm-ups come before the first real set: once one is logged, Warm-up goes and Log set grows
-        // down into part of its room. The next exercise brings both back.
+        // Warm-ups come before the first real set: once one is logged, Undo takes their place. The next exercise brings
+        // them back.
         let warming = model.currentSets.isEmpty
         // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
         let skips = logs || main == .logWarmup(editing: false)
@@ -2308,8 +2372,7 @@ struct WorkoutView: View {
                     Text(words(main)).rolls(words(main), alignment: .center, past: 32, room: 8)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(PrimaryButtonStyle(height: logs && !warming && !filled ? Theme.actionHeight + 20 : Theme.actionHeight,
-                                                haptic: logs ? nil : .impact(weight: .medium),
+                .buttonStyle(PrimaryButtonStyle(haptic: logs ? nil : .impact(weight: .medium),
                                                 tint: warmsUp ? Theme.warmup : Theme.text))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
@@ -2327,6 +2390,17 @@ struct WorkoutView: View {
                         .accessibilityHidden(!skips))
                         .transition(Theme.grow(.trailing))
                 }
+            }
+            .modifier(KeepsHeight(on: steadyPage))
+            if showsUndo {
+                HStack(spacing: Theme.group) {
+                    if case .next = main { oneMoreSet.transition(Theme.grow(.leading)) }
+                    Spacer(minLength: 0)
+                    undoButton
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .zIndex(1)
+                .transition(Theme.grow(.trailing))
             }
             if warmsUp {
                 // Warm-up mode: the same two buttons in the same places, in the warm-up colour.
@@ -2360,24 +2434,8 @@ struct WorkoutView: View {
                 .background(Theme.background)
                 .zIndex(1)
                 .transition(Theme.sweep)
-            } else if case .next = main {
-                Button {
-                    if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
-                } label: {
-                    Text("One more set")
-                        .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: Theme.tap)
-                        // On the app's tile like Warm-up in the same place, not glass: beside Log set's, glass was
-                        // gone at once as Undo took this away, and before that it melted into Log set.
-                        .background(Theme.tile, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                // No press tap: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(.press)
-                .transition(Theme.grow())
+            } else if case .next = main, !showsUndo {
+                oneMoreSet.transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
                 // The suggestion opens here once Undo has gone.
                 EmptyView()
@@ -3722,6 +3780,79 @@ private struct RangeScroll: ViewModifier {
             place.y = now.minY
             place.height = now.height
         }
+    }
+}
+
+/// Taps on Undo while logging. Not observed but for `guards`, so a tap draws nothing by itself.
+@MainActor @Observable private final class UndoTaps {
+    static let space = "undoTaps"
+    /// Where Undo stands, in the buttons.
+    @ObservationIgnored var spot = CGRect.zero
+    /// The exercise Undo has just gone back to.
+    @ObservationIgnored var back: String?
+    @ObservationIgnored private var last: TimeInterval = 0
+    @ObservationIgnored private var over: Task<Void, Never>?
+    /// A tap was just made: until a moment without one, its place takes touches and does nothing with them.
+    private(set) var guards = false
+
+    /// True when the tap before this one was only just made.
+    @discardableResult
+    func tapped() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { last = now }
+        if !guards { guards = true }
+        over?.cancel()
+        over = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.guards = false }
+        }
+        return now - last < 0.5
+    }
+
+    func wentBack(to page: String?) -> Bool {
+        defer { back = nil }
+        return back != nil && back == page
+    }
+}
+
+/// With nothing left to undo, the button is gone but the finger may still be tapping: whatever has come up in its place
+/// (the warm-ups, "Fill all 4") is not what it means.
+private struct UndoGuard: View {
+    let taps: UndoTaps
+    let shown: Bool
+
+    var body: some View {
+        if taps.guards, !shown {
+            Color.clear
+                .frame(width: taps.spot.width, height: taps.spot.height)
+                .contentShape(Rectangle())
+                .onTapGesture { taps.tapped() }
+                .offset(x: taps.spot.minX, y: taps.spot.minY)
+                .accessibilityHidden(true)
+                .transition(.identity)
+        }
+    }
+}
+
+/// Never lower than it has been since `on` last changed. Nil: as high as what is in it.
+private struct KeepsHeight: ViewModifier {
+    let on: String?
+    @State private var tallest: Seen?
+
+    private struct Seen: Equatable { let on: String, type: DynamicTypeSize, size: CGSize }
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        let on = on, type = typeSize
+        content
+            .onGeometryChange(for: Seen?.self) { page in
+                on.map { Seen(on: $0, type: type, size: page.size) }
+            } action: { now in
+                guard let now else { return tallest = nil }
+                if let seen = tallest, seen.on == now.on, seen.type == now.type, seen.size.height >= now.size.height { return }
+                tallest = now
+            }
+            .frame(minHeight: tallest.flatMap { $0.on == on && $0.type == type ? $0.size.height : nil }, alignment: .topLeading)
     }
 }
 
