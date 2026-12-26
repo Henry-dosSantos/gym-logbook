@@ -589,26 +589,34 @@ public func recordMarks(_ points: [ProgressPoint]) -> [Bool] {
     }
 }
 
-/// How big a chart's circles are at most, in points, with `days` across it: 4 up to six months, under 3 for a year, and
-/// never so small that the line hides them.
-public func recordRadius(days: Double) -> Double {
-    min(4, max(2.25, 4 * (182.5 / max(1, days)).squareRoot()))
+/// How big a chart's dots are at most, in points, with `days` across it: 4 up to six months, under 3 for a year, 2.25 at
+/// the least.
+public func dotRadius(days: Double) -> Double {
+    max(2.25, 4 * chartScale(days))
 }
 
-/// The radius of each circle, the latest first, so that no two touch: one too near a later one gives way to it, down to
-/// nothing. By degrees, never at once, so a circle grows or shrinks as the chart zooms and none pops in or out.
-public func recordRadii(_ spots: [(x: Double, y: Double)], most: Double) -> [Double] {
-    var out: [Double] = []
-    for spot in spots {
-        var radius = most
-        for j in out.indices.reversed() {
+/// How wide the line through them is: thinner the more time is shown, or it would hide them.
+public func chartLineWidth(days: Double) -> Double {
+    max(1.25, 2.5 * chartScale(days))
+}
+
+private func chartScale(_ days: Double) -> Double { min(1, (182.5 / max(1, days)).squareRoot()) }
+
+/// The radius of each dot, the latest first: as big as `most`, less where another is so near that they would touch. Two
+/// near each other shrink alike and by degrees, so none is left out and none pops in or out while the chart zooms.
+public func dotRadii(_ spots: [(x: Double, y: Double)], most: Double) -> [Double] {
+    var out = Array(repeating: most, count: spots.count)
+    for i in spots.indices {
+        for j in spots.indices.dropFirst(i + 1) {
+            let across = spots[i].x - spots[j].x, up = spots[i].y - spots[j].y
             // Nothing further along the line can reach this one.
-            let across = spots[j].x - spot.x, up = spots[j].y - spot.y
-            if across > most * 2.5 { break }
+            if across * 0.48 > most { break }
             let apart = (across * across + up * up).squareRoot()
-            radius = min(radius, apart - out[j] * 1.25)
+            // The very same spot is one dot.
+            guard apart > 0 else { continue }
+            out[i] = min(out[i], apart * 0.48)
+            out[j] = min(out[j], apart * 0.48)
         }
-        out.append(max(0, radius))
     }
     return out
 }

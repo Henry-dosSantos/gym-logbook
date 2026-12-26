@@ -1047,7 +1047,7 @@ struct CoachStep: Identifiable, Equatable {
                       done: { _, _ in shared.signals.contains(.slidChart) },
                       perform: { _ in }),
             CoachStep(id: "zoom", target: .marks([.readout, .plot]), touches: .plot, title: "Zoom in",
-                      text: "Spread two fingers apart, or hold one still for two seconds. Two fingers side to side move you along.",
+                      text: "Spread two fingers apart, or hold until you feel a tap, then swipe up. Two fingers side to side move you along.",
                       gesture: .pinch, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.zoomedChart) },
                       perform: { _ in }),
