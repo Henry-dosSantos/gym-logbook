@@ -19,6 +19,10 @@ final class PhoneLink: NSObject, ObservableObject {
     @Published private(set) var logging = false
     /// Start was tapped and the phone has not answered yet.
     @Published private(set) var starting = false
+    /// Today's exercises are on screen, to go to another one.
+    @Published private(set) var picking = false
+    /// The one tapped there, until the phone answers.
+    @Published private(set) var picked: String?
     /// Sets kept on the watch until the phone has them, apart from the one on its way.
     @Published private(set) var waiting = 0
     /// The state as the phone sent it.
@@ -45,6 +49,7 @@ final class PhoneLink: NSObject, ObservableObject {
             reachable = !name.contains("nophone")
             waiting = name.contains("waiting") ? 1 : 0
             starting = name.contains("starting")
+            picking = name.contains("list")
             if name.contains("moves") {
                 // Films: what changes on this screen by itself or with a tap.
                 Task {
@@ -135,6 +140,55 @@ final class PhoneLink: NSObject, ObservableObject {
             Task { @MainActor in
                 self.reachable = WCSession.default.isReachable
                 self.starting = false
+                WKInterfaceDevice.current().play(.failure)
+            }
+        })
+    }
+
+    // MARK: Another exercise
+
+    /// The phone goes to the exercise too, so not without it, nor before it has every set logged here.
+    func openList() {
+        guard !picking, !logging, state.canPick else { return }
+        guard reachable, waiting == 0 else {
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        WKInterfaceDevice.current().play(.click)
+        picking = true
+    }
+
+    func closeList() {
+        guard picking, picked == nil else { return }
+        WKInterfaceDevice.current().play(.click)
+        picking = false
+    }
+
+    func pick(_ name: String) {
+        guard picking, picked == nil else { return }
+        // The one already on screen: back to it.
+        guard name != state.exercise else { return closeList() }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        WKInterfaceDevice.current().play(.click)
+        picked = name
+        session.sendMessage([WatchKeys.command: WatchCommand.pick.rawValue, WatchKeys.exercise: name], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.picked = nil
+                self.take(answer)
+                // Not in the workout any more: the list shows what is.
+                if self.state.exercise == name { self.picking = false } else { WKInterfaceDevice.current().play(.failure) }
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                self.picked = nil
                 WKInterfaceDevice.current().play(.failure)
             }
         })
@@ -246,6 +300,8 @@ final class PhoneLink: NSObject, ObservableObject {
         if state != shown { state = shown }
         let kept = outbox.sets.filter { $0.id != leaving }.count
         if waiting != kept { waiting = kept }
+        // The workout was finished, or left with one exercise.
+        if picking, !shown.canPick { picking = false }
         face()
     }
 
@@ -259,6 +315,7 @@ final class PhoneLink: NSObject, ObservableObject {
         var now = state
         now.ticket = nil
         now.undo = nil
+        now.exercises = nil
         guard stamp > 0, now != faceState else { return }
         faceState = now
         WatchFace.save(now, made: Date(timeIntervalSince1970: stamp))
@@ -400,7 +457,10 @@ private extension WatchState {
     static func sample(_ name: String) -> WatchState {
         var s = WatchState(active: true, exercise: "Bench Press", setNumber: 3, targetSets: 4, weight: "185",
                            unit: "lb", reps: "8", failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
-                           cardio: false)
+                           cardio: false, day: "Push", exercises: [
+                               WatchExercise(name: "Bench Press", left: 2), WatchExercise(name: "Incline Dumbbell Press", left: 0),
+                               WatchExercise(name: "Single Arm Cable Lateral Raises", left: 3),
+                               WatchExercise(name: "Triceps Pushdown", left: 1), WatchExercise(name: "Dips", left: 3, notDone: true)])
         for part in name.split(separator: ",") {
             switch part {
             case "idle": s = .idle

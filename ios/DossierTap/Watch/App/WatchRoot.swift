@@ -85,7 +85,7 @@ private func watchMotion(_ animation: Animation) -> Animation? {
 /// Everything a page draws, kept so that a page on its way out still shows what it showed.
 private struct Shown: Equatable {
     /// Which page. They lie side by side in this order: a later one comes in from the right.
-    enum Place: Int { case idle, day, cardio, both, one, held, rest }
+    enum Place: Int { case idle, day, cardio, both, one, held, rest, list }
 
     /// Counts the pages that have been shown.
     var id = 0
@@ -95,6 +95,7 @@ private struct Shown: Equatable {
     let waiting: Int
     let logging: Bool
     let starting: Bool
+    let picked: String?
 
     @MainActor init(_ link: PhoneLink) {
         state = link.state
@@ -102,10 +103,13 @@ private struct Shown: Equatable {
         waiting = link.waiting
         logging = link.logging
         starting = link.starting
+        picked = link.picked
         if !state.active {
             place = waiting == 0 && state.plan?.isFor(.now) == true ? .day : .idle
         } else if state.cardio {
             place = .cardio
+        } else if link.picking {
+            place = .list
         } else if state.resting {
             place = .rest
         } else if state.held {
@@ -200,6 +204,8 @@ struct WatchRoot: View {
                         SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
                                  page: set.id, shows: shown.last?.isSet == true)
                         UndoButton(shows: shown.last?.canUndo == true) { link.send(.undo) }
+                        ListTitle(day: state.day ?? "Workout", reachable: live.reachable, shows: shown.last?.place == .list,
+                                  overRest: state.resting, close: link.closeList)
                     }
                 }
             }
@@ -279,14 +285,18 @@ struct WatchRoot: View {
         // needs, and it keeps room at the bottom these pages don't need. Each starts just under the clock row itself
         // (`watchTopInset`).
         case .rest:
-            RestScreen(state: state, end: state.restEnd ?? .now, reachable: shown.reachable, waiting: shown.waiting, send: link.send)
+            RestScreen(state: state, end: state.restEnd ?? .now, reachable: shown.reachable, waiting: shown.waiting, open: link.openList, send: link.send)
                 .padding(.top, watchTopInset)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         case .both:
-            BothScreen(state: state, logging: shown.logging, send: link.send)
+            BothScreen(state: state, logging: shown.logging, open: link.openList, send: link.send)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         case .one:
-            OneScreen(state: state, logging: shown.logging, send: link.send)
+            OneScreen(state: state, logging: shown.logging, open: link.openList, send: link.send)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        case .list:
+            ListScreen(state: state, picked: shown.picked, pick: link.pick)
+                .padding(.top, watchTopInset)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
     }
@@ -299,6 +309,7 @@ private struct RestScreen: View {
     let end: Date
     let reachable: Bool
     let waiting: Int
+    let open: () -> Void
     let send: (WatchCommand) -> Void
 
     /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
@@ -326,7 +337,7 @@ private struct RestScreen: View {
                         .minimumScaleFactor(0.75)
                         .frame(maxWidth: .infinity)
                 } else {
-                    ExerciseName(name: state.upNext ?? state.exercise, largest: 17, centered: true)
+                    NameButton(name: state.upNext ?? state.exercise, largest: 17, centered: true, opens: state.canPick, open: open)
                 }
             }
             .frame(height: 20)
@@ -427,12 +438,93 @@ private struct RestScreen: View {
     }
 }
 
+// MARK: Another exercise
+
+/// Today's lifts, each with what is left of it. A tap goes to it, on the iPhone too; the one on screen before goes back.
+private struct ListScreen: View {
+    let state: WatchState
+    /// Tapped, and not answered by the phone yet.
+    let picked: String?
+    let pick: (String) -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(state.exercises ?? [], id: \.name) { row($0) }
+                }
+                .padding(.horizontal, 2)
+                // The last one comes up clear of the display's round corners.
+                .padding(.bottom, max(8, (watchCorner * 0.4).rounded()))
+            }
+            // Still off the display here: a long workout opens with the exercise it is on in view.
+            .onAppear { reader.scrollTo(state.exercise, anchor: .center) }
+        }
+    }
+
+    private func row(_ exercise: WatchExercise) -> some View {
+        Button { pick(exercise.name) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(exercise.name)
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .multilineTextAlignment(.leading)
+                Text(exercise.note)
+                    .font(.footnote.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(midInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .background(exercise.over ? Color(white: 0.11) : Color(white: 0.22),
+                        in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            // Waits for the phone, as Log set and Start do.
+            .opacity(picked == exercise.name ? 0.6 : 1)
+            .animation(watchMotion(.snappy(duration: 0.15)), value: picked)
+        }
+        .buttonStyle(WatchPress())
+        .id(exercise.name)
+        .accessibilityLabel("\(exercise.name), \(exercise.note)")
+        .accessibilityAddTraits(exercise.name == state.exercise ? .isSelected : [])
+    }
+}
+
+/// The exercise's name on a set or a rest: a tap opens the list of today's.
+private struct NameButton: View {
+    let name: String
+    let largest: CGFloat
+    var centered = false
+    /// There is another exercise to go to.
+    let opens: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            ExerciseName(name: name, largest: largest, centered: centered)
+                // The line is low: a tap counts up to the clock and down to the buttons, which lie over it.
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WatchPress())
+        .padding(.vertical, -12)
+        .disabled(!opens)
+        .accessibilityHint(opens ? "Opens today's exercises" : "")
+    }
+}
+
 // MARK: Log the set: both at once
 
 /// Weight and reps rows, each with its own round − and +.
 private struct BothScreen: View {
     let state: WatchState
     let logging: Bool
+    let open: () -> Void
     let send: (WatchCommand) -> Void
     /// Turning the crown moves the weight one step per notch.
     @State private var crown = 0.0
@@ -450,7 +542,7 @@ private struct BothScreen: View {
             let logHeight = max(min(44, (rest / 3).rounded(.down)), min(54, geo.size.height * 0.24))
             let row = max(30, min(56, (rest - logHeight) / 2))
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
@@ -513,6 +605,7 @@ private struct BothScreen: View {
 private struct OneScreen: View {
     let state: WatchState
     let logging: Bool
+    let open: () -> Void
     let send: (WatchCommand) -> Void
     @State private var editingReps = false
     @State private var crown = 0.0
@@ -532,7 +625,7 @@ private struct OneScreen: View {
             let buttons = max(least, min(54, geo.size.height * 0.24))
             let switchHeight = max(least, rows - logHeight - buttons)
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
                     .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
@@ -709,6 +802,51 @@ private struct UndoButton: View {
             .accessibilityHidden(!shows)
             // Level with the time, as the set count is.
             .offset(y: -9)
+    }
+}
+
+/// Beside the clock over the list: the workout's name, which goes back. It follows what stood there: down after the set
+/// count, up after Undo.
+private struct ListTitle: View {
+    let day: String
+    let reachable: Bool
+    let shows: Bool
+    /// The page under the list is a rest, with Undo in this place.
+    let overRest: Bool
+    let close: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if shows {
+                Button(action: close) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.backward").font(.footnote.weight(.heavy))
+                        Text(reachable ? day : "No iPhone")
+                            .font(.headline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .rolls(reachable)
+                            .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+                    }
+                    .foregroundStyle(reachable ? .white : timerOrange)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(WatchPress())
+                .accessibilityLabel("Back, \(day)")
+                .transition(.offset(x: 0, y: overRest ? 44 : -44))
+            }
+        }
+        // Up to the clock, as `SetTitle`.
+        .frame(width: WKInterfaceDevice.current().screenBounds.width - 98, height: 44, alignment: .leading)
+        .mask { Rectangle().padding(.horizontal, -20).padding(.vertical, 8) }
+        .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+        // It takes no more room in the bar than the words did.
+        .padding(.vertical, -10)
+        // Level with the time, as the set count is.
+        .offset(y: -9)
+        .allowsHitTesting(shows)
     }
 }
 

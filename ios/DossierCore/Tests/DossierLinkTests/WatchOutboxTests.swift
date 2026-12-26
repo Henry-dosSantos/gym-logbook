@@ -182,6 +182,27 @@ final class WatchOutboxTests: XCTestCase {
         XCTAssertEqual(phone.text, after)
     }
 
+    func testPickingAnotherExercise() throws {
+        var now = state(2)
+        // From an older iPhone app: no list, and nothing to open.
+        XCTAssertFalse(now.canPick)
+        now.exercises = [WatchExercise(name: "Bench Press", left: 3)]
+        XCTAssertFalse(now.canPick)
+        now.exercises?.append(WatchExercise(name: "Dips", left: 1))
+        XCTAssertTrue(now.canPick)
+        XCTAssertEqual(try JSONDecoder().decode(WatchState.self, from: JSONEncoder().encode(now)), now)
+        // A kept set was the last one here: the phone says what is next.
+        var box = WatchOutbox()
+        box.add(state(4), settled: true, at: t0)
+        var last = state(4)
+        last.exercises = now.exercises
+        XCTAssertFalse(box.shown(last).canPick)
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 3).note, "3 sets left")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 1).note, "1 set left")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 0).note, "Done")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 3, notDone: true).note, "Not done")
+    }
+
     /// The watch and the phone are not always the same version: a state without a plan still reads.
     func testIdleStateCarriesTheDay() throws {
         var cal = Calendar(identifier: .gregorian)

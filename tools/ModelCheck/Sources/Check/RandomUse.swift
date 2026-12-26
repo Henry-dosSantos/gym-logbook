@@ -149,7 +149,8 @@ import Foundation
         case 18...20: m.undo(); return ("undo", -1...1)
         case 21...25:
             guard let step = pick(m.workoutSteps) else { return ("nothing", 0...0) }
-            m.select(step.name)
+            if chance(2) { m.pickFromWatch(step.name) } else { m.select(step.name) }
+            m.useClosest()
             return ("select", 0...0)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
         case 27:

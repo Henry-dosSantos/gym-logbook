@@ -36,6 +36,19 @@ public func substitutes(_ doc: Doc, _ settings: Settings, for name: String, amon
     return out
 }
 
+/// What a lift never done before can start from: the last set of the closest one that has a weight and reps. Only the same
+/// movement (a curl for a curl): a squat's weight says nothing about a leg extension. An assisted lift, whose number is
+/// help, goes only with another one, and a weight in each hand only with a lift that is done so.
+public func closestLift(_ doc: Doc, _ settings: Settings, to name: String, _ now: Date, calendar: Calendar = .log) -> Substitute? {
+    let words = movementWords(name), assisted = isAssisted(name), each = supportsEach(name, doc: doc, settings)
+    let alike = allExercises(doc, settings).filter {
+        cardioSpec($0) == nil && isAssisted($0) == assisted && !movementWords($0).isDisjoint(with: words)
+    }
+    return substitutes(doc, settings, for: name, among: alike, now, calendar: calendar).first {
+        ($0.last.weight?.value ?? 0) > 0 && $0.last.count > 0 && (each || !$0.last.pair)
+    }
+}
+
 /// What to add to a workout called `day`: the exercises done on it in its last 12 workouts, those done most often first
 /// (ties: the latest first), each with the set done last on it, on whatever day that was. Done there only once is not
 /// usual, unless the day is new. One moved there from a workout before it (`Guest`) isn't of this day.
