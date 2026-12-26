@@ -9,6 +9,13 @@ enum AppTab: String, Hashable {
     case today, workout, history, progress, settings
 }
 
+/// The ways Today opens the workout.
+enum WorkoutOpening: Equatable {
+    case start(String), resume
+    /// Back to the workout under way, at the exercise it was left on.
+    case back
+}
+
 /// Where the app should be: the selected tab, set by the tab bar and by everything that opens the app at a place
 /// (a widget's `dossier://` link, a quick action on the Home Screen icon, a Shortcut).
 @MainActor
@@ -44,12 +51,17 @@ enum AppTab: String, Hashable {
         }
     }
 
+    /// What Today's main button opens the workout with; nil while it does something else. The tabs get a picture of
+    /// that workout ready, so the button only has to slide it in.
+    @ObservationIgnored var opening: WorkoutOpening? { didSet { if opening != oldValue { openingChanged?() } } }
+    @ObservationIgnored var openingChanged: (() -> Void)?
     /// Set by the tabs: moves the pages, then runs the change that opens the workout.
-    @ObservationIgnored var leadIn: ((() -> Void) -> Void)?
+    @ObservationIgnored var leadIn: ((WorkoutOpening?, () -> Void) -> Void)?
 
-    /// For a button that opens the workout from another tab. The pages move at once, whatever `change` takes.
-    func toWorkout(_ change: () -> Void) {
-        if let leadIn { leadIn(change) } else { change() }
+    /// For a button that opens the workout from another tab. The pages move at once, whatever `change` takes, when
+    /// `opening` says which workout they will show.
+    func toWorkout(_ opening: WorkoutOpening?, _ change: () -> Void) {
+        if let leadIn { leadIn(opening, change) } else { change() }
     }
 
     /// A workout day History should open on, requested from Home. History takes it and clears it.

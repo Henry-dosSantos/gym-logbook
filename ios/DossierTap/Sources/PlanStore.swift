@@ -20,6 +20,13 @@ final class PlanStore: ObservableObject {
         self.inMemory = true
     }
 
+    /// As `other` is now, and never saved.
+    init(copying other: PlanStore) {
+        store = nil
+        inMemory = true
+        plans = other.plans
+    }
+
     /// The file was there but locked when the app opened (before the first unlock): read later, never saved over.
     private(set) var locked = false
 

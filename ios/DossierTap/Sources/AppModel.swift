@@ -744,6 +744,38 @@ final class AppModel: ObservableObject {
         pickCurrent()
     }
 
+    /// A copy of `own` in memory, to see what the workout will look like before it is opened. Like the walkthrough's
+    /// sample it has no file and none of the links, so what is started in it is never saved and nobody hears of it.
+    init(rehearsing own: AppModel) {
+        isSample = true
+        route = AppRoute()
+        plans = PlanStore(copying: own.plans)
+        goals = GoalStore(copying: own.goals)
+        store = nil
+        logStore = nil
+        logFile = nil
+        backups = nil
+        text = own.text
+        settings = own.settings
+        prefs = own.prefs
+        doc = own.doc
+        today = own.today
+        effort = own.effort
+        effortReason = own.effortReason
+        selectedDayKey = own.selectedDayKey
+        current = own.current
+        restOverride = own.restOverride
+        stagedPins = own.stagedPins
+        recordCache = own.recordCache
+        recordCacheText = own.recordCacheText
+        route.sample = self
+        watchStores()
+        refresh()
+    }
+
+    /// A workout is staged and nothing of it is logged: there is no state to copy (`init(rehearsing:)`).
+    var isStaged: Bool { opening != nil }
+
     private func watchStores() {
         storeChanges = [
             plans.objectWillChange.sink { [weak self] in

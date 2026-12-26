@@ -1042,6 +1042,10 @@ struct HomeView: View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = rests == nil && (choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false)
         let words = rests != nil ? "Train anyway" : choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        let lifts = rests == nil && !logsClass ? choice.flatMap { choice in
+            isCardioDay(choice.name) && model.plan(for: choice).isEmpty ? nil : choice.name
+        } : nil
+        let opening = lifts.map { WorkoutOpening.start($0) }
         return Button {
             if let rests {
                 overrideKey = trainingChoices.first { $0.key == normalizeDay(rests.dayName).key }?.key
@@ -1056,13 +1060,14 @@ struct HomeView: View {
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
-                model.route.toWorkout { withAnimation(Theme.spring) { model.start(choice.name) } }
+                model.route.toWorkout(.start(choice.name)) { withAnimation(Theme.spring) { model.start(choice.name) } }
             }
         } label: {
             OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
+        .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
         .opensFromMark(radius: 30)
         .coachMark(rests == nil ? .start : nil, radius: 30)
     }
@@ -1188,12 +1193,13 @@ struct HomeView: View {
 
     private func backButton(tight: Bool) -> some View {
         Button {
-            model.route.toWorkout { model.atHome = false }
+            model.route.toWorkout(.back) { model.atHome = false }
         } label: {
             OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
                          symbol: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+        .onAppear { model.route.opening = .back }
         .opensFromMark(radius: 30)
     }
 
@@ -1628,8 +1634,9 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     Button {
-                        model.route.toWorkout {
-                            if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
+                        let same = model.current.map(model.key) == model.key(step.name)
+                        model.route.toWorkout(same ? .back : nil) {
+                            if !same { model.select(step.name) }
                             model.atHome = false
                         }
                     } label: {
@@ -1949,12 +1956,13 @@ struct HomeView: View {
     private var completedActions: some View {
         VStack(spacing: 10) {
             Button {
-                model.route.toWorkout { withAnimation(Theme.spring) { model.resume() } }
+                model.route.toWorkout(.resume) { withAnimation(Theme.spring) { model.resume() } }
             } label: {
                 OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                              symbol: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            .onAppear { model.route.opening = .resume }
             .opensFromMark(radius: 21)
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.

@@ -471,6 +471,36 @@ private protocol SteadySides: UIViewController {
         self.workout = workout
     }
 
+    /// Of a page that is laid out behind the one on screen. Nil if nothing came out: an empty page must never slide in.
+    init?(filming page: SteadySides, workout: WorkoutMark? = nil) {
+        guard let shown = page.viewIfLoaded, shown.window != nil else { return nil }
+        var drawn = false
+        let image = UIGraphicsImageRenderer(bounds: shown.bounds, format: .preferred()).image { _ in
+            drawn = shown.drawHierarchy(in: shown.bounds, afterScreenUpdates: true)
+        }
+        guard drawn, let picture = image.cgImage, !Self.isEmpty(picture) else { return nil }
+        view = UIImageView(image: image)
+        style = shown.traitCollection.userInterfaceStyle
+        news = nil
+        self.workout = workout
+    }
+
+    /// One color all over.
+    private static func isEmpty(_ picture: CGImage) -> Bool {
+        let (width, height) = (16, 32)
+        var gray = [UInt8](repeating: 0, count: width * height)
+        let made = gray.withUnsafeMutableBytes { bytes -> Bool in
+            guard let small = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                        bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            small.interpolationQuality = .medium
+            small.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard made, let least = gray.min(), let most = gray.max() else { return true }
+        return most - least < 12
+    }
+
     /// Still fits. `exactly`: and nothing it shows has changed since.
     func fits(_ size: CGSize, _ traits: UITraitCollection, exactly page: SteadySides?) -> Bool {
         view.bounds.size == size && style == traits.userInterfaceStyle && (page.map { $0.life?.mark == news } ?? true)
@@ -529,14 +559,18 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let today: () -> Today
     @ViewBuilder let workout: () -> Workout
 
-    private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
-        let life = tab == .workout ? nil : PageLife(model, shown: tab == .today)
-        let page = PageController(rootView: view.sharing(model, life: life).environment(route)
+    private static func dressed<V: View>(_ view: V, _ model: AppModel, _ route: AppRoute, life: PageLife?) -> some View {
+        view.sharing(model, life: life).environment(route)
             .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
             .modifier(SoftPageEnd())
-            .modifier(ClearOfTabBar()))
+            .modifier(ClearOfTabBar())
+    }
+
+    private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
+        let life = tab == .workout ? nil : PageLife(model, shown: tab == .today)
+        let page = PageController(rootView: Self.dressed(view, model, route, life: life))
         page.life = life
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
@@ -558,8 +592,16 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             guard let model, model.sessionActive || model.resumesHere else { return nil }
             return WorkoutMark(text: model.text, exercise: model.current)
         }
-        route.leadIn = { [weak tabs] change in
-            if let tabs { tabs.openWorkout(change) } else { change() }
+        route.leadIn = { [weak tabs] opening, change in
+            if let tabs { tabs.openWorkout(opening, change) } else { change() }
+        }
+        route.openingChanged = { [weak tabs] in tabs?.rehearseSoon() }
+        tabs.rehearsal = { [weak model] in
+            guard let model, !model.isSample, !model.hasUnreadFiles, !model.isStaged else { return nil }
+            return AppModel(rehearsing: model)
+        }
+        tabs.stagePage = { [workout] copy in
+            PageController(rootView: Self.dressed(PageHost(content: workout), copy, copy.route, life: nil))
         }
         tabs.makeWorkout = { [workout] in
             host(PageHost(content: workout), .workout, RestTab.title, RestTab.symbol)
@@ -583,6 +625,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
         let rest = RestTab.Rest(ends: model.restEnds, total: model.restTotal, overSince: model.restOverSince)
         let counts = route.tab != .workout && sessionActive && (rest.ends != nil || rest.overSince != nil)
         tabs.showRest(counts ? rest : nil)
+        tabs.rehearseSoon()
     }
 }
 
@@ -653,8 +696,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private struct Lead {
         let holder: UIView
         let picture: UIView
-        /// Nil: only the page that is left moves, and the other one follows from the edge once it is there.
-        let start: CFTimeInterval?
+        let start: CFTimeInterval
     }
     /// The one a button began (`openWorkout`), until the Workout page is there to take over.
     private var ahead: Lead?
@@ -862,10 +904,14 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             self.view.setNeedsLayout()
             self.show(self.route.tab)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(backOnScreen),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: name, object: nil)
         }
     }
+
+    @objc private func backOnScreen() { rehearseSoon() }
 
     @objc private func keyboard(_ note: Notification) {
         // Turning or folding an iPhone Duo also says "will show", for a keyboard of no height with nobody typing, and
@@ -1156,20 +1202,18 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// A button on Today opens the workout with `change`, which takes up to a quarter of a second with the page it opens
-    /// (recorded on an iPhone 16 Pro, build 36). Both pages move off first, as pictures, when there is one of the
-    /// workout as it still is; for a workout nobody has seen yet, the page that is left sets off alone. That page no
-    /// longer draws what the change does to it.
-    func openWorkout(_ change: () -> Void) {
+    /// (recorded on an iPhone 16 Pro, build 36). Both pages move off first, as pictures: of the workout as it was left, or
+    /// as the rehearsal showed it (`rehearse`). Without either nothing moves before the page is there. Today setting off
+    /// alone, with the workout after it, was one movement too many (Henry, build 37). The page that is left no longer
+    /// draws what the change does to it.
+    func openWorkout(_ opening: WorkoutOpening?, _ change: () -> Void) {
         guard let current = selectedViewController as? SteadySides, current !== workoutPage,
               let old = current.viewIfLoaded, old.window != nil, transition == nil, !settling, !barChanging,
               !workoutLeaving, tapSlide == nil, transitionCoordinator == nil, ahead == nil else { return change() }
         current.look = look(of: current)
         leftEarly = current
         let frame = old.convert(old.bounds, to: view)
-        if let picture = old.snapshotView(afterScreenUpdates: false) {
-            let look = (workoutPage.map { ($0 as? SteadySides)?.look } ?? workoutLook).flatMap {
-                $0.fits(frame.size, view.traitCollection, workout: workoutNow?()) ? $0 : nil
-            }
+        if let opening, let look = ready(opening, frame.size), let picture = old.snapshotView(afterScreenUpdates: false) {
             ahead = lead(with: look, over: picture, at: frame, forward: current === page(for: .today))
         }
         current.life?.show(false)
@@ -1182,6 +1226,124 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         // It opened nothing after all.
         if route.tab != .workout { undone() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: undone) }
+    }
+
+    /// A picture of the workout as `opening` will show it.
+    private func ready(_ opening: WorkoutOpening, _ size: CGSize) -> PageLook? {
+        if case .start = opening {} else {
+            let left = workoutPage.map { ($0 as? SteadySides)?.look } ?? workoutLook
+            if let left, left.fits(size, view.traitCollection, workout: workoutNow?()) { return left }
+        }
+        guard let rehearsed, rehearsed.scene == scene(for: opening),
+              rehearsed.look.fits(size, view.traitCollection, exactly: nil) else { return nil }
+        return rehearsed.look
+    }
+
+    // MARK: Rehearsal
+
+    /// All a picture of the workout depends on. Anything that changes in the app makes another one of it.
+    private struct Scene: Equatable {
+        let opening: WorkoutOpening
+        let news: Int?
+        let day: DateComponents
+        let size: CGSize
+        let words: UIContentSizeCategory
+        let style: UIUserInterfaceStyle
+    }
+
+    private func scene(for opening: WorkoutOpening) -> Scene {
+        Scene(opening: opening, news: (page(for: .today) as? SteadySides)?.life?.mark,
+              day: Calendar.current.dateComponents([.year, .month, .day], from: Date()), size: view.bounds.size,
+              words: traitCollection.preferredContentSizeCategory, style: traitCollection.userInterfaceStyle)
+    }
+
+    /// The model the workout is rehearsed in, one step at a time; nil if it can't be. Then its page.
+    var rehearsal: (() -> AppModel?)?
+    var stagePage: ((AppModel) -> UIViewController)?
+    private var rehearsed: (scene: Scene, look: PageLook)?
+    /// Counts what makes a rehearsal under way worthless.
+    private var take = 0
+    private var rehearsalWait: Timer?
+
+    /// Today is on screen and nothing moves or waits for the finger.
+    private var isCalm: Bool {
+        prepared && LaunchGate.isCalm && viewIfLoaded?.window != nil && selectedViewController === page(for: .today)
+            && !covered && !typing && presentedViewController == nil && !CardStack.isUp && !Walkthrough.shared.isRunning
+            && transition == nil && !settling && !barChanging && !workoutLeaving && tapSlide == nil && catchUp == nil
+            && ahead == nil && transitionCoordinator == nil && UIApplication.shared.applicationState == .active
+            && ProcessInfo.processInfo.systemUptime - FullRate.lastTouch > 1
+    }
+
+    /// Makes the workout Today's button would open, in a copy of the app that is thrown away again, and keeps a picture
+    /// of it. A new workout takes a quarter of a second to work out and lay out. Done on the tap, Start stood still for
+    /// that long. In steps, each shorter than the whole, and given up as soon as the screen is touched.
+    func rehearseSoon(after time: TimeInterval = 0.5) {
+        take += 1
+        rehearsalWait?.invalidate()
+        guard let opening = route.opening, route.tab == .today else { return }
+        if let rehearsed, rehearsed.scene == scene(for: opening) { return }
+        rehearsalWait = Timer.scheduledTimer(withTimeInterval: time, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.route.tab == .today else { return }
+                // A card, a finger, a slide: later. In the background: the app says so when it is back.
+                if self.isCalm { self.rehearse(opening) }
+                else if UIApplication.shared.applicationState == .active { self.rehearseSoon(after: 0.7) }
+            }
+        }
+    }
+
+    private func rehearse(_ opening: WorkoutOpening) {
+        guard ready(opening, view.bounds.size) == nil else { return }
+        let take = self.take, scene = self.scene(for: opening)
+        // Nothing is left of a rehearsal broken off.
+        func next(_ wait: TimeInterval = 0.03, _ clear: @escaping () -> Void = {}, _ step: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self else { return clear() }
+                guard self.take == take, self.isCalm, self.scene(for: opening) == scene else {
+                    clear()
+                    if self.take == take { self.rehearseSoon() }
+                    return
+                }
+                step()
+            }
+        }
+        func film(_ page: SteadySides) {
+            let set = stage(page)
+            // In the tabs a page has their bar under it.
+            if let today = self.page(for: .today)?.viewIfLoaded, page !== workoutPage {
+                let there = today.safeAreaInsets, here = page.view.safeAreaInsets
+                page.additionalSafeAreaInsets = UIEdgeInsets(top: max(0, there.top - here.top), left: max(0, there.left - here.left),
+                                                             bottom: max(0, there.bottom - here.bottom),
+                                                             right: max(0, there.right - here.right))
+                page.view.layoutIfNeeded()
+            }
+            // What the page measures of itself is in its second layout.
+            next(0.1, { set.removeFromSuperview() }) { [weak self] in
+                page.view.layoutIfNeeded()
+                if let self {
+                    if page === self.workoutPage {
+                        if let look = PageLook(filming: page, workout: self.workoutNow?()) { page.look = look }
+                    } else if let look = PageLook(filming: page) {
+                        self.rehearsed = (scene, look)
+                    }
+                }
+                page.view.removeFromSuperview()
+                set.removeFromSuperview()
+            }
+        }
+        if opening == .back {
+            // The page is there: only its picture is old.
+            guard let page = workoutPage as? SteadySides, page.viewIfLoaded?.window == nil else { return }
+            return film(page)
+        }
+        guard let copy = rehearsal?() else { return }
+        next {
+            if case .start(let day) = opening { copy.start(day) } else { copy.resume() }
+            guard copy.sessionActive else { return }
+            next { [weak self] in
+                if let page = self?.stagePage?(copy) as? SteadySides { film(page) }
+            }
+        }
     }
 
     private func dropLead() {
@@ -1212,9 +1374,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// Both pages move off as pictures, under the bar, and are on screen before the new page is laid out: what moves is
-    /// drawn outside the app, which can then be busy. Without a `look` only `picture` moves, and only a little way.
-    private func lead(with look: PageLook?, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
-        guard catchUp == nil, look != nil || !UIAccessibility.isReduceMotionEnabled else { return nil }
+    /// drawn outside the app, which can then be busy.
+    private func lead(with look: PageLook, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard catchUp == nil else { return nil }
         var bar: UIView = tabBar
         while let next = bar.superview, next !== view { bar = next }
         guard bar.superview === view else { return nil }
@@ -1226,11 +1388,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         picture.frame = frame
         holder.addSubview(picture)
         let shift = (forward ? 1 : -1) * frame.width
-        guard let look else {
-            TapSlide.setOff(picture, to: -shift * 0.3)
-            CATransaction.flush()
-            return Lead(holder: holder, picture: picture, start: nil)
-        }
         look.view.frame = frame
         holder.addSubview(look.view)
         let start = CACurrentMediaTime()
@@ -1265,15 +1422,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private func glide(_ target: UIViewController, over picture: UIView, at oldFrame: CGRect, forward: Bool,
                        since: CFTimeInterval?) {
         guard let page = target.viewIfLoaded, let container = page.superview else { return }
-        // It may have set off already (`setOff`): on from there.
-        let gone = since == nil ? Self.offset(of: picture) : 0
         picture.frame = container.convert(oldFrame, from: view)
         picture.isUserInteractionEnabled = false
         container.insertSubview(picture, belowSubview: page)
         let start = since ?? CACurrentMediaTime()
         let shift = CGFloat(forward ? 1 : -1) * container.bounds.width
         TapSlide.move(page, from: shift, to: 0, since: start)
-        TapSlide.move(picture, from: gone, to: -shift, since: start)
+        TapSlide.move(picture, from: 0, to: -shift, since: start)
         let slide = TapSlide(page: page, picture: picture)
         tapSlide = slide
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, start + TapSlide.duration - CACurrentMediaTime())) { [weak self] in
@@ -1595,19 +1750,6 @@ private final class FrameWait: NSObject {
     func land() {
         page?.layer.removeAnimation(forKey: Self.key)
         picture.removeFromSuperview()
-    }
-
-    /// On its way while the page after it is still being made, for longer than that takes. `move` takes over.
-    static func setOff(_ view: UIView, to: CGFloat) {
-        let way = CABasicAnimation(keyPath: "transform.translation.x")
-        way.fromValue = 0
-        way.toValue = to
-        way.duration = 0.45
-        way.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.4, 0.6, 1)
-        way.fillMode = .forwards
-        way.isRemovedOnCompletion = false
-        way.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-        view.layer.add(way, forKey: key)
     }
 
     private static let key = "tab"

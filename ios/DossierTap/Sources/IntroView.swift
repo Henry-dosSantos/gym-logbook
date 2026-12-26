@@ -370,6 +370,9 @@ enum LaunchGate {
     private static var held = false
     private static var movesUntil: TimeInterval = 0
 
+    /// The intro has gone, and what setup set moving stands.
+    static var isCalm: Bool { isOpen && CACurrentMediaTime() > movesUntil }
+
     static func afterIntro(_ work: @escaping () -> Void) {
         if isOpen { work() } else { waiting.append(work) }
     }
