@@ -559,6 +559,29 @@ struct SettingBlurb: View {
     }
 }
 
+/// What happens with something private, said where it is turned on. Every word has to be true of the code, and of the
+/// privacy policy (site/privacy.html).
+struct PrivacyNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+            Image(systemName: "lock.fill")
+                .font(.footnote.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Completely private").font(.subheadline.weight(.semibold))
+                SettingBlurb(text)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A switch with its blurb.
 struct SettingToggle: View {
     let title: String
