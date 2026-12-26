@@ -81,6 +81,8 @@ struct HistoryScreen: View {
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .overlay(alignment: .bottom) { DeletedWorkoutBar(state: undo, margin: screen.margin, undo: undoDelete) }
+            // See SettingsScreen: a large title keeps its room even in a hidden bar.
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 start(today)

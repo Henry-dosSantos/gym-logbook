@@ -163,6 +163,8 @@ struct HomeView: View {
         .animation(changeOver, value: model.todayDate)
         .showsDayPeek(peek)
         .background(Theme.background)
+        // See SettingsScreen: a large title keeps its room even in a hidden bar.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
