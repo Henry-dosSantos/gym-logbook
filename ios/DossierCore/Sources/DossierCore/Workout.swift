@@ -1311,7 +1311,13 @@ public func setDay(_ text: String, _ day: String, _ now: Date, calendar: Calenda
 /// day name and any other parenthetical as they are. Does nothing without an entry today or a day to tag.
 public func setTags(_ text: String, _ tags: DayTags, _ now: Date, calendar: Calendar = .log) -> String {
     let doc = parseDoc(text)
-    guard let entry = todayEntry(doc, now, calendar: calendar), let line = entry.dayLine else { return text }
+    guard let entry = todayEntry(doc, now, calendar: calendar) else { return text }
+    return settingTags(text, entry, tags)
+}
+
+/// `setTags` for any workout of `text`.
+func settingTags(_ text: String, _ entry: Entry, _ tags: DayTags) -> String {
+    guard let line = entry.dayLine else { return text }
     let new = strippingTags(line.text.jsTrimEnd()) + tagText(tags)
     return new == line.text ? text : splice(text, line.from, line.to, new)
 }

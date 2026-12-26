@@ -9,7 +9,7 @@ extension AppModel {
     /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
     func savedPlan(on day: DayDate) -> PlannedWorkout? {
         guard let plan = plans.plan(on: day) else { return nil }
-        guard plan.exercises.isEmpty, !plan.isRest else { return plan }
+        guard plan.exercises.isEmpty, !plan.isRest else { return atPicks(plan, place: dayPlace(on: day)) }
         return suggestedPlan(plan.dayName, on: day)
     }
 
@@ -41,7 +41,29 @@ extension AppModel {
               !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
-        return planned
+        return atPicks(planned, place: place)
+    }
+
+    /// `plan` with each exercise at the weight picked for it last time: the plan holds the numbers from the day it was made.
+    private func atPicks(_ plan: PlannedWorkout, place: Place) -> PlannedWorkout {
+        var out = plan
+        for (i, ex) in plan.exercises.enumerated() where settings.exercises[key(ex.name)]?.nextPick != nil {
+            out.exercises[i].sets = atPickedWeight(ex.sets, doc, settings, ex.name, now, place: place, units: prefs.logUnit)
+        }
+        return out
+    }
+
+    /// A plan saved with another weight than the one picked last time: the plan is the newer word.
+    func dropPicks(against plan: PlannedWorkout) {
+        var next = settings
+        for ex in plan.exercises {
+            let k = key(ex.name)
+            guard settings.exercises[k]?.nextPick != nil,
+                  let weight = pickedWeight(doc, settings, ex.name, now, place: dayPlace(on: plan.date)),
+                  let planned = leadWeight(ex.sets, assisted: isAssisted(k)), abs(planned - weight) >= 0.01 else { continue }
+            next = droppingNextPick(next, ex.name)
+        }
+        if next != settings { updateSettings(next) }
     }
 
     /// The chosen preset's starting exercises for `dayName` (Push, Upper A, Full body...) while the day type has
@@ -106,8 +128,56 @@ extension AppModel {
         var plan = plan
         plan.chosen = true  // cleared by `followSchedule` when it is what the schedule has that day anyway
         try plans.set(plan)
+        dropPicks(against: plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
+    }
+
+    // MARK: Do it again
+
+    /// A past workout can be set up again today while today has none yet, neither under way nor finished.
+    var canRepeat: Bool { !today.started && logProblem == nil }
+
+    /// Today's plan was changed by hand and is of the same workout, so repeating one would write over it.
+    func repeatReplacesPlan(entry: Int) -> Bool {
+        guard let plan = plans.plan(on: todayDate), !plan.exercises.isEmpty, plan.repeats == nil else { return false }
+        return normalizeDay(plan.dayName).key == normalizeDay(workout(entry: entry)?.dayName ?? "Workout").key
+    }
+
+    /// Sets today up as a past workout: its exercises in its order, with the sets each would get today. Nothing is
+    /// logged. True once it is today's plan.
+    func repeatWorkout(entry: Int) -> Bool {
+        guard canRepeat, let workout = workout(entry: entry), doc.entries.indices.contains(entry) else { return false }
+        let name = workout.dayName ?? "Workout"
+        var exercises = workout.exercises.map { ex in
+            // Held for a time or carried a distance: there is no next step to work out, so as it was done.
+            PlannedExercise(name: properName(ex.name),
+                            sets: ex.sets.allSatisfy { $0.measure != nil } ? ex.sets : suggestedSets(ex.name))
+        }
+        // The class itself is the whole workout; a walk after lifting is one more thing to do.
+        if !isActivityDay(name) {
+            var listed = Set(exercises.map { key($0.name) })
+            for bout in cardio(on: entry) where listed.insert(key(bout.name)).inserted {
+                exercises.append(PlannedExercise(name: bout.name, sets: []))
+            }
+        }
+        // Picked first, so a workout planned for today moves on to its next day.
+        pickWorkout(name, on: todayDate)
+        do {
+            try savePlan(PlannedWorkout(date: todayDate, dayName: name, exercises: exercises,
+                                        supersets: DossierCore.supersets(doc.entries[entry], settings.aliases),
+                                        repeats: workout.date))
+        } catch {
+            StorageProblem.saveFailed("plans", error)
+            return false
+        }
+        return true
+    }
+
+    /// The day of the workout today's plan repeats, while Today shows that plan (`key`: the day type on screen).
+    func repeatedDay(_ key: String) -> DayDate? {
+        guard !today.started, let plan = plans.plan(on: todayDate), normalizeDay(plan.dayName).key == key else { return nil }
+        return plan.repeats
     }
 
     /// The day as it was before the plan editor saved over it (every change there was undone).

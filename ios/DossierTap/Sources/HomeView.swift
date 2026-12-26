@@ -310,18 +310,30 @@ struct HomeView: View {
     /// The workout name with the place and effort icons at the top right. Whatever is popped out draws over the
     /// rows below, and a tap anywhere else puts it away.
     private func header(_ choice: DayChoice?, tight: Bool, resting: Bool = false) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
-            if model.prefs.beginnerTips {
-                BeginnerTipsButton().transition(Theme.grow())
+        VStack(alignment: .leading, spacing: 0) {
+            // A past workout to do again (History), until it is started or planned otherwise.
+            if !resting, let day = choice.flatMap({ model.repeatedDay($0.key) }) {
+                Text("Today \u{00B7} from \(Format.shortDay(day, now: model.todayDate))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
             }
-            // A rest day has no place or effort.
-            if !resting {
-                placeControl.transition(Theme.grow())
-                effortControl.transition(Theme.grow())
+            HStack(alignment: .center, spacing: 8) {
+                workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
+                if model.prefs.beginnerTips {
+                    BeginnerTipsButton().transition(Theme.grow())
+                }
+                // A rest day has no place or effort.
+                if !resting {
+                    placeControl.transition(Theme.grow())
+                    effortControl.transition(Theme.grow())
+                }
             }
+            .background { MenuBackdrop(state: menus, close: closeControls) }
+            // Its lists open over what is around it.
+            .zIndex(1)
         }
-        .background { MenuBackdrop(state: menus, close: closeControls) }
         .zIndex(1)
     }
 

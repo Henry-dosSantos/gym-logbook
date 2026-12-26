@@ -319,14 +319,44 @@ struct WorkoutView: View {
     private var noteSpot: NoteSpot {
         guard lowPage, !columns else { return .underName }
         guard model.workoutSteps.count > 1 else { return .underLog }
+        // The weight picked last time has the line; the note opens from its icon, and one opened there stays open once
+        // the first set is logged.
+        if model.weightReason?.isPicked == true || noteOpen != nil && noteOpen == model.current { return .folded }
         let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 34
         return short && typeSize <= .large ? .onCount : .folded
     }
 
-    /// Beside "2 of 5" on a short phone: last time's note, or a cardio's last numbers.
+    /// Why the first set opens at the weight it does. On a short phone last time's note comes before a raise.
+    private var shownReason: AppModel.WeightReason? {
+        guard let reason = model.weightReason, !model.warmupMode, let name = model.current else { return nil }
+        return lowPage && !columns && !reason.isPicked && model.lastNote(name) != nil ? nil : reason
+    }
+
+    private func reasonLine(_ text: String, _ symbol: String) -> some View {
+        Text("\(Image(systemName: symbol)) \(text)").fontWeight(.semibold).monospacedDigit().fixedSize()
+    }
+
+    /// Beside "2 of 5": why the weight is what it is, until the first set. On a short phone also last time's note, or a
+    /// cardio's last numbers.
     @ViewBuilder
     private var besideCount: some View {
-        if lowPage, !columns, let name = model.current {
+        if let name = model.current, let reason = shownReason {
+            let symbol = reason.isPicked ? "flag.fill" : "chart.line.uptrend.xyaxis"
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                // One line, never taller than the count's: smaller, then shorter, where it has no room.
+                ViewThatFits(in: .horizontal) {
+                    reasonLine(reason.text, symbol)
+                    reasonLine(reason.text, symbol).font(.footnote)
+                    reasonLine(reason.short, symbol)
+                }
+                .foregroundStyle(Theme.accent)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(reason.text)
+                if noteSpot == .folded, model.lastNote(name) != nil { noteToggle(name, wordless: true) }
+            }
+            .id("reason-\(reason.isPicked)-" + name)
+            .transition(Theme.transition(.push(way)))
+        } else if lowPage, !columns, let name = model.current {
             Group {
                 if cardioSpec(name) != nil {
                     if typeSize <= .xLarge, let last = model.lastBout(name, before: model.currentEntry) {
@@ -341,33 +371,39 @@ struct WorkoutView: View {
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .accessibilityLabel("Note from last time: \(note)")
                     } else {
-                        let open = noteOpen == name
-                        Button {
-                            withAnimation(Theme.spring) { noteOpen = open ? nil : name }
-                        } label: {
-                            HStack(spacing: 6) {
-                                // Large text: the whole of it ran off the screen after the count.
-                                Text(typeSize > .xLarge ? "\(mark) Note" : "\(mark) Last time's note").fontWeight(.semibold)
-                                Image(systemName: "chevron.down").font(.caption.bold())
-                                    .rotationEffect(.degrees(open ? 180 : 0))
-                            }
-                            .foregroundStyle(Theme.finished)
-                            .fixedSize()
-                            // As tall to a finger as any button, on a line no taller than its words.
-                            .padding(12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                        .padding(-12)
-                        // Without the icon's own name in front.
-                        .accessibilityLabel("Last time's note")
-                        .accessibilityHint(open ? "Closes it" : "Opens it")
+                        noteToggle(name)
                     }
                 }
             }
             .id("beside-" + name)
             .transition(Theme.transition(.push(way)))
         }
+    }
+
+    /// Opens last time's note under the count. `wordless`: its icon alone, beside the picked weight.
+    private func noteToggle(_ name: String, wordless: Bool = false) -> some View {
+        let open = noteOpen == name
+        let mark = Text(Image(systemName: "note.text")).foregroundStyle(Theme.finished)
+        return Button {
+            withAnimation(Theme.spring) { noteOpen = open ? nil : name }
+        } label: {
+            HStack(spacing: 6) {
+                // Large text: the whole of it ran off the screen after the count.
+                (wordless ? mark : Text(typeSize > .xLarge ? "\(mark) Note" : "\(mark) Last time's note")).fontWeight(.semibold)
+                Image(systemName: "chevron.down").font(.caption.bold())
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .foregroundStyle(Theme.finished)
+            .fixedSize()
+            // As tall to a finger as any button, on a line no taller than its words.
+            .padding(12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .padding(-12)
+        // Without the icon's own name in front.
+        .accessibilityLabel("Last time's note")
+        .accessibilityHint(open ? "Closes it" : "Opens it")
     }
 
     /// What was written on this exercise the last time it was done.
@@ -823,7 +859,11 @@ struct WorkoutView: View {
             }
             .environmentObject(model)
         case .writeNote(let target):
-            TextNoteSheet(title: target.title, initial: target.initial) { text in
+            TextNoteSheet(title: target.title, initial: target.initial,
+                          nextTime: target.exercise.flatMap { model.nextTime($0) }, onPick: { weight in
+                guard let name = target.exercise else { return }
+                withAnimation(Theme.spring) { model.setNextTime(name, weight) }
+            }) { text in
                 withAnimation(Theme.spring) {
                     switch target {
                     case let .exercise(name, _): model.setExerciseNote(name, text)
@@ -2503,6 +2543,12 @@ enum NoteTarget: Identifiable {
         }
     }
 
+    /// Nil for a set's note.
+    var exercise: String? {
+        if case let .exercise(name, _) = self { return name }
+        return nil
+    }
+
     var initial: String {
         switch self {
         case let .exercise(_, note), let .set(_, note): return note ?? ""
@@ -3425,14 +3471,28 @@ struct TextNoteSheet: View {
     /// The exercise's name or "Set 2".
     let title: String
     let initial: String
+    /// The weights to pick from for the next time; nil where there is none to pick (a set's note, cardio, a band).
+    var nextTime: AppModel.NextTime?
+    var onPick: (Double?) -> Void = { _ in }
     let onSave: (String) -> Void
     @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
+    /// The weight picked here, as shown.
+    @State private var picked: Double?
+    /// The weight is being typed, in a field under the pills.
+    @State private var typing = false
+    @State private var typed = ""
+    /// What the field opened with.
+    @State private var typedFrom = ""
+    @FocusState private var typesWeight: Bool
 
     var body: some View {
         SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            dismiss { [text] in if text != initial { onSave(text) } }
+            dismiss { [text, picked] in
+                if text != initial { onSave(text) }
+                if let nextTime, picked != nextTime.picked { onPick(picked) }
+            }
         }) {
             // The name on its own line: an exercise name is too long for the title between the two buttons.
             Text(title)
@@ -3442,14 +3502,88 @@ struct TextNoteSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             TextField("Note", text: $text, axis: .vertical)
                 .font(.body)
-                .lineLimit(3...8)
+                // The weights under it need their room above the keyboard.
+                .lineLimit(nextTime == nil ? 3...8 : 2...5)
                 .focused($focused)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
+            if let nextTime { weights(nextTime) }
         }
-        .onAppear { text = initial }
+        .onAppear {
+            text = initial
+            picked = nextTime?.picked
+        }
         .opensKeypad($focused)
         .ridesKeyboard()
+    }
+
+    /// "Next time": today's weight and two steps on, one tap each, or any other typed. The lit one, tapped, is taken back.
+    private func weights(_ next: AppModel.NextTime) -> some View {
+        // A typed one stands on the keyboard's own pill.
+        let own = picked.flatMap { weight in next.weights.contains { abs($0 - weight) < 0.01 } ? nil : weight }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Next time").font(.headline).fontDesign(.rounded)
+                Spacer(minLength: 8)
+                Text(next.unit).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(next.weights.enumerated()), id: \.offset) { _, weight in
+                    let on = picked.map { abs($0 - weight) < 0.01 } ?? false
+                    Button { pick(on ? nil : weight) } label: {
+                        Text(jsNumber(weight)).monospacedDigit()
+                    }
+                    .buttonStyle(MaxCapsuleStyle(selected: on, fills: true))
+                    .accessibilityLabel("\(jsNumber(weight)) \(next.unit) next time")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+                Button { if typing { pick(nil) } else { typeWeight() } } label: {
+                    ZStack {
+                        if let own, !typing {
+                            Text(jsNumber(own)).monospacedDigit().transition(Theme.grow())
+                        } else {
+                            Image(systemName: "keyboard").transition(Theme.grow())
+                        }
+                    }
+                }
+                .buttonStyle(MaxCapsuleStyle(selected: typing || own != nil, fills: true))
+                .accessibilityLabel(own.map { "\(jsNumber($0)) \(next.unit) next time" } ?? "Type a weight")
+            }
+            if typing {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    NumberField(label: "Weight next time", text: $typed, start: typedFrom, size: 34)
+                        .focused($typesWeight)
+                    Text(next.unit).font(.title3.weight(.semibold)).fixedSize()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .background(Theme.tile, in: Theme.squircleSmall)
+                .contentShape(Theme.squircleSmall)
+                .onTapGesture { typesWeight = true }
+                .onAppear { typesWeight = true }
+                .onChange(of: typed) { _, now in
+                    // Emptied, or 0: no weight picked.
+                    picked = NumberField.typedWeight(now)?.flatMap(\.value)
+                }
+                .transition(Theme.unfold)
+            }
+        }
+        .animation(Theme.quick, value: picked)
+    }
+
+    private func pick(_ weight: Double?) {
+        withAnimation(Theme.quick) {
+            picked = weight
+            guard typing else { return }
+            typing = false
+            focused = true
+        }
+    }
+
+    private func typeWeight() {
+        typed = ""
+        typedFrom = picked.map(jsNumber) ?? ""
+        withAnimation(Theme.quick) { typing = true }
     }
 }
 
@@ -4247,7 +4381,7 @@ struct FilledRamp: Equatable {
 
 /// What just happened, with Undo, along the bottom for a few seconds. Slid down, it goes at once. How far it is pulled is
 /// its own state, so a drag moves only this bar and never works out the workout behind it.
-private struct UndoBar: View {
+struct UndoBar: View {
     let text: String
     let icon: String
     let label: String

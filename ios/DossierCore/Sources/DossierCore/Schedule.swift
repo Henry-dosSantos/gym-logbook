@@ -611,7 +611,10 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
     let prior = history.count >= 2 ? history[history.count - 2] : nil
     let previous = prior.flatMap { topIndex < $0.sets.count ? (set: $0.sets[topIndex], day: $0.day) : nil }
     let range = repRange(settings, name)
-    let next = movedOn(top, on: day, previous: previous, settings, key, units: units, assisted: assisted)
+    var next = movedOn(top, on: day, previous: previous, settings, key, units: units, assisted: assisted)
+    if pickedWeight(doc, settings, name, now, place: place, calendar: calendar) != nil,
+       let picked = predictedSets(doc, settings, name, now, place: place, units: units, calendar: calendar),
+       topIndex < picked.count { next = picked[topIndex] }
     return ProgressionHint(last: top, next: next, range: range)
 }
 
@@ -647,9 +650,17 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 /// before that. Nil without history. `place` uses that place's own sessions. A light day eases every
 /// weight to about 85% (more help for an assisted exercise). As many sets as `targetSets`: one fewer on Maintain and
 /// Light, and a set to failure last time, which gives no reps to go on, counts as one more like the set before it.
+/// A weight picked for today wins (`pickedSets`).
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
+    let usual = usualSets(doc, settings, name, now, effort: effort, place: place, units: units, calendar: calendar)
+    return pickedSets(doc, settings, name, now, usual: usual, effort: effort, place: place, units: units,
+                      calendar: calendar) ?? usual
+}
+
+private func usualSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort,
+                       place: Place, units: String, calendar: Calendar) -> [SetInput]? {
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
     let history = countedDays(sessions, now, calendar)
@@ -686,6 +697,16 @@ public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, t
     let key = exerciseKey(name, settings.aliases)
     let assisted = isAssisted(key)
     let step = weightStep(doc, settings, name, units: units)
+    // On from a weight picked for today: the sets still to come move with what was lifted instead of it.
+    if pickedWeight(doc, settings, name, now, place: place, calendar: calendar) != nil {
+        let planned = predicted[today.count - 1]
+        guard previous.pair == planned.pair, let lifted = previous.weight?.value, let weight = planned.weight?.value,
+              case let .number(coming)? = next.weight, lifted != weight else { return next }
+        var out = next
+        let moved = snapWeight(coming + lifted - weight)
+        out.weight = assisted && moved <= 0 ? nil : .number(max(assisted ? 0 : min(step, coming), moved))
+        return out
+    }
     /// Last time's set as today would repeat it: in a rep range changed since, and eased on a light day.
     /// A set to failure last time is not in `last`: like in the prediction, it repeats the set before it.
     func repeated(_ i: Int) -> SetInput {
