@@ -360,7 +360,7 @@ extension SettingsScreen {
 
     private var progressionValue: String {
         let rule = globalRule(model.settings, units: model.prefs.logUnit)
-        return "\(jsNumber(rule.target)) reps, +\(jsNumber(model.scale.shown(rule.increment))) \(model.prefs.units)"
+        return "\(defaultRepRange(model.settings).upperBound) reps, +\(jsNumber(model.scale.shown(rule.increment))) \(model.prefs.units)"
     }
 
     private var restValue: String {
@@ -581,16 +581,18 @@ extension SettingsScreen {
         let units = model.prefs.units
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
-            SettledValue(value: rule.target, save: { setRule(.target, $0) }) { top in
+            SettledValue(value: defaultRepRange(model.settings).upperBound,
+                         save: { reps in withAnimation(Theme.quick) { model.setTopReps(reps) } }) { top in
                 StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.",
-                           value: jsNumber(top.wrappedValue),
+                           value: "\(top.wrappedValue)",
                            canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
                            decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
                     .animation(Theme.quick, value: top.wrappedValue)
             }
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            SettledValue(value: increment, save: { setRule(.increment, model.scale.stored($0)) }) { added in
+            SettledValue(value: increment,
+                         save: { weight in withAnimation(Theme.quick) { model.setWeightToAdd(model.scale.stored(weight)) } }) { added in
                 StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.",
                            value: "\(jsNumber(added.wrappedValue)) \(units)",
                            canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
@@ -623,12 +625,6 @@ extension SettingsScreen {
 
     private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
-
-    private func setRule(_ field: RuleField, _ value: Double) {
-        withAnimation(Theme.quick) {
-            model.updateSettings(setGlobal(model.settings, field, value, units: model.prefs.logUnit))
-        }
-    }
 
     fileprivate var unitsCard: some View {
         SettingsCard(title: "Units",
@@ -1140,7 +1136,8 @@ extension SettingsScreen {
                     }
                     Divider()
                     SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
-                        StepperRow(title: "Rest between sets", blurb: "How long the timer runs.",
+                        StepperRow(title: "Rest between sets", blurb: model.prefs.exerciseRests.isEmpty ? "How long the timer runs."
+                                       : "How long the timer runs, unless an exercise has its own from the rest card.",
                                    value: RestFormat.clock(rest.wrappedValue),
                                    canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
                                    canIncrease: { rest.wrappedValue < Self.restRange.upperBound },

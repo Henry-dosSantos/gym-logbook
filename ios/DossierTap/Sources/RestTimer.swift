@@ -288,7 +288,8 @@ struct RestTimerSheet: View {
         GeometryReader { geo in
             let horizontal = geo.size.width >= 540 && geo.size.width > geo.size.height && !typeSize.isAccessibilitySize
             let diameter = horizontal ? min(geo.size.width * 0.45, geo.size.height * 0.78)
-                : min(geo.size.width * 0.8, max(150, geo.size.height - (model.restPlates?.changes == true ? 440 : 330)))
+                : min(geo.size.width * 0.8, max(150, geo.size.height - (model.restPlates?.changes == true ? 440 : 330)
+                                                       - (model.restOffer == nil ? 0 : 68)))
             ScrollView {
                 content(ring: min(diameter, 360), horizontal: horizontal)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
@@ -359,7 +360,31 @@ struct RestTimerSheet: View {
                     }
                     .frame(maxWidth: 360)
                 }
+
+                if let offer = model.restOffer {
+                    keep(offer.name, RestFormat.clock(offer.seconds), spoken: RestFormat.spoken(offer.seconds))
+                        .transition(Theme.unfold)
+                }
             }
         }
+    }
+
+    /// After −15 or +15: this rest every time, for this exercise alone. Nothing is kept without the tap.
+    private func keep(_ name: String, _ time: String, spoken: String) -> some View {
+        HStack(spacing: Theme.group) {
+            ViewThatFits(in: .horizontal) {
+                Text("\(time) after every \(name) set?").lineLimit(1)
+                Text("\(time) after every set of this exercise?").fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Keep") { withAnimation(Theme.spring) { model.keepRest() } }
+                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: .impact(weight: .light), fullWidth: false, radius: Theme.tap / 2))
+                .accessibilityLabel("Keep \(spoken) after every set of \(name)")
+        }
+        .padding(.leading, 4)
+        .frame(maxWidth: 360)
     }
 }

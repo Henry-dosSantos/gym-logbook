@@ -2,7 +2,7 @@ import Foundation
 
 /// The way to a goal in stops a lifter would name, each with its day: 185 Oct 4, 195 Nov 13, 205, 215 Mar 9, 225 May 22.
 /// Behind the lift, the day the weight was first done; ahead of it, the day to do it by to reach the goal in time. Every value is in the unit shown and
-/// at the goal's own reps, higher for better: an assisted exercise's help stands below zero (`label` leaves the minus out).
+/// at the goal's own reps (a goal in reps: the reps), higher for better: an assisted exercise's help stands below zero (`label` leaves the minus out).
 public struct GoalSteps: Equatable, Sendable {
     /// A session on the goal's measure.
     public struct Moment: Equatable, Sendable {
@@ -37,6 +37,9 @@ public struct GoalSteps: Equatable, Sendable {
     private let from: Double
     private let units: String
 
+    /// `units` for a goal in reps.
+    public static let reps = "reps"
+
     /// `sessions` oldest first, from the one the bar starts at to the latest, and `goal`, in the unit shown
     /// (`WeightScale.shown`). `reachedOn`: the day a reached goal was reached.
     public init(sessions: [Moment], goal: Double, by day: Date, reached: Bool = false, reachedOn: Date? = nil, today: Date,
@@ -68,9 +71,9 @@ public struct GoalSteps: Equatable, Sendable {
         let weeks = end.timeIntervalSince(today) / (7 * 86400)
         perWeek = !reached && weeks >= 0 && latest.value < goal ? (goal - latest.value) / max(1, weeks) : nil
         let span = goal - start
-        let steps: [Double] = units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
+        let steps: [Double] = units == Self.reps ? [1, 2, 3, 5, 10, 25] : units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
         var step = steps.first { span / $0 <= 4.001 } ?? span
-        if step == steps[0], span < step * 1.3 { step /= 2 }
+        if units != Self.reps, step == steps[0], span < step * 1.3 { step /= 2 }
         // Counted back from the goal, so the last step is a whole one. A goal set in the other unit (225 lb is
         // 102.06 kg) would give every mark its odd end: then the marks are round weights.
         let grid = steps[0] / 2
@@ -113,7 +116,7 @@ public struct GoalSteps: Equatable, Sendable {
     /// "205", "102.5".
     public func label(_ value: Double) -> String { jsNumber((abs(value) * 100).rounded() / 100) }
 
-    private static func unit(_ units: String) -> Double { units == "kg" ? 0.5 : 1 }
+    private static func unit(_ units: String) -> Double { units == "kg" || units == reps ? 0.5 : 1 }
 
     /// A weight that was loaded stays as it is (187.5, 101.25); one worked out from an estimate is a whole pound or half
     /// a kilo.

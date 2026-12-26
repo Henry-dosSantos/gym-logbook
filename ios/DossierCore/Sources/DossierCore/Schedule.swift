@@ -510,16 +510,36 @@ public func exerciseSummaryLine(_ names: [String], maxChars: Int = 34) -> String
 
 // MARK: - Double progression
 
-/// The rep range an exercise is worked in, 6 to 10 unless the user set another.
+/// The top of the rep range when no setting says otherwise.
+public let builtinTopReps = 10
+
+/// The rep range of every exercise without its own: up to "Reps to move up" in Settings and from four under it, so 6 to
+/// 10 until that is changed.
+public func defaultRepRange(_ settings: Settings) -> ClosedRange<Int> {
+    let set = settings.defaults?.target.flatMap { $0.isFinite ? $0 : nil } ?? Double(builtinTopReps)
+    let top = Int(min(40, max(1, set.rounded())))
+    return max(1, top - 4)...top
+}
+
+/// `settings` with "Reps to move up" at `reps`.
+public func settingTopReps(_ settings: Settings, _ reps: Int) -> Settings {
+    var out = settings
+    var defaults = settings.defaults ?? ExerciseSetting()
+    defaults.target = reps == builtinTopReps ? nil : Double(reps)
+    out.defaults = defaults.isEmpty ? nil : defaults
+    return out
+}
+
+/// The rep range an exercise is worked in: its own, or the one for all (`defaultRepRange`).
 public func repRange(_ settings: Settings, _ name: String) -> ClosedRange<Int> {
     let key = exerciseKey(name, settings.aliases)
-    let rule = settings.exercises[key]
+    let rule = settings.exercises[key], usual = defaultRepRange(settings)
     if rule?.repLow != nil || rule?.repHigh != nil {
-        let low = rule?.repLow ?? 6
-        let high = rule?.repHigh ?? 10
+        let low = rule?.repLow ?? usual.lowerBound
+        let high = rule?.repHigh ?? usual.upperBound
         return min(low, high)...max(low, high)
     }
-    return 6...10
+    return usual
 }
 
 /// Plain bench used to have a range of 1 to 4 when nothing was saved. For a log that already has bench in it, that
@@ -541,7 +561,7 @@ public func settingRepRange(_ settings: Settings, _ name: String, _ range: Close
     var out = settings
     let key = exerciseKey(name, settings.aliases)
     var rule = out.exercises[key] ?? ExerciseSetting()
-    if range == 6...10 {
+    if range == defaultRepRange(settings) {
         rule.repLow = nil
         rule.repHigh = nil
     } else {
@@ -619,11 +639,11 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
 }
 
 /// The next step for one set. The weight stays and the aim is one more rep, never past the top of the range.
-/// The weight goes up one step (5 lb, 2.5 kg) only when this set and the same set last time both reached that top;
+/// The weight goes up one `step` (5 lb or 2.5 kg unless given) only when this set and the same set last time both reached that top;
 /// the new aim is one rep under the top. Bodyweight has no weight to add, so it is one more rep. Max stays Max.
 /// `assisted`: the weight is help, so it goes down one step instead, and from the last step to none (bodyweight).
 public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: ClosedRange<Int>, units: String = "lb",
-                          assisted: Bool = false) -> SetInput {
+                          step: Double? = nil, assisted: Bool = false) -> SetInput {
     if case .max? = set.weight { return set }
     var next = set
     let top = range.upperBound
@@ -634,7 +654,7 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
             return previous.reps >= top
         }()
         if atTop && previousAtTop {
-            let step = units == "kg" ? 2.5 : 5.0
+            let step = step.flatMap { $0 > 0 ? $0 : nil } ?? loadableStep(units)
             next.weight = !assisted ? .number(w + step) : w > step ? .number(w - step) : nil
             next.reps = max(1, top - 1)
         } else {

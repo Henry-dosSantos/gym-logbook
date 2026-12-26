@@ -224,7 +224,7 @@ private struct Recap {
                          value: Format.set(set, units: model.unit(best.name)), icon: "trophy.fill")
         }
         for item in goals {
-            let set = SetInput(weight: .number(item.goal.weight), reps: item.goal.reps)
+            let set = item.goal.set(assisted: isAssisted(item.key))
             let value = Format.set(model.scale(for: item.name).set(set), units: model.unit(item.name))
             if let index = highlights.firstIndex(where: { model.key($0.name) == item.key && $0.value == value }) {
                 highlights[index].title = "New best & goal met"

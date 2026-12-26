@@ -10,7 +10,15 @@ public enum GoalMode: String, Codable, Sendable, CaseIterable {
     case actual
 }
 
-/// A target for one exercise: `weight` for `reps` by `date`.
+/// What a goal in reps counts, where there is no weight to raise.
+public enum RepsOf: String, Codable, Sendable {
+    /// Reps with the machine's whole stack ("Max").
+    case max
+    /// Reps with no weight: pull-ups, dips.
+    case bodyweight
+}
+
+/// A target for one exercise: `weight` for `reps` by `date`, or that many reps alone (`repsOf`).
 public struct Goal: Codable, Equatable, Sendable {
     public var weight: Double
     public var reps: Int
@@ -20,6 +28,15 @@ public struct Goal: Codable, Equatable, Sendable {
     /// The day the goal was reached. It stays reached through later lighter sessions; editing the workout that
     /// reached it so it no longer does opens it again (`reachedChanges`). Nil until reached.
     public var reachedOn: Date?
+    /// A goal in reps: `weight` is 0 and `mode` a real set. Nil for a weight. Beside `mode`, so an older version of the
+    /// app still reads the file.
+    public var repsOf: RepsOf?
+
+    /// `reps` in one set, with the whole stack or with no weight.
+    public init(reps: Int, of repsOf: RepsOf, date: Date) {
+        self.init(weight: 0, reps: reps, date: date, mode: .actual)
+        self.repsOf = repsOf
+    }
 
     public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated, reachedOn: Date? = nil) {
         self.weight = weight
@@ -29,7 +46,7 @@ public struct Goal: Codable, Equatable, Sendable {
         self.reachedOn = reachedOn
     }
 
-    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode, reachedOn }
+    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode, reachedOn, repsOf }
 
     /// Goals saved before `mode` existed read as `.estimated`.
     public init(from decoder: Decoder) throws {
@@ -39,18 +56,22 @@ public struct Goal: Codable, Equatable, Sendable {
         date = try c.decode(Date.self, forKey: .date)
         mode = try c.decodeIfPresent(GoalMode.self, forKey: .mode) ?? .estimated
         reachedOn = try c.decodeIfPresent(Date.self, forKey: .reachedOn)
+        repsOf = (try? c.decodeIfPresent(RepsOf.self, forKey: .repsOf)) ?? nil
     }
 
     /// Same target (weight, reps and measure): editing only the date keeps a reached goal reached.
     public func sameTarget(as other: Goal) -> Bool {
-        weight == other.weight && reps == other.reps && mode == other.mode
+        weight == other.weight && reps == other.reps && mode == other.mode && repsOf == other.repsOf
     }
+
+    /// The most a goal in reps can ask for.
+    public static let mostReps = 100
 
     /// What the goal is worth as an estimated one-rep max, so it can sit on the same chart as the sessions.
     public var oneRm: Double { estimate1RM(weight, Double(reps)) ?? weight }
 
-    /// The value to reach on the goal's own measure: the estimated 1RM, or the weight itself for a real set.
-    public var target: Double { mode == .actual ? weight : oneRm }
+    /// The value to reach on the goal's own measure: the estimated 1RM, the weight itself for a real set, or the reps.
+    public var target: Double { repsOf != nil ? Double(reps) : mode == .actual ? weight : oneRm }
 
     /// What a pound of that measure is worth at the goal's own reps: 211 lb for 5 for a goal at 5 reps, when the set
     /// was 205 for 6. 1 for a real set.
@@ -336,14 +357,24 @@ public enum GoalStatus: Equatable, Sendable {
 /// The value `goal` asks for on the points' own measure. An assisted goal asks for at most that much help, whatever
 /// its mode: nothing is estimated from help.
 private func target(_ goal: Goal, _ points: [ProgressPoint]) -> (value: Double, estimated: Bool) {
+    if goal.repsOf != nil { return (goal.target, false) }
     if points.last?.assisted == true { return (-goal.weight, false) }
     return (goal.target, goal.mode == .estimated)
 }
 
 /// The points measured the way `goal` is: as they are for an estimated goal; for a real-set goal, each session's
 /// heaviest weight lifted for at least the goal's reps (sessions without such a set are left out). For an assisted
-/// exercise, each session's least help for at least the goal's reps.
+/// exercise, each session's least help for at least the goal's reps. For a goal in reps, the most reps of a session at Max
+/// or without weight: `oneRm` is those reps, and `best` has no weight.
 public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
+    if let kind = goal.repsOf {
+        return points.compactMap { p in
+            let counted = p.sets.filter { !$0.failure && $0.measure == nil && (kind == .max ? $0.weight == .max : $0.weight == nil) }
+            guard let most = counted.map(\.count).max(), most > 0 else { return nil }
+            return ProgressPoint(date: p.date, oneRm: most, best: SetInput(weight: nil, count: most), setsText: p.setsText,
+                                 dayLabel: p.dayLabel, sets: p.sets, place: p.place)
+        }
+    }
     if points.last?.assisted == true {
         return points.compactMap { p in
             let qualifying = p.sets.filter { $0.reps >= goal.reps }
@@ -364,11 +395,22 @@ public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoin
     }
 }
 
+/// The sessions a goal goes by, not yet on its measure: those with a weight, or for a goal in reps the ones with the whole
+/// stack or without weight.
+public func goalSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ goal: Goal, _ now: Date,
+                         calendar: Calendar = .log) -> [ProgressPoint] {
+    switch goal.repsOf {
+    case nil: return progressPoints(doc, settings, key, now, calendar: calendar)
+    case .max: return chartedPoints(doc, settings, key, now, calendar: calendar)
+    case .bodyweight: return repsPoints(doc, settings, key, now, calendar: calendar).map(\.charted)
+    }
+}
+
 /// Where the lift stands on its way to `goal`: `goalPoints`, but for a real-set goal every session counts for the most
 /// its sets are worth at the goal's reps (`worth`), so 290 for 4 is not 30 lb short of 320 for 1. For the bar, the pace
 /// and the dates only: whether such a goal is reached is up to `goalPoints`, a set that was lifted.
 public func pacePoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
-    guard goal.mode == .actual, points.last?.assisted != true else { return goalPoints(points, goal) }
+    guard goal.mode == .actual, goal.repsOf == nil, points.last?.assisted != true else { return goalPoints(points, goal) }
     return points.compactMap { p in
         var top: (set: SetInput, worth: Double)?
         for set in p.sets {
@@ -407,12 +449,18 @@ public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], pace: [ProgressP
 
 /// The goal to offer once `goal` is reached: the next step up that `points` (every session, as charted) has not
 /// reached yet, for the same reps on the same measure, 12 weeks from now. An assisted goal takes a step less help,
-/// and one more rep once it asks for none. Steps are whole in the unit shown: 5 lb or 2.5 kg.
+/// and one more rep once it asks for none. A goal in reps takes two more. Steps are whole in the unit shown: 5 lb or 2.5 kg.
 public func nextGoal(after goal: Goal, _ points: [ProgressPoint], scale: WeightScale, units: String, _ now: Date,
                      calendar: Calendar = .log) -> Goal? {
     let step = units == "kg" ? 2.5 : 5.0
     let assisted = points.last?.assisted == true
     guard let date = calendar.date(byAdding: .day, value: 84, to: calendar.startOfDay(for: now)) else { return nil }
+    if let kind = goal.repsOf {
+        // Two reps on, or past the most done so far.
+        let most = goalPoints(points, goal).map(\.oneRm).max() ?? 0
+        let reps = max(goal.reps, Int(most.rounded(.down))) + 2
+        return reps <= Goal.mostReps ? Goal(reps: reps, of: kind, date: date) : nil
+    }
     var next = Goal(weight: goal.weight, reps: goal.reps, date: date, mode: goal.mode)
     var shown = scale.shown(goal.weight)
     for _ in 0..<400 {
@@ -456,7 +504,7 @@ public func reachedChanges(_ doc: Doc, _ settings: Settings, _ goals: [String: G
                            calendar: Calendar = .log) -> [String: Date?] {
     var out: [String: Date?] = [:]
     for (key, goal) in goals {
-        let points = goalPoints(progressPoints(doc, settings, key, now, calendar: calendar), goal)
+        let points = goalPoints(goalSessions(doc, settings, key, goal, now, calendar: calendar), goal)
         if goal.reachedOn != nil {
             guard !stillReached(goal, points, calendar: calendar) else { continue }
             var open = goal
@@ -691,7 +739,7 @@ public func goalsReachedToday(_ doc: Doc, _ settings: Settings, _ goals: [String
         guard let goal = goals[ex.key], !skipping.contains(ex.key) else { continue }
         // Reached on an earlier day: that day was the celebration, not this one.
         if let day = goal.reachedOn, !calendar.isDate(day, inSameDayAs: todayDate) { continue }
-        let points = goalPoints(progressPoints(doc, settings, ex.key, now, calendar: calendar), goal)
+        let points = goalPoints(goalSessions(doc, settings, ex.key, goal, now, calendar: calendar), goal)
         guard let latest = points.last, latest.date == todayDate, goalStatus(goal, points, now) == .reached else {
             continue
         }

@@ -130,6 +130,8 @@ struct WorkoutView: View {
     @State private var leavingCards = LeavingCards()
     /// The exercise just switched for another, for Undo.
     @State private var switchedExercise: SwitchedExercise?
+    /// The exercise whose sets were just logged in one go, for Undo.
+    @State private var loggedAll: LoggedAll?
     /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
     /// once the drop was saved, it moved the whole list a second time.
     @State private var droppedSupersets: [[String]]?
@@ -183,7 +185,7 @@ struct WorkoutView: View {
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
         // One Undo at a time: the latest.
         .onChange(of: model.supersetUndo?.id) { _, new in
-            if new != nil { deletedExercise = nil; switchedExercise = nil }
+            if new != nil { deletedExercise = nil; switchedExercise = nil; loggedAll = nil }
         }
     }
 
@@ -847,15 +849,15 @@ struct WorkoutView: View {
         case .mergeNames(let from, let into):
             ClosesCard { dismiss in
                 ConfirmCard(title: "Merge \(from) into \(into)?",
-                            message: "Every set of the first moves into the second. A backup in Settings is the way back.",
+                            message: mergeMessage,
                             confirmTitle: "Merge",
-                            confirm: { dismiss { withAnimation(Theme.spring) { model.renameExercise(from, to: into) } } },
+                            confirm: { dismiss { withAnimation(Theme.spring) { model.renameWithUndo(from, to: into, merged: true) } } },
                             cancel: { dismiss() })
             }
         case .switchExercise(let name):
             ClosesCard { dismiss in
                 ExercisePicker(onPick: { pick in dismiss { switchExercise(name, to: pick) } }, dismissesOnPick: false,
-                               offersCardio: !model.hasLogged(name))
+                               offersCardio: !model.hasLogged(name), insteadOf: name)
             }
             .environmentObject(model)
         case .writeNote(let target):
@@ -1468,6 +1470,19 @@ struct WorkoutView: View {
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
 
+    private var shownLogAll: LoggedAll? { loggedAll.flatMap { model.canUndoLogAll($0) ? $0 : nil } }
+
+    /// Every set left of an exercise, from its menu in the list.
+    private func logAll(_ name: String, _ sets: [SetInput]) {
+        leavingCards.finish()
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            guard let logged = model.logAll(name, sets) else { return }
+            deletedExercise = nil
+            switchedExercise = nil
+            loggedAll = logged
+        }
+    }
+
     private var shownSwitch: SwitchedExercise? { switchedExercise.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
 
     /// Edit name: renames, or asks first when the new name is another exercise you have (the two would become one).
@@ -1478,7 +1493,7 @@ struct WorkoutView: View {
         if k != model.key(name), let other = (model.next + model.allNames).first(where: { model.key($0) == k }) {
             cover = .mergeNames(name, other)
         } else {
-            withAnimation(reduceMotion ? nil : Theme.spring) { model.renameExercise(name, to: new) }
+            withAnimation(reduceMotion ? nil : Theme.spring) { model.renameWithUndo(name, to: new, merged: false) }
         }
     }
 
@@ -1538,6 +1553,19 @@ struct WorkoutView: View {
                     if switchedExercise?.id == id { switchedExercise = nil }
                 }
                 .transition(Theme.grow(.bottom))
+            } else if let logged = shownLogAll {
+                UndoBar(text: "\(logged.name): \(Format.setCount(logged.count)) logged", icon: "checkmark",
+                        label: "Undo, \(logged.name) as it was", id: logged.id, seconds: 6, margin: screen.margin) {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoLogAll(logged)
+                        loggedAll = nil
+                    }
+                } dismiss: { id in
+                    if loggedAll?.id == id { loggedAll = nil }
+                }
+                .transition(Theme.grow(.bottom))
+            } else if let renamed = model.shownRenameUndo {
+                RenameUndoBar(renamed: renamed, margin: screen.margin).transition(Theme.grow(.bottom))
             } else if let change = model.supersetUndo {
                 UndoBar(text: change.title, icon: "link", label: "Undo \(change.title.lowercased())", id: change.id,
                         seconds: 10, margin: screen.margin) {
@@ -2320,6 +2348,7 @@ struct WorkoutView: View {
                         },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
+                        onLogAll: logAll,
                         onRegroup: { droppedSupersets = $0 }, leaving: leavingCards) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }

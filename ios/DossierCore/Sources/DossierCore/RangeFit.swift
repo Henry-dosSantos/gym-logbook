@@ -69,9 +69,9 @@ func loggedDay(_ entry: Entry, _ now: Date, _ calendar: Calendar) -> DayDate {
 /// since. `previous` is the same set in the session before.
 func movedOn(_ set: SetInput, on day: DayDate, previous: (set: SetInput, day: DayDate)?, _ settings: Settings,
              _ key: String, units: String, assisted: Bool) -> SetInput {
-    let range = repRange(settings, key)
+    let range = repRange(settings, key), step = exerciseRule(settings, key, units: units).increment
     func next(_ previous: SetInput?, _ range: ClosedRange<Int>) -> SetInput {
-        nextSetTarget(set, previous: previous, range: range, units: units, assisted: assisted)
+        nextSetTarget(set, previous: previous, range: range, units: units, step: step, assisted: assisted)
     }
     guard let change = settings.exercises[key]?.rangeChange else { return next(previous?.set, range) }
     // Logged on the day of the change and inside the new range: already done the new way.

@@ -137,6 +137,8 @@ struct Prefs: Codable, Equatable {
     var island: WorkoutVisibility = .workout
     /// 1:30 unless Settings says otherwise. A saved value is kept.
     var restSeconds = 90
+    /// The rest after a set of one exercise (by key) where Keep was tapped on the rest card.
+    var exerciseRests: [String: Int] = [:]
     /// A notification when the rest ends (with the rest timer on). On by default: it is how the phone buzzes with
     /// the screen off.
     var restNotify = true
@@ -267,6 +269,7 @@ struct Prefs: Codable, Equatable {
         island = try c.decodeIfPresent(WorkoutVisibility.self, forKey: .island) ?? .workout
         restTimer = try c.decodeIfPresent(Bool.self, forKey: .restTimer) ?? true
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
+        exerciseRests = (try? c.decodeIfPresent([String: Int].self, forKey: .exerciseRests)) ?? [:]
         restNotify = try c.decodeIfPresent(Bool.self, forKey: .restNotify) ?? true
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         setupDone = try c.decodeIfPresent(Bool.self, forKey: .setupDone) ?? onboarded
@@ -313,7 +316,7 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
@@ -331,7 +334,7 @@ struct Prefs: Codable, Equatable {
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
             case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
-            case .restTimer, .restSeconds, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
+            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
@@ -911,6 +914,15 @@ final class AppModel: ObservableObject {
         let places: [Place]
         /// One place's own line, once it has been picked in the filter.
         var byPlace: [Place: (points: [ProgressPoint], weighed: [ProgressPoint])] = [:]
+
+        /// The sessions `goal` goes by: see `goalSessions`.
+        func sessions(for goal: Goal) -> [ProgressPoint] {
+            switch goal.repsOf {
+            case nil: return weighed
+            case .max: return points
+            case .bodyweight: return reps.map(\.charted)
+            }
+        }
     }
     private var chartCache: [String: ChartData] = [:]
     func chart(for key: String) -> ChartData {
@@ -2520,10 +2532,34 @@ final class AppModel: ObservableObject {
     // MARK: Rest timer
 
     private var restSource: RestSource?
-    func startRest(source: RestSource = .working, warmup: Int = 0) {
-        guard let duration = source.duration(enabled: prefs.restTimer, working: prefs.restSeconds,
-                                             warmup: warmup) else { return }
+    /// The exercise the rest under way comes after a working set of, and whether −15 or +15 changed that rest.
+    private var restExercise: String?
+    private var restChanged = false
+
+    /// The rest after a working set of `name`: its own, or the one from Settings.
+    func workingRest(_ name: String) -> Int { prefs.exerciseRests[key(name)] ?? prefs.restSeconds }
+
+    /// After −15 or +15: the exercise and the length this rest got, to keep for it. Nil once it is kept, and for a
+    /// warm-up's rest.
+    var restOffer: (name: String, seconds: Int)? {
+        guard restChanged, restEnds != nil, restSource == .working, let name = restExercise,
+              let seconds = ExerciseRest.offer(restTotal, now: workingRest(name)) else { return nil }
+        return (name, seconds)
+    }
+
+    /// Keep: every rest after a set of that exercise is this long from now on, until another one is kept.
+    func keepRest() {
+        guard let offer = restOffer else { return }
+        let k = key(offer.name)
+        setPrefs { $0.exerciseRests = ExerciseRest.keeping(offer.seconds, for: k, in: $0.exerciseRests, usual: $0.restSeconds) }
+    }
+
+    func startRest(source: RestSource = .working, after name: String? = nil, warmup: Int = 0) {
+        let working = name.map(workingRest) ?? prefs.restSeconds
+        guard let duration = source.duration(enabled: prefs.restTimer, working: working, warmup: warmup) else { return }
         restSource = source
+        restExercise = name
+        restChanged = false
         endRestOver()
         let seconds = TimeInterval(duration)
         restTotal = seconds
@@ -2538,6 +2574,7 @@ final class AppModel: ObservableObject {
         guard let end = restEnds else { return }
         let old = max(0, end.timeIntervalSince(now))
         let new = max(0, old + TimeInterval(seconds))
+        restChanged = true
         restEnds = now.addingTimeInterval(new)
         restTotal = max(1, restTotal + (new - old))
         restRemaining = Int(new.rounded(.up))
@@ -2734,7 +2771,65 @@ final class AppModel: ObservableObject {
         case .alone:
             break
         }
-        if prefs.restTimer && rests { startRest() }
+        if prefs.restTimer && rests { startRest(after: current) }
+    }
+
+    // MARK: A whole exercise at once
+
+    /// The sets of `name` still to do as its card shows them, when they can all be logged as they are: none of them
+    /// waits for a weight, and it is no cardio.
+    func setsToLogAll(_ name: String, planned: [SetInput]) -> [SetInput] {
+        guard logProblem == nil, cardioSpec(name) == nil else { return [] }
+        let done = loggedCount(name)
+        let left = Array(planned.dropFirst(done).prefix(max(0, targetCount(name) - done)))
+        let bare = left.contains { $0.weight == nil && $0.measure == nil }
+        return bare && !bodyweightPossible(doc, settings, name) ? [] : left
+    }
+
+    /// Logs `sets` of `name` in one go, as after a workout logged late: no rest starts, and the screen stays where it is.
+    func logAll(_ name: String, _ sets: [SetInput]) -> LoggedAll? {
+        guard logProblem == nil, cardioSpec(name) == nil, !sets.isEmpty else { return nil }
+        let k = key(name), onScreen = current.map(key) == k
+        let before = text, group = superset(of: name)
+        let kept = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
+        let edited = editedDrafts[k]
+        if onScreen { setWarmupMode(false) }
+        let shown = onScreen ? draft : nil
+        var next = text
+        for set in sets { next = logSet(next, name, set, settings, now, superset: group) }
+        guard next != before else { return nil }
+        editedDrafts[k] = nil
+        apply(next)
+        touch(name)
+        supersetUndo = nil
+        if onScreen {
+            draftRPE = nil
+            draft = fill(name)
+        }
+        return LoggedAll(name: name, count: sets.count, before: before, after: text, kept: kept, draft: shown,
+                         edited: edited.map { .init(index: $0.index, suggested: $0.suggested, draft: $0.draft) })
+    }
+
+    /// Undo still takes back just those sets: nothing else changed the log since.
+    func canUndoLogAll(_ logged: LoggedAll) -> Bool { text == logged.after && today.started }
+
+    func undoLogAll(_ logged: LoggedAll) {
+        guard canUndoLogAll(logged) else { return }
+        applyRemoval(logged.before)
+        // Nothing was logged before it: the workout is provisional again, with its own order (`applyRemoval`).
+        if opening == nil {
+            setPrefs { logged.kept.restore(&$0) }
+            cachedSteps = nil
+            refresh()
+        }
+        let k = key(logged.name)
+        if let edited = logged.edited { editedDrafts[k] = (edited.index, edited.suggested, edited.draft) }
+        if current.map(key) == k {
+            setWarmupMode(false)
+            refill()
+            if let shown = logged.draft { draft = shown }
+        }
+        refreshCurrent()
     }
 
     // MARK: Supersets
@@ -3064,7 +3159,7 @@ final class AppModel: ObservableObject {
     var restAfterSet: Double? {
         if warmupMode, warmupEditing != nil { return nil }
         let source: RestSource = warmupMode ? .warmup(current.map(key) ?? "", currentWarmups.count) : .working
-        return source.duration(enabled: prefs.restTimer, working: prefs.restSeconds,
+        return source.duration(enabled: prefs.restTimer, working: current.map(workingRest) ?? prefs.restSeconds,
                                warmup: warmupMode ? prefs.warmupSeconds : 0).map(Double.init)
     }
 
@@ -3240,6 +3335,7 @@ final class AppModel: ObservableObject {
             goals.move(from: oldKey, to: newKey)
             // It holds the old name.
             supersetUndo = nil
+            if restExercise.map(key) == oldKey { restExercise = name }
             let session = today.started ? sessionID : nil
             setPrefs {
                 if let session {
@@ -3250,6 +3346,8 @@ final class AppModel: ObservableObject {
                 }
                 let oldUnit = $0.exerciseUnits.removeValue(forKey: oldKey)
                 if $0.exerciseUnits[newKey] == nil { $0.exerciseUnits[newKey] = oldUnit }
+                let oldRest = $0.exerciseRests.removeValue(forKey: oldKey)
+                if $0.exerciseRests[newKey] == nil { $0.exerciseRests[newKey] = oldRest }
                 if $0.selectedLift == oldKey { $0.selectedLift = newKey }
                 $0.workoutOrder = $0.workoutOrder.map { $0 == oldKey ? newKey : $0 }
                 $0.completedKeys = $0.completedKeys.map { $0 == oldKey ? newKey : $0 }
@@ -3283,6 +3381,73 @@ final class AppModel: ObservableObject {
             current = canonicalName(name)
             refreshCurrent()
         }
+    }
+
+    /// The rename to undo, for `RenamedExercise.time`: on the page or card it was made on, and on the Workout page.
+    @Published private(set) var renameUndo: RenamedExercise?
+
+    private var renameState: RenamedExercise.State {
+        .init(text: text, settings: settings, goals: goals.goals, celebrated: goals.celebrated, plans: plans.plans)
+    }
+
+    /// `renameExercise`, with Undo. `merged`: the new name is another exercise.
+    func renameWithUndo(_ old: String, to new: String, merged: Bool) {
+        guard logProblem == nil else { return }
+        let before = renameState, prefs = prefs, shown = current
+        let list = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
+        renameExercise(old, to: new)
+        let after = renameState
+        guard after.text != before.text || after.settings != before.settings || after.plans != before.plans else { return }
+        renameUndo = RenamedExercise(from: old, to: canonicalName(new), merged: merged, at: now, before: before, after: after,
+                                     prefs: prefs, list: list, current: shown, finished: self.prefs.finished)
+    }
+
+    /// The one to offer now: anything else changed since ends it, and so does its time, also where no bar counted it.
+    var shownRenameUndo: RenamedExercise? {
+        guard let undo = renameUndo, now.timeIntervalSince(undo.at) < RenamedExercise.time, text == undo.after.text,
+              settings == undo.after.settings, prefs.finished == undo.finished, plans.plans == undo.after.plans,
+              goals.goals == undo.after.goals else { return nil }
+        return undo
+    }
+
+    func clearRenameUndo(_ id: UUID) { if renameUndo?.id == id { renameUndo = nil } }
+
+    /// Both names again, with the settings, goal, unit, rest and places each had, in the log, the plans and today's list.
+    func undoRename() {
+        guard let undo = shownRenameUndo else { return }
+        let onScreen = current.map(key) == key(undo.to)
+        renameUndo = nil
+        supersetUndo = nil
+        settings = undo.before.settings
+        persist("settings", settings)
+        applyRemoval(undo.before.text)
+        goals.putBack(undo.before.goals, celebrated: undo.before.celebrated)
+        do { try plans.replace(undo.before.plans) } catch { StorageProblem.saveFailed("plans", error) }
+        setPrefs {
+            undo.list.restore(&$0)
+            let old = undo.prefs
+            $0.exerciseUnits = old.exerciseUnits
+            $0.exerciseRests = old.exerciseRests
+            $0.selectedLift = old.selectedLift
+            $0.keptList = old.keptList
+            $0.keptSupersets = old.keptSupersets
+            $0.organization = old.organization
+            $0.hiddenExercises = old.hiddenExercises
+            $0.apartmentUnavailable = old.apartmentUnavailable
+            $0.homeUnavailable = old.homeUnavailable
+            $0.placeUnavailable = old.placeUnavailable
+        }
+        stagedOrder = undo.list.stagedOrder
+        stagedPins = undo.list.stagedPins
+        cachedSteps = nil
+        refreshAll()
+        // Unless another exercise was picked since.
+        if onScreen, let shown = undo.current, [undo.from, undo.to].contains(where: { key($0) == key(shown) }) {
+            if restExercise.map(key) == key(undo.to) { restExercise = shown }
+            current = shown
+        }
+        refreshCurrent()
+        objectWillChange.send()
     }
 
     func goNext() { pageWorkout(forward: true) }
@@ -3684,6 +3849,25 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
+    /// "Reps to move up": the top of the range of every exercise without its own.
+    func setTopReps(_ reps: Int) { setProgression(settingTopReps(settings, reps)) }
+
+    /// "Weight to add", in the log's unit.
+    func setWeightToAdd(_ weight: Double) { setProgression(setGlobal(settings, .increment, weight, units: prefs.logUnit)) }
+
+    /// The suggestions follow at once: the coming plans' sets as suggested, and the numbers on the tiles unless they
+    /// were changed by hand.
+    private func setProgression(_ new: Settings) {
+        guard new != settings else { return }
+        let old = settings
+        let shown = warmupMode ? workingDraft : draft, asFilled = filled != nil && sameNumbers(shown, filled)
+        settings = new
+        persist("settings", new)
+        refreshPlans(from: doc, settings: old)
+        refreshAll()
+        if sessionActive, let current, cardioSpec(current) == nil, asFilled { refill() }
+    }
+
     /// The rep range of an exercise, and the sets still to come that go with it. Whatever the new range leaves outside
     /// gets the reps and weight that fit it (`fittingRange`): the numbers on the tiles, today's plan and the coming
     /// ones. Logged sets stay. So do numbers typed or changed by hand that are still inside the range, and any typed
@@ -3850,6 +4034,12 @@ final class AppModel: ObservableObject {
                 s.exercises[k] = nil
             }
             goals.move(from: k, to: primaryKey)
+            if let rest = prefs.exerciseRests[k] {
+                setPrefs {
+                    $0.exerciseRests[k] = nil
+                    if $0.exerciseRests[primaryKey] == nil { $0.exerciseRests[primaryKey] = rest }
+                }
+            }
             if prefs.isUnavailableSomewhere(k) {
                 setPrefs { $0.moveUnavailable(k, to: primaryKey) }
             }
@@ -4495,6 +4685,51 @@ struct SwitchedExercise: Identifiable {
     let after: String
     let kept: SessionList
     let swaps: [String: String]
+}
+
+/// The sets of one exercise logged in one go, kept for a few seconds so Undo can take them back.
+struct LoggedAll: Identifiable {
+    struct Edited { let index: Int, suggested, draft: SetInput }
+    let id = UUID()
+    let name: String
+    let count: Int
+    let before: String
+    let after: String
+    let kept: SessionList
+    /// The set that was on the tiles, when the exercise was on screen.
+    let draft: SetInput?
+    /// Numbers changed for it and not logged.
+    let edited: Edited?
+}
+
+/// An exercise renamed, or merged into another, with everything that moved with it, to put back.
+struct RenamedExercise: Identifiable {
+    /// What a rename moves.
+    struct State {
+        let text: String
+        let settings: Settings
+        let goals: [String: Goal]
+        let celebrated: [String: Bool]
+        let plans: [DayDate: PlannedWorkout]
+    }
+
+    static let time: TimeInterval = 10
+
+    let id = UUID()
+    let from: String
+    let to: String
+    let merged: Bool
+    let at: Date
+    let before, after: State
+    /// The settings and the session's list from before it.
+    let prefs: Prefs
+    let list: SessionList
+    /// The exercise that was on screen.
+    let current: String?
+    /// Finish was tapped for this day, or not, right after it.
+    let finished: String?
+
+    var title: String { merged ? "Merged into \(to)" : "Renamed to \(to)" }
 }
 
 /// What the session underway keeps of its list, to put back.

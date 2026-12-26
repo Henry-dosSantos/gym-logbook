@@ -17,8 +17,10 @@ struct GoalStanding {
     private let day: Date
     private let reachedOn: Date?
     private let today: Date
+    /// A goal in reps: nothing here is a weight.
+    private let counts: Bool
 
-    /// `points`: the exercise's sessions with a weight, not yet on the goal's measure.
+    /// `points`: the exercise's sessions the goal goes by (`ChartData.sessions(for:)`), not yet on its measure.
     init(_ goal: Goal, points: [ProgressPoint], assisted: Bool, now: Date) {
         let measured = pacePoints(points, goal)
         status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
@@ -34,19 +36,23 @@ struct GoalStanding {
         day = goal.date
         reachedOn = goal.reachedOn
         today = now
+        counts = goal.repsOf != nil
         progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (load - base) / span)) : 0
     }
 
     /// The bar's stops in the unit shown.
     func steps(scale: WeightScale, units: String) -> GoalSteps {
-        GoalSteps(sessions: sessions.map { .init(date: $0.date, value: scale.shown($0.value)) }, goal: scale.shown(target),
-                  by: day, reached: status == .reached, reachedOn: reachedOn, today: today, units: units)
+        func shown(_ value: Double) -> Double { counts ? value : scale.shown(value) }
+        return GoalSteps(sessions: sessions.map { .init(date: $0.date, value: shown($0.value)) }, goal: shown(target),
+                         by: day, reached: status == .reached, reachedOn: reachedOn, today: today,
+                         units: counts ? GoalSteps.reps : units)
     }
 
     /// "205 now" (`short`) or "205 \u{00D7} 5 now". A set of other reps than the goal's stands where it is worth at the
     /// goal's: "290 \u{00D7} 4 \u{2248} 316 \u{00D7} 1" for a goal of 1. Nil before a session counts.
     func nowWords(_ goal: Goal, scale: WeightScale, units: String, assisted: Bool, short: Bool = false) -> String? {
         guard let set = latest.map({ scale.set($0.best) }) else { return nil }
+        if counts { return "\(short ? set.countText : set.repsPhrase) now" }
         let asked = goal.set(assisted: assisted).countText
         if assisted || set.countText == asked { return (short && set.countText == asked ? set.weightText ?? Format.short(set) : Format.short(set)) + " now" }
         let steps = self.steps(scale: scale, units: units)
@@ -60,10 +66,23 @@ struct GoalStanding {
         return shown < 1 ? "under 1" : jsNumber(shown.rounded(.up))
     }
 
+    /// "2 reps a month", or "a week" once it is one or more a week. Rounded up like the weights, but for a sliver.
+    static func reps(perWeek: Double) -> String {
+        let weekly = perWeek >= 0.95, amount = max(1, Int(((weekly ? perWeek : perWeek * 52 / 12) - 0.2).rounded(.up)))
+        return "\(Format.reps(amount)) a \(weekly ? "week" : "month")"
+    }
+
+    /// "3 reps to go".
+    static func repsToGo(_ left: Double) -> String {
+        SetInput(weight: nil, count: max(0.5, (left * 2).rounded() / 2)).repsPhrase + " to go"
+    }
+
     /// "On pace", "Behind · 3 lb a week needed": pounds of the goal's own weight (`Goal.share`), not of
     /// the estimated max it is worth.
-    static func words(_ status: GoalStatus, share: Double, scale: WeightScale, units: String, assisted: Bool) -> String {
+    static func words(_ status: GoalStatus, share: Double, scale: WeightScale, units: String, assisted: Bool, counts: Bool) -> String {
         switch status {
+        case let .behind(perWeek) where counts: return "Behind \u{00B7} \(reps(perWeek: perWeek)) needed"
+        case let .past(toGo?) where counts: return "\(repsToGo(toGo)). The date has passed."
         case .reached: return "Reached"
         case .onPace: return "On pace"
         case let .behind(perWeek):
@@ -92,6 +111,7 @@ struct GoalRow: View {
 
     private var asked: String {
         let set = scale.set(goal.set(assisted: assisted))
+        if goal.repsOf != nil { return Format.set(set) }
         guard let weight = Format.weight(set, units: units) else { return "\(set.repsPhrase), no help" }
         return "\(weight) \u{00D7} \(set.countText)"
     }
@@ -101,7 +121,7 @@ struct GoalRow: View {
 
     private var now: String? { standing.nowWords(goal, scale: scale, units: units, assisted: assisted) }
 
-    private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted) }
+    private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted, counts: goal.repsOf != nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {

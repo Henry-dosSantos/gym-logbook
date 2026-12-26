@@ -147,6 +147,23 @@ public enum RestSource: Equatable, Sendable {
     }
 }
 
+/// The rest after a working set, exercise by exercise: the one kept for it, else the one for all.
+public enum ExerciseRest {
+    /// `total` seconds, the length −15 and +15 made this rest, when it can be kept for the exercise: not the one it has
+    /// already.
+    public static func offer(_ total: Double, now: Int) -> Int? {
+        let seconds = Int(total.rounded())
+        return (15...1800).contains(seconds) && seconds != now ? seconds : nil
+    }
+
+    /// `kept` with `seconds` for `key`. The same as for every other exercise is nothing to keep.
+    public static func keeping(_ seconds: Int, for key: String, in kept: [String: Int], usual: Int) -> [String: Int] {
+        var out = kept
+        out[key] = seconds == usual ? nil : seconds
+        return out
+    }
+}
+
 public enum WarmupRest {
     public static let initial = 60
 

@@ -1506,7 +1506,7 @@ struct HomeView: View {
 
     private func goalCard(_ shown: (item: ExerciseProgress, goal: Goal)) -> some View {
         let (item, goal) = shown
-        let target = SetInput(weight: .number(model.scale(for: item.key).shown(goal.weight)), reps: goal.reps)
+        let target = model.scale(for: item.key).set(goal.set(assisted: isAssisted(item.key)))
         let by = goal.date.formatted(.dateTime.month(.abbreviated).day())
         return Button { route.progressExercise = item.name } label: {
             padCard("Goal", note: "by \(by)") {
@@ -2032,9 +2032,11 @@ struct WorkoutList: View {
     @PageModel private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
-    /// Holding a card offers these two and Delete.
+    /// Holding a card offers these and Delete.
     var onRename: ((String) -> Void)? = nil
     var onSwitch: ((String) -> Void)? = nil
+    /// Logs these sets of it, the ones its card shows as still to do.
+    var onLogAll: ((String, [SetInput]) -> Void)? = nil
     /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
     var onRegroup: (([[String]]?) -> Void)? = nil
     /// The cards being deleted.
@@ -2297,6 +2299,15 @@ struct WorkoutList: View {
     private func options(_ card: CardHold.Card) -> [MenuOption] {
         var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
+        if let onLogAll {
+            let left = model.setsToLogAll(card.name, planned: todayPlan.first { model.key($0.name) == card.id }?.sets ?? [])
+            if !left.isEmpty {
+                let begun = model.today.exercises.contains { $0.key == card.id && !$0.sets.isEmpty }
+                let title = left.count == 1 ? (begun ? "Log the last set" : "Log 1 set")
+                                            : "Log \(begun ? "the last" : "all") \(left.count) sets"
+                options.insert(MenuOption(title: title, systemImage: "checkmark.circle") { onLogAll(card.name, left) }, at: 0)
+            }
+        }
         if !model.superset(of: card.name).isEmpty {
             options.append(MenuOption(title: "Remove from superset", systemImage: "minus.circle") { leaveSuperset(card) })
         }

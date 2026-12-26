@@ -218,14 +218,16 @@ extension AppModel {
     /// started, so the plan being worked through doesn't shift under the finger.
     ///
     /// `efforts` is each coming plan's effort from before a Settings change that moves it (another sport put on
-    /// that weekday), so the plan's untouched sets follow the new effort too.
-    func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:]) {
+    /// that weekday), so the plan's untouched sets follow the new effort too. `settings`: the ones from before a change
+    /// of "Reps to move up" or "Weight to add", likewise.
+    func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:], settings old: Settings? = nil) {
         let today = todayDate
         let started = todayState(doc, settings, now).started
         let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
             return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
-                                 beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
+                                 beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
+                                 units: prefs.logUnit)
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }

@@ -263,7 +263,7 @@ public struct Doc {
 public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var target: Double?
     public var increment: Double?
-    /// The rep range worked in (double progression); both nil means the default 6 to 10. Optional, so settings
+    /// The rep range worked in (double progression); both nil means the one for all (`defaultRepRange`). Optional, so settings
     /// written before it existed still load.
     public var repLow: Int?
     public var repHigh: Int?

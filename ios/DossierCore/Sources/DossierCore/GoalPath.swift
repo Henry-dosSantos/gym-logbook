@@ -29,7 +29,7 @@ public struct GoalPath: Equatable, Sendable {
         let since = now.addingTimeInterval(-max(12 * week, goal.date.timeIntervalSince(now)))
         let recent = measured.filter { $0.date >= since }
         steps = (recent.isEmpty ? Array(measured.suffix(1)) : recent).map { Step(date: $0.date, value: $0.oneRm * share) }
-        target = assisted ? 0 - goal.weight : goal.weight
+        target = goal.repsOf != nil ? Double(goal.reps) : assisted ? 0 - goal.weight : goal.weight
         date = goal.date
         var open = goal
         open.reachedOn = nil
