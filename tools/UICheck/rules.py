@@ -45,15 +45,14 @@ for name in PAGES:
                          "use @PageModel (PageModel.swift)")
 
 # Where a button stands, kept as a page's own state: as the button moved, the whole page was worked out again for every
-# frame (Progress, its pin button beside the search that folds). Keep it in a class nobody observes. Allowed: the box of a
-# dragged row, which has to be seen as it opens.
+# frame (Progress, its pin button beside the search that folds). Keep it in a class nobody observes.
 for name in PAGES:
     text = (root / f"{name}.swift").read_text(encoding="utf-8")
     for i, l in enumerate(text.splitlines(), 1):
         hit = re.search(r"onGeometryChange\(for: CG\w+\??\.self\).*\.frame\(in:.*action: \{ (\w+) = ", l)
-        if hit and hit[1] != "dropFrame" and re.search(rf"@State[^\n]*\bvar {hit[1]}\b", text):
+        if hit and re.search(rf"@State[^\n]*\bvar {hit[1]}\b", text):
             found.append(f"{name}.swift:{i}: `{hit[1]}` is state of the page and changes with every frame its view moves: "
-                         "keep it in a class that is not observed (see PinSpot)")
+                         "keep it in a class that is not observed (see ProgressDrag)")
 
 for path in sorted(root.rglob("*.swift")):
     lines = [re.sub(r"(^|\s)//.*", "", l) for l in path.read_text(encoding="utf-8").splitlines()]

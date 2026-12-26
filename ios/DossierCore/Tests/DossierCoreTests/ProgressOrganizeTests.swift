@@ -38,6 +38,95 @@ final class ProgressOrganizeTests: XCTestCase {
         XCTAssertEqual(layout.pins, ["a", "b", "c"])
     }
 
+    // MARK: Moving between groups
+
+    private let press = ExerciseProgress(key: "bench", name: "Bench Press", latest: nil, spark: [])
+    private let curl = ExerciseProgress(key: "curl", name: "Hammer Curl", latest: nil, spark: [])
+
+    func testAMoveLeavesTheGroupItCameFromAndKeepsTheOthers() {
+        var layout = ProgressOrganization()
+        XCTAssertFalse(layout.canMove(press, from: "Chest", to: "Chest"))
+        XCTAssertFalse(layout.canMove(press, from: nil, to: "Chest"))
+        XCTAssertEqual(layout.move(press, from: "Chest", to: "Back"), "Back")
+        XCTAssertEqual(layout.groups(for: press), ["Back"])
+        // Back to where it belongs: nothing is kept about it.
+        layout.move(press, from: "Back", to: "Chest")
+        XCTAssertEqual(layout, ProgressOrganization())
+
+        layout.assign(["Chest", "Shoulders"], to: press)
+        layout.move(press, from: "Chest", to: "Arms")
+        XCTAssertEqual(layout.groups(for: press), ["Shoulders", "Arms"])
+        // Into one it is in already: it only leaves the other.
+        XCTAssertTrue(layout.canMove(press, from: "Arms", to: "Shoulders"))
+        layout.move(press, from: "Arms", to: "Shoulders")
+        XCTAssertEqual(layout.groups(for: press), ["Shoulders"])
+        // From a search there is no group it came from.
+        layout.move(press, from: nil, to: "Core")
+        XCTAssertEqual(layout.groups(for: press), ["Core"])
+        layout.assign(["Chest", "Shoulders"], to: press)
+        layout.move(press, from: nil, to: "Core")
+        XCTAssertEqual(layout.groups(for: press), ["Chest", "Shoulders", "Core"])
+    }
+
+    func testAGroupOfYourOwnIsSavedAndGoesWithItsLastExercise() throws {
+        var layout = ProgressOrganization()
+        XCTAssertNil(layout.move(press, from: "Chest", to: "  "))
+        XCTAssertEqual(layout, ProgressOrganization())
+        XCTAssertEqual(layout.move(press, from: "Chest", to: "  Big   lifts "), "Big lifts")
+        XCTAssertEqual(layout.move(curl, from: "Arms", to: "big lifts"), "Big lifts")
+        XCTAssertEqual(layout.custom, ["Big lifts"])
+        XCTAssertEqual(layout.allGroups, ProgressOrganization.groups + ["Big lifts"])
+        XCTAssertEqual(layout.groups(for: press), ["Big lifts"])
+        XCTAssertEqual(layout.muscles(for: press), ["Chest"])
+        let decoded = try JSONDecoder().decode(ProgressOrganization.self, from: JSONEncoder().encode(layout))
+        XCTAssertEqual(decoded, layout)
+        layout.move(press, from: "Big lifts", to: "Chest")
+        XCTAssertEqual(layout.custom, ["Big lifts"])
+        layout.move(curl, from: "Big lifts", to: "arms")
+        XCTAssertEqual(layout, ProgressOrganization())
+        let long = layout.move(press, from: "Chest", to: String(repeating: "a", count: 80))
+        XCTAssertEqual(long?.count, ProgressOrganization.nameLimit)
+    }
+
+    func testRenamingAndDeletingAGroupOfYourOwn() {
+        var layout = ProgressOrganization()
+        layout.togglePin(press.key)
+        layout.move(press, from: "Chest", to: "Mine")
+        layout.move(curl, from: nil, to: "Other days")
+        XCTAssertEqual(layout.renameGroup("Mine", to: "MINE"), "MINE")
+        XCTAssertNil(layout.renameGroup("MINE", to: "MINE"))
+        XCTAssertNil(layout.renameGroup("MINE", to: " "))
+        XCTAssertNil(layout.renameGroup("Chest", to: "Top"))
+        XCTAssertEqual(layout.groups(for: press), ["MINE"])
+        // The name of one there already makes them one.
+        XCTAssertEqual(layout.renameGroup("MINE", to: "other days"), "Other days")
+        XCTAssertEqual(layout.custom, ["Other days"])
+        XCTAssertEqual(layout.groups(for: press), ["Other days"])
+        let before = layout
+        layout.deleteGroup("Chest")
+        XCTAssertEqual(layout, before)
+        layout.deleteGroup("Other days")
+        XCTAssertEqual(layout.groups(for: press), ["Chest"])
+        XCTAssertEqual(layout.groups(for: curl), ["Arms"])
+        XCTAssertTrue(layout.custom.isEmpty)
+        // Undo brings the groups back, and keeps a pin taken since.
+        layout.togglePin(curl.key)
+        layout.restoreGroups(of: before)
+        XCTAssertEqual(layout.groups(for: press), ["Other days"])
+        XCTAssertEqual(layout.pins, ["curl", "bench"])
+        layout.reset(nil, in: [])
+        XCTAssertTrue(layout.custom.isEmpty)
+    }
+
+    func testFilesFromBeforeOwnGroupsAndUnknownGroups() throws {
+        let old = #"{"pins":["bench"],"overrides":{"bench":["Back"],"curl":["Gone"]}}"#
+        let layout = try JSONDecoder().decode(ProgressOrganization.self, from: Data(old.utf8))
+        XCTAssertEqual(layout.pins, ["bench"])
+        XCTAssertEqual(layout.groups(for: press), ["Back"])
+        XCTAssertEqual(layout.groups(for: curl), ["Arms"])
+        XCTAssertTrue(layout.custom.isEmpty)
+    }
+
     // MARK: Periods
 
     func testContinuousPeriodScalePreservesStopsAndIntermediateDates() {

@@ -170,6 +170,9 @@ columns with its own weight units and reps. Extra sets and accessibility sizes u
 
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
 or edit a goal) and every session as a lazy list of set tables, newest first.
+Hold an exercise and drag it: up to pin it, onto a muscle group or the tray at the bottom to move it there, or onto New
+group to make one (`ProgressDrag.swift`). A group you made can be renamed or deleted by holding its header, and goes with
+its last exercise. Groups live in the settings (`ProgressOrganization`) and never change the log.
 
 **Sets.** `SetTable.swift`: `SessionPills` is one workout under an exercise's chart (date left, day, tags and unit
 right, then the sets as pills, a personal best in orange); `SetRows` is the workout's sets so far, a row per set.
@@ -263,6 +266,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
+| `ProgressDrag.swift`    | Holding and dragging an exercise to a pin or a group, and Undo          |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `ImportFlow.swift`      | The AI / file / preview import flow                                      |
 | `SetupFlow.swift`       | First-run setup pages and the suggested-choice rows                      |
