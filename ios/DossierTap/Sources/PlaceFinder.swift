@@ -30,12 +30,17 @@ import UIKit
     private(set) var finding: Place?
     private(set) var trouble: Trouble?
     @ObservationIgnored private let store = try? TextStore.applicationSupport()
-    @ObservationIgnored private let locator = Locator()
+    /// Made once it is needed (`connect`): most people never turn this on, and it holds up the app's opening.
+    @ObservationIgnored private lazy var locator = Locator()
     private static let file = "place-spots"
 
     private init() {
-        status = locator.manager.authorizationStatus
         if let found = store?.loadJSON(Self.file, as: Saved.self).value { saved = found }
+        if saved.on { connect() }
+    }
+
+    private func connect() {
+        status = locator.manager.authorizationStatus
         locator.changed = { [weak self] in
             self?.status = $0
             if self?.trouble == .denied, $0 != .denied { self?.trouble = nil }
@@ -64,6 +69,7 @@ import UIKit
     func turn(_ on: Bool) {
         saved.on = on
         trouble = nil
+        if on { connect() }
         // Apple's own question, the first time.
         if on, status == .notDetermined { locator.manager.requestWhenInUseAuthorization() }
     }

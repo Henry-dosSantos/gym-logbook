@@ -38,8 +38,10 @@ final class AwayTests: XCTestCase {
         let next = firstWorkout(after: d(1, 3), trip, rotation, doc, settings, now, split: ppl)
         XCTAssertEqual(next?.day, d(1, 4))
         XCTAssertEqual(next?.name, "Push")
+        var sundayFirst = Calendar.log
+        sundayFirst.firstWeekday = 1
         let week = weekStrip(doc, settings, rotation, now, split: ppl, planned: trip.mapValues(\.dayName),
-                             away: Set(trip.keys))
+                             away: Set(trip.keys), calendar: sundayFirst)
         XCTAssertEqual(week.filter(\.away).map(\.date), [d(12, 30), d(12, 31), d(1, 1), d(1, 2)])
         XCTAssertTrue(week.filter(\.away).allSatisfy { $0.state == .rest })
     }

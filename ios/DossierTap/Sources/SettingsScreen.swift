@@ -540,12 +540,13 @@ extension SettingsScreen {
         } catch {
             exportURL = nil
         }
-        let table = await Task.detached(priority: .utility) {
-            spreadsheetExport(parseDoc(source), settings, now, units: units, from: stored)
+        let sheet = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.xlsx")
+        let written = await Task.detached(priority: .utility) {
+            let table = spreadsheetExport(parseDoc(source), settings, now, units: units, from: stored)
+            return (try? table.write(to: sheet, options: .atomic)) != nil
         }.value
         guard !Task.isCancelled else { return }
-        let sheet = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.xlsx")
-        sheetURL = (try? table.write(to: sheet, options: .atomic)) != nil ? sheet : nil
+        sheetURL = written ? sheet : nil
     }
 
     /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.

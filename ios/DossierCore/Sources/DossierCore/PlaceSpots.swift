@@ -30,9 +30,10 @@ public let placeReach = 150.0
 /// stays as it is.
 public func placeHere(_ spots: [String: PlaceSpot], _ here: PlaceSpot, accuracy: Double) -> String? {
     guard accuracy >= 0, accuracy <= 200 else { return nil }
-    let near = spots.map { (key: $0.key, away: $0.value.distance(to: here)) }
-        .filter { $0.away <= placeReach + min(accuracy, 100) }
-        .sorted { $0.away != $1.away ? $0.away < $1.away : $0.key < $1.key }
+    let reach = placeReach + min(accuracy, 100)
+    var near: [(away: Double, key: String)] = spots.map { ($0.value.distance(to: here), $0.key) }
+    near.removeAll { $0.away > reach }
+    near.sort { $0 < $1 }
     guard let first = near.first else { return nil }
     if near.count > 1, near[1].away - first.away < min(accuracy, 60) { return nil }
     return first.key

@@ -64,8 +64,12 @@ struct DossierApp: App {
                 withAnimation(opened ? Theme.spring : nil) { model.wake() }
                 opened = true
                 RestNotifications.appOpened(model)
-                PlaceFinder.shared.look(model)
-                NoteInbox.takeIn(model)
+                Task {
+                    // Both read files, so not while the opening moves.
+                    await LaunchGate.calm()
+                    PlaceFinder.shared.look(model)
+                    NoteInbox.takeIn(model)
+                }
                 Task { await HealthSync.shared.refreshRecorded() }
             }
         }
