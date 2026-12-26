@@ -42,6 +42,8 @@ struct CardioForm: View {
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The user's own word for a sport ("BJJ"), which has nothing but its minutes.
+    private let sport: String?
     private let activity: CardioActivity
     private let place: CardioPlace
     @State private var minutes: Double = 20
@@ -80,8 +82,11 @@ struct CardioForm: View {
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
          skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
          last: LastBout? = nil, saysLast: Bool = true, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
-        let spec = cardioSpec(name) ?? (.walk, .indoor)
-        self.name = cardioName(spec.activity, spec.place)
+        let spec = cardioSpec(name) ?? (.other, .indoor)
+        // Not a sport of the log yet the first time.
+        let sport = isSport(name) || cardioSpec(name) == nil ? name : nil
+        self.sport = sport
+        self.name = sport ?? cardioName(spec.activity, spec.place)
         self.title = title
         self.onCooldown = onCooldown
         self.standalone = standalone
@@ -125,7 +130,7 @@ struct CardioForm: View {
         let picked = classes.first { $0.name == saved }
             ?? classes.first { $0.name.hasPrefix("S 50") } ?? classes.first
         _classType = State(initialValue: picked?.name ?? "")
-        var length: Double = before?.minutes ?? 20
+        var length: Double = before?.minutes ?? (sport == nil ? 20 : 60)
         if let picked, spec.activity.isClass { length = picked.minutes }
         if let startMinutes { length = startMinutes }
         _minutes = State(initialValue: length)
@@ -378,6 +383,7 @@ struct CardioForm: View {
     }
 
     private var shown: [Field] {
+        if sport != nil { return [.minutes] }
         switch activity {
         case .walk, .jog:
             return place == .indoor ? [.incline, .speed, .minutes] : [.speed, .distance, .minutes]
@@ -559,7 +565,8 @@ struct CardioForm: View {
             level: activity == .pilates ? level : nil,
             avgHeartRate: nil,
             maxHeartRate: nil,
-            startTime: activity.isClass && shown.contains(.start) ? CardioForm.clockLog(startClock) : nil
+            startTime: activity.isClass && shown.contains(.start) ? CardioForm.clockLog(startClock) : nil,
+            sport: sport
         )
     }
 
@@ -684,8 +691,8 @@ private struct TypeValueCard: View {
     }
 }
 
-/// Log cardio from Home: your three most recent first, then the rest grouped Indoor and Outdoor. A pick shows the
-/// bout's numbers on the same card. No second card slides up.
+/// Log cardio from Home: the training from Settings and your three most recent first, then the rest grouped Indoor and
+/// Outdoor. A pick shows the bout's numbers on the same card. No second card slides up.
 struct CardioCard: View {
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
@@ -694,13 +701,13 @@ struct CardioCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pick: String?
 
-    /// The three cardio bouts you logged most recently, newest first. Classes are logged from their own workout
-    /// name, not from this list.
-    private var recent: [String] {
-        var seen = Set<String>()
+    /// The three cardio bouts you logged most recently, newest first, without the ones in `training`. Classes are
+    /// logged from their own workout name, not from this list.
+    private func recent(without training: [String]) -> [String] {
+        var seen = Set(training.map(normName))
         var out: [String] = []
         for day in model.history.reversed().prefix(120) {
-            for bout in model.cardio(on: day.entry) where !bout.activity.isClass && seen.insert(bout.name).inserted {
+            for bout in model.cardio(on: day.entry) where !bout.activity.isClass && seen.insert(normName(bout.name)).inserted {
                 out.append(bout.name)
                 if out.count == 3 { return out }
             }
@@ -745,12 +752,14 @@ struct CardioCard: View {
     }
 
     private var list: some View {
-        let recent = self.recent
+        let training = model.prefs.trainingNames
+        let recent = self.recent(without: training)
         return VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: "Cardio", close: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    recents(recent)
+                    rows("Your training", training, last: lastTraining(training))
+                    rows("Recent", recent, last: lastNumbers(recent))
                     group("Indoor", others(.indoor, skipping: recent))
                     group("Outdoor", others(.outdoor, skipping: recent))
                 }
@@ -761,13 +770,19 @@ struct CardioCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// The last three, a row each, with what they were last time.
+    /// "Last time 90 min" for each one done before.
+    private func lastTraining(_ names: [String]) -> [String: String] {
+        names.reduce(into: [:]) { out, name in
+            out[name] = model.lastBout(name).map { "Last time \($0.entry.summary)" }
+        }
+    }
+
+    /// The training from Settings or the last three, a row each, with what they were last time.
     @ViewBuilder
-    private func recents(_ names: [String]) -> some View {
+    private func rows(_ title: String, _ names: [String], last: [String: String]) -> some View {
         if !names.isEmpty {
-            let last = lastNumbers(names)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Recent").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(names, id: \.self) { name in
                     Button { pick = name } label: {
                         HStack(spacing: 14) {
@@ -793,7 +808,7 @@ struct CardioCard: View {
                         .contentShape(Theme.squircleSmall)
                     }
                     .buttonStyle(.fluid)
-                    .accessibilityLabel(last[name].map { "\(name), last time \($0)" } ?? name)
+                    .accessibilityLabel(last[name].map { "\(name), \($0.hasPrefix("Last time") ? $0 : "last time " + $0)" } ?? name)
                 }
             }
         }
@@ -841,7 +856,7 @@ struct CardioSymbol: View {
     let name: String
 
     static func symbol(_ name: String) -> String {
-        guard let spec = cardioSpec(name) else { return "figure.mixed.cardio" }
+        guard let spec = cardioSpec(name), !isSport(name) else { return sport(name) }
         switch spec.activity {
         case .walk: return "figure.walk"
         case .jog: return "figure.run"
@@ -853,6 +868,26 @@ struct CardioSymbol: View {
         case .solidCore: return "figure.core.training"
         case .pilates: return "figure.pilates"
         }
+    }
+
+    /// A sport by the user's own word for it. BJJ is grappling: two people in a hold, never a kick.
+    private static func sport(_ name: String) -> String {
+        let word = normName(name).replacingOccurrences(of: "-", with: " ")
+        func says(_ words: String...) -> Bool { words.contains { word.contains($0) } }
+        if says("bjj", "jiu", "jitsu", "grappling", "wrestling", "judo", "sambo") { return "figure.wrestling" }
+        if says("kickboxing", "muay thai") { return "figure.kickboxing" }
+        if says("boxing") { return "figure.boxing" }
+        if says("karate", "taekwondo", "martial art") { return "figure.martial.arts" }
+        if says("swim") { return "figure.pool.swim" }
+        if says("climbing", "bouldering") { return "figure.climbing" }
+        if says("yoga") { return "figure.yoga" }
+        if says("soccer") { return "figure.soccer" }
+        if says("basketball") { return "figure.basketball" }
+        if says("volleyball") { return "figure.volleyball" }
+        if says("tennis") { return "figure.tennis" }
+        if says("dance", "dancing") { return "figure.dance" }
+        if says("running") { return "figure.run" }
+        return "figure.mixed.cardio"
     }
 
     var body: some View {

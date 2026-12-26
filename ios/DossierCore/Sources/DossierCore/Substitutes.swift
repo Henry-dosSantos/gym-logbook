@@ -36,6 +36,38 @@ public func substitutes(_ doc: Doc, _ settings: Settings, for name: String, amon
     return out
 }
 
+/// What to add to a workout called `day`: the exercises done on it in its last 12 workouts, those done most often first
+/// (ties: the latest first), each with the set done last on it, on whatever day that was. Done there only once is not
+/// usual, unless the day is new. One moved there from a workout before it (`Guest`) isn't of this day.
+public func usualOn(_ doc: Doc, _ settings: Settings, day: String, _ now: Date, calendar: Calendar = .log) -> [Substitute] {
+    guard let dayKey = normalizeDay(day).key else { return [] }
+    let workouts = latestWorkouts(doc, doc.entries.count, 12) { $0.dayKey == dayKey && !ownLines($0, settings).isEmpty }
+    var count: [String: Int] = [:], names: [String: String] = [:], latest: [String: Int] = [:]
+    for entry in workouts {
+        var seen = Set<String>()
+        for line in ownLines(entry, settings) {
+            guard let name = line.name else { continue }
+            let key = exerciseKey(name, settings.aliases)
+            guard seen.insert(key).inserted else { continue }
+            count[key, default: 0] += 1
+            if latest[key].map({ $0 < entry.index }) ?? true {
+                latest[key] = entry.index
+                names[key] = name
+            }
+        }
+    }
+    let least = workouts.count < 4 ? 1 : 2
+    let ranked = count.filter { $0.value >= least }.keys.sorted { a, b in
+        if count[a]! != count[b]! { return count[a]! > count[b]! }
+        return latest[a]! != latest[b]! ? latest[a]! > latest[b]! : a < b
+    }
+    return ranked.compactMap { key in
+        let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
+        guard let session = sessions.last, let set = session.sets.compactMap(SetInput.init).last else { return nil }
+        return Substitute(name: names[key]!, last: set, day: loggedDay(session.entry, now, calendar))
+    }
+}
+
 /// The words of a name that say what the movement is: "underhand rows" is a row. How it is held, what it is done with and
 /// where the body is leave it the same movement.
 private func movementWords(_ name: String) -> Set<String> {

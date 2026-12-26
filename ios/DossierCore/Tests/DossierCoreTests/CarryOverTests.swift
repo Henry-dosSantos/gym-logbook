@@ -31,6 +31,15 @@ final class CarryOverTests: XCTestCase {
     private let twice = ["Pull: Chins Rows Curls", "Push: Bench Dips", "Pull: Chins Rows Curls", "Push: Bench Dips",
                          "Pull: Chins Curls", "Push: Bench Dips Rows", "Pull: Chins Curls", "Push: Bench Rows Dips"]
 
+    func testAddingToAPlanStartsWithTheDaysOwnExercises() {
+        let doc = log(twice), moved = settings([(5, 6), (7, 8)])
+        XCTAssertEqual(Set(usualOn(doc, moved, day: "Push", now).map(\.name)), ["Bench", "Dips"], "not the rows moved there")
+        let pull = usualOn(doc, moved, day: "Pull", now)
+        XCTAssertEqual(pull.last?.name, "Rows", "done least often")
+        XCTAssertEqual(pull.last?.day, day(8), "its last set, on whatever day")
+        XCTAssertTrue(usualOn(doc, moved, day: "Legs", now).isEmpty)
+    }
+
     func testMovedTwiceInARowPushNeverLearnsItAndPullKeepsIt() {
         let doc = log(twice), moved = settings([(5, 6), (7, 8)])
         XCTAssertEqual(routine(doc, moved, "push"), Routine(list: ["Bench", "Dips"], extras: []))

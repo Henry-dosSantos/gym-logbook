@@ -64,7 +64,7 @@ enum QuickActions {
     private static func lastCardio(_ model: AppModel) -> String? {
         for day in model.history.reversed().prefix(400) {
             guard let bout = model.cardio(on: day.entry).last(where: { !$0.activity.isClass }) else { continue }
-            return "Last: \(bout.activity.title.lowercased()), \(jsNumber(bout.minutes.rounded())) min"
+            return "Last: \(bout.sport ?? bout.activity.title.lowercased()), \(jsNumber(bout.minutes.rounded())) min"
         }
         return nil
     }

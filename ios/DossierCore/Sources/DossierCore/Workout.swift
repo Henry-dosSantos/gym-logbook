@@ -1118,9 +1118,9 @@ public func logCardio(_ text: String, _ entry: CardioEntry, _ now: Date, finishe
                       calendar: Calendar = .log) -> String {
     var text = text
     if todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) == nil {
-        // A class names its own workout; any other bout makes it a Cardio day.
-        text = startDay(text, entry.activity.isClass ? entry.activity.title : "Cardio", now, finished: finished,
-                        calendar: calendar)
+        // A class or a sport names its own workout; any other bout makes it a Cardio day.
+        let day = entry.activity.isClass ? entry.activity.title : entry.sport.flatMap(sportDay) ?? "Cardio"
+        text = startDay(text, day, now, finished: finished, calendar: calendar)
     }
     guard let day = todayEntry(parseDoc(text, finished: finished), now, calendar: calendar) else { return text }
     let end = day.lines.last(where: { $0.kind != .blank }) ?? day.dateLine

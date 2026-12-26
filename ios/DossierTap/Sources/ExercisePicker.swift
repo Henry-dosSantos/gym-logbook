@@ -10,6 +10,8 @@ struct ExercisePicker: View {
     /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
     var onPick: ((String) -> Void)? = nil
     var inline = false
+    /// Planning a workout: its name. The list starts with what is usually done on it.
+    var day: String? = nil
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
@@ -40,6 +42,7 @@ struct ExercisePicker: View {
     @FocusState private var searching: Bool
     @State private var typed = TypedName()
     @State private var swaps = SwapList()
+    @State private var dayList = UsualList()
     /// Add beside the field: 1 once it is out.
     @State private var addGlide = SearchGlide(seconds: 0.24)
     @State private var addWidth: CGFloat = 0
@@ -143,8 +146,16 @@ struct ExercisePicker: View {
     private var inlinePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             searchField
+            let usual = self.usual
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(inlineMatches.prefix(12)), id: \.self) { name in
+                if let day, !usual.isEmpty {
+                    inlineTitle("Usually on \(day)")
+                    ForEach(usual, id: \.name) { item in
+                        row(item.name, icon: "plus", last: item)
+                    }
+                    inlineTitle("Other exercises")
+                }
+                ForEach(Array(inlineMatches(after: usual).prefix(12)), id: \.self) { name in
                     row(name, icon: "plus")
                 }
             }
@@ -153,9 +164,26 @@ struct ExercisePicker: View {
         }
     }
 
-    private var inlineMatches: [String] {
-        var seen = excludedKeys
-        return (suggested + atApartment + rest + catalog).filter { name in
+    private func inlineTitle(_ title: String) -> some View {
+        Text(title).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
+            .slidesOver(gap: 8)
+    }
+
+    /// What is usually done on `day` and not in its plan yet. A search goes through everything at once.
+    private var usual: [Substitute] {
+        guard let day, query.isEmpty else { return [] }
+        return dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+    }
+
+    private func inlineMatches(after usual: [Substitute] = []) -> [String] {
+        var seen = excludedKeys.union(usual.map { model.key($0.name) })
+        // Up next is about today, whatever day is planned.
+        let mine = day == nil ? suggested + atApartment + rest : model.allNames.filter(listed)
+        return (mine + catalog).filter { name in
             cardioSpec(name) == nil && seen.insert(model.key(name)).inserted
         }
     }
@@ -344,7 +372,7 @@ struct ExercisePicker: View {
 
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
-        if inline { return inlineMatches.first }
+        if inline { return inlineMatches().first }
         let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardio)
         switch tab {
         case .yours: return mine.first ?? catalog.first
@@ -699,6 +727,21 @@ private final class SwapList {
         let list = substitutes(model.doc, model.settings, for: name, among: model.allNames.filter { cardioSpec($0) == nil },
                                excluding: today.union(model.hidden), model.now)
         known = (name, model.text, hidden, list)
+        return list
+    }
+}
+
+/// What is usually done on a day, worked out once while the card is open and the log stays as it is.
+private final class UsualList {
+    private var known: (day: String, text: String, list: [Substitute])?
+
+    @MainActor
+    func list(of day: String, _ model: AppModel) -> [Substitute] {
+        if let known, known.day == day, known.text == model.text { return known.list }
+        let list = usualOn(model.doc, model.settings, day: day, model.now).map {
+            Substitute(name: model.canonicalName($0.name), last: $0.last, day: $0.day)
+        }
+        known = (day, model.text, list)
         return list
     }
 }

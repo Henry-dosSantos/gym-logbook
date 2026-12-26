@@ -37,6 +37,38 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(cardioEntries(started[0]), [cls])
     }
 
+    func testSportIsLoggedByNameAndIsNoLift() {
+        let roll = CardioEntry(activity: .other, place: .indoor, minutes: 90, sport: "BJJ")
+        let alone = logCardio("", roll, now)
+        let entry = parseDoc(alone).entries[0]
+        XCTAssertEqual(entry.dayRaw, "BJJ")
+        XCTAssertEqual(cardioEntries(entry), [roll])
+        XCTAssertEqual(roll.name, "BJJ")
+        XCTAssertEqual(roll.summary, "90 min")
+        XCTAssertTrue(countingLines(entry).isEmpty)
+        // The log alone says what it is.
+        XCTAssertTrue(isSport("bjj"))
+        XCTAssertTrue(isActivityDay("BJJ"))
+        XCTAssertEqual(cardioSpec("BJJ")?.activity, .other)
+        XCTAssertNil(cardioSpec("Bench Press"))
+        // The second one gets the same name.
+        XCTAssertEqual(parseDoc(logCardio("", roll, now)).entries[0].dayRaw, "BJJ")
+        // During a lifting day it is a line of that day.
+        let push = parseDoc(logCardio(startDay("", "Push", now) + "Bench-135-5/\n", roll, now)).entries
+        XCTAssertEqual(push.count, 1)
+        XCTAssertEqual(push[0].dayRaw, "Push")
+        XCTAssertEqual(countingLines(push[0]).count, 1)
+    }
+
+    func testSportNamesThatDontFitAWorkout() {
+        func day(_ sport: String) -> String? {
+            parseDoc(logCardio("", CardioEntry(activity: .other, place: .indoor, minutes: 60, sport: sport), now)).entries[0].dayRaw
+        }
+        XCTAssertEqual(day("Jiu-Jitsu"), "Jiu Jitsu")
+        // Would read as a day of lifting legs.
+        XCTAssertEqual(day("Leg day"), "Cardio")
+    }
+
     func testWalkAfterLiftingIsReversible() {
         let lift = "12/15/26\nPush\nBench-405-5/405-4/\n"
         let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20)

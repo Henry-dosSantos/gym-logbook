@@ -42,6 +42,14 @@ struct Prefs: Codable, Equatable {
         return sessions
     }
 
+    /// Settings > Other training by name ("BJJ"), whatever its days.
+    var trainingNames: [String] {
+        var seen = Set<String>()
+        return ([sportName] + additionalTraining.map(\.name))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert(normName($0)).inserted }
+    }
+
     func initialEffort(_ doc: Doc, on now: Date) -> (effort: Effort, reason: String?) {
         let sessions = training(on: now)
         return startingEffort(doc, remembered: effort, now, bjjDays: Set(sessions.flatMap(\.days)),
@@ -859,8 +867,9 @@ final class AppModel: ObservableObject {
     /// length comes with the class picked. `before`: only in workouts before that entry.
     func lastBout(_ name: String, before entry: Int? = nil) -> LastBout? {
         guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
+        let full = isSport(name) ? name : cardioName(spec.activity, spec.place)
         for day in history.reversed().prefix(400) where day.entry < entry ?? .max {
-            guard var bout = cardio(on: day.entry).last(where: { $0.activity == spec.activity && $0.place == spec.place })
+            guard var bout = cardio(on: day.entry).last(where: { normName($0.name) == normName(full) })
             else { continue }
             bout.avgHeartRate = nil
             bout.maxHeartRate = nil

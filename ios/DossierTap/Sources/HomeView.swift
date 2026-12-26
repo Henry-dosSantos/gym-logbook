@@ -500,7 +500,7 @@ struct HomeView: View {
     @ViewBuilder private var trainingNote: some View {
         let sessions = model.prefs.training(on: model.now)
         if !sessions.isEmpty {
-            Label(sessions.map(\.name).joined(separator: " · "), systemImage: "figure.mixed.cardio")
+            Label(sessions.map(\.name).joined(separator: " · "), systemImage: CardioSymbol.symbol(sessions[0].name))
                 .font(.subheadline.weight(.medium)).padding(.top, 10)
         }
     }

@@ -868,7 +868,7 @@ private struct WorkoutShape {
         }
         for line in entry.lines {
             if let cardio = line.cardio {
-                add(cardio.classType ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
+                add(cardio.classType ?? cardio.sport ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
             } else if countsForHistory(line), let name = line.name {
                 let key = exerciseKey(name, defaultSettings.aliases)
                 exercises.insert(key)

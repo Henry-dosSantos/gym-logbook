@@ -65,12 +65,14 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var maxHeartRate: Int?
     /// When a class began, "18:00" (24-hour, local). Nil for cardio and lines logged before it existed.
     public var startTime: String?
+    /// The user's own word for a sport ("BJJ"). Its activity is `other`, which is what a line without this reads as.
+    public var sport: String?
 
     public init(activity: CardioActivity, place: CardioPlace, minutes: Double, incline: Double? = nil,
                 speed: Double? = nil, speedUnit: String? = nil, milePaceSeconds: Int? = nil, distance: Double? = nil, distanceUnit: String? = nil,
                 paceSeconds: Int? = nil, resistance: Int? = nil, cadence: Int? = nil, kmPaceSeconds: Int? = nil,
                 classType: String? = nil, level: String? = nil, avgHeartRate: Int? = nil, maxHeartRate: Int? = nil,
-                startTime: String? = nil) {
+                startTime: String? = nil, sport: String? = nil) {
         self.activity = activity
         self.place = place
         self.minutes = minutes
@@ -89,10 +91,11 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         self.avgHeartRate = avgHeartRate
         self.maxHeartRate = maxHeartRate
         self.startTime = startTime
+        self.sport = sport
     }
 
-    /// "Indoor Walk".
-    public var name: String { cardioName(activity, place) }
+    /// "Indoor Walk", "BJJ".
+    public var name: String { sport ?? cardioName(activity, place) }
 
     /// "Incline 6% · 3.5 mph · 20 min", "Reformer Flow · Level 1.5 · 50 min".
     public var summary: String {
@@ -215,7 +218,8 @@ public let cardioCatalog: [String] = CardioActivity.allCases.filter { !$0.isClas
     CardioPlace.allCases.map { cardioName(activity, $0) }
 }
 
-/// Nil when `name` is not one of the cardio catalog names or a class ("Core class", "Solid Core", "Pilates").
+/// Nil when `name` is not one of the cardio catalog names, a class ("Core class", "Solid Core", "Pilates") or a sport
+/// the log has.
 public func cardioSpec(_ name: String) -> (activity: CardioActivity, place: CardioPlace)? {
     let key = normName(name)
     // A class by any of its names: "Core class", a user's own "Solid Core", "Pilates".
@@ -225,7 +229,25 @@ public func cardioSpec(_ name: String) -> (activity: CardioActivity, place: Card
             return (activity, place)
         }
     }
-    return nil
+    return isSport(name) ? (.other, .indoor) : nil
+}
+
+/// Whether `name` is a sport on some cardio line of the log ("BJJ"). It is never a lift.
+public func isSport(_ name: String) -> Bool { RenamedActivities.shared.hasSport(normName(name)) }
+
+/// The workout's name on a day with nothing but this sport. Nil when the word would read as a lifting day or a class.
+func sportDay(_ sport: String) -> String? {
+    // The log ends a workout's name at a dash or a comma: "Jiu-Jitsu" would be "Jiu".
+    let name = normalizeDashes(sport).map { "-/:().,".contains($0) ? " " : String($0) }.joined()
+        .split(separator: " ").joined(separator: " ")
+    return isCardioDay(name) || renamedActivity("Cardio", to: name) != nil ? name : nil
+}
+
+/// The log is what says which names are sports, so that is known on every device and after a restore.
+func learnSport(_ sport: String) {
+    guard !isSport(sport) else { return }
+    let day = sportDay(sport).flatMap { normalizeDay($0).key }
+    RenamedActivities.shared.learn(sport: normName(sport), day: day)
 }
 
 /// Cardio lines in one workout, in order.
@@ -323,6 +345,7 @@ final class RenamedActivities: @unchecked Sendable {
     static let cardio = "cardio"
     private let lock = NSLock()
     private var kinds: [String: String] = [:]
+    private var sports: Set<String> = []
 
     subscript(key: String) -> String? {
         lock.lock()
@@ -334,6 +357,19 @@ final class RenamedActivities: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         kinds.merge(more) { $1 }
+    }
+
+    func hasSport(_ key: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return sports.contains(key)
+    }
+
+    func learn(sport: String, day: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        sports.insert(sport)
+        if let day, kinds[day] == nil { kinds[day] = Self.cardio }
     }
 
     func forget(_ key: String) {

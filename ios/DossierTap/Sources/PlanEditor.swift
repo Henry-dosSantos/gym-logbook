@@ -1292,7 +1292,7 @@ struct PlanEditor: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: "Add exercise", close: { close() })
             ScrollView {
-                ExercisePicker(onPick: { name in close { add(name) } }, inline: true,
+                ExercisePicker(onPick: { name in close { add(name) } }, inline: true, day: draft.dayName,
                                excludedKeys: Set(draft.rows.map { model.key($0.name) }))
             }
         }

@@ -540,6 +540,7 @@ private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
             line.kind = .cardio
             line.cardio = cardio
             line.name = cardio.name
+            if let sport = cardio.sport { learnSport(sport) }
             continue
         }
         if let shape = exerciseMemo.value(norm, { findExercise(norm) }) {

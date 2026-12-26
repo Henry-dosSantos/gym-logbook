@@ -116,7 +116,7 @@ struct BarLoader: View {
             }
             .font(.subheadline.weight(.semibold))
             .fontDesign(.rounded)
-            .lineLimit(1)
+            .lineLimit(1).minimumScaleFactor(0.8)
             .padding(.horizontal, 12)
             .frame(minHeight: Theme.tap)
             .background(Theme.text.opacity(0.1), in: Capsule())
