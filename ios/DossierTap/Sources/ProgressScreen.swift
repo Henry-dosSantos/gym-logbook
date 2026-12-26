@@ -1295,23 +1295,27 @@ private struct SearchRow: View {
             Button {
                 searching.wrappedValue = false
                 if !isOpen { countBefore = count }
-                withAnimation(Theme.snappy) { menu.open = menu.open == nil ? true : nil }
+                withAnimation(Theme.motion(MenuMotion.drawer)) { menu.open = menu.open == nil ? true : nil }
             } label: {
                 let on = isOpen ? countBefore : count
-                let filters = on > 0 ? "Filters \(on)" : "Filters"
-                let words = isOpen ? "Done" : filters
-                ZStack {
-                    // As wide with "Done" as before. Its width moved with the chips, and the search field beside it was
-                    // laid out and drawn again on every frame of that.
-                    Label(filters, systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
-                        .hidden()
-                    Label(words, systemImage: isOpen ? "chevron.up" : "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
-                        .id(words)
-                        .transition(Theme.transition(.menuWords))
-                }
-                .clipped()
+                let filters = count > 0 ? "Filters \(count)" : "Filters"
+                // As wide with "Done" as before. Its width moved with the chips, and the search field beside it was
+                // laid out and drawn again on every frame of that.
+                Label(on > 0 ? "Filters \(on)" : "Filters", systemImage: "slider.horizontal.3")
+                    .hidden()
+                    .overlay {
+                        ZStack {
+                            // Picks change it out of sight, under "Done". It rolls only when they are cleared from below.
+                            Label(filters, systemImage: "slider.horizontal.3")
+                                .fixedSize()
+                                .id(filters)
+                                .transition(Theme.transition(.menuWords))
+                        }
+                        .clipped()
+                        .takesTurn(!isOpen)
+                    }
+                    .overlay { Label("Done", systemImage: "chevron.up").fixedSize().takesTurn(isOpen) }
+                    .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12).frame(minHeight: 46)
                 .modifier(ChipStyle(active: count > 0 && !isOpen))
             }
@@ -1325,7 +1329,7 @@ private struct SearchRow: View {
 }
 
 /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
-/// scroll away under the bar with it. Both grow out of the corner under the Filters button and go back there. Closed
+/// scroll away under the bar with it. Both come down from under the search with the list, as one piece. Closed
 /// it takes no room; what opens brings the list's gap after it along.
 private struct FilterArea: View {
     let all: [ExerciseProgress]
@@ -1339,15 +1343,15 @@ private struct FilterArea: View {
         let isOpen = menu.open != nil
         VStack(alignment: .leading, spacing: 0) {
             // Kept: made on the tap, its chips held up the first frames.
-            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true) {
+            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true, drawer: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     FilterChips(all: all, layout: layout, selection: $filters)
                     ClassChips(groups: model.classGroups, open: openClass)
                 }
                 .padding(.bottom, 14)
-                .menuGrows(from: .topTrailing)
+                .menuDrawer()
             }
-            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true) {
+            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true, drawer: true) {
                 HStack {
                     Text(summary)
                         .font(.subheadline.weight(.semibold))
@@ -1357,7 +1361,7 @@ private struct FilterArea: View {
                         .font(.subheadline.bold()).frame(minHeight: Theme.tap)
                 }
                 .padding(.bottom, 9)
-                .menuGrows(from: .topTrailing)
+                .menuDrawer()
             }
         }
         // What every exercise is done with, found before the first tap on Filters asks for it, and off the main thread.
