@@ -370,7 +370,7 @@ extension LaunchTour {
             tapMarked("set card opens", set1)
             shot("set card")
             keys("set weight", "95")
-            if let r = field("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
+            if let r = numberTile("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
             shot("set card typed")
             step("close set card saved", ["Done"])
             shot("set saved")
@@ -683,7 +683,8 @@ extension LaunchTour {
         // A goal typed, saved, opened again, deleted.
         if step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true) {
             shot("goal card")
-            if let w = field("Weight in") {
+            let w = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight in'")).firstMatch
+            if w.waitForExistence(timeout: 3) {
                 tapMarked("morph goal weight", w)
                 keys("goal weight", "315")
                 shot("goal typed")

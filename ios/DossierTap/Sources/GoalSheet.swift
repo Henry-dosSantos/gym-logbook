@@ -382,7 +382,7 @@ struct GoalSheet: View {
     }
 
     private func pick(_ day: Date) {
-        typing = false
+        showPad(false)
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             date = max(day, tomorrow)
             month = date

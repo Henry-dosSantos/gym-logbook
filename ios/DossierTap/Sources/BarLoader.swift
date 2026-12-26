@@ -168,7 +168,7 @@ struct BarLoader: View {
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { state.unit = $0 }))
             }
             if picking { bars.transition(Theme.unfold) }
-            // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad. Under
+            // The open Duo's card is wide: the sum goes beside the plates, which keeps the card on the screen. Under
             // the plates in a card on one half of the phone, and for a bar too long to show whole beside it.
             if hSize == .regular && !typeSize.isAccessibilitySize {
                 ViewThatFits(in: .horizontal) {
@@ -186,7 +186,7 @@ struct BarLoader: View {
         }
     }
 
-    /// The bars take the room of these words and some of the plates', so the card stays clear of the keypad.
+    /// The bars take the room of these words and some of the plates', so the card stays clear of the number pad.
     @ViewBuilder private var underneath: some View {
         if !picking { words(centered: true).transition(Theme.unfold) }
     }
