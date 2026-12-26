@@ -62,6 +62,13 @@ for path in sorted(root.rglob("*.swift")):
         if len(hits) > allowed.get(path.name, 0):
             found.append(f"{path.name}:{','.join(map(str, hits))}: {len(hits)} found, "
                          f"{allowed.get(path.name, 0)} allowed: {why}")
+    # A page that hides the system bar and leaves its title large (the default): pulled down at the top and let go,
+    # Settings came to rest 52 pt too low, the height of that title, and then jumped up in one frame.
+    for i, l in enumerate(lines):
+        if re.search(r"\.toolbar(Visibility)?\(.*\.hidden.*for: \.navigationBar\)", l) and not re.search(
+                r"\.navigationBarTitleDisplayMode\(\.inline\)", "\n".join(lines[max(0, i - 4):i + 5])):
+            found.append(f"{path.name}:{i + 1}: a hidden bar with a large title still keeps the title's room when the page "
+                         "is pulled down: add .navigationBarTitleDisplayMode(.inline) beside it")
     # A lifted row's frame read inside its own scaleEffect comes out scaled: the rows made 3% too much room for it and
     # moved again once the drop was saved.
     for i, l in enumerate(lines):

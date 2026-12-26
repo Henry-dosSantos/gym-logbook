@@ -253,6 +253,9 @@ struct SettingsScreen: View {
             .background(Theme.background)
             .tint(Theme.text)
             .navigationTitle("Settings")
+            // Hidden or not, a bar with a large title keeps its 52 pt for a pull at the top: the page came to rest that
+            // much too low, then jumped up in one frame.
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .cardCover(isPresented: $importing, tall: true) {
                 ImportFlow(onCancel: { importing = false }, onImported: { _ in importing = false })
