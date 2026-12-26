@@ -1751,8 +1751,9 @@ struct ExerciseDetail: View {
     private var goal: Goal? { goals.goals[key] }
     /// What the chart plots: the heaviest set of each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] { displayed(series) }
-    /// The sessions the goal goes by, in the units shown.
-    private var displayedMeasured: [ProgressPoint] { displayed(measured) }
+    /// The sessions with a weight, at their estimates and in the units shown. Never on a goal's measure: with one that
+    /// takes the real set, the best estimated 1RM was the heaviest weight.
+    private var displayedWeighed: [ProgressPoint] { displayed(weighed) }
 
     private func displayed(_ series: [ProgressPoint]) -> [ProgressPoint] {
         let scale = model.progressScale(for: key)
@@ -2274,7 +2275,7 @@ struct ExerciseDetail: View {
     /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
     @ViewBuilder
     private var oneRMSummary: some View {
-        let series = displayedMeasured
+        let series = displayedWeighed
         if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
             let single = series.flatMap { point in
                 point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.date.dayAndYear) } }
