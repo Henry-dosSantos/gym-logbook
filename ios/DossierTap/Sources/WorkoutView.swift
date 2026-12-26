@@ -1806,9 +1806,11 @@ struct WorkoutView: View {
     }
 
     private func rangeCard(_ name: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // "Weight to add" in Settings, in the unit this exercise is shown in.
+        let step = jsNumber(model.scale(for: name).shown(exerciseRule(model.settings, model.key(name), units: model.prefs.logUnit).increment))
+        return VStack(alignment: .leading, spacing: 8) {
             // What the range does, in one line, so the steppers below make sense.
-            Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(model.liftUnit == "kg" ? "2.5 kg" : "5 lb") next time.")
+            Text("The reps you aim for on each set. When a set hits the top two workouts in a row, \(model.currentAssisted ? "the help goes down" : "it goes up") \(step) \(model.unit(name)) next time.")
                 .font(.footnote)
                 .foregroundStyle(Theme.mid)
                 .fixedSize(horizontal: false, vertical: true)
