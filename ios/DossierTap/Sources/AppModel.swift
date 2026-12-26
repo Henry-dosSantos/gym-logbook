@@ -4690,21 +4690,14 @@ final class AppModel: ObservableObject {
         findClosest(current)
     }
 
-    /// The lift closest to one that was never done. Looked for off the main thread as that one comes on screen.
+    /// The lift closest to one that was never done. Looked for as that one comes on screen (about a millisecond), so its
+    /// card comes with the page and never after it.
     @Published private(set) var closest: (lift: String, found: Substitute)?
-    private var closestSearch: Task<Void, Never>?
 
     private func findClosest(_ name: String) {
-        closestSearch?.cancel()
         guard last == nil, !bodyweightOK, currentSets.isEmpty, cardioSpec(name) == nil, !usesBand(settings, name) else { return }
-        let doc = self.doc, settings = self.settings, now = self.now, lift = key(name)
-        closestSearch = Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) {
-                DossierCore.closestLift(doc, settings, to: name, now)
-            }.value
-            guard !Task.isCancelled, let self, found != (self.closest?.lift == lift ? self.closest?.found : nil) else { return }
-            withAnimation(Theme.quick) { self.closest = found.map { (lift: lift, found: $0) } }
-        }
+        let found = DossierCore.closestLift(doc, settings, to: name, now).map { (lift: key(name), found: $0) }
+        if found?.lift != closest?.lift || found?.found != closest?.found { closest = found }
     }
 
     /// For the lift on screen, while it waits for its first weight.

@@ -49,7 +49,33 @@ import Foundation
             time("saving") { m.saveNow() }
         }
     }
+    // What a lift that was never done shows as it is picked (`findClosest`), and the cards that open over the workout.
+    for name in ["Preacher Curl Machine", "Seated Shoulder Press Machine"] {
+        time("a new lift") { m.select(name) }
+        time("the closest lift") { _ = closestLift(m.doc, m.settings, to: name, m.now) }
+    }
+    time("Switch exercise") {
+        let today = Set(m.workoutSteps.map { m.key($0.name) })
+        _ = substitutes(m.doc, m.settings, for: "Bench", among: m.allNames.filter { cardioSpec($0) == nil },
+                        excluding: today.union(m.hidden), m.now)
+    }
+    m.select(m.workoutSteps[0].name)
+    time("the usual of a day") { _ = usualOn(m.doc, m.settings, day: "Push", m.now) }
+    time("the summary's bests") { _ = newBests(m.doc, m.settings, m.now) }
     time("Finish") { _ = m.finish() }
+    time("the summary's leftovers") { _ = m.leftOver() }
+    // Around the workout: the weeks beside this one, a trip, and a past workout done again, copied and moved.
+    let home = m.todayDate, past = m.history[m.history.count - 30]
+    for weeks in [-1, 1, 5] { time("a week swiped to") { _ = m.weekStrip(weeks) } }
+    for days in [6, 40, 364] {
+        time("a tap on a trip's last day") { _ = m.workoutAfterTrip(from: home.adding(days: 1), until: home.adding(days: days)) }
+    }
+    time("going away") { m.goAway(from: home.adding(days: 1), until: home.adding(days: 60)) }
+    time("the trip on Today") { _ = m.trip(on: home.adding(days: 1)); _ = m.nextWorkout(after: home.adding(days: 60)) }
+    time("back early") { m.backEarly(on: home.adding(days: 1)) }
+    time("a past day's sets") { for ex in past.exercises { _ = m.recordIndex(entry: past.entry, ex.name); _ = m.warmups(entry: past.entry, ex.name) } }
+    time("a class done last") { _ = m.lastBout("Treadmill Walk") }
+    time("a moved workout") { _ = m.moveWorkout(entry: past.entry, to: past.date.adding(days: 1)) }
     return best
 }
 
