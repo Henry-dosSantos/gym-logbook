@@ -8,9 +8,10 @@ import SwiftUI
 // border of another day, and nothing fades.
 //
 // The week in the page stays where it is. While a day is open, `DayPeekLayer` draws over the page: a clear backdrop,
-// the box, and the week's own tiles once more on top, so the box always comes out from behind its day.
+// the box, and the week's own tiles once more on top, so the box always comes out from behind its day. The boxes are
+// laid out before anyone taps, and Core Animation moves them (PeekStage.swift).
 
-/// Which day is open, and the boxes on their way in or out.
+/// Which day is open, and what each tap sets moving.
 @MainActor @Observable final class DayPeek {
     /// The page the boxes are placed in. It moves with Today when the tabs slide.
     nonisolated static let space = "today.page"
@@ -28,163 +29,178 @@ import SwiftUI
         var frame: CGRect
         /// Where the page ends above the button pinned under it, when the week can be partly behind that.
         var floor: CGFloat?
-    }
-
-    @MainActor @Observable final class Box: Identifiable {
-        let index: Int
-        let day: PeekDay
-        /// 0 behind its day, 1 all the way out.
-        var grown: CGFloat
-        /// The rows, a moment behind the box.
-        var trail: CGFloat
-        /// 0 in its place, -1 and 1 off the screen to either side.
-        var shift: CGFloat
-        /// Only Reduce Motion changes this.
-        var shown: Double = 1
-        /// Its content's height; nil until it has been laid out once.
-        var height: CGFloat?
-        var order: Double = 0
-        @ObservationIgnored var started = Date.distantPast
-        /// Counts its movements, so only the last one's end takes it away.
-        @ObservationIgnored var turn = 0
-
-        init(index: Int, day: PeekDay, aside: CGFloat) {
-            self.index = index
-            self.day = day
-            grown = aside == 0 ? 0 : 1
-            trail = aside == 0 ? 0 : 1
-            shift = aside
-        }
+        /// The same, only while the week reaches that far down.
+        var dissolvesAt: CGFloat? { floor.flatMap { frame.maxY + 4 > $0 ? $0 : nil } }
     }
 
     private(set) var week: Week?
-    private(set) var boxes: [Box] = []
     /// The day that is open, or about to be.
-    private(set) var open: Int?
+    private(set) var open: Int? {
+        didSet {
+            for (index, card) in cards {
+                card.isUserInteractionEnabled = open == index
+                card.accessibilityElementsHidden = open != index
+            }
+        }
+    }
     /// The day whose tap began this: its tile is still coming up from under the finger.
     private(set) var first: Int?
+    /// A box for each day of the week, kept from one tap to the next.
+    @ObservationIgnored private var cards: [Int: PeekCard] = [:]
     /// The box that was last brought out.
-    @ObservationIgnored private var front: Box?
-    @ObservationIgnored private var top = 0.0
+    @ObservationIgnored private var front: PeekCard?
+    @ObservationIgnored private weak var stage: PeekStage?
+    @ObservationIgnored var page: CGFloat = 0
+    @ObservationIgnored var openHistory: ((DayDate) -> Void)?
+    /// The week as a tap would find it now, with the model; nil while Today is out of sight.
+    @ObservationIgnored var upcoming: (() -> (Week, AppModel)?)?
+    @ObservationIgnored private var wait: Timer?
+    /// The days still to be looked at before the next tap.
+    @ObservationIgnored private var due: [Int] = []
 
-    private static let rise = Animation.spring(duration: 0.34, bounce: 0.1)
-    private static let sink = Animation.spring(duration: 0.3, bounce: 0)
-    private static let slide = Animation.spring(duration: 0.3, bounce: 0.04)
+    // Seconds of each spring. Henry asked twice for quicker: never slower than this.
+    private static let rise: CGFloat = 0.25
+    private static let sink: CGFloat = 0.2
+    private static let slide: CGFloat = 0.23
+
+    // MARK: Ready before the tap
+
+    func take(_ new: PeekStage) {
+        clear()
+        cards = [:]
+        stage = new
+        new.changed = { [weak self] in self?.getReady() }
+    }
+
+    /// Something changed that a box may show. All of them are looked at again once nobody touches the screen, one at a
+    /// time: laying one out takes longer than a frame.
+    func getReady() {
+        due = []
+        look(in: 0.4) { peek in
+            guard let (week, _) = peek.upcoming?() else { return }
+            let today = week.days.firstIndex { $0.isToday } ?? 0
+            peek.due = week.days.indices.sorted { abs($0 - today) < abs($1 - today) }
+            peek.next()
+        }
+    }
+
+    private func next() {
+        guard !due.isEmpty else { return }
+        look(in: 0.05) { peek in
+            guard let (week, model) = peek.upcoming?(), !peek.due.isEmpty else { return }
+            let index = peek.due.removeFirst()
+            if week.days.indices.contains(index) { _ = peek.card(index, in: week, model) }
+            peek.next()
+        }
+    }
+
+    private func look(in time: TimeInterval, _ work: @escaping @MainActor (DayPeek) -> Void) {
+        wait?.invalidate()
+        guard stage?.window != nil else { return }
+        // In the default mode only: never under a finger that scrolls, nor while a list still runs on.
+        wait = Timer.scheduledTimer(withTimeInterval: time, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Out of sight: Today says so when it is back.
+                guard let self, self.stage?.window != nil, self.upcoming?() != nil else { return }
+                let calm = LaunchGate.isCalm && self.week == nil
+                    && ProcessInfo.processInfo.systemUptime - FullRate.lastTouch > 0.6
+                if calm { work(self) } else { self.look(in: 0.4, work) }
+            }
+        }
+    }
+
+    /// The day's box, laid out as it has to look now. Costs next to nothing if it already does.
+    private func card(_ index: Int, in week: Week, _ model: AppModel) -> PeekCard? {
+        guard let stage else { return nil }
+        let day = PeekDay(week.days[index], today: week.today, plan: week.plan, model: model)
+        let empty = PeekFit(week: week, index: index, height: 1, page: page)
+        let card = cards[index] ?? PeekCard()
+        if cards[index] == nil {
+            cards[index] = card
+            stage.add(card)
+        }
+        card.fill(PeekCard.Look(day: day, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
+                                tint: day.status == nil ? nil : model.dayColorsShown?.color(day.title),
+                                under: empty.room(under: week.roof), room: empty.room(), width: empty.width,
+                                type: stage.type)) { [weak self] in self?.openHistory?(day.date) }
+        card.place(PeekFit(week: week, index: index, height: card.height, page: page))
+        return card
+    }
+
+    // MARK: Taps
 
     /// A day tapped: opened, closed again, or changed to.
     func tap(_ index: Int, in tapped: Week, _ model: AppModel) {
         guard tapped.days.indices.contains(index) else { return }
-        if week == nil {
-            week = tapped
-            first = index
-        }
         if open == index {
             close()
             return
         }
+        wait?.invalidate()
+        guard let card = self.card(index, in: week ?? tapped, model) else { return }
+        if week == nil {
+            week = tapped
+            first = index
+        }
         open = index
-        if let box = boxes.first(where: { $0.index == index }) {
-            if box.height != nil { bringOut(box) }
-            return
-        }
-        // Beside an open day the next one waits at its side of the screen; otherwise behind its own tile.
-        var aside: CGFloat = 0
-        if let front, settled(front), !Theme.reduceMotion { aside = index > front.index ? 1 : -1 }
-        let box = Box(index: index, day: PeekDay(tapped.days[index], today: tapped.today, plan: tapped.plan,
-                                                 model: model), aside: aside)
-        if Theme.reduceMotion {
-            box.grown = 1
-            box.trail = 1
-            box.shown = 0
-        }
-        top += 1
-        box.order = top
-        boxes.append(box)
+        bringOut(card, index)
+        // What this tap put off.
+        if !due.isEmpty { next() }
     }
 
-    /// A box laid out for the first time starts to move; later its height only follows (another text size). It moves
-    /// once the screen has kept up with drawing it: begun in the same step, the first frames of the way went into
-    /// laying out and drawing the whole workout, and it jumped over them.
-    func measured(_ box: Box, _ height: CGFloat) {
-        guard height > 1, box.height != height else { return }
-        let new = box.height == nil
-        box.height = height
-        guard new else { return }
-        CalmFrame.run { [weak self] in
-            // Brought out, or gone, since.
-            guard let self, box.turn == 0, self.boxes.contains(where: { $0 === box }) else { return }
-            self.bringOut(box)
-        }
-    }
-
-    /// Far enough out that it slides aside. Before that it goes back into its day and the next comes out of its own.
-    private func settled(_ box: Box) -> Bool { box.started.timeIntervalSinceNow < -0.2 }
-
-    private func bringOut(_ box: Box) {
-        // Another day was tapped, or the week was closed, before it had even been drawn.
-        guard open == box.index else {
-            remove(box)
-            return
-        }
+    private func bringOut(_ card: PeekCard, _ index: Int) {
         let old = front
-        guard old !== box else { return }
-        front = box
-        box.turn += 1
-        top += 1
-        box.order = top
-        box.started = .now
+        front = card
+        stage?.front(card)
         AccessibilityNotification.ScreenChanged().post()
         if Theme.reduceMotion {
-            box.grown = 1
-            box.trail = 1
-            box.shift = 0
-            withAnimation(Theme.fade) { box.shown = 1 }
+            if !card.isOut {
+                card.start(grown: 1, shift: 0)
+                card.alpha = 0
+            }
+            card.show(true)
             if let old { sendBack(old) }
             return
         }
-        if let old, box.shift != 0 || box.grown == 1 {
-            let side: CGFloat = box.index > old.index ? 1 : -1
-            withAnimation(Self.slide) {
-                box.shift = 0
-                box.grown = 1
-                box.trail = 1
+        // Beside an open day the next one slides in, and all of them move as one strip, never over each other.
+        // Before the first is well out of its day it goes back in, and the next comes out of its own.
+        let onStrip = card.isOut && card.goal == 1 && card.now.shift != 0
+        if let old, old.now.grown > 0.5, !card.isOut || onStrip {
+            let strip = cards.values.filter { $0 !== card && $0.isOut && $0.goal == 1 }.map { ($0, $0.now) }
+            if !card.isOut {
+                let after = index > (cards.first { $0.value === old }?.key ?? index)
+                let places = strip.map { $0.1.shift }
+                card.start(grown: 1, shift: after ? (places.max() ?? 0) + 1 : (places.min() ?? 0) - 1, speed: old.now.speed)
             }
-            leave(old, Self.slide) { old.shift = -side }
+            let way = -card.now.shift
+            card.move(Self.slide, grown: 1, shift: 0) {}
+            for (other, now) in strip {
+                other.move(Self.slide, grown: 1, shift: now.shift + way) { [weak self] in self?.gone(other) }
+            }
         } else {
-            withAnimation(Self.rise) {
-                box.grown = 1
-                box.shift = 0
-            }
-            withAnimation(Self.rise.delay(0.03)) { box.trail = 1 }
+            if !card.isOut { card.start(grown: 0, shift: 0) }
+            card.move(Self.rise, bounce: 0.08, grown: 1, shift: 0) {}
             if let old { sendBack(old) }
         }
     }
 
     /// Back into its day.
-    private func sendBack(_ box: Box) {
+    private func sendBack(_ card: PeekCard) {
         if Theme.reduceMotion {
-            leave(box, Theme.fade) { box.shown = 0 }
+            card.show(false) { [weak self] in self?.gone(card) }
         } else {
-            withAnimation(Self.sink.delay(0.015)) { box.trail = 0 }
-            leave(box, Self.sink) { box.grown = 0 }
+            card.move(Self.sink, grown: 0, shift: 0) { [weak self] in self?.gone(card) }
         }
     }
 
-    private func leave(_ box: Box, _ animation: Animation, _ change: () -> Void) {
-        box.turn += 1
-        let turn = box.turn
-        withAnimation(animation, completionCriteria: .removed) { change() } completion: { [weak self] in
-            guard box.turn == turn else { return }
-            self?.remove(box)
-        }
-    }
-
-    private func remove(_ box: Box) {
-        boxes.removeAll { $0 === box }
-        if front === box { front = nil }
-        if boxes.isEmpty, open == nil {
+    private func gone(_ card: PeekCard) {
+        guard card !== front else { return }
+        card.park()
+        if open == nil, !cards.values.contains(where: \.isOut) {
             week = nil
             first = nil
+            // Whatever changed meanwhile, and the days not yet laid out.
+            getReady()
         }
     }
 
@@ -195,8 +211,6 @@ import SwiftUI
             self.front = nil
             sendBack(front)
         }
-        // One still being laid out has nothing to close.
-        for box in boxes where box.height == nil { remove(box) }
     }
 
     /// Gone at once: Today is out of sight, or the page under it has changed.
@@ -205,18 +219,23 @@ import SwiftUI
         open = nil
         front = nil
         first = nil
-        boxes = []
+        cards.values.forEach { $0.park() }
         week = nil
+        getReady()
     }
 
     /// The week in the page moved: the box goes with it. While it closes, a scroll that has begun ends it.
     func moved(to frame: CGRect, floor: CGFloat?) {
-        guard week != nil, week?.frame != frame else { return }
+        guard var week, week.frame != frame else { return }
         if open == nil {
             clear()
         } else {
-            week?.frame = frame
-            week?.floor = floor
+            week.frame = frame
+            week.floor = floor
+            self.week = week
+            for (index, card) in cards where card.isOut {
+                card.place(PeekFit(week: week, index: index, height: card.height, page: page))
+            }
         }
     }
 }
@@ -396,8 +415,7 @@ struct WeekStrip: View {
                 route.openDay(days[index].date)
                 return
             }
-            peek.tap(index, in: DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
-                                             frame: place.frame, floor: place.floor), model)
+            peek.tap(index, in: week, model)
         }
         .onGeometryChange(for: Spot.self) { geo in
             let frame = geo.frame(in: .named(DayPeek.space))
@@ -406,7 +424,36 @@ struct WeekStrip: View {
             place.frame = spot.frame
             place.floor = spot.floor
             peek.moved(to: spot.frame, floor: spot.floor)
+            // How much room a box has goes by where the week stands.
+            if peek.week == nil { peek.getReady() }
         }
+        .onAppear { getReady() }
+        .onChange(of: Shown(days: days, today: today, plan: plan, tight: tight, big: big, roof: roof)) { _, _ in getReady() }
+        .onReceive(model.objectWillChange) { _ in peek.getReady() }
+        .onChange(of: route.tab) { _, tab in if tab == .today { peek.getReady() } }
+    }
+
+    private var week: DayPeek.Week {
+        DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
+                     frame: place.frame, floor: place.floor)
+    }
+
+    /// Has the days laid out before one is tapped, as this strip now shows them.
+    private func getReady() {
+        peek.upcoming = { [route, model, place, days, today, tight, big, plan, roof] in
+            guard route.tab == .today, !days.isEmpty, place.frame.width > 0, place.frame.minY > 190 else { return nil }
+            return (DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
+                                 frame: place.frame, floor: place.floor), model)
+        }
+        peek.getReady()
+    }
+
+    private struct Shown: Equatable {
+        let days: [WeekDay]
+        let today: String?
+        let plan: PlannedWorkout?
+        let tight, big: Bool
+        let roof: CGFloat
     }
 }
 
@@ -477,8 +524,9 @@ private struct DayPeekLayer: View {
         GeometryReader { page in
             // An iPhone Duo's strip with the clock and the tabs: a box slides on under it, or it was cut off beside it.
             let beside = page.safeAreaInsets.trailing
-            if let week = peek.week {
-                ZStack(alignment: .topLeading) {
+            let week = peek.week
+            ZStack(alignment: .topLeading) {
+                if week != nil {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { peek.close() }
@@ -488,25 +536,31 @@ private struct DayPeekLayer: View {
                         })
                         .allowsHitTesting(peek.open != nil)
                         .accessibilityHidden(true)
-                    ForEach(peek.boxes) { box in
-                        PeekBox(peek: peek, box: box, week: week, page: page.size.width + beside) {
-                            route.openDay(box.day.date)
-                        }
-                        .zIndex(box.order)
-                    }
+                        .transition(.identity)
+                }
+                // Always there, so the boxes are ready before a tap.
+                PeekStageView(peek: peek, page: page.size.width + beside, floor: week.flatMap(\.dissolvesAt)) { route.openDay($0) }
+                    .frame(width: page.size.width + beside, height: page.size.height + 2 * PeekStage.over)
+                    .offset(y: -PeekStage.over)
+                    .allowsHitTesting(peek.open != nil)
+                    .zIndex(1)
+                if let week {
                     WeekTiles(days: week.days, today: week.today, tight: week.tight, big: week.big, rising: peek.first) {
                         peek.tap($0, in: week, model)
                     }
                     .frame(width: week.frame.width, height: week.frame.height)
                     .offset(x: week.frame.minX, y: week.frame.minY)
-                    .zIndex(.greatestFiniteMagnitude)
+                    .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
+                    .modifier(PeekFloor(floor: week.dissolvesAt))
+                    .transition(.identity)
+                    .zIndex(2)
                 }
-                .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
-                .modifier(PeekFloor(floor: week.floor, week: week.frame.maxY, beside: beside))
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape) { peek.close() }
             }
+            .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(week == nil ? [] : .isModal)
+            .accessibilityAction(.escape) { peek.close() }
+            .accessibilityHidden(week == nil)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { old, new in
             // Turned, or opened out: the week is somewhere else.
@@ -529,12 +583,9 @@ private struct DayPeekLayer: View {
 /// Where a long page ends above its pinned button, the tiles over it dissolve like the page's own (`fadesOutAtBottom`).
 private struct PeekFloor: ViewModifier {
     let floor: CGFloat?
-    let week: CGFloat
-    /// The strip at the side that a box slides on under.
-    let beside: CGFloat
 
     func body(content: Content) -> some View {
-        if let floor, week + 4 > floor {
+        if let floor {
             content.mask {
                 VStack(spacing: 0) {
                     Rectangle().padding(.top, -300)
@@ -542,71 +593,9 @@ private struct PeekFloor: ViewModifier {
                 }
                 .frame(height: max(14, floor))
                 .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.trailing, -beside)
             }
         } else {
-            // Nothing to dissolve: cut at the page's sides only. A mask has the whole screen drawn twice, every frame.
             content
-                .padding(.vertical, 300).padding(.trailing, beside)
-                .clipped()
-                .padding(.trailing, -beside).padding(.vertical, -300)
-        }
-    }
-}
-
-private struct PeekBox: View {
-    let peek: DayPeek
-    let box: DayPeek.Box
-    let week: DayPeek.Week
-    /// How wide the screen is, from the page's left edge.
-    let page: CGFloat
-    let openHistory: () -> Void
-    @PageModel private var model: AppModel
-
-    var body: some View {
-        let fit = PeekFit(week: week, index: box.index, height: box.height ?? 100, page: page)
-        PeekPage(day: box.day, box: box, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
-                 tint: box.day.status == nil ? nil : model.dayColorsShown?.color(box.day.title),
-                 under: fit.room(under: week.roof), room: fit.room()) { peek.measured(box, $0) } open: { openHistory() }
-            .equatable()
-            .frame(width: fit.width)
-            .modifier(PeekPiece(grown: box.grown, shift: box.shift, fit: fit))
-            .opacity(box.shown)
-            .allowsHitTesting(peek.open == box.index)
-            .accessibilityHidden(peek.open != box.index)
-    }
-}
-
-/// A spring ends once it is within a set distance of its goal. Counted from 0 to 1 that was a whole point on screen,
-/// and the box jumped it at the very end. In finer steps it is less than a pixel.
-private let fine: CGFloat = 1000
-
-/// Draws the box at one moment of its way: the outline, and the workout in it at the size it has come to.
-private struct PeekPiece: ViewModifier, Animatable {
-    var grown: CGFloat
-    var shift: CGFloat
-    let fit: PeekFit
-    private static let edge = Color(light: 0xB9B9C0, dark: 0x4A4A4E)
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(grown * fine, shift * fine) }
-        set {
-            grown = newValue.first / fine
-            shift = newValue.second / fine
-        }
-    }
-
-    func body(content: Content) -> some View {
-        let now = fit.at(grown, shift)
-        let outline = now.outline
-        ZStack(alignment: .topLeading) {
-            outline.fill(Color(uiColor: .tertiarySystemBackground)).allowsHitTesting(false)
-            content
-                .scaleEffect((now.right - now.left) / fit.width, anchor: .topLeading)
-                .offset(x: now.left, y: now.top)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipShape(outline)
-            outline.stroke(Self.edge, lineWidth: min(1, max(0, grown * 6))).allowsHitTesting(false)
         }
     }
 }
@@ -614,7 +603,7 @@ private struct PeekPiece: ViewModifier, Animatable {
 /// Where a box is on its way. One number brings it out: a card as wide as its day comes straight up out of the tile
 /// until it is clear above the week, and only then widens, keeping its shape. Below that line it is never wider than
 /// its own day, so it cannot cross another day's border.
-struct PeekFit {
+struct PeekFit: Equatable {
     /// Clear space between the box and the week.
     static let gap: CGFloat = 12
     /// How far the box's line stands around its tile, clear of the tiles beside it: they are 4 pt apart.
@@ -685,23 +674,32 @@ struct PeekFit {
     }
 }
 
-private extension PeekFit.Moment {
-    /// The card and the part round its day, as one line.
-    var outline: Path {
+extension PeekFit.Moment {
+    /// The card and the part round its day, as one line. Always the same number of pieces, some of them without any
+    /// length: Core Animation can only move one path into another that is built the same.
+    var outline: CGPath {
         let before = max(0, from - left), after = max(0, right - to)
         let y1 = max(line, top), stem = max(0, foot - y1), tall = max(0, y1 - top)
         func fillet(_ side: CGFloat) -> CGFloat { min(PeekFit.gap - 2, side / 2, stem / 2) }
-        let f0 = fillet(before), f1 = fillet(after)
+        let sided0 = before >= 0.5, sided1 = after >= 0.5, stands = stem > 0.01
+        let f0 = sided0 && stands ? fillet(before) : 0, f1 = sided1 && stands ? fillet(after) : 0
         let keep = radius * max(0, 1 - stem / 20)
         func corner(_ side: CGFloat, _ fillet: CGFloat) -> CGFloat {
             min(tall / 2, max(min(radius, max(0, side - fillet)), keep))
         }
-        let c0 = corner(before, f0), c1 = corner(after, f1)
+        let c0 = sided0 || !stands ? corner(before, f0) : 0, c1 = sided1 || !stands ? corner(after, f1) : 0
         let limit = before < 0.5 && after < 0.5 ? foot - top : tall - max(c0, c1)
         let r = max(0, min(radius, (right - left) / 2, limit))
-        let base = max(0, min(tileRadius, (to - from) / 2, stem - max(f0, f1) + max(0, tileRadius - min(before, after))))
+        let base = stands
+            ? max(0, min(tileRadius, (to - from) / 2, stem - max(f0, f1) + max(0, tileRadius - min(before, after)))) : 0
+        // Without a day to hold, the lower edge runs straight from corner to corner.
+        let a = stands ? from : min(max(from, left + c0), right - c1), b = stands ? to : max(a, min(to, right - c1))
+        let end = stands ? foot : y1
 
-        var path = Path()
+        // A side as wide as its day has no corner here: its points wait on the straight line.
+        let low0 = stands && !sided0 ? max(y1, top + r) : y1, low1 = stands && !sided1 ? max(y1, top + r) : y1
+
+        let path = CGMutablePath()
         func go(_ x: CGFloat, _ y: CGFloat) { path.addLine(to: CGPoint(x: x, y: y)) }
         func turn(_ x: CGFloat, _ y: CGFloat, by cx: CGFloat, _ cy: CGFloat) {
             path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
@@ -709,29 +707,18 @@ private extension PeekFit.Moment {
         path.move(to: CGPoint(x: left + r, y: top))
         go(right - r, top)
         turn(right, top + r, by: right, top)
-        if stem > 0.01 {
-            if after >= 0.5 {
-                go(right, y1 - c1)
-                turn(right - c1, y1, by: right, y1)
-                go(to + f1, y1)
-                turn(to, y1 + f1, by: to, y1)
-            }
-            go(to, foot - base)
-            turn(to - base, foot, by: to, foot)
-            go(from + base, foot)
-            turn(from, foot - base, by: from, foot)
-            if before >= 0.5 {
-                go(from, y1 + f0)
-                turn(from - f0, y1, by: from, y1)
-                go(left + c0, y1)
-                turn(left, y1 - c0, by: left, y1)
-            }
-        } else {
-            go(right, y1 - c1)
-            turn(right - c1, y1, by: right, y1)
-            go(left + c0, y1)
-            turn(left, y1 - c0, by: left, y1)
-        }
+        go(right, low1 - c1)
+        turn(right - c1, low1, by: right, low1)
+        go(b + f1, low1)
+        turn(b, low1 + f1, by: b, low1)
+        go(b, end - base)
+        turn(b - base, end, by: b, end)
+        go(a + base, end)
+        turn(a, end - base, by: a, end)
+        go(a, low0 + f0)
+        turn(a - f0, low0, by: a, low0)
+        go(left + c0, low0)
+        turn(left, low0 - c0, by: left, low0)
         go(left, top + r)
         turn(left + r, top, by: left, top)
         path.closeSubpath()
@@ -741,24 +728,14 @@ private extension PeekFit.Moment {
 
 // MARK: - The workout in the box
 
-/// Compared, so that a box that starts to move or to close never has its workout laid out again (`ViewThatFits` tries
-/// up to four sizes of all of it).
-private struct PeekPage: View, Equatable {
+struct PeekPage: View {
     let day: PeekDay
-    let box: DayPeek.Box
     /// Settings > Finished workout: a line per set, or the sets of an exercise in one line of pills.
     let byRow: Bool
     let tint: Color?
-    /// How tall it may be with the workout's name on Today still showing, and how tall at most.
+    /// How tall it may be with the workout's name on Today still showing. Taller only where that is too little.
     let under: CGFloat
-    let room: CGFloat
-    let measured: (CGFloat) -> Void
     let open: () -> Void
-
-    /// `day` is the box's own and never changes.
-    nonisolated static func == (old: Self, new: Self) -> Bool {
-        old.box === new.box && old.byRow == new.byRow && old.tint == new.tint && old.under == new.under && old.room == new.room
-    }
 
     var body: some View {
         // Roomy, then closer together, then over the name on Today, then scrolling: always the whole workout.
@@ -782,8 +759,6 @@ private struct PeekPage: View, Equatable {
         .foregroundStyle(Theme.text)
         .contentShape(Rectangle())
         .onTapGesture { open() }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
-        .frame(height: max(60, room), alignment: .top)
     }
 
     private var close: some View {
@@ -827,7 +802,6 @@ private struct PeekPage: View, Equatable {
                     Text(text).font(.callout).padding(.top, 12).padding(.bottom, 10)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .modifier(Trailing(box: box, place: 0))
             }
             ForEach(day.rows) { row in
                 VStack(alignment: .leading, spacing: 0) {
@@ -839,7 +813,6 @@ private struct PeekPage: View, Equatable {
                     if line || row.id != day.rows.first?.id { Divider() }
                     PeekRow(row: row, byRow: byRow, done: day.done, roomy: roomy)
                 }
-                .modifier(Trailing(box: box, place: row.id))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -924,30 +897,4 @@ struct PeekRow: View {
         .accessibilityLabel(([row.name] + row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long } + row.texts)
             .joined(separator: ", "))
     }
-}
-
-/// The rows come a moment after the box and spread out as they arrive.
-private struct Trailing: ViewModifier {
-    let box: DayPeek.Box
-    let place: Int
-
-    func body(content: Content) -> some View {
-        content.modifier(TrailStep(grown: box.grown, trail: box.trail, place: CGFloat(min(place, 8) + 1)))
-    }
-}
-
-private struct TrailStep: ViewModifier, Animatable {
-    var grown: CGFloat
-    var trail: CGFloat
-    let place: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(grown * fine, trail * fine) }
-        set {
-            grown = newValue.first / fine
-            trail = newValue.second / fine
-        }
-    }
-
-    func body(content: Content) -> some View { content.offset(y: (trail - grown) * 9 * place) }
 }
