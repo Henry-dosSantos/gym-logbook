@@ -52,4 +52,17 @@ final class ProgressionSettingsTests: XCTestCase {
                                   excluding: [exerciseKey("Cable Rows", defaultSettings.aliases)], now)
         XCTAssertEqual(skipped.map(\.name), ["Lat Pulldown"])
     }
+
+    func testClosestToALiftNeverDone() {
+        let doc = parseDoc("12/16/26\nPull\nEZ Bar Curls-115-3/\nHammer Curls-40s-8/\nLat Pulldown-150-10/\nCable Rows-max-9/\n"
+            + "Assisted Chin Ups-60-8/\nSquats-315-5/\n")
+        func closest(_ name: String) -> Substitute? { closestLift(doc, defaultSettings, to: name, now) }
+        XCTAssertEqual(closest("Curl Bench")?.name, "EZ Bar Curls")
+        XCTAssertEqual(closest("Curl Bench")?.last, n(115, 3))
+        XCTAssertEqual(closest("Curl Bench")?.day, DayDate(year: 2026, month: 12, day: 16))
+        // Max is no weight to start from, a squat is no leg extension, and help is no weight lifted.
+        XCTAssertNil(closest("T Bar Rows"))
+        XCTAssertNil(closest("Leg Extensions"))
+        XCTAssertNil(closest("Weighted Chin Ups"))
+    }
 }

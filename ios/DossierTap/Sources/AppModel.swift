@@ -4687,6 +4687,37 @@ final class AppModel: ObservableObject {
         if before != last { last = before }
         let count = targetCount(current)
         if count != target { target = count }
+        findClosest(current)
+    }
+
+    /// The lift closest to one that was never done. Looked for off the main thread as that one comes on screen.
+    @Published private(set) var closest: (lift: String, found: Substitute)?
+    private var closestSearch: Task<Void, Never>?
+
+    private func findClosest(_ name: String) {
+        closestSearch?.cancel()
+        guard last == nil, !bodyweightOK, currentSets.isEmpty, cardioSpec(name) == nil, !usesBand(settings, name) else { return }
+        let doc = self.doc, settings = self.settings, now = self.now, lift = key(name)
+        closestSearch = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) {
+                DossierCore.closestLift(doc, settings, to: name, now)
+            }.value
+            guard !Task.isCancelled, let self, found != (self.closest?.lift == lift ? self.closest?.found : nil) else { return }
+            withAnimation(Theme.quick) { self.closest = found.map { (lift: lift, found: $0) } }
+        }
+    }
+
+    /// For the lift on screen, while it waits for its first weight.
+    var closestLift: Substitute? {
+        guard needsWeight, !warmupMode, last == nil, currentSets.isEmpty, let closest,
+              closest.lift == current.map(key) else { return nil }
+        return closest.found
+    }
+
+    /// Its weight and reps go on the tiles, to log or to change.
+    func useClosest() {
+        guard let set = closestLift?.last else { return }
+        draft = set
     }
 
     /// The exercise to show on opening: the last one touched today if it still needs sets, else the next one.

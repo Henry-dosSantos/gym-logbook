@@ -81,6 +81,7 @@ final class WatchLink: NSObject {
             case .skipRest: model.skipRest()
             case .start: model.startFromWatch(message.plan)
             case .undo: model.undoFromWatch(message.undo)
+            case .pick: model.pickFromWatch(message.exercise)
             // Nothing to change, but a new day may have started since the app last ran.
             case .refresh, nil: break
             }
@@ -101,7 +102,7 @@ final class WatchLink: NSObject {
     /// The Live Activity and the widgets, once the watch has its answer.
     private func follow(_ message: WatchMessage) async {
         await LiveWorkoutController.shared.sync()
-        if [.log, .start, .undo].contains(message.command) { LiveWorkoutController.publishWidgets() }
+        if [.log, .start, .undo, .pick].contains(message.command) { LiveWorkoutController.publishWidgets() }
     }
 
     private var done: [String] { model?.watchLedger.recent ?? [] }
@@ -115,12 +116,15 @@ private struct WatchMessage: Sendable {
     let plan: String?
     /// With `undo`: `WatchState.undo` of the set tapped away.
     let undo: String?
+    /// With `pick`: the exercise tapped.
+    let exercise: String?
 
     init(_ message: [String: Any]) {
         command = (message[WatchKeys.command] as? String).flatMap(WatchCommand.init(rawValue:))
         sets = WatchOutbox.decoded(message[WatchKeys.sets])
         plan = message[WatchKeys.plan] as? String
         undo = message[WatchKeys.undo] as? String
+        exercise = message[WatchKeys.exercise] as? String
     }
 }
 
@@ -227,7 +231,25 @@ extension AppModel {
             othersLeft: othersLeft,
             upNext: currentDone && !warmupMode ? workoutNextName : nil,
             undo: prefs.restTimer && end != nil ? lastLogged?.id : nil,
-            headsUp: prefs.restHeadsUp)
+            headsUp: prefs.restHeadsUp,
+            day: today.day ?? "Workout",
+            exercises: watchExercises)
+    }
+
+    /// Today's lifts as the workout lists them. Not cardio, which the watch can't log.
+    private var watchExercises: [WatchExercise] {
+        let missed = notDoneToday
+        return workoutSteps.filter { cardioSpec($0.name) == nil }.map { step in
+            WatchExercise(name: properName(step.name), left: max(0, targetCount(step.name) - step.sets),
+                          notDone: missed[key(step.name)] != nil)
+        }
+    }
+
+    /// Another exercise tapped on the watch: the phone goes to it too. Only one that is still in today's workout.
+    func pickFromWatch(_ name: String?) {
+        guard sessionActive, let name, current.map(key) != key(name),
+              let step = workoutSteps.first(where: { key($0.name) == key(name) }), cardioSpec(step.name) == nil else { return }
+        select(step.name)
     }
 
     /// What the watch shows while no workout is open: today's workout to start, or a rest day and what comes tomorrow.

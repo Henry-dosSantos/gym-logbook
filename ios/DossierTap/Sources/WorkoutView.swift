@@ -2263,6 +2263,41 @@ struct WorkoutView: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
+    /// A lift never done before: the last set of the closest one, to start from.
+    private func closestCard(_ closest: Substitute) -> some View {
+        let set = Format.short(model.displaySet(closest.last)), date = closest.day.date()
+        let thisYear = Calendar.current.isDate(date, equalTo: model.now, toGranularity: .year)
+        let day = date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        let name = properName(closest.name)
+        return HStack(spacing: Theme.group) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Closest you\u{2019}ve done").font(.subheadline).foregroundStyle(Theme.mid)
+                Text(name).font(.headline).multilineTextAlignment(.leading)
+                Text("\(set), \(day)").font(.subheadline.weight(.medium).monospacedDigit())
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.spring) { model.useClosest() }
+            } label: {
+                Text("Use it")
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize()
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: Theme.tap)
+                    .background(Theme.text.opacity(0.1), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.fluid)
+            .accessibilityLabel("Use \(set) from \(name)")
+        }
+        .foregroundStyle(Theme.text)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
     private func rampTitle(_ started: Bool) -> some View {
         Text(started ? "Still to warm up" : "Warm up first?").fontWeight(.semibold).fixedSize()
     }
@@ -2485,6 +2520,11 @@ struct WorkoutView: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .zIndex(1)
                 .transition(Theme.grow(.trailing))
+            }
+            if logs, let closest = model.closestLift {
+                AnyView(closestCard(closest))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .transition(Theme.unfold)
             }
             if warmsUp {
                 // Warm-up mode: the same two buttons in the same places, in the warm-up colour.

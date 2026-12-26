@@ -164,6 +164,7 @@ public enum WatchFace {
         var state = state
         // Only the phone reads it, and only from the watch app.
         state.ticket = nil
+        state.exercises = nil
         guard let store, let data = try? JSONEncoder().encode(state) else { return }
         store.set(data, forKey: stateKey)
         store.set(made.timeIntervalSince1970, forKey: madeKey)
