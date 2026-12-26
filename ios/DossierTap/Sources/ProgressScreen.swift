@@ -1749,7 +1749,7 @@ struct ExerciseDetail: View {
     }
 
     private var goal: Goal? { goals.goals[key] }
-    /// What the chart plots: the weight of the best set each session (reps, when there is no weight).
+    /// What the chart plots: the heaviest set of each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] { displayed(series) }
     /// The sessions the goal goes by, in the units shown.
     private var displayedMeasured: [ProgressPoint] { displayed(measured) }
@@ -1794,9 +1794,10 @@ struct ExerciseDetail: View {
         guard let goal else { return !weighed.isEmpty || points.contains(where: \.isMax) || points.isEmpty && !reps.isEmpty }
         return !sessions(for: goal).isEmpty
     }
-    /// The sessions charted. With a goal, the ones it goes by and those with the whole stack.
+    /// The sessions charted. With a goal that takes the real set, the ones it goes by and those with the whole stack. An
+    /// estimated goal goes by estimates: the line stays the heaviest set of each day.
     private var series: [ProgressPoint] {
-        guard let goal, goal.repsOf == nil else { return points }
+        guard let goal, goal.repsOf == nil, goal.mode == .actual || assisted else { return points }
         let full = points.filter(\.isMax)
         guard !full.isEmpty else { return measured }
         let days = Set(full.map(\.date))
@@ -2656,7 +2657,8 @@ private struct TrendExplorer: View {
     @Binding var focus: Date?
     /// A tap on the readout of a stopped point: goes to that session.
     var open: ((Date) -> Void)? = nil
-    /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger or left on.
+    /// Where the exercise fell in that day's order ("3rd of 5"), shown while a past point is under the finger, or left on
+    /// with nothing gained since.
     var order: ((Date) -> String?)? = nil
     /// The note of that day's workout, beside a point left on.
     var note: ((Date) -> String?)? = nil
@@ -2757,7 +2759,9 @@ private struct TrendExplorer: View {
         let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
         let written = held.flatMap { note?($0.date) }
         let detail: String = held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText)
-        let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, place].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        // Beside a day left on: how much further it has gone since, or where in that day it was when it hasn't.
+        let gain = held.flatMap(gainText)
+        let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, gain ?? place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
         // Nothing for a single day gone by: a span of no days reads "Today".
         let span: String? = first.flatMap { first in
@@ -2787,7 +2791,7 @@ private struct TrendExplorer: View {
                         }
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
-                            Text(readoutSubtitle)
+                            subtitleWords(readoutSubtitle, detail: detail, gain: gain)
                                 .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
                                 .rolls(readoutSubtitle)
                                 .foregroundStyle(Theme.text)
@@ -3197,6 +3201,27 @@ private struct TrendExplorer: View {
         return date.formatted(.dateTime.month(.abbreviated).year())
     }
 
+    /// "40 lb more since": the heaviest session after `point`, in any period, against it. Nil when none was heavier.
+    private func gainText(_ point: ProgressPoint) -> String? {
+        func amount(_ value: Double) -> String? {
+            let shown = (value * 100).rounded() / 100
+            return shown > 0 ? "\(jsNumber(shown)) \(units)" : nil
+        }
+        switch gainSince(point, in: series) {
+        case nil: return nil
+        case .max: return "Max since"
+        case let .weight(value): return amount(value).map { "\($0) more since" }
+        case let .help(value): return amount(value).map { "\($0) less help since" }
+        case let .reps(value): return "\(SetInput(weight: nil, count: value).repsPhrase) more since"
+        }
+    }
+
+    /// The line under the readout, with what was gained since in orange.
+    private func subtitleWords(_ words: String, detail: String, gain: String?) -> Text {
+        guard let gain else { return Text(words) }
+        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accent))")
+    }
+
     private func subtitle(_ points: [ProgressPoint], shown: ProgressPoint?, start: String) -> String {
         guard let shown, let first = points.first else {
             return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
@@ -3227,19 +3252,6 @@ extension Date {
     var dayAndYear: String {
         let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
         return formatted(Calendar.current.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
-    }
-}
-
-extension ProgressPoint {
-    /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
-    var load: Double {
-        if assisted { return 0 - (best.weight?.value ?? 0) }
-        if let weight = best.weight?.value, weight > 0 { return weight }
-        return best.count
-    }
-
-    func load(_ full: MaxScale?) -> Double {
-        isMax ? full?.load(best.count) ?? 0 : load
     }
 }
 
