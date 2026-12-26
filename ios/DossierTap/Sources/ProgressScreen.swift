@@ -617,7 +617,7 @@ struct ProgressScreen: View {
             guard let goal = goals.goals[item.key] else { return nil }
             let sessions = model.chart(for: item.key).sessions(for: goal)
             guard !sessions.isEmpty else { return nil }
-            return (item, goal, GoalStanding(goal, points: sessions, assisted: isAssisted(item.key), now: model.now))
+            return (item, goal, GoalStanding(goal, points: sessions, now: model.now))
         }.sorted { a, b in
             let done = (a.standing.status == .reached, b.standing.status == .reached)
             return done.0 != done.1 ? done.1 : a.goal.date != b.goal.date ? a.goal.date < b.goal.date : a.item.name < b.item.name
@@ -2064,7 +2064,7 @@ struct ExerciseDetail: View {
     @ViewBuilder
     private var goalSection: some View {
         if let goal {
-            let standing = GoalStanding(goal, points: sessions(for: goal), assisted: assisted, now: now)
+            let standing = GoalStanding(goal, points: sessions(for: goal), now: now)
             VStack(spacing: 0) {
                 Button { showGoal = true } label: { goalCard(goal, standing) }
                     .buttonStyle(.fluid)
