@@ -245,7 +245,7 @@ struct GoalSheet: View {
     private var climb: some View {
         let scale = model.scale(for: key)
         let path = GoalPath(current, points, now: Date())
-        let latest = goalPoints(points, current).last?.best
+        let latest = pacePoints(points, current).last?.best
         return GoalClimb(path: path, now: latest.map { Format.short(scale.set($0)) },
                          goal: Format.short(SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)),
                          scale: scale, units: units, assisted: assisted, reps: reps)

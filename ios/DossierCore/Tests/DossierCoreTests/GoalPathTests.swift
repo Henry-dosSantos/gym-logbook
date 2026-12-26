@@ -14,8 +14,8 @@ final class GoalPathTests: XCTestCase {
     func testActualGoal() throws {
         let path = GoalPath(Goal(weight: 215, reps: 5, date: day(84), mode: .actual),
                             [point(-200, 150, 5), point(-30, 195, 5), point(-7, 230, 3), point(-1, 205, 5)], now: now)
-        // The session 200 days back is out of sight, and the one at 3 reps does not count.
-        XCTAssertEqual(path.steps.map(\.value), [195, 205])
+        // The session 200 days back is out of sight; the one at 3 reps counts for what it is worth at 5.
+        XCTAssertEqual(path.steps.map { $0.value.rounded() }, [195, 215, 205])
         XCTAssertEqual(try XCTUnwrap(path.toGo), 10, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(path.perWeek), 10.0 / 12, accuracy: 0.001)
         XCTAssertFalse(path.reached)
@@ -32,7 +32,7 @@ final class GoalPathTests: XCTestCase {
         let there = GoalPath(Goal(weight: 200, reps: 5, date: day(84), reachedOn: nil), [point(-1, 205, 5)], now: now)
         XCTAssertTrue(there.reached)
         XCTAssertNil(there.toGo)
-        let none = GoalPath(Goal(weight: 200, reps: 10, date: day(84), mode: .actual), [point(-1, 205, 5)], now: now)
+        let none = GoalPath(Goal(weight: 200, reps: 10, date: day(84), mode: .actual), [], now: now)
         XCTAssertTrue(none.steps.isEmpty)
         XCTAssertNil(none.toGo)
         XCTAssertFalse(none.reached)

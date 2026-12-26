@@ -364,21 +364,44 @@ public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoin
     }
 }
 
-/// `points` are on the goal's measure (`goalPoints`). An estimated goal is reached when the latest estimate is at
+/// Where the lift stands on its way to `goal`: `goalPoints`, but for a real-set goal every session counts for the most
+/// its sets are worth at the goal's reps (`worth`), so 290 for 4 is not 30 lb short of 320 for 1. For the bar, the pace
+/// and the dates only: whether such a goal is reached is up to `goalPoints`, a set that was lifted.
+public func pacePoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
+    guard goal.mode == .actual, points.last?.assisted != true else { return goalPoints(points, goal) }
+    return points.compactMap { p in
+        var top: (set: SetInput, worth: Double)?
+        for set in p.sets {
+            guard let weight = set.weight?.value, let value = worth(weight, set.count, at: Double(goal.reps)) else { continue }
+            if let top, value <= top.worth { continue }
+            top = (set, value)
+        }
+        guard let top else { return nil }
+        return ProgressPoint(date: p.date, oneRm: top.worth, best: top.set, setsText: p.setsText, dayLabel: p.dayLabel,
+                             sets: p.sets, place: p.place)
+    }
+}
+
+/// `points` are on the goal's measure (`goalPoints`); `pace`, what is left is counted from (`pacePoints`), when that is
+/// not the same. An estimated goal is reached when the latest estimate is at
 /// or past it; a real-set goal as soon as any session has the set.
-public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], _ now: Date, calendar: Calendar = .log) -> GoalStatus {
+public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], pace: [ProgressPoint]? = nil, _ now: Date,
+                       calendar: Calendar = .log) -> GoalStatus {
     if goal.reachedOn != nil { return .reached }
     // The goal's own day still counts.
     let past = calendar.startOfDay(for: now) > calendar.startOfDay(for: goal.date)
-    guard let latest = points.last else { return past ? .past(toGo: nil) : .noTrend }
-    let (target, estimated) = target(goal, points)
+    let pace = pace ?? points
+    guard let latest = pace.last else { return past ? .past(toGo: nil) : .noTrend }
+    let (target, estimated) = target(goal, pace)
     if estimated ? latest.oneRm >= target : points.contains(where: { $0.oneRm >= target }) { return .reached }
     let gap = target - latest.oneRm
     // An estimate says what is missing at one rep; the goal's own reps ask for less.
-    if past { return .past(toGo: estimated && target > 0 ? gap * goal.weight / target : gap) }
-    guard trendPerWeek(points) != nil else { return .noTrend }
+    if past { return .past(toGo: gap <= 0 ? nil : estimated && target > 0 ? gap * goal.weight / target : gap) }
+    // Strong enough on paper: only the lift itself is missing.
+    if gap <= 0 { return .onPace }
+    guard trendPerWeek(pace) != nil else { return .noTrend }
     let weeksLeft = goal.date.timeIntervalSince(now) / week
-    if let projected = projectedOneRm(points, on: goal.date), projected >= target { return .onPace }
+    if let projected = projectedOneRm(pace, on: goal.date), projected >= target { return .onPace }
     return .behind(perWeekNeeded: gap / max(1, weeksLeft))
 }
 

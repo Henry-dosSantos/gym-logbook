@@ -24,8 +24,8 @@ public struct GoalSteps: Equatable, Sendable {
 
     /// Every stop from the start to the goal. The goal alone when there is no way to show.
     public let stops: [Stop]
-    /// What to add each week from `today` to reach the goal in time. Nil once there, with less than a week left, or with
-    /// nothing measured.
+    /// What to add each week from `today` to reach the goal in time. Nil once there, past its day, or with nothing
+    /// measured. With less than a week left, all of it.
     public let perWeek: Double?
     /// Where the bar starts. Nil when it has no way to show: nothing measured yet, or the goal was behind the start.
     public let start: Double?
@@ -66,7 +66,7 @@ public struct GoalSteps: Equatable, Sendable {
         let first = Self.tidy(start, units)
         self.start = first
         let weeks = end.timeIntervalSince(today) / (7 * 86400)
-        perWeek = !reached && weeks >= 1 && latest.value < goal ? (goal - latest.value) / weeks : nil
+        perWeek = !reached && weeks >= 0 && latest.value < goal ? (goal - latest.value) / max(1, weeks) : nil
         let span = goal - start
         let steps: [Double] = units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
         var step = steps.first { span / $0 <= 4.001 } ?? span

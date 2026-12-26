@@ -5,7 +5,7 @@ public struct GoalPath: Equatable, Sendable {
     public struct Step: Equatable, Sendable {
         public let date: Date
         /// The session on the goal's own measure: the weight for the goal's reps. For an estimated goal that is what the
-        /// session's estimate is worth at those reps; for an assisted exercise the help, below zero.
+        /// session's estimate is worth at those reps, for a real-set goal what its best set is (`worth`); for an assisted exercise the help, below zero.
         public let value: Double
     }
 
@@ -14,7 +14,7 @@ public struct GoalPath: Equatable, Sendable {
     public let steps: [Step]
     public let target: Double
     public let date: Date
-    /// What is left to the target, in the log's unit. Nil once there, or with nothing to measure.
+    /// What is left to the target, in the log's unit. Nil once there (a real-set goal: on paper, `reached` or not), or with nothing to measure.
     public let toGo: Double?
     /// The same for each week left. Nil when less than a week is.
     public let perWeek: Double?
@@ -24,7 +24,7 @@ public struct GoalPath: Equatable, Sendable {
     public init(_ goal: Goal, _ points: [ProgressPoint], now: Date) {
         let week: TimeInterval = 7 * 86400
         let assisted = points.last?.assisted == true
-        let measured = goalPoints(points, goal)
+        let measured = pacePoints(points, goal)
         let share = assisted ? 1 : goal.share
         let since = now.addingTimeInterval(-max(12 * week, goal.date.timeIntervalSince(now)))
         let recent = measured.filter { $0.date >= since }
@@ -33,7 +33,7 @@ public struct GoalPath: Equatable, Sendable {
         date = goal.date
         var open = goal
         open.reachedOn = nil
-        reached = goalStatus(open, measured, now) == .reached
+        reached = goalStatus(open, goalPoints(points, goal), pace: measured, now) == .reached
         if !reached, let latest = steps.last, target > latest.value {
             let left = target - latest.value
             let weeks = goal.date.timeIntervalSince(now) / week

@@ -17,6 +17,7 @@ struct GoalClimb: View {
 
     private var headline: String {
         if path.reached { return "You can already do this" }
+        if path.toGo == nil, !path.steps.isEmpty { return "Strong enough on paper. Now lift it" }
         guard let toGo = path.toGo else { return "No set of \(reps) or more \(reps == 1 ? "rep" : "reps") yet" }
         // Whole pounds or half kilos, and never "0 to go".
         let step = units == "kg" ? 0.5 : 1

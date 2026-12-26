@@ -18,9 +18,10 @@ struct GoalStanding {
     private let reachedOn: Date?
     private let today: Date
 
-    /// `measured`: the exercise's sessions on the goal's measure (`goalPoints`).
-    init(_ goal: Goal, measured: [ProgressPoint], assisted: Bool, now: Date) {
-        status = goalStatus(goal, measured, now)
+    /// `points`: the exercise's sessions with a weight, not yet on the goal's measure.
+    init(_ goal: Goal, points: [ProgressPoint], assisted: Bool, now: Date) {
+        let measured = pacePoints(points, goal)
+        status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
         latest = measured.last
         let load = measured.last?.load ?? 0
         let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
@@ -40,6 +41,17 @@ struct GoalStanding {
     func steps(scale: WeightScale, units: String) -> GoalSteps {
         GoalSteps(sessions: sessions.map { .init(date: $0.date, value: scale.shown($0.value)) }, goal: scale.shown(target),
                   by: day, reached: status == .reached, reachedOn: reachedOn, today: today, units: units)
+    }
+
+    /// "205 now" (`short`) or "205 \u{00D7} 5 now". A set of other reps than the goal's stands where it is worth at the
+    /// goal's: "290 \u{00D7} 4 \u{2248} 316 \u{00D7} 1" for a goal of 1. Nil before a session counts.
+    func nowWords(_ goal: Goal, scale: WeightScale, units: String, assisted: Bool, short: Bool = false) -> String? {
+        guard let set = latest.map({ scale.set($0.best) }) else { return nil }
+        let asked = goal.set(assisted: assisted).countText
+        if assisted || set.countText == asked { return (short && set.countText == asked ? set.weightText ?? Format.short(set) : Format.short(set)) + " now" }
+        let steps = self.steps(scale: scale, units: units)
+        guard let worth = steps.now else { return Format.short(set) + " now" }
+        return "\(Format.short(set)) \u{2248} \(steps.label(worth)) \u{00D7} \(asked)"
     }
 
     /// "3", or "under 1", as the goal's own sheet says it.
@@ -87,7 +99,7 @@ struct GoalRow: View {
     /// Read out only: the bar's end shows it. A goal that was reached has no day to be reached by.
     private var day: String { reached ? "" : " by \(goal.date.formatted(.dateTime.month(.abbreviated).day()))" }
 
-    private var now: String? { standing.latest.map { Format.short(scale.set($0.best)) + " now" } }
+    private var now: String? { standing.nowWords(goal, scale: scale, units: units, assisted: assisted) }
 
     private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted) }
 
@@ -131,7 +143,7 @@ struct GoalRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), goal \(asked.replacingOccurrences(of: "\u{00D7}", with: "for"))\(day)"
-                            + (now.map { ", \($0.replacingOccurrences(of: "\u{00D7}", with: "for"))" } ?? "")
+                            + (now.map { ", \($0.replacingOccurrences(of: "\u{00D7}", with: "for").replacingOccurrences(of: "\u{2248}", with: "is about"))" } ?? "")
                             + ". \(words.replacingOccurrences(of: " \u{00B7}", with: ","))")
     }
 

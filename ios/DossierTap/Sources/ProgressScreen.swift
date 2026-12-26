@@ -617,7 +617,7 @@ struct ProgressScreen: View {
             guard let goal = goals.goals[item.key] else { return nil }
             let weighed = model.chart(for: item.key).weighed
             guard !weighed.isEmpty else { return nil }
-            return (item, goal, GoalStanding(goal, measured: goalPoints(weighed, goal), assisted: isAssisted(item.key), now: model.now))
+            return (item, goal, GoalStanding(goal, points: weighed, assisted: isAssisted(item.key), now: model.now))
         }.sorted { a, b in
             let done = (a.standing.status == .reached, b.standing.status == .reached)
             return done.0 != done.1 ? done.1 : a.goal.date != b.goal.date ? a.goal.date < b.goal.date : a.item.name < b.item.name
@@ -2033,7 +2033,7 @@ struct ExerciseDetail: View {
     @ViewBuilder
     private var goalSection: some View {
         if let goal {
-            let standing = GoalStanding(goal, measured: measured, assisted: assisted, now: now)
+            let standing = GoalStanding(goal, points: weighed, assisted: assisted, now: now)
             VStack(spacing: 0) {
                 Button { showGoal = true } label: { goalCard(goal, standing) }
                     .buttonStyle(.fluid)
@@ -2135,7 +2135,7 @@ struct ExerciseDetail: View {
             // The lift now over the dot, the weights on the way and their days under the bar.
             VStack(spacing: 5) {
                 // Reached: the line on top says the goal, and a lighter day since must not stand over its end.
-                if !reached, let now = goalNow(goal, goalSet, steps) {
+                if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
                     AlongBar {
                         Text(now)
                             .contentTransition(.numericText())
@@ -2160,7 +2160,7 @@ struct ExerciseDetail: View {
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(goal).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(standing).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")")
     }
 
     /// How it is going, and what it takes each week: side by side when both fit on a line.
@@ -2203,21 +2203,10 @@ struct ExerciseDetail: View {
         return "\(days / 7) weeks left"
     }
 
-    /// "205 lb × 3": the latest session's set the bar measures (the heaviest at the goal's reps for a real-set goal,
-    /// the best by estimated 1RM otherwise), in the units shown. Nil before any session counts.
-    private func goalCurrentText(_ goal: Goal) -> String? {
-        displayedMeasured.last.map { Format.set($0.best, units: units) }
-    }
-
-    /// "205 now" over the dot. A set of other reps than the goal's stands where it is worth at the goal's:
-    /// "225 \u{00D7} 3 \u{2248} 211 \u{00D7} 5" for a goal of 5.
-    private func goalNow(_ goal: Goal, _ goalSet: SetInput, _ steps: GoalSteps) -> String? {
-        displayedMeasured.last.map { point in
-            let set = point.best
-            if set.countText == goalSet.countText { return "\(set.weightText ?? Format.short(set)) now" }
-            guard goal.mode == .estimated, !assisted, let worth = steps.now else { return "\(Format.short(set)) now" }
-            return "\(Format.short(set)) \u{2248} \(steps.label(worth)) \u{00D7} \(goalSet.countText)"
-        }
+    /// "205 lb × 3": the set the bar stands on (the latest session's best toward the goal), in the units shown. Nil
+    /// before any session counts.
+    private func goalCurrentText(_ standing: GoalStanding) -> String? {
+        standing.latest.map { Format.set(model.progressScale(for: key).set($0.best), units: units) }
     }
 
     /// Pounds of the goal's own weight, not of the estimated max it is worth.
