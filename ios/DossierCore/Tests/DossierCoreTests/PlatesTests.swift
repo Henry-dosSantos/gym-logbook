@@ -101,6 +101,31 @@ final class PlatesTests: XCTestCase {
         }
     }
 
+    // MARK: Built by hand
+
+    func testBuiltSideStaysAsItWasPutOn() {
+        let side = BuiltSide(plates: [45, 10, 10, 5], unit: "lb", bar: 45, weightUnit: "lb", newest: 3)
+        XCTAssertEqual(side.weight, 185)
+        XCTAssertEqual(Plates.load(185, in: "lb", unit: "lb", bar: 45, built: side).plates, [45, 10, 10, 5])
+        // Another weight typed, or the plates in kilograms: worked out again.
+        XCTAssertEqual(Plates.load(225, in: "lb", unit: "lb", bar: 45, built: side).plates, [45, 45])
+        XCTAssertEqual(Plates.load(185, in: "lb", unit: "kg", bar: 20, built: side).plates, [25, 5, 1.25])
+        XCTAssertEqual(Plates.load(nil, in: "lb", unit: "lb", bar: 45, built: side).plates, [])
+    }
+
+    func testKilogramPlatesForAWeightInPounds() {
+        for plates in [[25.0, 20], [20], [15, 1.25], [25, 25, 10, 2.5]] {
+            let side = BuiltSide(plates: plates, unit: "kg", bar: 20, weightUnit: "lb")
+            // Opened again later, from the weight alone.
+            let later = Plates.load(side.weight, in: "lb", unit: "kg", bar: 20, built: nil)
+            XCTAssertEqual(later.plates, plates)
+            XCTAssertEqual(later.short, 0)
+        }
+        let pounds = BuiltSide(plates: [45], unit: "lb", bar: 45, weightUnit: "kg")
+        XCTAssertEqual(pounds.weight, 61.23)
+        XCTAssertEqual(Plates.load(61.23, in: "kg", unit: "lb", bar: 45, built: nil).plates, [45])
+    }
+
     // MARK: The bar of an exercise
 
     func testAnotherBar() {

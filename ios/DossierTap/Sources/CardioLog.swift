@@ -571,10 +571,9 @@ struct CardioForm: View {
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), start: valueText(field),
-                      keyboard: field == .minutes ? .decimalPad : .numbersAndPunctuation) { raw in
+        TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon) { raw in
             if field == .minutes {
-                if let n = Double(raw.replacingOccurrences(of: ",", with: ".")), n.isFinite, n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
+                if let n = Double(raw), n.isFinite, n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
             } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
                 withAnimation(Theme.quick) { set(field, Double(seconds)) }
             }
@@ -664,30 +663,35 @@ private struct CardioSlider: View {
     }
 }
 
-/// A number typed on the app's own card, the same card as a set's weight: it opens on the keypad with the number
+/// A number typed on the app's own card, the same card as a set's weight: it opens on the number pad with the number
 /// highlighted, and the first key replaces it.
 private struct TypeValueCard: View {
     let title: String
-    /// The value it opens with.
-    let start: String
-    var keyboard: UIKeyboardType = .decimalPad
+    /// Minutes have a point, a pace its colon.
+    let mark: NumberEntry.Key
     let save: (String) -> Void
     let cancel: () -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    @State private var entry: NumberEntry
+
+    init(title: String, start: String, mark: NumberEntry.Key, save: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+        self.title = title
+        self.mark = mark
+        self.save = save
+        self.cancel = cancel
+        _entry = State(initialValue: NumberEntry(start))
+    }
 
     var body: some View {
-        SheetCard(title: title, onCancel: cancel, onConfirm: { save(text) }) {
-            NumberField(label: title, text: $text, start: start, keyboard: keyboard, size: 56, onSubmit: { save(text) })
-                .focused($focused)
+        SheetCard(title: title, padUp: true, onCancel: cancel, onConfirm: { save(entry.text) }) {
+            NumberField(label: title, entry: entry, size: 56)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
                 .background(Theme.tile, in: Theme.squircleSmall)
                 .contentShape(Theme.squircleSmall)
-                .onTapGesture { focused = true }
+                .onTapGesture { entry.select() }
+        } pad: {
+            NumberPad(entry: $entry, mark: mark, confirm: .init(title: "Done", action: { save(entry.text) }))
         }
-        .opensKeypad($focused)
-        .ridesKeyboard()
     }
 }
 

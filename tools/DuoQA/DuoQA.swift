@@ -149,16 +149,18 @@ final class DuoQA: XCTestCase {
         return tapFirst(["Plates"])
     }
 
-    /// Waits for the number keypad; taps the card's number field if it is not up.
+    /// Types on the app's number pad.
+    private func pad(_ digits: String) { for n in digits { app.buttons["pad.\(n)"].tap() } }
+
+    /// Waits for the number pad.
     private func keypad() {
-        if app.keyboards.firstMatch.waitForExistence(timeout: 3) { sleep(1); return }
-        print("QA no keypad; tapping the first text field")
-        app.textFields.firstMatch.tap(); _ = app.keyboards.firstMatch.waitForExistence(timeout: 3); sleep(1)
+        if !app.buttons["pad.done"].waitForExistence(timeout: 3) { print("QA no number pad") }
+        sleep(1)
     }
 
     /// Frames (points) of the keypad and of every element above it, to say where a card starts and ends.
     private func frames(_ name: String) {
-        let kb = app.keyboards.firstMatch
+        let kb = app.buttons["pad.1"].exists ? app.buttons["pad.1"].firstMatch : app.keyboards.firstMatch
         let kbTop = kb.exists ? kb.frame.minY : app.frame.maxY
         print("QA \(name) keypad \(kb.exists ? "\(kb.frame)" : "none")")
         var top = CGFloat.infinity, bottom = CGFloat(0)
@@ -218,7 +220,7 @@ final class DuoQA: XCTestCase {
     /// shoot the card again instead of its own screen), and tries once more.
     private func closeCard(_ name: String) {
         tapFirst(["Cancel"])
-        for attempt in 1...2 where app.keyboards.firstMatch.exists || app.buttons["Save"].exists {
+        for attempt in 1...2 where app.buttons["pad.done"].exists || app.keyboards.firstMatch.exists || app.buttons["Save"].exists {
             print("QA \(name) still open after close \(attempt); alerts \(app.alerts.count), buttons \(app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label).prefix(12))")
             if !tapFirst(["Discard", "Don't save", "Cancel"], wait: 1) { scroll(.down, .fast); sleep(1) }
         }
@@ -490,7 +492,7 @@ extension DuoQA {
                 log.tap(); usleep(700_000); sets += 1
                 if sets == 1 { shot("full-first-set") }
                 // An exercise with no weight yet asks for one first.
-                if app.keyboards.firstMatch.exists { app.typeText("20"); tapFirst(["Log set"]) }
+                if app.buttons["pad.done"].exists { pad("20"); app.buttons["pad.done"].tap() }
             } else { break }
         }
         print("QA full workout \(sets) sets, \(exercises) exercises")
@@ -544,13 +546,13 @@ extension DuoQA {
             XCTAssertTrue(app.buttons["tab.today"].isHittable, "The tabs are gone after change \(i)")
         }
         guard tapWeightTile() else { return }
-        keypad(); app.typeText("123"); sleep(1)
-        let field = app.textFields.firstMatch
+        keypad(); pad("123"); sleep(1)
+        let field = app.buttons.matching(NSPredicate(format: "selected == true AND label == 'Weight'")).firstMatch
         let typed = "\(field.value ?? "")"
         print("QA fold card typed \(typed)"); shotAll("fold-card-start")
         for i in (folds + 1)...(folds * 2) {
             guard changed(i) else { return }
-            print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.keyboards.firstMatch.exists)")
+            print("QA fold \(i) card window \(page.frame) field \(field.exists ? "\(field.value ?? "")" : "GONE") keypad \(app.buttons["pad.done"].exists)")
             shotAll("fold-card-\(i)")
         }
     }

@@ -29,7 +29,9 @@ extension LaunchTour {
     /// be searched for digits drawn outside it.
     func finalDigits() {
         func box(_ name: String) {
-            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            // On the app's own pad the box typed in is the selected one; the warm-up rest has the system's keyboard.
+            let own = app.buttons.matching(NSPredicate(format: "selected == true AND (label BEGINSWITH 'Weight' OR label == 'Reps')")).firstMatch
+            let f = own.exists ? own : app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
             guard f.waitForExistence(timeout: 2) else { log("NOT FOUND the typed box for \(name)"); dump(name); return }
             let r = f.frame
             log("BOX \(name.replacingOccurrences(of: " ", with: "_")) \(r.minX) \(r.minY) \(r.width) \(r.height) \(app.frame.width) \(app.frame.height)")
@@ -65,7 +67,9 @@ extension LaunchTour {
         recover("rest page")
         tab("progress")
         if step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true),
-           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true), let w = field("Weight in") {
+           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true) {
+            let w = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight in'")).firstMatch
+            guard w.waitForExistence(timeout: 3) else { log("NOT FOUND the goal's weight"); return }
             tapMarked("morph goal weight", w); enter("goal", "315")
         }
         recover("goal")
@@ -156,12 +160,14 @@ extension LaunchTour {
         defer { if fast { pause(1.2) } }
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
+            // The app's own number pad, else the system's keyboard.
+            let own = app.buttons["pad.done"].exists
             // The first letter of a name: the keyboard shows capitals.
             let capital = app.keyboards.keys[label.uppercased()].firstMatch
-            var k = app.keyboards.keys[label].firstMatch
-            if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
+            var k = own ? app.buttons[c == "." ? "Point" : c == ":" ? "Colon" : label].firstMatch : app.keyboards.keys[label].firstMatch
+            if !own, label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
             // The full keyboard's own is called "delete".
-            if label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
+            if !own, label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }

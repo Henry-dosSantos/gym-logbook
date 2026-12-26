@@ -2,21 +2,102 @@ import SwiftUI
 import UIKit
 import DossierCore
 
+/// What a card keeps of the bar it shows: the plates put on by hand, and what the number pad is there for.
+@MainActor @Observable final class LoadedBar {
+    /// The plates' unit; nil while it is the weight's own.
+    var unit: String?
+    /// The pad shows plates to put on in place of its numbers.
+    private(set) var building = false
+    /// The bars to pick from are open.
+    var picking = false
+    /// Another bar's weight is being typed, in the last of them.
+    private(set) var typing = false
+    var typed = NumberEntry()
+    var built: BuiltSide?
+
+    /// The pad goes to the plates.
+    func build() {
+        guard !building else { return }
+        withAnimation(CardMotion.pad) { building = true; typing = false }
+    }
+
+    /// The pad goes back to the weight's own number.
+    func typeWeight() {
+        guard building || typing else { return }
+        withAnimation(CardMotion.pad) { stop() }
+    }
+
+    func typeBar(from start: String) {
+        typed = NumberEntry(start)
+        withAnimation(CardMotion.pad) { stop(); typing = true }
+    }
+
+    func closeBars() {
+        withAnimation(Theme.spring) { picking = false; typing = false }
+    }
+
+    private func stop() {
+        building = false
+        typing = false
+        if var side = built, side.newest != nil {
+            side.newest = nil
+            built = side
+        }
+    }
+}
+
+/// The bar of the exercise on a card, for the drawing and the plates on the pad. The weight typed stays the one truth: a
+/// plate put on or taken off changes it (`change`), and any other weight loads the bar anew.
+@MainActor struct BarLoading {
+    let bar: LoadedBar
+    let model: AppModel
+    let name: String
+    let weightUnit: String
+    /// The weight typed, in `weightUnit`; nil (nothing typed, bodyweight, Max) is the empty bar. Read anew every time: two
+    /// quick taps come before the card is drawn again.
+    let weight: () -> Double?
+    let change: (Double) -> Void
+
+    var unit: String { bar.unit ?? weightUnit }
+    /// What the bar itself weighs.
+    var empty: Double { barWeight(model.settings, name, unit: unit) }
+    var load: PlateLoad { Plates.load(weight(), in: weightUnit, unit: unit, bar: empty, built: bar.built) }
+    /// The plate put on last, shown while more are put on.
+    var newest: Int? { bar.building && load.plates == bar.built?.plates ? bar.built?.newest : nil }
+
+    func put(_ size: Double) {
+        let side = load.plates
+        make(side + [size], newest: side.count)
+    }
+
+    func take(_ index: Int) {
+        var side = load.plates
+        guard side.indices.contains(index) else { return }
+        side.remove(at: index)
+        make(side)
+    }
+
+    func make(_ side: [Double], newest: Int? = nil) {
+        let next = BuiltSide(plates: side, unit: unit, bar: empty, weightUnit: weightUnit, newest: newest)
+        // The most a weight can be.
+        guard next.weight <= 2000 else { return }
+        bar.built = next
+        change(next.weight)
+    }
+}
+
 /// One side of a barbell loaded for the weight being typed, in the Weight card and the set card. The plates go on
 /// heaviest first next to the collar and slide on one after another; the bar ends a short way past the last plate.
+/// A tap on it brings the plates up on the number pad: there each tap puts one on, a tap on one on the bar takes it off,
+/// and the weight adds up. They stay in the order they were put on.
 /// A lb / kg switch picks the plates: a weight that kg plates can't hit exactly loads the closest one under it and
 /// says how far off it is. Colored plates in the Colored look, white and gray in Plain.
 struct BarLoader: View {
-    let name: String
-    /// The weight typed, in `weightUnit`. Nil (nothing typed, bodyweight, Max) shows the empty bar.
-    let weight: Double?
-    let weightUnit: String
-    /// How much height it may take. The cards it sits in stand on the keypad, and on a short screen (an iPhone Duo
-    /// closed, an iPhone SE) the full drawing made the card taller than the room above the keypad: it was squeezed
-    /// while it rose, its plates jumped as it landed, and the rest of the card ended up behind the keypad.
+    let loading: BarLoading
+    /// How much height it may take. The cards it sits in hold a number pad, and on a short screen (an iPhone Duo
+    /// closed, an iPhone SE) the full drawing made the card taller than the room above it: it was squeezed
+    /// while it rose, its plates jumped as it landed, and the rest of the card ended up behind the pad.
     var fit = Fit.full
-    /// Gives the keypad back to the weight after a bar was typed.
-    let backToWeight: () -> Void
 
     enum Fit {
         /// Title and switch, the drawing, then the sum and the conversion.
@@ -25,35 +106,37 @@ struct BarLoader: View {
         case short
         /// One row: slim plates with their numbers, the switch beside them. No sum or conversion lines.
         case row
+
+        /// The largest that leaves a card with a pad on the screen. `rest` is what the card takes above the pad without
+        /// the bar, `screen` the whole screen; the pad, the clock and the strip at the bottom take 374.
+        static func most(beside rest: CGFloat, screen: CGFloat, large: Bool) -> Fit {
+            let room = screen - 374, scale: CGFloat = large ? 1.15 : 1
+            if (rest + 255) * scale <= room { return .full }
+            return (rest + 185) * scale <= room ? .short : .row
+        }
     }
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The plates' unit; nil until it starts on the weight's own unit.
-    @State private var unit: String?
     @State private var shown: [ShownPlate] = []
-    @State private var loading: Task<Void, Never>?
+    @State private var sliding: Task<Void, Never>?
     /// The width the plates are centered in.
     @State private var room: CGFloat = 0
 
-    /// The bars to pick from are open.
-    @State private var picking = false
-    /// Another bar is being typed, in the last of them.
-    @State private var typing = false
-    @State private var typedBar = ""
-    @FocusState private var barFocused: Bool
+    private var state: LoadedBar { loading.bar }
+    private var picking: Bool { state.picking }
+    private var typing: Bool { state.typing }
+    private var building: Bool { state.building }
+    private var plateUnit: String { loading.unit }
+    private var bar: Double { loading.empty }
+    private var load: PlateLoad { loading.load }
 
-    private var plateUnit: String { unit ?? weightUnit }
-    private var bar: Double { barWeight(model.settings, name, unit: plateUnit) }
-
-    /// The typed weight in the plates' unit.
-    private var target: Double? {
-        guard let weight else { return nil }
-        return plateUnit == weightUnit ? weight : weight * (plateUnit == "kg" ? 0.45359237 : 1 / 0.45359237)
+    /// The bar as it is now, to tell another bar from the same one in the other unit.
+    private struct Bar: Equatable {
+        let weight: Double
+        let unit: String
     }
-
-    private var load: PlateLoad { Plates.load(target ?? bar, unit: plateUnit, bar: bar) }
 
     var body: some View {
         Group {
@@ -63,7 +146,14 @@ struct BarLoader: View {
         .onAppear { place(animated: false) }
         .onChange(of: load.plates) { place(animated: true) }
         .onChange(of: plateUnit) { place(animated: true) }
-        .onDisappear { loading?.cancel() }
+        .onChange(of: Bar(weight: bar, unit: plateUnit)) { old, new in
+            guard old.unit == new.unit else { return }
+            // While plates are put on by hand they stay on, and the weight follows the other bar.
+            guard building else { state.built = nil; return }
+            loading.make(Plates.load(loading.weight(), in: loading.weightUnit, unit: old.unit, bar: old.weight,
+                                     built: state.built).plates)
+        }
+        .onDisappear { sliding?.cancel() }
     }
 
     private var stack: some View {
@@ -75,7 +165,7 @@ struct BarLoader: View {
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 barButton("\(Self.short(bar)) \(plateUnit) bar")
-                UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
+                UnitSwitch(unit: Binding(get: { plateUnit }, set: { state.unit = $0 }))
             }
             if picking { bars.transition(Theme.unfold) }
             // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad. Under
@@ -106,7 +196,7 @@ struct BarLoader: View {
     /// "45 lb bar", which opens the ones to pick from.
     private func barButton(_ words: String) -> some View {
         Button {
-            if picking { closeBars() } else { withAnimation(Theme.spring) { picking = true } }
+            if picking { state.closeBars() } else { withAnimation(Theme.spring) { state.picking = true } }
         } label: {
             HStack(spacing: 5) {
                 Text(words).monospacedDigit().rolls(words, alignment: .center)
@@ -138,8 +228,8 @@ struct BarLoader: View {
             ForEach(Array(all.enumerated()), id: \.offset) { _, weight in
                 let on = weight == bar && !typing
                 Button {
-                    model.setBar(name, weight, unit: plateUnit)
-                    closeBars()
+                    model.setBar(loading.name, weight, unit: plateUnit)
+                    state.closeBars()
                 } label: {
                     Text(jsNumber(weight)).monospacedDigit().rolls(jsNumber(weight), alignment: .center)
                         .modifier(BarPill(on: on))
@@ -150,15 +240,13 @@ struct BarLoader: View {
             }
             ZStack {
                 if typing {
-                    NumberField(label: "Bar weight", text: $typedBar, start: Self.short(bar), size: 19)
-                        .focused($barFocused)
+                    NumberField(label: "Bar weight", entry: state.typed, size: 19)
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .background(Theme.tile, in: Capsule())
-                        .onAppear { barFocused = true }
                         .transition(Theme.sweep)
                 } else {
-                    Button { withAnimation(Theme.quick) { typedBar = ""; typing = true } } label: {
+                    Button { state.typeBar(from: Self.short(bar)) } label: {
                         Group {
                             if usual { Image(systemName: "keyboard") } else { Text(Self.short(bar)).monospacedDigit() }
                         }
@@ -172,34 +260,46 @@ struct BarLoader: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(Theme.quick, value: bar)
-        .onChange(of: typedBar) { _, now in
+        .onChange(of: state.typed.text) { _, now in
             // From 5 on: the first digit of 25 is no bar.
             guard typing, let typed = NumberField.typedWeight(now)??.value, (5...200).contains(typed), typed != bar else { return }
-            model.setBar(name, typed, unit: plateUnit)
-        }
-        .onChange(of: barFocused) { _, now in
-            if !now, typing { withAnimation(Theme.quick) { typing = false } }
+            model.setBar(loading.name, typed, unit: plateUnit)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Bars")
     }
 
-    private func closeBars() {
-        if typing { backToWeight() }
-        withAnimation(Theme.spring) { picking = false; typing = false }
-    }
-
     private var drawing: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? (picking ? 0.36 : 0.6) : (picking ? 0.9 : 1.2),
-                       thickness: fit == .short ? 1 : 1.2, holdsNumbers: !load.plates.isEmpty)
+            BarDrawing(plates: marked, colored: model.prefs.weekColors, height: fit == .short ? (picking ? 0.36 : 0.6) : (picking ? 0.9 : 1.2),
+                       thickness: fit == .short ? 1 : 1.2, holdsNumbers: !load.plates.isEmpty, tap: tap)
                 .padding(.vertical, 2)
                 // In the middle; a bar too long for the card starts at its left edge and scrolls.
                 .frame(minWidth: room)
+                .modifier(OpensPlates(building: building, sum: sum, open: { state.build() }))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .scrollBounceBehavior(.basedOnSize)
-        .accessibilityHidden(true)
+    }
+
+    /// The plate put on last stands out while more are put on.
+    private var marked: [ShownPlate] {
+        guard let newest = loading.newest, shown.indices.contains(newest) else { return shown }
+        var plates = shown
+        plates[newest].mark = .on
+        return plates
+    }
+
+    /// On a plate: off it goes once the plates are up on the pad. Before, a tap anywhere on the bar brings them up.
+    private func tap(_ index: Int) {
+        guard building else { return state.build() }
+        guard load.plates.indices.contains(index) else { return }
+        // That very one slides off, not the last of its size.
+        if shown.indices.contains(index) {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : Self.slide) { _ = shown.remove(at: index) }
+        }
+        Haptics.lightTap()
+        loading.take(index)
     }
 
     /// An empty bar is named once its plates have gone: its name and their numbers take turns, and with both there the
@@ -249,7 +349,7 @@ struct BarLoader: View {
                 if picking {
                     HStack(spacing: 8) {
                         bars
-                        Button(action: closeBars) {
+                        Button { state.closeBars() } label: {
                             Image(systemName: "chevron.up").font(.body.weight(.bold))
                                 .frame(width: Theme.tap, height: Theme.tap)
                                 .contentShape(Circle())
@@ -268,16 +368,17 @@ struct BarLoader: View {
     private var rowParts: some View {
         HStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
-                BarDrawing(plates: shown, colored: model.prefs.weekColors, height: 0.36, thickness: 0.6, gap: 5)
+                BarDrawing(plates: marked, colored: model.prefs.weekColors, height: 0.36, thickness: 0.6, gap: 5, tap: tap)
                     .padding(.vertical, 2)
+                    .frame(minWidth: room, alignment: .leading)
+                    .modifier(OpensPlates(building: building, sum: "\(sum). \(status)", open: { state.build() }))
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
             .scrollBounceBehavior(.basedOnSize)
-            .accessibilityElement()
-            .accessibilityLabel("Each side: \(sum). \(status)")
             VStack(alignment: .trailing, spacing: 2) {
                 HStack(spacing: 6) {
                     barButton("\(Self.short(bar)) \(plateUnit)")
-                    UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
+                    UnitSwitch(unit: Binding(get: { plateUnit }, set: { state.unit = $0 }))
                 }
                 if let light {
                     Text(light)
@@ -319,7 +420,7 @@ struct BarLoader: View {
 
     /// Takes off the plates that changed, then puts the new ones on one at a time.
     private func place(animated: Bool) {
-        loading?.cancel()
+        sliding?.cancel()
         let want = load.plates.map { PlateSpec(size: $0, unit: plateUnit) }
         var keep = 0
         while keep < shown.count, keep < want.count, shown[keep].spec == want[keep] { keep += 1 }
@@ -337,7 +438,7 @@ struct BarLoader: View {
         // One tap for the whole change, not one per plate: typing or holding + would buzz in bursts.
         if removing || !adding.isEmpty { Haptics.lightTap() }
         guard !adding.isEmpty else { return }
-        loading = Task { @MainActor in
+        sliding = Task { @MainActor in
             for (i, spec) in adding.enumerated() {
                 if i > 0 || removing { try? await Task.sleep(for: .milliseconds(60)) }
                 if Task.isCancelled { return }
@@ -348,6 +449,23 @@ struct BarLoader: View {
 
     /// Its own curve: a heavier spring reads as a plate sliding on. A fade under Reduce Motion (`Theme.motion`).
     static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
+}
+
+/// The drawing of the bar as a button that brings the plates up; once they are, every plate on it is one.
+private struct OpensPlates: ViewModifier {
+    let building: Bool
+    let sum: String
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            .accessibilityElement(children: building ? .contain : .ignore)
+            .accessibilityLabel("Each side: \(sum)")
+            .accessibilityAddTraits(building ? [] : .isButton)
+            .accessibilityHint(building ? "" : "Shows plates to put on")
+    }
 }
 
 /// One of the bars to pick from.
@@ -428,6 +546,8 @@ private struct BarDrawing: View {
     var numbers: CGFloat = 15
     /// Keeps the line of numbers while the plates are changed for others and there are none for a moment.
     var holdsNumbers = false
+    /// A tap on a plate, by its place; nil for a drawing only to look at.
+    var tap: ((Int) -> Void)?
 
     /// The tallest plate's height at full size; the others are a share of it.
     @ScaledMetric(relativeTo: .body) private var fullHeight: CGFloat = 116
@@ -446,8 +566,15 @@ private struct BarDrawing: View {
                 .fill(Color(light: 0x8E8E93, dark: 0x8E8E93))
                 .frame(width: 10, height: min(30, tallest * 0.6))
                 .frame(height: tallest)
-            ForEach(plates) { plate in
+            ForEach(Array(plates.enumerated()), id: \.element.id) { i, plate in
                 column(plate.spec, plate.mark)
+                    .contentShape(Rectangle())
+                    .onTapGesture { tap?(i) }
+                    .allowsHitTesting(tap != nil)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(jsNumber(plate.spec.size)) \(plate.spec.unit) plate")
+                    .accessibilityHint("Takes it off")
+                    .accessibilityAddTraits(.isButton)
                     .transition(Theme.transition(.offset(x: 56).combined(with: Theme.grow())))
             }
             // The sleeve ends just past the last plate.

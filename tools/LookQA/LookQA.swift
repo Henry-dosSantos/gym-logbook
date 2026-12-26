@@ -415,12 +415,12 @@ final class LookQA: XCTestCase {
         print("QA buttons \(app.buttons.allElementsBoundByIndex.prefix(60).map(\.label))")
         func weights(_ name: String) {
             sleep(1); note("\(name)-card")
-            let pills = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$'")).allElementsBoundByIndex.filter(\.isHittable)
+            let pills = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$' AND NOT (identifier BEGINSWITH 'pad.')")).allElementsBoundByIndex.filter(\.isHittable)
             print("QA pills \(name) \(pills.map { "\($0.label) \($0.frame)" })")
-            let own = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$'"))
+            let own = app.buttons.matching(NSPredicate(format: "label MATCHES '^[0-9.]+$' AND NOT (identifier BEGINSWITH 'pad.')"))
             let labels = pills.map(\.label)
             if labels.count > 1 { own[labels[1]].firstMatch.tap(); sleep(1); note("\(name)-second") }
-            if app.keyboards.keys["1"].exists { app.keyboards.keys["1"].tap(); app.keyboards.keys["3"].tap(); app.keyboards.keys["5"].tap(); sleep(1); note("\(name)-typed-135") }
+            if app.buttons["pad.1"].exists { for n in [1, 3, 5] { app.buttons["pad.\(n)"].tap() }; sleep(1); note("\(name)-typed-135") }
             if let last = labels.last { own[last].firstMatch.tap(); sleep(1); own[last].firstMatch.tap(); sleep(1); note("\(name)-last") }
             _ = tap(["Done"]); sleep(1); note("\(name)-done")
         }
@@ -432,7 +432,7 @@ final class LookQA: XCTestCase {
                 .first(where: { $0.isHittable && $0.frame.minY > 150 })
             print("QA value \(value?.label ?? "none")")
             value?.tap(); sleep(1)
-            if app.keyboards.keys["1"].waitForExistence(timeout: 3) { weights("next\(next)") } else { close() }
+            if app.buttons["pad.1"].waitForExistence(timeout: 3) { weights("next\(next)") } else { close() }
         }
         icon("icon-during")
         let cardio = home.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log cardio'")).firstMatch
@@ -654,8 +654,7 @@ final class LookQA: XCTestCase {
             if tap(["Each", "Total"], wait: 1) { move("\(name)-each"); shot("\(name)-card-each"); _ = tap(["Each", "Total"], wait: 1) }
             _ = tap(["Switch between"], wait: 1); shot("\(name)-card-back")
             for key in ["1", "4", "5"] {
-                // A slow Mac can take the keypad away for a moment.
-                if app.keyboards.keys[key].waitForExistence(timeout: 5) { app.keyboards.keys[key].tap() }
+                if app.buttons["pad.\(key)"].waitForExistence(timeout: 5) { app.buttons["pad.\(key)"].tap() }
                 else { print("QA no key \(key) \(name)"); shot("\(name)-no-key") }
             }
             _ = tap(["Switch between"], wait: 1); shot("\(name)-typed-switched"); _ = tap(["Switch between"], wait: 1)
