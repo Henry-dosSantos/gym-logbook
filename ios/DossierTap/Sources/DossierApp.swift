@@ -65,6 +65,7 @@ struct DossierApp: App {
                 opened = true
                 RestNotifications.appOpened(model)
                 PlaceFinder.shared.look(model)
+                NoteInbox.takeIn(model)
             }
         }
     }

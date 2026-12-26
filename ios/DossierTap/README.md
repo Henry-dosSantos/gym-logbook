@@ -378,3 +378,11 @@ and shows a countdown after Log set. It ends on Finish.
   the Home Screen as its own icon. Links are `dossier://start|today|history|progress`.
 - Two targets: `DossierTap` and the embedded `DossierTapLive` (widget extension). Set the signing team on both; the
   extension's bundle id must start with the app's.
+
+## Share a note into Dossier
+
+- `DossierShare` (folder `Share/`) is Dossier in the share sheet. It reads the shared text with `readNote`
+  (DossierCore, `NoteReader.swift`), shows the workout, and on Done leaves the note in the App Group folder `shared-notes`.
+  `NoteInbox` adds it to the log when the app comes to the front, never during a workout, and opens History on it.
+- It is a target of its own with the id `com.henrydossantos.dossier.tap.share` and the App Group entitlement. Xcode makes its
+  profile with automatic signing.

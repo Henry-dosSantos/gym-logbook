@@ -12,6 +12,7 @@ extension WidgetPublisher {
     static func snapshot(of model: AppModel) -> WidgetSnapshot {
         var s = WidgetSnapshot()
         s.units = model.prefs.units
+        s.look = model.prefs.appearance
         s.setsToday = model.today.setCount
         s.exercisesToday = model.today.exercises.filter { !$0.sets.isEmpty }.count
         if model.workoutFinished {

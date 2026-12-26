@@ -32,6 +32,9 @@ struct WidgetSnapshot: Codable, Equatable {
     var workoutDays: [Date] = []
     /// "lb" or "kg" (labels only).
     var units = "lb"
+    /// The app's appearance setting ("dark", "light", "system"), for the share card, which stands in for the app. Nil
+    /// from an app that did not write it yet.
+    var look: String?
     var updated = Date.distantPast
     /// Optional so snapshots from earlier app versions still decode. Calendar keys survive time zone changes.
     var schedule: [String: String]?

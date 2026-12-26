@@ -4152,6 +4152,20 @@ final class AppModel: ObservableObject {
         setPrefs { $0.onboarded = true }
     }
 
+    /// Adds the workouts of a shared note (`NoteInbox`). One dated today is a finished workout, never one under way.
+    func addShared(_ log: String) throws {
+        let finished = prefs.finished
+        if parseDoc(log).entries.contains(where: {
+            $0.month == todayDate.month && $0.day == todayDate.day && ($0.year ?? todayDate.year) % 100 == todayDate.year % 100
+        }) {
+            setPrefs { $0.finished = "\(todayDate.month)/\(todayDate.day)" }
+        }
+        do { try importLog(log, merge: true) } catch {
+            setPrefs { $0.finished = finished }
+            throw error
+        }
+    }
+
     func restore(_ snapshot: Snapshot) throws {
         guard let backups else { throw CocoaError(.fileReadUnknown) }
         let restored = try backups.read(snapshot)
