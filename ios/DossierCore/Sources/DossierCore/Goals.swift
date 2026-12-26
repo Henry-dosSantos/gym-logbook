@@ -575,6 +575,44 @@ public func gainSince(_ point: ProgressPoint, in points: [ProgressPoint]) -> Gai
     return point.assisted ? .help(gain) : point.best.weight == nil ? .reps(gain) : .weight(gain)
 }
 
+/// For each of `points` (as charted, oldest first), whether it went further than every one before it: the heaviest weight
+/// yet, the least help, the most reps. The same again is not, and neither is the first, with nothing before it.
+public func recordMarks(_ points: [ProgressPoint]) -> [Bool] {
+    var best: (Int, Double)?
+    return points.map { point in
+        // The whole stack stands over every weight, whatever the reps.
+        let value = (point.isMax ? 1 : 0, point.load)
+        guard let top = best else { best = value; return false }
+        guard value > top else { return false }
+        best = value
+        return true
+    }
+}
+
+/// How big a chart's circles are at most, in points, with `days` across it: 4 up to six months, under 3 for a year, and
+/// never so small that the line hides them.
+public func recordRadius(days: Double) -> Double {
+    min(4, max(2.25, 4 * (182.5 / max(1, days)).squareRoot()))
+}
+
+/// The radius of each circle, the latest first, so that no two touch: one too near a later one gives way to it, down to
+/// nothing. By degrees, never at once, so a circle grows or shrinks as the chart zooms and none pops in or out.
+public func recordRadii(_ spots: [(x: Double, y: Double)], most: Double) -> [Double] {
+    var out: [Double] = []
+    for spot in spots {
+        var radius = most
+        for j in out.indices.reversed() {
+            // Nothing further along the line can reach this one.
+            let across = spots[j].x - spot.x, up = spots[j].y - spot.y
+            if across > most * 2.5 { break }
+            let apart = (across * across + up * up).squareRoot()
+            radius = min(radius, apart - out[j] * 1.25)
+        }
+        out.append(max(0, radius))
+    }
+    return out
+}
+
 public struct ExerciseProgress: Equatable, Sendable {
     public let key: String
     public let name: String

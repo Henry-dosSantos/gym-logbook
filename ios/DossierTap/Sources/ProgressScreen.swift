@@ -2760,8 +2760,10 @@ private struct TrendExplorer: View {
         let place: String? = inspection != nil || held != nil ? shown.flatMap { order?($0.date) } : nil
         let written = held.flatMap { note?($0.date) }
         let detail: String = held.map { fullDate($0.date) } ?? subtitle(visible, shown: shown, start: dateText)
-        // Beside a day left on: how much further it has gone since, or where in that day it was when it hasn't.
-        let gain = held.flatMap(gainText)
+        let records = recordMarks(series)
+        // Beside a day left on: how much further it has gone since; when it hasn't, that it was the heaviest yet, or
+        // where in that day it was.
+        let gain = held.flatMap { gainText($0) ?? recordText($0, records) }
         let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, gain ?? place].compactMap { $0 }.joined(separator: " \u{00B7} ")
         // All, down to the day: "2 years, 3 months, 5 days".
         // Nothing for a single day gone by: a span of no days reads "Today".
@@ -2857,7 +2859,7 @@ private struct TrendExplorer: View {
                               duration: duration, holdsSpot: zoomGlides,
                               goalShown: target == nil || zoom != nil ? 0 : 1,
                               goalLoad: goal?.load(assisted: assisted, full) ?? series.last?.load(full) ?? 0, inspecting: inspection != nil || held != nil,
-                              selected: shown?.date, goalSelected: onGoal, lead: lead, note: written)
+                              selected: shown?.date, records: records, goalSelected: onGoal, lead: lead, note: written)
                         .id(line)
                         .transition(Theme.sweep)
                 }
@@ -3217,7 +3219,15 @@ private struct TrendExplorer: View {
         }
     }
 
-    /// The line under the readout, with what was gained since in orange.
+    /// "Heaviest yet" for a day with a circle on the line.
+    private func recordText(_ point: ProgressPoint, _ records: [Bool]) -> String? {
+        guard let i = series.lastIndex(where: { $0.date == point.date }), records[i] else { return nil }
+        if point.assisted { return "Least help yet" }
+        let counted = point.best.weight == nil || point.isMax && series[..<i].contains(where: \.isMax)
+        return counted ? "Most reps yet" : "Heaviest yet"
+    }
+
+    /// The line under the readout, with what was gained since (or "Heaviest yet") in orange.
     private func subtitleWords(_ words: String, detail: String, gain: String?) -> Text {
         guard let gain else { return Text(words) }
         return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accent))")
@@ -3325,6 +3335,8 @@ private struct TrendPlot: View, Animatable {
     var goalLoad: Double
     let inspecting: Bool
     let selected: Date?
+    /// The sessions of `series` that went further than every one before (`recordMarks`): a solid circle on each.
+    let records: [Bool]
     /// The finger is on the goal: its dot turns orange, with the cursor through it.
     var goalSelected = false
     /// Room for the weights at the left, which the line stays out of.
@@ -3412,10 +3424,10 @@ private struct TrendPlot: View, Animatable {
             // Drawn: the points on screen and one past each edge, so the line runs off the sides.
             let first = max(0, (fractions.firstIndex { $0 >= -0.25 } ?? series.count) - 1)
             let last = min(series.count - 1, (fractions.lastIndex { $0 <= 1.25 } ?? -1) + 1)
-            var samples: [(x: Double, value: Double, date: Date)] = []
+            var samples: [(x: Double, value: Double, date: Date, record: Bool)] = []
             if first <= last {
                 for i in (first...last).reversed() {
-                    samples.append((left + width * fractions[i], loads[i], series[i].date))
+                    samples.append((left + width * fractions[i], loads[i], series[i].date, records[i]))
                 }
             }
             func y(_ value: Double) -> Double { scales.y(value) }
@@ -3425,7 +3437,7 @@ private struct TrendPlot: View, Animatable {
             }
 
             // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, no dot on every
-            // session (only the one held or stopped on).
+            // session: a solid circle on the heaviest yet (Henry, Dec 2026), and the one held or stopped on.
             var labels: [(text: GraphicsContext.ResolvedText, y: Double)] = []
             let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
             func guide(_ value: Double, _ name: String, _ color: Color = Theme.text, dash: [CGFloat] = []) {
@@ -3485,6 +3497,13 @@ private struct TrendPlot: View, Animatable {
                 dot(previous, 4, Theme.text)
             }
             line.stroke(path, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            // The heaviest yet, in the line's own color. Smaller the more time is shown, and never one over another.
+            let days = (holdsSpot ? max(1, duration) : exp(logDuration)) / 86400
+            let marks = samples.filter { $0.record }.map { (x: $0.x, y: y($0.value)) }
+            for (mark, radius) in zip(marks, recordRadii(marks, most: recordRadius(days: days))) where radius > 0 {
+                line.fill(Path(ellipseIn: CGRect(x: mark.x - radius, y: mark.y - radius, width: radius * 2, height: radius * 2)),
+                          with: .color(Theme.text))
+            }
             // The line starts right of the weights. One too wide for its room (large text, "1,002.5") still goes over
             // it, and the line parts softly around the number.
             for label in labels {

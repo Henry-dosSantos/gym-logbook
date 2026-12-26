@@ -51,11 +51,43 @@ final class ChartLineTests: XCTestCase {
         XCTAssertNil(gainSince(line[3], in: line))
     }
 
-    func testGainSinceInHelpRepsAndMax() {
-        func point(_ day: Int, _ weight: Weight?, _ count: Double, assisted: Bool = false) -> ProgressPoint {
-            ProgressPoint(date: local(2026, 12, day), oneRm: 0, best: SetInput(weight: weight, count: count), setsText: "",
-                          dayLabel: "", assisted: assisted)
+    func testRecordDays() {
+        // The first day has nothing before it, and 405 again is no record.
+        XCTAssertEqual(recordMarks(chartedPoints(parseDoc(log), s, "rdls", now)), [false, true, false, false])
+        XCTAssertEqual(recordMarks([]), [])
+        let help = [60.0, 45, 50, 40].enumerated().map { point($0.offset + 1, .number($0.element), 8, assisted: true) }
+        XCTAssertEqual(recordMarks(help), [false, true, false, true])
+        let stack = [point(1, .number(200), 8), point(2, .max, 7), point(3, .number(230), 8), point(4, .max, 9)]
+        XCTAssertEqual(recordMarks(stack), [false, true, false, true])
+        XCTAssertEqual(recordMarks([point(1, nil, 8), point(2, nil, 11), point(3, nil, 11)]), [false, true, false])
+    }
+
+    func testCirclesShrinkAndNeverTouch() {
+        XCTAssertEqual(recordRadius(days: 30), 4)
+        XCTAssertEqual(recordRadius(days: 182), 4)
+        XCTAssertEqual(recordRadius(days: 365), 2.83, accuracy: 0.01)
+        XCTAssertEqual(recordRadius(days: 1500), 2.25)
+        XCTAssertEqual(recordRadii([(100, 10), (50, 20), (0, 30)], most: 4), [4, 4, 4], "far apart, all full size")
+        // From a record every point to one every ten, the latest first.
+        for step in stride(from: 1.0, through: 10, by: 0.5) {
+            let spots = (0..<40).map { (x: 400 - Double($0) * step, y: Double($0) * 0.3) }
+            let radii = recordRadii(spots, most: 4)
+            XCTAssertEqual(radii[0], 4, "the latest keeps its size")
+            for i in spots.indices where radii[i] > 0 {
+                for j in 0..<i where radii[j] > 0 {
+                    let apart = hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y)
+                    XCTAssertLessThan(radii[i] + radii[j], apart, "circles \(i) and \(j), \(step) apart")
+                }
+            }
         }
+    }
+
+    private func point(_ day: Int, _ weight: Weight?, _ count: Double, assisted: Bool = false) -> ProgressPoint {
+        ProgressPoint(date: local(2026, 12, day), oneRm: 0, best: SetInput(weight: weight, count: count), setsText: "",
+                      dayLabel: "", assisted: assisted)
+    }
+
+    func testGainSinceInHelpRepsAndMax() {
         let help = [point(1, .number(60), 8, assisted: true), point(8, .number(45), 8, assisted: true),
                     point(15, .number(50), 8, assisted: true)]
         XCTAssertEqual(gainSince(help[0], in: help), .help(15))
