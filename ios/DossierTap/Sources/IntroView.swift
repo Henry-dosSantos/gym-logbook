@@ -391,6 +391,11 @@ enum LaunchGate {
         }
     }
 
+    /// Returns once nothing of the opening moves any more.
+    static func calm() async {
+        await withCheckedContinuation { go in whenCalm { go.resume() } }
+    }
+
     /// Setup is about to give way to the app: closed until `open`.
     static func hold() {
         isOpen = false

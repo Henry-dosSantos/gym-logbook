@@ -27,6 +27,7 @@ struct PlacesList: View {
             + (removed.isEmpty ? [] : [Row(id: "removed title")])
             + removed.map { Row(id: rowID($0), place: $0, listed: false) }
         VStack(alignment: .leading, spacing: 8) {
+            PlaceSwitchCard().padding(.bottom, 12)
             SettingBlurb("Pick one with the button beside the workout's name. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Taking a place off the list keeps its workouts as they are.")
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
@@ -107,6 +108,7 @@ struct PlacesList: View {
 
     private func rename(_ place: Place, to new: Place) {
         rowIDs[new.key] = rowID(place)
+        PlaceFinder.shared.rename(place, to: new)
         withAnimation(Theme.spring) { model.renamePlace(place, to: new) }
     }
 }

@@ -41,6 +41,14 @@ requests. A problem report is an email the user chooses to send from their own m
 `Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data, and two required-reason APIs
 (UserDefaults CA92.1, file timestamps C617.1).
 
+Location (Settings > Places > Switch by itself, 2026-12-26) does not change this answer either. Apple: "Data that is
+processed only on device is not collected and does not need to be disclosed" (developer.apple.com/app-store/app-privacy-details,
+read 2026-12-26). The app asks for the place once each time it opens, compares it on the phone, sends nothing, and keeps
+only the saved spots, outside backups. If a spot or a location is ever sent or synced, the answer has to change.
+Precise Location is asked for, When In Use only, with the text in `project.yml`.
+
+A shared note (Share > Dossier, 2026-12-26) is read on the phone and added to the log there: also nothing collected.
+
 Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
 on the device and copies the log, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
 the description must say the app works with Apple Health (see the line in the description below), and
@@ -93,6 +101,13 @@ WORKS WITH APPLE HEALTH
 Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
 you turn it on.
 
+AT THE GYM OR AT HOME
+Save where you train once, and Dossier opens on the right place, with the weights you use there. Where you are never
+leaves your iPhone.
+
+BRING YOUR NOTES
+Keep your workouts in Apple Notes? Share a note into Dossier and it reads the exercises, sets and reps.
+
 PRIVATE BY DESIGN
 No account. No analytics. Your log stays on your iPhone and in your own iCloud.
 
@@ -142,6 +157,12 @@ current screen. Nothing is sent unless the user taps Submit and then sends the e
 Where a law requires it, the app asks for the Declared Age Range at launch. The app is the same at every age, so the
 answer changes nothing and is not kept.
 
+Location is optional and off by default: Settings > Places > Switch by itself. The app then compares where the phone is
+with the places the user saved, on the phone only, to pick Gym or Home when it opens.
+
+Share a note into the app: in Notes, share a note such as "Push, Bench 185x5, 185x4" and pick Dossier. Its card shows the
+workout it read; the app adds it the next time it opens.
+
 The app makes no network requests of its own. The Import screen offers a prompt the user can copy into any
 chatbot; the app does not send anything to one.
 
@@ -150,6 +171,7 @@ chatbot; the app does not send anything to one.
 - [ ] `bash tools/release.sh R723VG82L9 --upload` checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
 - [ ] Both URLs above open and show the current pages.
+- [ ] The new Location and Sharing sections of `privacy.html` are live (they go out when `public/` reaches `main`).
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
 - [ ] Screenshots: both iPhone sizes and the Apple Watch set, as above. Made-up log only.
 - [ ] Store name "Dossier: Gym Log" accepted when the record is created; the Home Screen stays "Dossier".

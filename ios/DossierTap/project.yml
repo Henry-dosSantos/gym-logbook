@@ -87,6 +87,8 @@ targets:
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Dossier saves each workout you finish to Health, with its start and end time."
         # Nothing is read from Health, but App Store Connect refuses an app with HealthKit without this text.
         INFOPLIST_KEY_NSHealthShareUsageDescription: "Dossier does not read your Health data. It only saves the workouts you finish."
+        # "Switch by itself" in Settings > Places (PlaceFinder). Without this text iOS refuses the question.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Dossier picks your gym or home by itself when you open it. Where you are never leaves this iPhone."
         GENERATE_INFOPLIST_FILE: YES
         # Empty everywhere except CI's launch tour, which passes QA_STACK_FLAGS=-Wl,-stack_size,0x100000: the
         # simulator then gets the iPhone's 1 MB main-thread stack instead of the Mac's 8 MB, so a view type too deep

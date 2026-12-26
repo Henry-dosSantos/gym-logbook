@@ -60,7 +60,7 @@ ok "$(key "$app" UIDeviceFamily | tr -dc 0-9)" 1 "iPhone only"
 ok "$(key "$app" UIBackgroundModes)" missing "background modes"
 [ "$(key "$app" CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] && echo "ok    app icon" || { echo "WRONG no app icon"; bad=1; }
 [ -f "$app/PrivacyInfo.xcprivacy" ] && echo "ok    privacy manifest" || { echo "WRONG no privacy manifest"; bad=1; }
-for k in NSHealthUpdateUsageDescription NSHealthShareUsageDescription; do
+for k in NSHealthUpdateUsageDescription NSHealthShareUsageDescription NSLocationWhenInUseUsageDescription; do
   [ "$(key "$app" $k)" != missing ] && echo "ok    $k" || { echo "WRONG no $k"; bad=1; }
 done
 echo "      built with $(key "$app" DTXcode) / $(key "$app" DTSDKName), needs iOS $(key "$app" MinimumOSVersion)"
