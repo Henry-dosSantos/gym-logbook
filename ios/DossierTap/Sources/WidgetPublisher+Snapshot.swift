@@ -56,6 +56,11 @@ extension WidgetPublisher {
         let today = model.todayDate
         let suggestions = model.suggestedDayTypes(through: today.adding(days: 31))
         var schedule: [String: String] = [:]
+        // A trip keeps its days whatever is logged or not.
+        func word(_ name: String, _ date: DayDate) -> String {
+            guard isRestDay(name) else { return name }
+            return model.plans.plan(on: date)?.isAway == true ? WidgetSnapshot.away : restDayName
+        }
         for offset in 0...31 {
             let date = today.adding(days: offset)
             var name = model.plans.plan(on: date)?.dayName ?? suggestions[date]
@@ -67,15 +72,15 @@ extension WidgetPublisher {
                 }
             }
             if let name {
-                schedule[WidgetSnapshot.dayKey(date.date())] = isRestDay(name) ? restDayName : name
+                schedule[WidgetSnapshot.dayKey(date.date())] = word(name, date)
             }
         }
         s.schedule = schedule
         // A workout skipped while the app is closed is still the next one.
         s.unopened = (1...6).reduce(into: [:]) { out, offset in
             let date = today.adding(days: offset)
-            out[WidgetSnapshot.dayKey(date.date())] = model.daysIfNothingLogged(by: date).map {
-                $0.map { isRestDay($0) ? restDayName : $0 } ?? "Unplanned"
+            out[WidgetSnapshot.dayKey(date.date())] = zip([date, date.adding(days: 1)], model.daysIfNothingLogged(by: date)).map { day, name in
+                name.map { word($0, day) } ?? "Unplanned"
             }
         }
         let cutoff = calendar.date(byAdding: .day, value: -60, to: calendar.startOfDay(for: .now)) ?? .distantPast

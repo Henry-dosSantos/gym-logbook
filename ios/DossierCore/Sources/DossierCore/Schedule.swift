@@ -281,10 +281,10 @@ private struct RotationWalk {
 /// on. A workout the user picked over the schedule's (`chosen`, cleared here when it is what the schedule has anyway)
 /// keeps its date unless a day off leaves workouts that come before it (`turn`). Rest days follow the order too,
 /// except one the user picked. What stays on its date: that one, workouts outside the rotation (a class, cardio) and
-/// days already trained. A weekly schedule goes by dates, so nothing moves. `displaced` is a plan that just lost its
-/// day to another workout; it waits for its next turn too.
+/// days already trained, and the days of a trip (`goingAway`). A weekly schedule goes by dates, so nothing moves.
+/// `displaced` are plans that just lost their day, to another workout or to a trip; they wait for their next turn too.
 public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedule: Schedule, _ doc: Doc, _ now: Date,
-                                   split: [String]? = nil, displaced: PlannedWorkout? = nil,
+                                   split: [String]? = nil, displaced: [PlannedWorkout] = [],
                                    calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
     let today = DayDate(now, calendar: calendar)
     let worked = workedDays(doc, now, calendar: calendar)
@@ -297,8 +297,8 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
     let missed = plans.values.filter { plan in
         plan.date < today && lastLift.map { plan.date > $0 } ?? true && walk.contains(plan.dayName)
     }.sorted { $0.date < $1.date }
-    guard let last = (Array(plans.keys) + [displaced?.date].compactMap { $0 }).max(),
-          last >= from || !missed.isEmpty else { return plans }
+    guard let last = (Array(plans.keys) + displaced.map(\.date)).max(),
+          last >= from || !missed.isEmpty || !displaced.isEmpty else { return plans }
 
     func key(_ name: String) -> String? { normalizeDay(name).key }
     var out = plans
@@ -319,7 +319,7 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
         out[plan.date] = nil
         if plan.chosen == true { picks.append(plan) } else { wait(plan) }
     }
-    if let displaced, walk.contains(displaced.dayName) { wait(displaced) }
+    for plan in displaced where walk.contains(plan.dayName) { wait(plan) }
 
     var workouts = 0
     func isReady(_ plan: PlannedWorkout) -> Bool {
@@ -343,7 +343,9 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
             out[day] = nil
             here = nil
         }
-        if let plan = here, plan.isRest, isRestDay(scheduled) {
+        if let plan = here, plan.isAway {
+            taken = plan.dayName
+        } else if let plan = here, plan.isRest, isRestDay(scheduled) {
             out[day]?.chosen = nil
         } else if let plan = here, plan.isRest ? plan.chosen == true : !walk.contains(plan.dayName) {
             taken = plan.dayName
@@ -419,7 +421,8 @@ public func pickingWorkout(_ name: String, on day: DayDate, _ plans: [DayDate: P
     var open = plans
     open[day] = nil
     func followed() -> [DayDate: PlannedWorkout] {
-        plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: displaced, calendar: calendar)
+        plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: [displaced].compactMap { $0 },
+                               calendar: calendar)
     }
     let back = followed()
     let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: back.mapValues(\.dayName),
@@ -456,16 +459,19 @@ public struct WeekDay: Equatable, Sendable {
     public let date: DayDate
     public let isToday: Bool
     public let state: State
+    /// A rest day of a trip (`goingAway`).
+    public let away: Bool
 }
 
-/// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), each as done,
-/// planned, rest or none. A logged workout wins; then a plan in `planned` (day type by date); then the schedule's
-/// suggestion. Past days without a workout are none (or rest when they were planned as rest).
+/// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), or of the one
+/// `weeks` after it (before it, below 0), each as done, planned, rest or none. A logged workout wins; then a plan in
+/// `planned` (day type by date); then the schedule's suggestion. Past days without a workout are none (or rest when they
+/// were planned as rest). `away`: the days of trips.
 public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ now: Date, split: [String]? = nil,
-                      planned: [DayDate: String] = [:], calendar: Calendar = .log) -> [WeekDay] {
+                      planned: [DayDate: String] = [:], away: Set<DayDate> = [], weeks: Int = 0,
+                      calendar: Calendar = .log) -> [WeekDay] {
     let today = DayDate(now, calendar: calendar)
-    let back = (today.weekday(calendar) - calendar.firstWeekday + 7) % 7
-    let first = today.adding(days: -back, calendar)
+    let first = firstDayOfWeek(today, calendar).adding(days: weeks * 7, calendar)
     let week = (0..<7).map { first.adding(days: $0, calendar) }
 
     var done: [DayDate: String] = [:]
@@ -489,8 +495,13 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
         } else {
             state = .none
         }
-        return WeekDay(date: d, isToday: d == today, state: state)
+        return WeekDay(date: d, isToday: d == today, state: state, away: state == .rest && away.contains(d))
     }
+}
+
+/// The first day of the week `day` is in, as the calendar starts its weeks.
+public func firstDayOfWeek(_ day: DayDate, _ calendar: Calendar = .log) -> DayDate {
+    day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
 }
 
 /// A one-line summary of exercise names for Home: as many as fit in `maxChars` joined with commas, then " +N" for the

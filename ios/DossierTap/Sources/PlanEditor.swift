@@ -404,6 +404,7 @@ struct PlanEditor: View {
                             .padding(.top, 2)
                             .transition(Theme.unfold)
                     }
+                    GoingAwayButton(date: date, leave: { leave(for: $0) })
                     Color.clear.frame(height: 0).id(Self.end).accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
@@ -1651,6 +1652,17 @@ struct PlanEditor: View {
             return nil
         }
         return commitment()
+    }
+
+    /// Closes the editor for a trip: what was changed here is saved first, and waits or stands aside with the rest.
+    private func leave(for trip: @escaping () -> Void) {
+        saveDrop()
+        guard !hasEdits || keep() else { return }
+        let change = leaving()
+        dismiss {
+            change?()
+            trip()
+        }
     }
 
     private func finish() {

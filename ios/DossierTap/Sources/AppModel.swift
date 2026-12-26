@@ -909,7 +909,9 @@ final class AppModel: ObservableObject {
     /// The workout written in entry `index`, if it has one.
     func workout(entry index: Int) -> WorkoutDay? { entryLookup.byEntry[index] }
 
-    var cachedWeek: (date: DayDate, days: [WeekDay])?
+    var cachedWeek: (date: DayDate, days: [WeekDay])? { didSet { cachedWeeks = [:] } }
+    /// The weeks before and after this one, by how many weeks away they are. Only worked out once swiped to.
+    var cachedWeeks: [Int: [WeekDay]] = [:]
     var cachedPreview: PlannedWorkout?
     struct ChartData {
         /// What the chart draws: sessions with the whole stack ("Max") stand above the weights.
@@ -2075,6 +2077,12 @@ final class AppModel: ObservableObject {
         let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             var next = plan
             change(&next)
+            // What an away day held before the trip comes back later, so it changes too.
+            next.under = next.under?.map { held in
+                var held = held
+                change(&held)
+                return held
+            }
             return next == plan ? nil : next
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }

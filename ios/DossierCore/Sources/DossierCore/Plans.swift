@@ -127,6 +127,12 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     public var repeats: DayDate?
     /// The exercises on it that were left in another workout: here this once. Optional, so older plans load.
     public var carried: [Carried]?
+    /// A day of a trip (`goingAway`): a rest day that keeps its date whatever the schedule does. Optional, so older
+    /// plans load.
+    public var away: Bool?
+    /// What an away day held before the trip, for when the user is back early: at most one plan. A list, because a
+    /// value cannot hold another of its own kind.
+    public var under: [PlannedWorkout]?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {

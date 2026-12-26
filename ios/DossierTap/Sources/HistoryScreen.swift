@@ -694,6 +694,8 @@ struct HistoryScreen: View {
     /// A coming day's workout: the one saved for it, else the next in order.
     private func comingName(_ d: DayDate) -> String? { model.savedPlan(on: d)?.dayName ?? suggestions[d] }
 
+    private func restWord(_ d: DayDate) -> String { plans.plan(on: d)?.isAway == true ? "Away" : "Rest day" }
+
     private func dayLabel(_ d: DayDate, mark: Mark, isToday: Bool, workouts: [WorkoutDay]) -> String {
         var parts = [d.date(calendar).formatted(.dateTime.month(.wide).day())]
         if isToday { parts.append("Today") }
@@ -706,7 +708,7 @@ struct HistoryScreen: View {
 
             if cardio > 0 { parts.append(cardio == 1 ? "1 cardio entry" : "\(cardio) cardio entries") }
         case .coming: parts.append("Planned, \(comingName(d) ?? "workout")")
-        case .rest: parts.append("Rest day")
+        case .rest: parts.append(restWord(d))
         case .empty: if d >= model.todayDate, let s = suggestions[d], isRestDay(s) { parts.append("Rest day") }
         }
         return parts.joined(separator: ", ")
@@ -744,7 +746,7 @@ struct HistoryScreen: View {
     @ViewBuilder private func notLogged(_ day: DayDate, today: DayDate) -> some View {
         if day < today {
             let rest = plans.plan(on: day)?.isRest == true
-            Text(rest ? "Rest day" : "No workout logged").font(.headline)
+            Text(rest ? restWord(day) : "No workout logged").font(.headline)
             // A rest day can still get a walk or a workout: the editor renames the day when something is added.
             Button("Log workout", systemImage: "plus") {
                 editor = DayEditorTarget(mode: .past, date: day,
@@ -838,8 +840,9 @@ struct HistoryScreen: View {
                         if switchingName == day { closeSwitcher { switchingName = nil } }
                         else { openSwitcher(day) }
                     } label: {
-                        Text(rest ? "Rest day" : name).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(rest ? "Rest day" : name, past: Theme.lines)
+                        let title = rest ? restWord(day) : name
+                        Text(title).font(.title2.bold()).fontDesign(.rounded)
+                            .rolls(title, past: Theme.lines)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -859,6 +862,10 @@ struct HistoryScreen: View {
                         .transition(Theme.unfold)
                         // Over the exercises under it: those of the workout just picked showed through it as it closed.
                         .zIndex(1)
+                }
+                if let trip = model.trip(on: day) {
+                    Text(AwayText.back(trip) + ".").font(.body).fixedSize(horizontal: false, vertical: true)
+                        .transition(Theme.unfold)
                 }
                 if let workout, !rest {
                     // Another workout's exercises take over from the last one's.

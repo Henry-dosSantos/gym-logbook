@@ -71,6 +71,9 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 
 
+    /// A day of a trip, in `schedule`.
+    static let away = "Away"
+
     static let appGroup = "group.com.henrydossantos.dossier.tap"
     private static let fileName = "widget-snapshot.json"
 
@@ -116,7 +119,7 @@ struct WidgetSnapshot: Codable, Equatable {
             guard let day = calendar.date(byAdding: .day, value: i, to: start) else { return nil }
             let name = day >= calendar.startOfDay(for: now) ? schedule?[Self.dayKey(day, calendar: calendar)] : nil
             return WeekDay(date: day, done: done.contains(calendar.startOfDay(for: day)),
-                           isToday: calendar.isDate(day, inSameDayAs: now), planned: name != nil && name != "Rest")
+                           isToday: calendar.isDate(day, inSameDayAs: now), planned: name != nil && name != "Rest" && name != Self.away)
         }
     }
 }

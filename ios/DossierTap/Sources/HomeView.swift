@@ -320,10 +320,11 @@ struct HomeView: View {
                     .transition(Theme.unfold)
             }
             HStack(alignment: .center, spacing: 8) {
-                workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
+                workoutPicker(choice, tight: tight, title: resting ? restTitle : nil)
                 if model.prefs.beginnerTips {
                     BeginnerTipsButton().transition(Theme.grow())
                 }
+                if resting, let trip = model.tripToday { AwayButton(trip: trip).transition(Theme.grow()) }
                 // A rest day has no place or effort.
                 if !resting {
                     placeControl.transition(Theme.grow())
@@ -338,6 +339,8 @@ struct HomeView: View {
     }
 
     // MARK: Before a workout
+
+    private var restTitle: String { model.tripToday == nil ? "Rest day" : "Away" }
 
     /// Show the saved workout if there is one, even when the rotation skips that date.
     private func nextPlan(after today: DayDate) -> PlannedWorkout {
@@ -546,12 +549,12 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
-            SwipedNames(slide: nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }) {
+            SwipedNames(slide: nameSlide, title: shown, names: { days.map(\.name) + [restTitle] }) {
                 workoutName($0, tight: tight)
             }
             .contentShape(Rectangle())
             .gesture(nameDrag(choice))
-            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }, waits: true, began: {
+            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + [restTitle] }, waits: true, began: {
                 // The swipe took the finger: what the touch had begun is off.
                 nameDragOpened = false
                 menus.highlighted = nil
@@ -989,7 +992,11 @@ struct HomeView: View {
         // Today's plan and the next one after a rest day have their headings at different heights: the card's words take
         // over as one, or "Tomorrow" lay over "Plan".
         return ZStack(alignment: .topLeading) {
-            words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
+            if upcoming, let trip = model.tripToday {
+                AwayTile(trip: trip).padding(.bottom, gives ? 10 : 8).transition(Theme.sweep(along: nameSlide.way))
+            } else {
+                words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
+            }
         }
         .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1022,16 +1029,20 @@ struct HomeView: View {
         }
     }
 
-    private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = 65) -> some View {
+    /// None while away: nothing is planned until the trip is over.
+    @ViewBuilder private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = 65) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
-                editPlan(plan)
+        if !resting || model.tripToday == nil {
+            layout {
+                actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
+                    editPlan(plan)
+                }
+                if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
+                    actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil, height: height) { showCardio = true }
+                        .transition(Theme.grow(.trailing))
+                }
             }
-            if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
-                actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil, height: height) { showCardio = true }
-                    .transition(Theme.grow(.trailing))
-            }
+            .transition(Theme.unfold)
         }
     }
 
@@ -1066,12 +1077,18 @@ struct HomeView: View {
     private func startButton(_ choice: DayChoice?, height: CGFloat = 74, rests: PlannedWorkout? = nil) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = rests == nil && (choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false)
-        let words = rests != nil ? "Train anyway" : choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        let away = rests != nil && model.tripToday != nil
+        let words = away ? "I\u{2019}m back early" : rests != nil ? "Train anyway" : choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
         let lifts = rests == nil && !logsClass ? choice.flatMap { choice in
             isCardioDay(choice.name) && model.plan(for: choice).isEmpty ? nil : choice.name
         } : nil
         let opening = lifts.map { WorkoutOpening.start($0) }
         return Button {
+            if away {
+                closeControls()
+                withAnimation(Theme.spring) { model.backEarly(on: model.todayDate) }
+                return
+            }
             if let rests {
                 overrideKey = trainingChoices.first { $0.key == normalizeDay(rests.dayName).key }?.key
                 trainAnyway = true
@@ -1088,7 +1105,7 @@ struct HomeView: View {
                 model.route.toWorkout(.start(choice.name)) { withAnimation(Theme.spring) { model.start(choice.name) } }
             }
         } label: {
-            OpeningLabel(words: words, symbol: logsClass ? "checkmark" : "play.fill")
+            OpeningLabel(words: words, symbol: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
@@ -3268,7 +3285,7 @@ struct WeekCell: View {
         switch state {
         case let .done(name): return "\(date), \(name), done"
         case let .planned(name): return "\(date), \(name), planned"
-        case .rest: return "\(date), rest day"
+        case .rest: return day.away ? "\(date), away" : "\(date), rest day"
         case .none: return "\(date), nothing planned"
         }
     }
@@ -3279,7 +3296,7 @@ struct WeekCell: View {
     private var word: String {
         switch state {
         case let .done(name), let .planned(name): name
-        case .rest: "Rest"
+        case .rest: day.away ? "Away" : "Rest"
         case .none: ""
         }
     }
@@ -3295,8 +3312,8 @@ struct WeekCell: View {
 
     /// The workout's name in a chip: filled with its solid color once done, a solid outline while it is coming
     /// (`DayMark`). Plain and Color differ only in color.
-    private func chip(_ name: String, done: Bool) -> some View {
-        let color = colors?.color(name)
+    private func chip(_ name: String, done: Bool, plain: Bool = false) -> some View {
+        let color = plain ? nil : colors?.color(name)
         let fill = color ?? .plainDay
         let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
         let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
@@ -3322,6 +3339,7 @@ struct WeekCell: View {
             Group {
                 switch state {
                 case let .done(name), let .planned(name): chip(name, done: isDone)
+                case .rest where day.away: chip("Away", done: false, plain: true)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
                 case .none: Text(" ").padding(.vertical, 2)
                 }

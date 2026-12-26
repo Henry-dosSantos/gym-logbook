@@ -280,7 +280,7 @@ struct PeekDay: Equatable {
         } else if day.isToday, let today {
             // What Today shows, also when another workout was picked there.
             if isRestDay(today) {
-                title = "Rest day"
+                rest(model)
             } else {
                 read(plan ?? model.suggestedPlan(today, on: date), model)
             }
@@ -288,10 +288,12 @@ struct PeekDay: Equatable {
             switch model.dayContents(date) {
             case let .logged(workouts): read(workouts, model)
             case let .workout(workout, planned: _): read(workout, model)
-            case .rest: title = "Rest day"
+            case .rest: rest(model)
             case .missed:
                 // A day without a workout between two others was a rest day.
-                if model.history.contains(where: { $0.date < day.date }) || model.plans.plan(on: date)?.isRest == true {
+                if model.trip(on: date) != nil {
+                    rest(model)
+                } else if model.history.contains(where: { $0.date < day.date }) || model.plans.plan(on: date)?.isRest == true {
                     title = "Rest day"
                 } else {
                     title = "No workout logged"
@@ -299,6 +301,13 @@ struct PeekDay: Equatable {
             case .nothing: title = "Nothing planned"
             }
         }
+    }
+
+    /// A rest day, or a day of a trip.
+    @MainActor private mutating func rest(_ model: AppModel) {
+        guard let trip = model.trip(on: date) else { return title = "Rest day" }
+        title = "Away"
+        if trip.upperBound >= model.todayDate { text = AwayText.back(trip) + "." }
     }
 
     @MainActor private mutating func read(_ workouts: [WorkoutDay], _ model: AppModel) {

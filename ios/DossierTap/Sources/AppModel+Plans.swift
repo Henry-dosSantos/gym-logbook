@@ -377,10 +377,64 @@ extension AppModel {
     /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
     func weekStrip() -> [WeekDay] {
         if let week = cachedWeek, week.date == todayDate { return week.days }
-        let planned = plans.plans.mapValues(\.dayName)
-        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: planned)
+        let days = workedOutWeek(0)
         cachedWeek = (todayDate, days)
         return days
+    }
+
+    /// The week `weeks` after this one (before it, below 0).
+    func weekStrip(_ weeks: Int) -> [WeekDay] {
+        let current = weekStrip()
+        guard weeks != 0 else { return current }
+        if let week = cachedWeeks[weeks] { return week }
+        let days = workedOutWeek(weeks)
+        cachedWeeks[weeks] = days
+        return days
+    }
+
+    private func workedOutWeek(_ weeks: Int) -> [WeekDay] {
+        DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: plans.plans.mapValues(\.dayName),
+                              away: Set(plans.plans.values.lazy.filter(\.isAway).map(\.date)), weeks: weeks)
+    }
+
+    // MARK: Time away
+
+    /// The trip today belongs to, while nothing is logged today.
+    var tripToday: ClosedRange<DayDate>? { today.started ? nil : trip(on: todayDate) }
+
+    func trip(on day: DayDate) -> ClosedRange<DayDate>? { DossierCore.trip(plans.plans, on: day) }
+
+    /// The first day a trip can take: today, or tomorrow once today has a workout.
+    var firstFreeDay: DayDate {
+        today.started ? todayDate.adding(days: 1) : DossierCore.firstFreeDay(doc, now)
+    }
+
+    /// Away from `start` through `end`: rest days, with the workouts waiting behind them.
+    func goAway(from start: DayDate, until end: DayDate) {
+        replacePlans(goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays))
+    }
+
+    /// Back on `day`: the rest of its trip is ordinary days again.
+    func backEarly(on day: DayDate) {
+        replacePlans(DossierCore.backEarly(plans.plans, on: day, schedule, doc, now, split: rotationDays))
+    }
+
+    private func replacePlans(_ next: [DayDate: PlannedWorkout]) {
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        restOverride = nil
+        selectDay(nil)
+        refreshAll()
+    }
+
+    /// The first workout once a trip from `start` through `end` is over, before it is saved.
+    func workoutAfterTrip(from start: DayDate, until end: DayDate) -> (day: DayDate, name: String)? {
+        firstWorkout(after: end, goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays),
+                     schedule, doc, settings, now, split: rotationDays)
+    }
+
+    /// The first workout after `day`, as planned or suggested now.
+    func nextWorkout(after day: DayDate) -> (day: DayDate, name: String)? {
+        firstWorkout(after: day, plans.plans, schedule, doc, settings, now, split: rotationDays)
     }
 
     /// What a day holds, for Home's day block and the overview sheet: a logged workout, a past day with none, Rest
