@@ -7,25 +7,27 @@ import SwiftUI
 /// Built from the app's own cards and controls (Controls.swift) rather than a stock Form.
 struct SettingsScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    var isTab = false
-    @EnvironmentObject private var model: AppModel
-    @CloseCard private var dismiss
+    @PageModel private var model: AppModel
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
     @State private var search = ""
     @State private var exportURL: URL?
+    @State private var sheetURL: URL?
     @State private var addingDay = false
     @State private var editingList = false
     @State private var newDay = ""
     @State private var beginnerTips = false
+    /// A report being written from the Feedback page.
+    @State private var feedback: ShakeDraft?
     /// Units tapped in the picker, waiting for the confirm (switching only relabels the numbers).
     @ObservedObject private var cloud = CloudSync.shared
     @ObservedObject private var health = HealthSync.shared
     @AppStorage(HealthSync.enabledKey) private var healthOn = false
+    @AppStorage(HealthSync.readsKey) private var healthReads = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
-    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultPhrase
+    @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultOpening
     @FocusState private var phraseFocused: Bool
     @FocusState private var searchFocused: Bool
     /// The keyboard is up for a field on the page, not for the search.
@@ -38,11 +40,11 @@ struct SettingsScreen: View {
     private static let restRange = 60...300
 
     /// To the next quarter minute that way, from whatever is set.
-    private func stepRest(_ way: Int) {
-        let now = model.prefs.restSeconds
+    private func stepRest(_ rest: Binding<Int>, _ way: Int) {
+        let now = rest.wrappedValue
         let next = way > 0 ? (now / 15 + 1) * 15 : ((now + 14) / 15 - 1) * 15
         let seconds = min(Self.restRange.upperBound, max(Self.restRange.lowerBound, next))
-        if seconds != now { model.setRestSeconds(seconds) }
+        if seconds != now { rest.wrappedValue = seconds }
     }
 
     // Preparing a share file should not run every time a set changes on another tab.
@@ -66,11 +68,10 @@ struct SettingsScreen: View {
         search.split(separator: " ").allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
     }
 
-    /// The bar's magnifying glass: back to the top, cursor in the search. Only the Settings tab has a search.
-    private var openSearch: (@MainActor () -> Void)? {
-        guard isTab else { return nil }
+    /// The bar's magnifying glass: back to the top, cursor in the search.
+    private var openSearch: PageSearch {
         let focus = $searchFocused
-        return { PageSearch.open(.settings) { focus.wrappedValue = true } }
+        return PageSearch(tab: .settings) { focus.wrappedValue = true }
     }
 
     /// In the page's bar, under the title; scrolled down it folds into the magnifying glass.
@@ -103,6 +104,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
+        let places = matches("training places custom locations where gym home apartment add rename remove")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -110,14 +112,19 @@ struct SettingsScreen: View {
         let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
-        let log = matches("workout data your log import export AI view")
+        let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings watch")
+        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup") {
                 destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
+            }
+        }
+        if places {
+            SettingsCard(title: "Where you train") {
+                destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.") { PlacesList() }
             }
         }
         if units { unitsCard }
@@ -135,8 +142,8 @@ struct SettingsScreen: View {
         if healthMatch { healthCard }
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
-        if matches("feedback shake reports privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("feedback shake reports privacy policy support help contact")) {
+        if matches("send feedback shake reports idea bug problem privacy policy support help contact") { feedbackCard }
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -157,26 +164,15 @@ struct SettingsScreen: View {
         .buttonStyle(.press)
     }
 
-    private var searching: Bool { isTab && !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func settingsBar(compact: Bool) -> some View {
         PageBar(title: "Settings", compact: compact,
                 openSearch: openSearch,
                 searching: !search.trimmingCharacters(in: .whitespaces).isEmpty) {
-            if !isTab {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Close")
-            }
+            EmptyView()
         } search: {
-            if isTab { searchField }
+            searchField
         }
     }
 
@@ -217,7 +213,7 @@ struct SettingsScreen: View {
         NavigationStack {
             GeometryReader { page in
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
-                if isTab && screen.pairs(in: page) && !typeSize.isAccessibilitySize {
+                if screen.pairs(in: page) && !typeSize.isAccessibilitySize {
                     PairedPanes {
                         VStack(spacing: 14) {
                             PageBar(title: "Settings", compact: false)
@@ -265,6 +261,7 @@ struct SettingsScreen: View {
             .cardCover(isPresented: $beginnerTips, tall: true) {
                 BeginnerTipsView(onDone: { beginnerTips = false })
             }
+            .cardCover(item: $feedback, tall: true) { ShakeReportSheet(draft: $0).environmentObject(model) }
             .cardCover(isPresented: $editingList, tall: true) { DayListCard().environmentObject(model) }
             .cardCover(isPresented: $addingDay) {
                 PromptCard(title: "New day", placeholder: "Name", text: $newDay, actionTitle: "Add",
@@ -274,7 +271,7 @@ struct SettingsScreen: View {
                     withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     addingDay = false
                 }, action: {
-                    let day = newDay.trimmingCharacters(in: .whitespaces)
+                    let day = model.typedDay(newDay)
                     if !day.isEmpty {
                         withAnimation(Theme.spring) { model.setCustomSplit(model.prefs.customSplit + [day]) }
                     }
@@ -294,7 +291,7 @@ private struct SettingsPage: View {
     let columnWidth: CGFloat
     let margin: CGFloat
     let details: () -> AnyView
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     /// Kept outside the model (see `speakWhenRestEnds`): its phrase field comes and goes with it.
     @AppStorage(RestSpeech.enabledKey) private var speaks = true
 
@@ -324,6 +321,9 @@ extension SettingsScreen {
         SettingsGroup(title: "Training") {
             destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.", value: scheduleValue) { dayListCard; splitCard; scheduleCard; sportCard }
             rowDivider()
+            destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
+                        value: "\(model.places.count)") { PlacesList() }
+            rowDivider()
             destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
             rowDivider()
             destination("Rep ranges", "arrow.up.and.down.text.horizontal", blurb: "How many reps to aim for on each exercise.", scrollBar: true) { RepRangeList() }
@@ -343,7 +343,7 @@ extension SettingsScreen {
             destination("Apple Watch", "applewatch", blurb: "How the logging buttons are laid out on your wrist.",
                         value: model.prefs.watchLayout == WatchLayout.both ? "Both at once" : "One at a time") { watchCard }
             rowDivider()
-            destination("Apple Health", "heart", blurb: "Saves a copy of each finished workout to Health.", value: healthOn ? "On" : "Off") { healthCard }
+            destination("Apple Health", "heart", blurb: "Saves your workouts to Health, and offers walks from your Watch.", value: healthOn || healthReads ? "On" : "Off") { healthCard }
         }
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
@@ -362,7 +362,7 @@ extension SettingsScreen {
 
     private var progressionValue: String {
         let rule = globalRule(model.settings, units: model.prefs.logUnit)
-        return "\(jsNumber(rule.target)) reps, +\(jsNumber(model.scale.shown(rule.increment))) \(model.prefs.units)"
+        return "\(defaultRepRange(model.settings).upperBound) reps, +\(jsNumber(model.scale.shown(rule.increment))) \(model.prefs.units)"
     }
 
     private var restValue: String {
@@ -379,28 +379,30 @@ extension SettingsScreen {
 
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
-        let seconds = model.prefs.restSeconds
         let restTile = QuickTile(title: "Rest between sets", blurb: "The timer after each working set.") {
-            HStack(spacing: 6) {
-                Button { stepRest(-1) } label: { Image(systemName: "minus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds <= Self.restRange.lowerBound)
-                    .holdToRepeat { stepRest(-1) }
-                    .accessibilityLabel("Shorter rest")
-                Text(RestFormat.clock(seconds))
-                    .font(.title3.bold())
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
-                Button { stepRest(1) } label: { Image(systemName: "plus") }
-                    .buttonStyle(QuickStepStyle())
-                    .disabled(seconds >= Self.restRange.upperBound)
-                    .holdToRepeat { stepRest(1) }
-                    .accessibilityLabel("Longer rest")
+            SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                let seconds = rest.wrappedValue
+                HStack(spacing: 6) {
+                    Button { stepRest(rest, -1) } label: { Image(systemName: "minus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds <= Self.restRange.lowerBound)
+                        .holdToRepeat { stepRest(rest, -1) }
+                        .accessibilityLabel("Shorter rest")
+                    Text(RestFormat.clock(seconds))
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .fixedSize()
+                        .frame(maxWidth: .infinity)
+                    Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
+                        .buttonStyle(QuickStepStyle())
+                        .disabled(seconds >= Self.restRange.upperBound)
+                        .holdToRepeat { stepRest(rest, 1) }
+                        .accessibilityLabel("Longer rest")
+                }
+                .animation(Theme.quick, value: seconds)
             }
-            .animation(Theme.quick, value: seconds)
             .opacity(model.prefs.restTimer ? 1 : 0.45)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -419,8 +421,8 @@ extension SettingsScreen {
             orderChoice
         }
         return VStack(alignment: .leading, spacing: 10) {
-            if typeSize.isAccessibilitySize {
-                // One tile per line at accessibility text sizes, so nothing is cut short.
+            if typeSize >= .xxLarge {
+                // One tile per line at large text sizes: half a small iPhone has no room for the time between − and +.
                 restTile
                 unitsTile
                 lookTile
@@ -443,7 +445,7 @@ extension SettingsScreen {
                         withAnimation(Theme.spring) { model.setRestTimer(on) }
                     }))
                 Divider()
-                SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                     get: { speakWhenRestEnds },
                     set: { on in
                         withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -512,16 +514,18 @@ private struct QuickTile<Content: View>: View {
 /// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
 private struct QuickStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall, inset: 4).makeBody(configuration: configuration)
             .font(.body.weight(.semibold))
             .frame(width: 40)
+            // Drawn 40 wide to leave the number room; touches just outside count too.
+            .contentShape(Rectangle().inset(by: -4))
     }
 }
 
 // MARK: - Cards
 
 extension SettingsScreen {
-    /// The readable Markdown export, written to a temporary file for the share sheet.
+    /// The readable Markdown export and the spreadsheet, written to temporary files for the share sheet.
     fileprivate func prepareExport() async {
         let source = model.text, settings = model.settings, now = model.now, units = model.prefs.units
         let stored = model.prefs.logUnit
@@ -532,10 +536,17 @@ extension SettingsScreen {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            withAnimation(Theme.quick) { exportURL = url }
+            exportURL = url
         } catch {
             exportURL = nil
         }
+        let sheet = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.xlsx")
+        let written = await Task.detached(priority: .utility) {
+            let table = spreadsheetExport(parseDoc(source), settings, now, units: units, from: stored)
+            return (try? table.write(to: sheet, options: .atomic)) != nil
+        }.value
+        guard !Task.isCancelled else { return }
+        sheetURL = written ? sheet : nil
     }
 
     /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.
@@ -579,19 +590,29 @@ extension SettingsScreen {
         let units = model.prefs.units
         SettingsCard(title: "Progression",
                      explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
-            StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.", value: jsNumber(rule.target),
-                       canDecrease: rule.target > 1, canIncrease: rule.target < 30,
-                       decrease: { setRule(.target, rule.target - 1) },
-                       increase: { setRule(.target, rule.target + 1) })
+            SettledValue(value: defaultRepRange(model.settings).upperBound,
+                         save: { reps in withAnimation(Theme.quick) { model.setTopReps(reps) } }) { top in
+                StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.",
+                           value: "\(top.wrappedValue)",
+                           canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
+                           decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
+                    .animation(Theme.quick, value: top.wrappedValue)
+            }
             Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.", value: "\(jsNumber(increment)) \(units)",
-                       canDecrease: increment > model.step, canIncrease: increment < 50,
-                       decrease: { setRule(.increment, model.scale.stored(max(model.step, increment - model.step))) },
-                       increase: { setRule(.increment, model.scale.stored(min(50, increment + model.step))) })
+            SettledValue(value: increment,
+                         save: { weight in withAnimation(Theme.quick) { model.setWeightToAdd(model.scale.stored(weight)) } }) { added in
+                StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.",
+                           value: "\(jsNumber(added.wrappedValue)) \(units)",
+                           canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
+                           decrease: { added.wrappedValue = max(model.step, added.wrappedValue - model.step) },
+                           increase: { added.wrappedValue = min(50, added.wrappedValue + model.step) })
+                    .animation(Theme.quick, value: added.wrappedValue)
+            }
         }
     }
 
+    /// The two progression values as they are now, for the steppers' holds and drags.
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
         SettingsCard(title: "Rep ranges") {
@@ -613,12 +634,6 @@ extension SettingsScreen {
 
     private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
-
-    private func setRule(_ field: RuleField, _ value: Double) {
-        withAnimation(Theme.quick) {
-            model.updateSettings(setGlobal(model.settings, field, value, units: model.prefs.logUnit))
-        }
-    }
 
     fileprivate var unitsCard: some View {
         SettingsCard(title: "Units",
@@ -747,7 +762,9 @@ extension SettingsScreen {
                 model.setExtraTraining(model.prefs.additionalTraining.map { $0.id == value.id ? value : $0 })
             })
             SettingsCard(title: "Other training", explain: "Another activity, with its own days.") {
-                TextField("Activity, e.g. Swimming", text: binding.name).frame(minHeight: Theme.tap)
+                TextField("Activity, e.g. Swimming", text: binding.name)
+                    .textInputAutocapitalization(.words)
+                    .frame(minHeight: Theme.tap)
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
                         let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
@@ -799,7 +816,7 @@ extension SettingsScreen {
                 let every = schedule.restEvery
                 StepperRow(title: "Rest after every", blurb: "How many workout days come before a rest day.",
                            value: "\(every) workout \(every == 1 ? "day" : "days")",
-                           canDecrease: every > 1, canIncrease: every < 7,
+                           canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
                            decrease: { setRestEvery(model.schedule.restEvery - 1) },
                            increase: { setRestEvery(model.schedule.restEvery + 1) })
                     .transition(Theme.swap(.leading))
@@ -1053,9 +1070,7 @@ extension SettingsScreen {
         }
     }
 
-    @ViewBuilder
     fileprivate var restCard: some View {
-        let seconds = model.prefs.restSeconds
         SettingsCard(title: "Rest timer",
                      explain: "Counts down after each working set, so you know when to go again.") {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
@@ -1074,7 +1089,11 @@ extension SettingsScreen {
                             model.setRestNotify(on)
                         }
                     ))
-                    SettingToggle("Speak when rest ends", "Says a phrase out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                    SettingToggle("Tap at ten seconds", "One light tap ten seconds before the rest ends, on your iPhone with Dossier on screen and on your Apple Watch.", isOn: Binding(
+                        get: { model.prefs.restHeadsUp },
+                        set: { model.setRestHeadsUp($0) }
+                    ))
+                    SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                         get: { speakWhenRestEnds },
                         set: { on in
                             withAnimation(Theme.spring) { speakWhenRestEnds = on }
@@ -1089,9 +1108,9 @@ extension SettingsScreen {
                         VStack(alignment: .leading, spacing: Theme.group) {
                             // A labeled, outlined field with a pencil, so it reads as something to type in.
                             VStack(alignment: .leading, spacing: 6) {
-                                choiceTitle("What it says", "Tap the words to change them.")
+                                choiceTitle("What it says first", "Then comes your next set. Tap the words to change them.")
                                 HStack(spacing: 10) {
-                                    TextField(RestSpeech.defaultPhrase, text: $restPhrase)
+                                    TextField(RestSpeech.defaultOpening, text: $restPhrase)
                                         .font(.body.weight(.semibold))
                                         .textInputAutocapitalization(.sentences)
                                         .submitLabel(.done)
@@ -1124,35 +1143,51 @@ extension SettingsScreen {
                                 RestSpeaker.shared.test()
                             }
                             .buttonStyle(GlassCapsuleStyle())
-                            .accessibilityHint("Speaks the phrase")
+                            .accessibilityHint("Speaks an example")
                         }
                         .transition(Theme.unfold)
                     }
                     Divider()
-                    StepperRow(title: "Rest between sets", blurb: "How long the timer runs.", value: RestFormat.clock(seconds),
-                               canDecrease: seconds > Self.restRange.lowerBound, canIncrease: seconds < Self.restRange.upperBound,
-                               decrease: { stepRest(-1) }, increase: { stepRest(1) })
+                    SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                        StepperRow(title: "Rest between sets", blurb: model.prefs.exerciseRests.isEmpty ? "How long the timer runs."
+                                       : "How long the timer runs, unless an exercise has its own from the rest card.",
+                                   value: RestFormat.clock(rest.wrappedValue),
+                                   canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
+                                   canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
+                                   decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
+                            .animation(Theme.quick, value: rest.wrappedValue)
+                    }
                 }
                 .transition(Theme.unfold)
             }
         }
     }
 
-    /// An empty phrase is put back to the default, so the cue always has something to say.
+    /// An empty field is put back to the default, so the cue always says that the rest is over.
     private func commitPhrase() {
         let trimmed = restPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
-        restPhrase = trimmed.isEmpty ? RestSpeech.defaultPhrase : trimmed
+        restPhrase = trimmed.isEmpty ? RestSpeech.defaultOpening : trimmed
     }
 
     fileprivate var warmupCard: some View {
         SettingsCard(title: "Warm-ups",
                      explain: "How long you rest after a warm-up set, when the rest timer is on. Working sets keep their own time.") {
-            WarmupDuration(seconds: Binding(get: { model.prefs.warmupSeconds }, set: model.setWarmupSeconds))
+            SettledValue(value: model.prefs.warmupSeconds, save: { model.setWarmupSeconds($0) }) { rest in
+                WarmupDuration(seconds: rest)
+            }
         }
     }
 
     fileprivate var feedbackCard: some View {
         SettingsCard(title: "Feedback", explain: "Tell us what went wrong, or get help.") {
+            Button {
+                feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
+            } label: {
+                SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil",
+                                 detail: "Write what went wrong, or what you'd like to see.")
+            }
+            .buttonStyle(.press)
+            Divider()
             SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }
@@ -1182,7 +1217,7 @@ extension SettingsScreen {
         }
     }
 
-    /// Four ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
+    /// Five ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
     /// has Copy.
     fileprivate var logCard: some View {
         SettingsCard(title: "Your log",
@@ -1198,23 +1233,30 @@ extension SettingsScreen {
                                  detail: "Save a plain text copy.")
             }
             .buttonStyle(.press)
-            if let exportURL {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Divider()
-                    ShareLink(item: exportURL) {
-                        SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
+            Divider()
+            // This one and the next are in their places from the start; they open once their files are written, a moment
+            // after the page.
+            let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells",
+                                           detail: "One row for each set. Opens in Excel and Numbers.")
+            if let sheetURL {
+                ShareLink(item: sheetURL) { asSheet }.buttonStyle(.press)
+            } else {
+                asSheet
+            }
+            Divider()
+            let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
                                          detail: "Share a readable training summary.")
-                    }
-                    .buttonStyle(.press)
-                }
-                .transition(Theme.unfold)
+            if let exportURL {
+                ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
+            } else {
+                forAI
             }
             Divider()
             NavigationLink {
-                LogText(text: model.text)
+                LogPages(text: model.text)
             } label: {
                 SettingsRowLabel(title: "View log", systemImage: "text.alignleft",
-                                 detail: "Read all of it as plain text.")
+                                 detail: "Every workout, newest first.")
             }
             .buttonStyle(.press)
         }
@@ -1234,7 +1276,7 @@ extension SettingsScreen {
                         switch cloud.status {
                         case .starting: Text("Checking iCloud…")
                         case .on:
-                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.")
+                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")")
                             if let last = cloud.lastBackup {
                                 Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
@@ -1269,25 +1311,37 @@ extension SettingsScreen {
             }
             .buttonStyle(.press)
         }
+        // Read ahead, so Earlier versions opens with its lines filled in.
+        .task { await readCopies(model.snapshots.map { ($0.url, $0.date) }) }
     }
 }
 
 extension SettingsScreen {
-    /// Write-only link to Apple Health: each finished workout is saved there.
+    /// The two ways between Dossier and Apple Health: finished workouts go there, cardio from the Watch comes from there.
     fileprivate var healthCard: some View {
         SettingsCard(title: "Apple Health",
-                     explain: "Dossier uses Apple Health for one thing: saving a copy of each workout you finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It reads nothing from Health.") {
+                     explain: "Dossier can save a copy of each workout you finish to Health, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It can also read the walks, runs and other cardio your Apple Watch recorded: the kind, the time and the distance, nothing else.") {
             SettingToggle("Save workouts to Health", "Saved when you tap Finish. Workouts from before you turned it on are not added.", isOn: Binding(
                 get: { healthOn && health.status != .unavailable },
                 set: { on in Task { await health.setEnabled(on) } }
             ))
             .disabled(health.status == .unavailable)
+            Divider()
+            SettingToggle("Cardio from Apple Watch", "Walks, runs and rides your Watch recorded in the last week are offered on the Cardio card. Nothing is logged until you tap Add.", isOn: Binding(
+                get: { healthReads && health.status != .unavailable },
+                set: { on in Task { await health.setReads(on) } }
+            ))
+            .disabled(health.status == .unavailable)
+            if healthReads {
+                Text("If none show up, allow Workouts in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+                    .transition(Theme.unfold)
+            }
             switch health.status {
             case .unavailable: Text("Health isn’t available on this device.").font(.subheadline).transition(Theme.unfold)
             case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
             case .on, .off:
                 if let error = health.lastError {
-                    Text(error).rolls(error).font(.subheadline).transition(Theme.unfold)
+                    Text(error).rolls(error, past: Theme.lines).font(.subheadline).transition(Theme.unfold)
                 } else if healthOn, let saved = health.lastSaved {
                     Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
                         .transition(Theme.unfold)
@@ -1296,6 +1350,7 @@ extension SettingsScreen {
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
+        .animation(Theme.snappy, value: healthReads)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }
@@ -1309,10 +1364,147 @@ private func restoreMessage(withSetup: Bool) -> String {
         + " What you have now is saved in Earlier versions first, so you can undo this."
 }
 
+/// What a saved copy holds, once it has been read.
+private enum CopyFacts: Equatable {
+    case read(CopySummary)
+    /// Only in iCloud: reading it would download it, so it is downloaded when it is picked.
+    case away
+    case unreadable
+}
+
+/// What the copies looked at so far hold, so a list opens with its lines in place. A copy that has been written again
+/// since then (today's in iCloud) is read again.
+@MainActor
+private enum CopyShelf {
+    static var facts: [URL: CopyFacts] = [:]
+    static var written: [URL: Date] = [:]
+}
+
+private func writtenAt(_ url: URL) -> Date? {
+    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+}
+
+/// Reads the copies of a list a few at a time, off the main thread, the newest first: each is a whole log.
+@MainActor
+private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<[URL: CopyFacts]>? = nil) async {
+    var left = copies.filter { copy in
+        guard case .read? = CopyShelf.facts[copy.url] else { return true }
+        return CopyShelf.written[copy.url] != writtenAt(copy.url)
+    }
+    // Read by the page before this one after the list was made.
+    if let facts, facts.wrappedValue != CopyShelf.facts {
+        withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { facts.wrappedValue = CopyShelf.facts }
+    }
+    while !left.isEmpty, !Task.isCancelled {
+        let some = Array(left.prefix(12))
+        left.removeFirst(some.count)
+        let found = await Task.detached(priority: .userInitiated) {
+            some.map { copy -> (URL, Date?, CopyFacts) in
+                let written = writtenAt(copy.url)
+                guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, written, .away) }
+                guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, written, .unreadable) }
+                // Saved some time that day: the day's own workout counts as past.
+                let made = Calendar.current.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
+                return (copy.url, written, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
+            }
+        }.value
+        for (url, written, fact) in found {
+            CopyShelf.facts[url] = fact
+            CopyShelf.written[url] = written
+        }
+        guard !Task.isCancelled else { return }
+        if let facts { withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { facts.wrappedValue = CopyShelf.facts } }
+    }
+}
+
+/// A copy in a list: its day, what it was made for when that is special, how many workouts it holds and the last one.
+private struct CopyRow: View {
+    let date: Date
+    var reason: String?
+    let facts: CopyFacts?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                // On the smallest iPhone the date and a long reason don't fit beside each other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { dateText.fixedSize(); why?.fixedSize() }
+                    VStack(alignment: .leading, spacing: 2) { dateText; why }
+                }
+                // Holds its line until the copy has been read, so no row moves then.
+                Text(last)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.mid)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rolls(last)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(verbatim: count.map { $0.formatted() } ?? " ")
+                    .font(.body.weight(.semibold).monospacedDigit())
+                    .rolls(count, alignment: .trailing)
+                Text(count == nil ? " " : count == 1 ? "workout" : "workouts")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mid)
+                    .rolls(count == nil, alignment: .trailing)
+            }
+            .fixedSize()
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var spoken: String {
+        var parts = [day(date, year: true)]
+        if let reason { parts.append(reason) }
+        if let count { parts.append(count == 1 ? "1 workout" : "\(count) workouts") }
+        if facts != nil { parts.append(last) }
+        return parts.joined(separator: ", ")
+    }
+
+    private var dateText: Text { Text(day(date, year: false)).font(.body.weight(.semibold)) }
+    private var why: Text? { reason.map { Text($0).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.finished) } }
+
+    private var count: Int? {
+        guard case let .read(copy)? = facts else { return nil }
+        return copy.workouts
+    }
+
+    private var last: String {
+        switch facts {
+        case nil: return " "
+        case .away: return "In iCloud. Downloads when you put it back."
+        case .unreadable: return "This copy can't be read."
+        case .read(let copy):
+            guard let date = copy.lastDate else { return "No workouts" }
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            let when = date.formatted(sameYear(date) ? format : format.year())
+            return "Last workout: " + (copy.lastName.map { "\($0), " } ?? "") + when
+        }
+    }
+
+    private func sameYear(_ date: Date) -> Bool { Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) }
+
+    /// "Thu, Dec 24", with the year when it is another one.
+    private func day(_ date: Date, year: Bool) -> String {
+        let format = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        return date.formatted(year || !sameYear(date) ? format.year() : format)
+    }
+}
+
 /// The daily iCloud copies, newest first; tapping one offers to put it back.
 private struct CloudCopyList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @State private var copies: [CloudSync.DailyCopy]?
+    @State private var facts: [URL: CopyFacts] = CopyShelf.facts
     @State private var picked: CloudSync.DailyCopy?
     /// Set as the card opens, so its words don't change while it closes.
     @State private var pickedSetup = false
@@ -1333,11 +1525,7 @@ private struct CloudCopyList: View {
                             pickedSetup = copy.setup != nil
                             picked = copy
                         } label: {
-                            Text(copy.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
-                                .contentShape(Rectangle())
+                            CopyRow(date: copy.date, facts: facts[copy.id])
                         }
                         .buttonStyle(.press)
                     }
@@ -1356,6 +1544,7 @@ private struct CloudCopyList: View {
         .task {
             let found = await CloudSync.shared.dailyCopies()
             withAnimation(Theme.quick) { copies = found }
+            await readCopies(found.map { ($0.url, $0.date) }, into: $facts)
         }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
@@ -1403,30 +1592,15 @@ private struct DayToggleStyle: ButtonStyle {
     }
 }
 
-private struct LogText: View {
-    let text: String
-
-    var body: some View {
-        ScrollView {
-            Text(text.isEmpty ? "Nothing logged yet." : text)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-        }
-        .defaultScrollAnchor(.bottom)
-        .pageTitle("Log")
-    }
-}
-
 /// Every snapshot of the log, newest first; tapping one offers to put it back.
 private struct SnapshotList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @State private var picked: Snapshot?
     /// Set as the card opens, so its words don't change while it closes.
     @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
+    @State private var facts: [URL: CopyFacts] = CopyShelf.facts
 
     var body: some View {
         let snapshots = model.snapshots
@@ -1442,23 +1616,7 @@ private struct SnapshotList: View {
                         pickedSetup = snapshot.setup != nil
                         picked = snapshot
                     } label: {
-                        // On the smallest iPhone the date and a long reason don't fit beside each other.
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Text(title(snapshot)).font(.body.weight(.semibold)).fixedSize()
-                                Spacer()
-                                Text(detail(snapshot)).font(.body).fixedSize()
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title(snapshot)).font(.body.weight(.semibold))
-                                Text(detail(snapshot)).font(.body)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 8)
-                        }
-                        .foregroundStyle(Theme.text)
-                        .frame(minHeight: Theme.tap)
-                        .contentShape(Rectangle())
+                        CopyRow(date: snapshot.date, reason: reason(snapshot), facts: facts[snapshot.url])
                     }
                     .buttonStyle(.press)
                 }
@@ -1470,6 +1628,9 @@ private struct SnapshotList: View {
         }
         .background(Theme.background)
         .pageTitle("Earlier versions")
+        .task(id: snapshots.map(\.url)) {
+            await readCopies(snapshots.map { ($0.url, $0.date) }, into: $facts)
+        }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
             ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
                         message: restoreFailed
@@ -1491,13 +1652,10 @@ private struct SnapshotList: View {
         .sensoryFeedback(.success, trigger: restored)
     }
 
-    private func title(_ s: Snapshot) -> String {
-        s.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-    }
-
-    private func detail(_ s: Snapshot) -> String {
+    /// What a copy was made for. Nil for the usual one, of how each day started.
+    private func reason(_ s: Snapshot) -> String? {
         switch s.kind {
-        case .daily: return "Start of day"
+        case .daily: return nil
         case .before:
             switch s.reason {
             case "import": return "Before import"
@@ -1599,15 +1757,15 @@ struct WarmupDuration: View {
 }
 
 struct PowerlifterOption: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     var body: some View {
         SettingToggle("Powerlifter?", "Compound barbell lifts default to kg. Other exercises use your general unit unless you choose one for that exercise.",
                       isOn: Binding(get: { model.prefs.powerlifter }, set: model.setPowerlifter))
     }
 }
 
-/// The pages App Store Connect also lists (AppStore.md, URLs). They live in `public/` and deploy from `main`.
+/// The pages App Store Connect also lists (AppStore.md, URLs). The files are in `site/`, uploaded by hand (site/README.md).
 enum AppLinks {
-    static let privacy = URL(string: "https://henry-dossantos.github.io/gym-logbook/privacy.html")!
-    static let support = URL(string: "https://henry-dossantos.github.io/gym-logbook/support.html")!
+    static let privacy = URL(string: "https://dossiergymlog.tcjrj6jkj2.workers.dev/privacy")!
+    static let support = URL(string: "https://dossiergymlog.tcjrj6jkj2.workers.dev/support")!
 }

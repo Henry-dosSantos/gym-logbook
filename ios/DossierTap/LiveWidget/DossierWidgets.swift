@@ -2,12 +2,17 @@ import SwiftUI
 import WidgetKit
 
 // Home Screen and Lock Screen widgets. They read `WidgetSnapshot`, which the app writes to the App Group; nothing
-// here touches the log. Black and white like the app, with the reward green only for a finished workout. They follow
-// the system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the
-// tint: the day name and the done dots.
+// here touches the log. Black and white like the app, with its orange only for a finished workout. They follow the
+// system look (black in Dark, white in Light) and, on a tinted or clear Home Screen, the accented parts take the tint:
+// the day name, the finished check and the days with a workout.
 
 /// The app's Theme.mid: dates and "Tomorrow:" labels. Never the system gray.
 private let mid = Color.primary.opacity(0.72)
+
+/// The app's Theme.finished: darker on white so it stays readable.
+private func finishedOrange(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? LivePalette.timer : Color(red: 199 / 255, green: 84 / 255, blue: 0)
+}
 
 // MARK: - Timeline
 
@@ -44,10 +49,10 @@ extension WidgetSnapshot {
         var s = WidgetSnapshot()
         s.day = "Push"
         let next = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
-        s.schedule = [Self.dayKey(.now): "Rest", Self.dayKey(next): "Pull"]
-        s.items = [.init(name: "Bench Press", detail: "185 lb"), .init(name: "Incline DB Press", detail: "60 lb each"),
-                   .init(name: "Cable Fly", detail: "40 lb"), .init(name: "Lateral Raise", detail: "25 lb each"),
-                   .init(name: "Triceps Pushdown", detail: "70 lb"), .init(name: "Dips", detail: nil)]
+        s.schedule = [Self.dayKey(.now): "Push", Self.dayKey(next): "Pull"]
+        s.items = [.init(name: "Bench Press", detail: "185 \u{00D7} 5"), .init(name: "Incline DB Press", detail: "60s \u{00D7} 8"),
+                   .init(name: "Cable Fly", detail: "40 \u{00D7} 12"), .init(name: "Lateral Raise", detail: "25s \u{00D7} 12"),
+                   .init(name: "Triceps Pushdown", detail: "70 \u{00D7} 10"), .init(name: "Dips", detail: "10 reps")]
         let calendar = Calendar.current
         s.workoutDays = [-1, -3, -4, -6, -8].compactMap {
             calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: .now))
@@ -85,6 +90,8 @@ private struct NextWorkoutView: View {
     var body: some View {
         if let s = entry.snapshot {
             content(s)
+                // A widget never grows with its words: past this they would only be cut off.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .widgetURL(URL(string: s.phase == .finished ? "dossier://today" : "dossier://start"))
         } else {
             EmptyState()
@@ -109,39 +116,39 @@ private struct NextWorkoutView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemSmall:
             VStack(alignment: .leading, spacing: 4) {
-                Header(s: s)
+                Header(s: s, count: summary(s))
                 Spacer(minLength: 0)
-                // Before a workout the header already counts the plan.
-                if s.phase != .next, let line = summary(s) {
-                    Text(line).font(.system(.footnote, design: .rounded, weight: .semibold))
-                }
-                WeekDots(s: s, now: entry.date, labels: false)
+                WeekRow(s: s, now: entry.date, circle: 17)
             }
             .foregroundStyle(.primary)
         case .systemMedium:
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Header(s: s)
+                    Header(s: s, count: summary(s))
                     Spacer(minLength: 0)
-                    WeekDots(s: s, now: entry.date, labels: false)
+                    WeekRow(s: s, now: entry.date, circle: 17)
                 }
-                ItemList(items: Array(s.items.prefix(4)), current: s.current)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: 122)
+                // As many as fit with their whole names.
+                ViewThatFits(in: .vertical) {
+                    ForEach([4, 3, 2, 1], id: \.self) {
+                        ItemList(items: Array(s.items.prefix($0)), current: s.current, font: .footnote)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .foregroundStyle(.primary)
         default:
             VStack(alignment: .leading, spacing: 12) {
-                Header(s: s)
-                // Large: 7 rows. The extra large sizes have room for the whole day.
-                ItemList(items: Array(s.items.prefix(family == .systemLarge ? 7 : 14)), current: s.current)
-                Spacer(minLength: 0)
-                HStack(alignment: .bottom) {
-                    WeekDots(s: s, now: entry.date, labels: true)
-                    Spacer(minLength: 8)
-                    if s.phase != .next, let line = summary(s) {
-                        Text(line).font(.system(.footnote, design: .rounded, weight: .semibold))
+                Header(s: s, count: summary(s))
+                // Large: 6 rows. The extra large sizes have room for the whole day.
+                ViewThatFits(in: .vertical) {
+                    ForEach(family == .systemLarge ? [6, 5, 4, 3, 2] : [14, 12, 10, 8, 6, 4], id: \.self) {
+                        ItemList(items: Array(s.items.prefix($0)), current: s.current)
                     }
                 }
+                Spacer(minLength: 0)
+                WeekRow(s: s, now: entry.date, circle: 30)
             }
             .foregroundStyle(.primary)
         }
@@ -168,102 +175,127 @@ private struct NextWorkoutView: View {
     }
 }
 
-private func sets(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
-
-/// "Next" / "In progress" / "Done" over the day's name.
+/// The day's name with one line under it: how big the plan is, the exercise on screen, or how much got done. An orange
+/// check stands for finished.
 private struct Header: View {
     let s: WidgetSnapshot
+    /// "5 exercises"; nil with nothing to count (a class, an empty log).
+    let count: String?
+    @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                if s.phase == .finished {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(LivePalette.reward)
-                }
-                Text(label)
-            }
-            .font(.system(.caption, design: .rounded, weight: .bold))
-            .textCase(.uppercase)
-            Text(s.day ?? "Workout")
-                .font(.system(.title2, design: .rounded, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .widgetAccentable()
-            if s.phase == .inWorkout, let current = s.current {
-                Text(current)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            } else if s.phase == .next {
-                // A class, or an empty log, has no exercises to count.
-                if !s.items.isEmpty { Text(s.items.count == 1 ? "1 exercise" : "\(s.items.count) exercises")
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold)) }
-            } else {
-                Text(s.phase == .inWorkout ? "In progress" : "Completed")
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-            }
+    private var line: String? {
+        switch s.phase {
+        case .next: return count
+        case .inWorkout: return s.current.map { "Now: \($0)" } ?? "In progress"
+        case .finished: return count ?? "Completed"
         }
     }
 
-    private var label: String {
-        switch s.phase {
-        case .next: return "Next"
-        case .inWorkout: return "In progress"
-        case .finished: return "Done today"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .top, spacing: 6) {
+                Text(s.day ?? "Workout")
+                    .font(.system(.title, design: .rounded)).fontWeight(.bold)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
+                    .widgetAccentable()
+                Spacer(minLength: 0)
+                if s.phase == .finished {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(finishedOrange(scheme))
+                        .widgetAccentable()
+                        .accessibilityLabel("Completed")
+                }
+            }
+            if let line {
+                Text(line)
+                    .font(.system(.subheadline, design: .rounded)).fontWeight(.semibold)
+                    .foregroundStyle(mid)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// Exercise names with their starting weight (or set count), the one on screen in bold.
+/// Exercise names with the set they start with (or how many were done), the one on screen in bold.
 private struct ItemList: View {
     let items: [WidgetSnapshot.Item]
     let current: String?
+    /// Medium has half the width for its rows.
+    var font: Font.TextStyle = .subheadline
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(items, id: \.self) { item in
-                HStack(spacing: 6) {
-                    Text(item.name)
-                        .fontWeight(item.name == current ? .bold : .medium)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Spacer(minLength: 4)
-                    if let detail = item.detail {
-                        Text(detail).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.75)
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(items.indices, id: \.self) { i in
+                if i > 0 { Divider() }
+                // Beside each other on one line, or the numbers under a long name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        name(i).lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        detail(i)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        name(i).lineLimit(3).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
+                        detail(i)
                     }
                 }
-                .font(.system(.subheadline, design: .rounded))
+                .font(.system(font, design: .rounded))
+                .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    private func name(_ i: Int) -> some View {
+        Text(items[i].name).fontWeight(items[i].name == current ? .bold : .semibold)
+    }
+
+    @ViewBuilder private func detail(_ i: Int) -> some View {
+        if let detail = items[i].detail {
+            Text(detail).fontWeight(.medium).monospacedDigit().foregroundStyle(mid).fixedSize()
         }
     }
 }
 
-/// The current week as seven dots: filled for a workout, ringed for today.
-private struct WeekDots: View {
+/// The current week in the app's day look: filled for a workout, outlined for one still to come, today the strongest.
+private struct WeekRow: View {
     let s: WidgetSnapshot
     let now: Date
-    let labels: Bool
+    let circle: CGFloat
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
-        let strip = s.weekStrip(now)
-        HStack(spacing: labels ? 10 : 5) {
-            ForEach(strip, id: \.date) { day in
-                VStack(spacing: 3) {
-                    if labels {
-                        Text(day.date, format: .dateTime.weekday(.narrow))
-                            .font(.system(.caption2, design: .rounded, weight: .bold))
-                    }
-                    Circle()
-                        .fill(day.done ? Color.primary : Color.primary.opacity(0.2))
-                        .overlay(Circle().stroke(Color.primary, lineWidth: day.isToday ? 1.5 : 0).padding(-2.5))
-                        .frame(width: labels ? 10 : 8, height: labels ? 10 : 8)
-                        .widgetAccentable(day.done)
+        HStack(spacing: 0) {
+            ForEach(Array(s.weekStrip(now).enumerated()), id: \.element.date) { i, day in
+                if i > 0 { Spacer(minLength: 1) }
+                VStack(spacing: 2) {
+                    Text(day.date, format: .dateTime.weekday(.narrow))
+                        .font(.system(size: circle * 0.36 + 3, weight: .bold, design: .rounded))
+                        .foregroundStyle(day.isToday ? Color.primary : mid)
+                    number(day)
                 }
             }
         }
-        .padding(.leading, 2.5)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(s.workoutsThisWeek(now)) workouts this week")
+    }
+
+    private func number(_ day: WidgetSnapshot.WeekDay) -> some View {
+        // On a tinted or clear Home Screen every color becomes one, so a number on a solid circle would vanish.
+        let solid = day.isToday && day.done && mode == .fullColor
+        let ring: CGFloat = day.isToday ? (solid ? 0 : 1.8) : !day.done && day.planned ? 1 : 0
+        return Text(day.date, format: .dateTime.day())
+            .font(.system(size: circle * 0.5 + (circle < 24 ? 1 : 0), weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .fixedSize()
+            .foregroundStyle(solid ? AnyShapeStyle(.background) : AnyShapeStyle(day.done || day.isToday ? Color.primary : mid))
+            .frame(width: circle, height: circle)
+            .background(Circle().fill(Color.primary.opacity(solid ? 1 : day.done ? 0.28 : 0)))
+            .overlay(Circle().strokeBorder(day.isToday ? Color.primary : mid, lineWidth: ring))
+            .widgetAccentable(day.done)
     }
 }
 
@@ -278,7 +310,7 @@ private struct EmptyState: View {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "dumbbell.fill")
                 Text("Open Dossier once to fill this in.")
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    .font(.system(.footnote, design: .rounded)).fontWeight(.semibold)
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -330,7 +362,7 @@ private struct ScheduleWidgetView: View {
                 .multilineTextAlignment(.leading)
             let tomorrow = snapshot.workout(on: next, today: date)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Today").font(.system(.headline, design: .rounded, weight: .bold))
+                Text("Today").font(.system(.headline, design: .rounded)).fontWeight(.bold)
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
                     .month(small ? .abbreviated : .wide).day()))
                     .font(.subheadline.weight(.medium)).foregroundStyle(mid)
@@ -342,7 +374,7 @@ private struct ScheduleWidgetView: View {
                         Divider().frame(height: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Tomorrow:").font(.subheadline).foregroundStyle(mid)
-                            Text(tomorrow).font(.system(.title2, design: .rounded, weight: .bold))
+                            Text(tomorrow).font(.system(.title2, design: .rounded)).fontWeight(.bold)
                                 .lineLimit(2).minimumScaleFactor(0.6)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

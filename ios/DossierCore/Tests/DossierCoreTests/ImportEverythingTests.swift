@@ -127,7 +127,7 @@ final class ImportEverythingTests: XCTestCase {
         }
     }
 
-    /// A timed set has no reps: it must not move the next target or look like a missed set.
+    /// A timed set has no reps: it must not move the next target.
     func testTimedSetsStayOutOfSuggestions() {
         let log = "11/20/26\nA\nSled-90-8/90-20s/90-8/\n"
         let plain = "11/20/26\nA\nSled-90-8/90-8/\n"
@@ -135,7 +135,6 @@ final class ImportEverythingTests: XCTestCase {
             XCTAssertEqual(prefill(parseDoc(log), defaultSettings, "Sled", today: today, now),
                            prefill(parseDoc(plain), defaultSettings, "Sled", today: today, now))
         }
-        XCTAssertFalse(missedBadly(suggested: SetInput(weight: nil, reps: 8), logged: SetInput(weight: nil, measure: .seconds(60))))
     }
 
     // MARK: A second workout on a day already logged
@@ -231,7 +230,8 @@ final class ImportEverythingTests: XCTestCase {
         // Done for reps the last time: an exercise like any other again.
         let reps = parseDoc(log + "\n11/22/26\nCore and carries\nPlank-15/\n")
         XCTAssertTrue(upNext(reps, defaultSettings, now, dayKey: "pull").contains("Plank"))
-        XCTAssertEqual(dayTemplate(reps, defaultSettings, day: "Core and carries", now, starter: nil, kept: []), ["Plank"])
+        XCTAssertEqual(dayTemplate(reps, defaultSettings, day: "Core and carries", now, starter: nil, kept: []),
+                       ["Plank", "Lat Pulldown"], "skipped once, it stays")
     }
 
     /// Today, History and Start read these three: they must agree when the last Pull was planks alone.

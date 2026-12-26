@@ -41,14 +41,28 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var movesOn: Bool
     /// Other exercises have sets left, so one of them comes up once this one's planned sets are done.
     public var othersLeft: Bool
+    /// This exercise's planned sets are done: the one that comes next. Nil while it has sets left.
+    public var upNext: String?
+    /// During a rest: names the set it follows, which Undo takes back. Nil when that set is gone or was changed, and from
+    /// an older iPhone app.
+    public var undo: String?
     /// Only on the watch (`WatchOutbox.shown`): this exercise's sets are kept here, and what comes next is not known
     /// until the phone answers.
     public var held: Bool
+    /// With no workout open: what today holds. Nil from an older iPhone app, or before the app is set up.
+    public var plan: WatchPlan?
+    /// One light tap ten seconds before the rest ends. Nil, from an older iPhone app, is none.
+    public var headsUp: Bool?
+    /// The workout's name, and its lifts in order, to pick another one from. Nil from an older iPhone app.
+    public var day: String?
+    public var exercises: [WatchExercise]?
 
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
-                movesOn: Bool = false, othersLeft: Bool = false, held: Bool = false) {
+                movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
+                held: Bool = false, plan: WatchPlan? = nil, headsUp: Bool? = nil, day: String? = nil,
+                exercises: [WatchExercise]? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -67,12 +81,25 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.restAfter = restAfter
         self.movesOn = movesOn
         self.othersLeft = othersLeft
+        self.upNext = upNext
+        self.undo = undo
         self.held = held
+        self.plan = plan
+        self.headsUp = headsUp
+        self.day = day
+        self.exercises = exercises
     }
 
     public static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",
                                         reps: "0", failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
                                         cardio: false)
+
+    /// No workout open, with what the day holds.
+    public static func idle(_ plan: WatchPlan?) -> WatchState {
+        var state = idle
+        state.plan = plan
+        return state
+    }
 
     /// The number of the set or warm-up being built.
     public var number: Int { warmup ?? setNumber }
@@ -81,6 +108,107 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")" }
 
     public var resting: Bool { restEnd.map { $0.timeIntervalSinceNow > 0 } ?? false }
+
+    /// Another lift can be picked: there is one, and it is known what is on screen now.
+    public var canPick: Bool { active && !cardio && !held && (exercises?.count ?? 0) > 1 }
+}
+
+/// A lift of the workout under way, in the watch's list of them.
+public struct WatchExercise: Codable, Equatable, Sendable {
+    public var name: String
+    /// Its planned sets still to do.
+    public var left: Int
+    /// Marked on the phone as one that couldn't be done today.
+    public var notDone: Bool
+
+    public init(name: String, left: Int, notDone: Bool = false) {
+        self.name = name
+        self.left = left
+        self.notDone = notDone
+    }
+
+    /// Nothing is left to do of it.
+    public var over: Bool { notDone || left <= 0 }
+
+    /// "3 sets left", "Done".
+    public var note: String {
+        if notDone { return "Not done" }
+        return left <= 0 ? "Done" : left == 1 ? "1 set left" : "\(left) sets left"
+    }
+}
+
+/// The end of a rest: its last seconds are shown larger, alone ("10", not "0:10"), and begin with a light tap.
+public let restHeadsUp = 10
+
+/// What the day holds while no workout is open, for the watch's first screen.
+public struct WatchPlan: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// A workout to start.
+        case workout
+        /// Cardio or a class: logged on the iPhone, once it is over.
+        case activity
+        case rest
+        /// Today's workout is finished.
+        case done
+    }
+
+    public var kind: Kind
+    /// The day it is for, as `WatchPlan.dayKey` writes it: a watch that has not heard from the phone since yesterday
+    /// must not offer yesterday's workout.
+    public var date: String
+    /// "Push"; empty on a rest day, `away` on a day of a trip.
+    public var name: String
+    /// How many exercises the workout has.
+    public var exercises: Int
+    /// The first exercise, and its first set in short ("205 × 5"); nil without one.
+    public var first: String?
+    public var firstSet: String?
+    /// Tomorrow's workout, "Rest day" or "Away". Only on a rest day or once today's is done; nil when nothing is planned.
+    public var tomorrow: String?
+    /// The workout's exercises in one short line, for the watch face.
+    public var names: String?
+    /// The sets done, once today's workout is; `exercises` counts what was done then.
+    public var sets: Int?
+    /// The coming days by `dayKey`, each with the workout it holds when nothing is logged before it, `restDay` or `away`. The
+    /// watch face goes by it on days the iPhone app is not opened.
+    public var days: [String: String]?
+
+    public static let restDay = "Rest day"
+    /// A day of a trip: a rest day under another name.
+    public static let away = "Away"
+
+    /// What a rest day is called: "Rest day" or "Away".
+    public var restTitle: String { name.isEmpty ? Self.restDay : name }
+
+    public init(kind: Kind, date: String, name: String = "", exercises: Int = 0, first: String? = nil,
+                firstSet: String? = nil, tomorrow: String? = nil, names: String? = nil, sets: Int? = nil,
+                days: [String: String]? = nil) {
+        self.kind = kind
+        self.date = date
+        self.name = name
+        self.exercises = exercises
+        self.first = first
+        self.firstSet = firstSet
+        self.tomorrow = tomorrow
+        self.names = names
+        self.sets = sets
+        self.days = days
+    }
+
+    /// "2026-12-24", by the calendar on the wrist or in the pocket.
+    public static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let p = gregorian.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+    }
+
+    /// Names the workout to start: its day and its name.
+    public var ticket: String { "\(date)|\(name)" }
+
+    public func isFor(_ date: Date, calendar: Calendar = .current) -> Bool {
+        self.date == Self.dayKey(date, calendar: calendar)
+    }
 }
 
 /// How the watch lays out logging (Settings > Apple Watch on the phone).
@@ -96,6 +224,13 @@ public enum WatchCommand: String, Codable, Sendable {
     case weightUp, weightDown, repsUp, repsDown, addRest, skipRest
     /// Carries every set the watch still keeps (`WatchKeys.sets`), oldest first.
     case log
+    /// Start today's workout. Carries the plan it was tapped on (`WatchKeys.plan`): the phone starts that one or, when
+    /// the day holds something else by now, nothing.
+    case start
+    /// Take back the set the rest follows. Carries its name (`WatchKeys.undo`): any other set stays.
+    case undo
+    /// Go to another exercise of today's workout. Carries its name (`WatchKeys.exercise`).
+    case pick
     /// Ask for the current state (the watch app just opened).
     case refresh
 }
@@ -107,6 +242,12 @@ public enum WatchKeys {
     public static let stamp = "stamp"
     /// With `WatchCommand.log`: the sets, as `[WatchSet]` in JSON.
     public static let sets = "sets"
+    /// With `WatchCommand.start`: the workout's name and day, as `WatchPlan.ticket` writes them.
+    public static let plan = "plan"
+    /// With `WatchCommand.undo`: `WatchState.undo` as it was on screen.
+    public static let undo = "undo"
+    /// With `WatchCommand.pick`: the exercise's name, as `WatchState.exercises` has it.
+    public static let exercise = "exercise"
     /// With every state: the ids of the last sets the phone has dealt with. The watch stops keeping those.
     public static let done = "done"
     /// In the reply to `WatchCommand.log`: the ids of sets that were not written, because the log already had one with

@@ -40,14 +40,19 @@ key() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist" 2>/dev/null || ec
 id=com.henrydossantos.dossier.tap
 want() { sed -n "s/^ *$1: *\"\([^\"]*\)\".*/\1/p" project.yml | head -1; }
 version="$(want MARKETING_VERSION)"; number="$(want CURRENT_PROJECT_VERSION)"
-watch="$app/Watch/Dossier.app"; widgets="$app/PlugIns/DossierTapLive.appex"
+watch="$app/Watch/Dossier.app"; widgets="$app/PlugIns/DossierTapLive.appex"; share="$app/PlugIns/DossierShare.appex"
 [ -d "$watch" ] || { echo "WRONG no Watch app inside"; bad=1; }
+face="$watch/PlugIns/DossierWatchFace.appex"
+[ -d "$face" ] || { echo "WRONG no watch face widget inside"; bad=1; }
 [ -d "$widgets" ] || { echo "WRONG no widgets inside"; bad=1; }
+[ -d "$share" ] || { echo "WRONG no share card inside"; bad=1; }
 ok "$(key "$app" CFBundleIdentifier)" "$id" "app id"
+ok "$(key "$share" CFBundleIdentifier)" "$id.share" "share card id"
 ok "$(key "$watch" CFBundleIdentifier)" "$id.watchkitapp" "Watch app id"
 ok "$(key "$watch" WKCompanionAppBundleIdentifier)" "$id" "Watch app's iPhone app"
 ok "$(key "$widgets" CFBundleIdentifier)" "$id.live" "widgets id"
-for b in "$app" "$watch" "$widgets"; do
+ok "$(key "$face" CFBundleIdentifier)" "$id.watchkitapp.face" "watch face widget id"
+for b in "$app" "$watch" "$widgets" "$share" "$face"; do
   # App Store Connect refuses an upload whose parts disagree on these two.
   ok "$(key "$b" CFBundleShortVersionString)" "$version" "$(basename "$b") version"
   ok "$(key "$b" CFBundleVersion)" "$number" "$(basename "$b") build"
@@ -57,7 +62,7 @@ ok "$(key "$app" UIDeviceFamily | tr -dc 0-9)" 1 "iPhone only"
 ok "$(key "$app" UIBackgroundModes)" missing "background modes"
 [ "$(key "$app" CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] && echo "ok    app icon" || { echo "WRONG no app icon"; bad=1; }
 [ -f "$app/PrivacyInfo.xcprivacy" ] && echo "ok    privacy manifest" || { echo "WRONG no privacy manifest"; bad=1; }
-for k in NSHealthUpdateUsageDescription NSHealthShareUsageDescription; do
+for k in NSHealthUpdateUsageDescription NSHealthShareUsageDescription NSLocationWhenInUseUsageDescription; do
   [ "$(key "$app" $k)" != missing ] && echo "ok    $k" || { echo "WRONG no $k"; bad=1; }
 done
 echo "      built with $(key "$app" DTXcode) / $(key "$app" DTSDKName), needs iOS $(key "$app" MinimumOSVersion)"

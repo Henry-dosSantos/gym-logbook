@@ -9,6 +9,13 @@ enum AppTab: String, Hashable {
     case today, workout, history, progress, settings
 }
 
+/// The ways Today opens the workout.
+enum WorkoutOpening: Equatable {
+    case start(String), resume
+    /// Back to the workout under way, at the exercise it was left on.
+    case back
+}
+
 /// Where the app should be: the selected tab, set by the tab bar and by everything that opens the app at a place
 /// (a widget's `dossier://` link, a quick action on the Home Screen icon, a Shortcut).
 @MainActor
@@ -19,6 +26,7 @@ enum AppTab: String, Hashable {
     private var model: AppModel { sample ?? AppModel.shared }
     var tab: AppTab = .today {
         didSet {
+            if oldValue != tab { noteToday() }
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in
@@ -28,6 +36,34 @@ enum AppTab: String, Hashable {
             }
         }
     }
+    /// Today is the page on screen, and has been for a moment. False from the tap that leaves it: SwiftUI can tell Today
+    /// it appeared after it told it it left, and a workout finished later then moved Today up as it slid in from the side.
+    @ObservationIgnored private(set) var todayStands = true
+    @ObservationIgnored private var tabChanges = 0
+
+    private func noteToday() {
+        todayStands = false
+        tabChanges += 1
+        guard tab == .today else { return }
+        let change = tabChanges
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            if self?.tabChanges == change { self?.todayStands = true }
+        }
+    }
+
+    /// What Today's main button opens the workout with; nil while it does something else. The tabs get a picture of
+    /// that workout ready, so the button only has to slide it in.
+    @ObservationIgnored var opening: WorkoutOpening? { didSet { if opening != oldValue { openingChanged?() } } }
+    @ObservationIgnored var openingChanged: (() -> Void)?
+    /// Set by the tabs: moves the pages, then runs the change that opens the workout.
+    @ObservationIgnored var leadIn: ((WorkoutOpening?, () -> Void) -> Void)?
+
+    /// For a button that opens the workout from another tab. The pages move at once, whatever `change` takes, when
+    /// `opening` says which workout they will show.
+    func toWorkout(_ opening: WorkoutOpening?, _ change: () -> Void) {
+        if let leadIn { leadIn(opening, change) } else { change() }
+    }
+
     /// A workout day History should open on, requested from Home. History takes it and clears it.
     var historyDay: DayDate?
     var historyEntry: Int?
@@ -51,9 +87,11 @@ enum AppTab: String, Hashable {
     }
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
     var progressExercise: String?
+    /// The cardio card over the whole app, on whatever tab is showing: asked for from the Home Screen icon.
+    var logsCardio = false
 
     /// `dossier://today`, `dossier://start`, `dossier://history`, `dossier://progress`,
-    /// `dossier://settings`. Unknown links are ignored.
+    /// `dossier://cardio`, `dossier://settings`. Unknown links are ignored.
     func open(_ url: URL) {
         guard url.scheme == "dossier" else { return }
         leaveTour()
@@ -63,10 +101,43 @@ enum AppTab: String, Hashable {
         case "workout": startWorkout()
         case "history": tab = .history
         case "progress": tab = .progress
+        case "cardio": logCardio()
         case "settings": tab = .settings
         default: break
         }
     }
+
+    /// An exercise tapped in the iPhone's search: its chart, over whatever is on screen.
+    func openFound(_ key: String) {
+        leaveTour()
+        search?.cancel()
+        search = Task { @MainActor in
+            await LaunchGate.opened()
+            let model = self.model
+            guard model.prefs.setupDone, !model.hasUnreadFiles, !Task.isCancelled else { return }
+            // Combined with another one, renamed or deleted since the iPhone was told: the list of them all.
+            guard let name = model.progressExercises.first(where: { $0.key == model.key(key) })?.name else {
+                tab = .progress
+                return
+            }
+            // A chart already open turns into this one. Any other card goes first; one with something to lose asks, and
+            // is waited for.
+            if progressExercise == nil {
+                var asked = 0
+                for _ in 0..<80 where CardStack.isUp {
+                    if CardStack.count != asked {
+                        asked = CardStack.count
+                        NotificationCenter.default.post(name: .closeTopCard, object: nil)
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Task.isCancelled { return }
+                }
+                guard !CardStack.isUp else { return }
+            }
+            progressExercise = name
+        }
+    }
+    @ObservationIgnored private var search: Task<Void, Never>?
 
     /// Today, in the workout: back into it when one is going, otherwise start the day Home suggests. After Finish
     /// it only shows Today (Home has Keep going).
@@ -93,6 +164,15 @@ enum AppTab: String, Hashable {
         }
     }
 
+    /// The cardio card, once the opening has cleared. Left on the tab it is on: a workout going on stays open under it.
+    private func logCardio() {
+        LaunchGate.afterIntro { [weak self] in
+            guard let self, self.model.prefs.setupDone, self.model.logProblem == nil else { return }
+            self.progressExercise = nil
+            self.logsCardio = true
+        }
+    }
+
     /// Something outside the app asks for a place in it: the walkthrough makes way.
     func leaveTour() {
         if sample == nil { Walkthrough.shared.end() }
@@ -107,7 +187,7 @@ enum AppTab: String, Hashable {
 // MARK: - Home Screen quick actions
 
 /// Hands quick actions to `AppRoute`, both on a cold launch and when the app was already running. The items are
-/// static, in Info.plist (project.yml), so they show before the app is first opened.
+/// `QuickActions`.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The watch link starts here, not in the scene, because a tap on the Apple Watch can launch the app in the
     /// background with no window.
@@ -196,6 +276,16 @@ struct DossierShortcuts: AppShortcutsProvider {
                     phrases: ["Start a workout in \(.applicationName)", "Start my \(.applicationName) workout"],
                     shortTitle: "Start workout",
                     systemImageName: "figure.strengthtraining.traditional")
+        AppShortcut(intent: SayLogSetIntent(),
+                    phrases: ["Log my set in \(.applicationName)", "Log a set in \(.applicationName)",
+                              "Log set in \(.applicationName)"],
+                    shortTitle: "Log set",
+                    systemImageName: "checkmark.circle")
+        AppShortcut(intent: SayUndoSetIntent(),
+                    phrases: ["Undo my set in \(.applicationName)", "Undo my last set in \(.applicationName)",
+                              "Undo set in \(.applicationName)"],
+                    shortTitle: "Undo set",
+                    systemImageName: "arrow.uturn.backward")
         AppShortcut(intent: OpenHistoryIntent(),
                     phrases: ["Open my \(.applicationName) history"],
                     shortTitle: "History",

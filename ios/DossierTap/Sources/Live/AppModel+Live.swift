@@ -26,11 +26,11 @@ extension AppModel {
 
     /// The next exercise with sets left: after the one on screen, else one that was passed over. Nil when all are done.
     private var liveUnfinished: String? {
-        let steps = workoutSteps
+        let steps = workoutSteps, missed = notDoneToday
         guard let index = workoutIndex else { return nil }
         return (steps[(index + 1)...] + steps[..<index]).first { step in
             if cardioSpec(step.name) != nil { return !todayCardio.contains { key($0.name) == key(step.name) } }
-            return step.sets < targetCount(step.name)
+            return missed[key(step.name)] == nil && step.sets < targetCount(step.name)
         }?.name
     }
 
@@ -49,6 +49,25 @@ extension AppModel {
         guard today.setCount > before else { return false }
         if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { select(name) }
         return true
+    }
+
+    /// The Log set button in Control Center, on the Lock Screen or on the Action button. A second tap right after the
+    /// first is the same tap: the button there says nothing back for a moment.
+    func logFromControl() -> Bool {
+        if let last = lastSetAt, Date.now.timeIntervalSince(last) < 1.5 { return true }
+        return logRemotely(advancing: true)
+    }
+
+    /// There was nothing to log from outside: the workout, or the one to start.
+    @MainActor func showForControl() {
+        guard let url = URL(string: workoutFinished ? "dossier://today" : "dossier://start") else { return }
+        route.open(url)
+    }
+
+    /// The set a tap on that button logs: "Chin ups, 180 × 4". Nil when it would open the app instead.
+    var controlLine: String? {
+        guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return nil }
+        return "\(properName(current)), \(warmupMode ? "warm-up " : "")\(Format.short(displaySet(draft)))"
     }
 
     /// A tap from the watch or a Shortcut can reach an app that last ran yesterday, with yesterday's workout still
@@ -75,19 +94,18 @@ extension AppModel {
             weight = todayCardio.last(where: { key($0.name) == key(current) })?.summary ?? "Cardio"
         } else {
             // The weight and the reps to aim for, nothing else: "185 lb × 8 reps", "185 lb to failure".
-            let text: String
-            if !shown.failure, let load = Format.weight(shown, units: liftUnit) {
-                text = "\(load) \u{00D7} \(shown.repsPhrase)"
-            } else {
-                text = Format.set(shown, units: liftUnit)
-            }
+            let text = Format.times(shown, units: liftUnit)
             weight = warmupMode ? "Warm-up: \(text)" : text
         }
+        // Its sets done, the rest is for the next exercise, as the app's rest card and the notification say: the banner
+        // at zero named the set just finished.
+        let ahead = comingUp
+        let done = ahead.flatMap { next in today.exercises.first { $0.key == key(next.name) } }?.sets.count ?? 0
         return WorkoutActivityAttributes.ContentState(
-            exercise: current,
-            setNumber: currentSets.count + 1,
+            exercise: ahead?.name ?? current,
+            setNumber: (ahead == nil ? currentSets.count : done) + 1,
             targetSets: target,
-            weight: weight,
+            weight: ahead.map { $0.set ?? "" } ?? weight,
             reps: draft.reps,
             previous: livePrevious,
             next: liveNext,
@@ -95,6 +113,6 @@ extension AppModel {
             restTotal: end == nil ? 0 : restTotal,
             units: liftUnit,
             setsLogged: today.setCount,
-            justLogged: false, lockScreen: prefs.lockScreen, island: prefs.island, cardio: cardio)
+            justLogged: false, lockScreen: prefs.lockScreen, island: prefs.island, cardio: ahead.map { cardioSpec($0.name) != nil } ?? cardio)
     }
 }

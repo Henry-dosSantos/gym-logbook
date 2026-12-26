@@ -70,7 +70,7 @@ final class LiveWorkoutController {
         RestNotifications.observe(model)
         lastLoggedAt = model.lastSetAt
         activity = Activity<WorkoutActivityAttributes>.activities.first
-        cancellable = model.objectWillChange
+        cancellable = model.changes
             .debounce(for: .milliseconds(80), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 Task { @MainActor in await self?.sync() }
@@ -101,8 +101,11 @@ final class LiveWorkoutController {
             lastRestEnd = end
         } else if let end = lastRestEnd {
             let since = Date.now.timeIntervalSince(end)
-            if since >= -1 && since < 120 {
+            // As long as the app's own bar says "Rest over": not after Skip, Undo or ten minutes. The first moment
+            // is before the app has counted the rest out itself.
+            if since >= -1 && (since < 3 || model.restOverSince != nil) {
                 state.restDone = true
+                state.restOver = end
             } else {
                 lastRestEnd = nil
             }
@@ -124,7 +127,15 @@ final class LiveWorkoutController {
             relevanceScore: alerting == nil ? (state.restEnd == nil ? 40 : 80) : 100
         )
         if let activity {
+            // Noted before the wait: a change that came back to the state before this one (log, then Undo) while iOS was
+            // still answering was taken for already sent, and the activity kept the state in between.
+            lastSent = state
             await activity.update(content, alertConfiguration: alerting)
+            // A later change went out, or the workout ended, during the wait: the rest timer below is theirs.
+            guard lastSent == state else {
+                if alerting != nil { RestNotifications.cancel() }
+                return
+            }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             activity = try? Activity.request(
                 attributes: WorkoutActivityAttributes(day: model.today.day ?? "Workout"),

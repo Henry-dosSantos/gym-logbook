@@ -7,6 +7,7 @@ import UIKit
 //
 //   a button, badge or tick              .transition(Theme.grow(.trailing))
 //   rows under a title, a row in a list  .transition(Theme.unfold)
+//   what comes up as that closes         .transition(Theme.follow(height))
 //   a page, a form after a list          .transition(Theme.slide(.trailing)), in something clipped
 //   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
 //   one drawing over another             .transition(Theme.sweep)
@@ -23,6 +24,10 @@ extension Theme {
     /// room closes. It stands still meanwhile, so it never runs over what is above or below it.
     static var unfold: AnyTransition { transition(AnyTransition(Uncover(arrives: .top, leaves: .top))) }
 
+    /// What takes the place of something above it that closes (`unfold`), `height` tall: it comes up right under that
+    /// one's edge as it is uncovered. It goes back down, out of the way of what opens there.
+    static func follow(_ height: CGFloat) -> AnyTransition { transition(AnyTransition(Follow(height: height))) }
+
     /// Uncovered from one edge, and covered again toward the same one.
     static func uncover(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Uncover(arrives: edge, leaves: edge))) }
 
@@ -34,16 +39,20 @@ extension Theme {
     static func sweep(along way: SwipeWay) -> AnyTransition { transition(AnyTransition(SweepAlong(way: way))) }
 
     /// Rolls up and out as what replaces it comes up from under it. In something clipped to its own line.
-    static var roll: AnyTransition { transition(AnyTransition(Roll())) }
+    /// `past`: how much further than its own height, for words that may take a line more or less than the ones before.
+    static func roll(past: CGFloat = 0) -> AnyTransition { transition(AnyTransition(Roll(past: past))) }
+
+    /// How much further words roll that may gain or lose a line or two (see `rolls`).
+    static let lines: CGFloat = 20
 
     /// Comes in from a side of what holds it, and leaves by the same side.
-    static func slide(_ edge: Edge) -> AnyTransition { transition(.move(edge: edge)) }
+    static func slide(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Slide(edge: edge))) }
 
     /// A button pinned at the bottom of the screen: up from under the edge, past the strip below it, and back down.
     static var rise: AnyTransition { transition(.move(edge: .bottom).combined(with: .offset(y: 60))) }
 
     /// A whole page whose content gives way to what comes next: it goes up as the next comes up under it.
-    static var onward: AnyTransition { transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top))) }
+    static var onward: AnyTransition { transition(AnyTransition(Onward())) }
 
     /// Rows that take each other's place inside a tile: one set lies to the left, the other to the right. A little
     /// further than their own width, past the tile's padding.
@@ -56,11 +65,17 @@ extension Theme {
 extension View {
     /// Words that change in place: the old ones roll up and out as the new ones come up from under them, cut off at
     /// their own line. Set in an animated change, or with an `.animation(_, value:)` after it.
-    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
+    /// `past`: for words that may take another number of lines than the ones before, or whose button changes its height
+    /// with them (`Theme.lines`). They go up by their own height, which left "Log set" standing on "Next: ..." in its
+    /// two lines until the movement was over.
+    /// `room`: how far past their line they stay in sight, inside a button. With `past` alone the old words were gone
+    /// before the new ones showed, and "Log set" stood empty for a moment after Undo.
+    func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading, past: CGFloat = 0,
+                                room: CGFloat = 0) -> some View {
         ZStack(alignment: alignment) {
-            RoomForWords { self }.id(words).transition(Theme.roll)
+            RoomForWords { self }.id(words).transition(Theme.roll(past: past))
         }
-        .clipped()
+        .clipShape(Rectangle().inset(by: -room))
     }
 }
 
@@ -88,6 +103,12 @@ private struct RoomForWords: Layout {
 }
 
 extension View {
+    /// All of it gives way to the same thing drawn anew when `id` changes (pounds to kilograms), as one drawing. Left to
+    /// themselves the words of every pill faded into the new ones while the pills moved.
+    func swept<ID: Hashable>(_ id: ID) -> some View {
+        ZStack(alignment: .topLeading) { self.id(id).transition(Theme.sweep) }
+    }
+
     /// `Theme.unfold` for something that stays in the layout.
     func uncovered(_ on: Bool, from edge: Edge = .top) -> some View {
         clipShape(Uncovered(part: on || Theme.reduceMotion ? 1 : 0, edge: edge))
@@ -216,6 +237,17 @@ private struct Uncover: Transition {
     }
 }
 
+private struct Follow: Transition {
+    let height: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .clipShape(Uncovered(part: phase == .willAppear ? 0 : 1, edge: .top))
+            // What opens there has not been measured yet: at least a screen.
+            .offset(y: phase == .willAppear ? height : phase == .didDisappear ? max(height, 900) : 0)
+    }
+}
+
 private struct SweepAlong: Transition {
     let way: SwipeWay
 
@@ -253,9 +285,50 @@ private struct Uncovered: Shape {
     }
 }
 
-private struct Roll: Transition {
+/// Moved as one group: the button that was tapped is still coming back from its press, with that spring for all it does,
+/// and lagged behind the rest of its page. In History's months it slid over the month under it.
+private struct Slide: Transition {
+    let edge: Edge
+
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.visualEffect { view, place in view.offset(y: -phase.value * place.size.height) }
+        MoveTransition(edge: edge).apply(content: content.geometryGroup(), phase: phase)
+    }
+}
+
+/// Its own height is not far enough: the end of the page stopped behind the clock and was cut away there, and the next
+/// one began behind the tab bar.
+private struct Onward: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.visualEffect { view, place in
+            switch phase {
+            case .willAppear: view.offset(y: place.size.height + 120)
+            case .identity: view.offset(y: 0)
+            case .didDisappear: view.offset(y: -place.frame(in: .global).maxY - 20)
+            }
+        }
+    }
+}
+
+private struct Roll: Transition {
+    let past: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(RollStep(part: phase.value, past: past))
+    }
+}
+
+/// Moved by a share of its own height: -1 is a line below its place, 1 a line above. Not `visualEffect`: where the page
+/// changed its height at the same time, that one drew the old and the new words in place, on top of each other.
+struct RollStep: GeometryEffect {
+    var part: CGFloat
+    var past: CGFloat = 0
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: -part * (size.height + past)))
     }
 }
 

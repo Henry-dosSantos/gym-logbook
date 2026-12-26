@@ -50,7 +50,7 @@ extension WorkoutDay {
 // MARK: - Plans
 
 extension SetInput: Codable {
-    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit }
+    private enum CodingKeys: String, CodingKey { case weight, max, pair, reps, failure, seconds, distance, distanceUnit, band }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -59,6 +59,8 @@ extension SetInput: Codable {
         let weight: Weight?
         if try c.decodeIfPresent(Bool.self, forKey: .max) == true {
             weight = .max
+        } else if let band = try c.decodeIfPresent(String.self, forKey: .band).flatMap(Band.init(logText:)) {
+            weight = .band(band)
         } else {
             weight = try c.decodeIfPresent(Double.self, forKey: .weight).map(Weight.number)
         }
@@ -78,6 +80,7 @@ extension SetInput: Codable {
         case nil: break
         case .max: try c.encode(true, forKey: .max)
         case let .number(w): try c.encode(w, forKey: .weight)
+        case let .band(band): try c.encode(band.logText, forKey: .band)
         }
         if pair { try c.encode(true, forKey: .pair) }
         if count == count.rounded() { try c.encode(reps, forKey: .reps) } else { try c.encode(count, forKey: .reps) }
@@ -120,6 +123,16 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// The exercises done together (names, each group in workout order). Nil when that was never touched in the plan:
     /// the day then pairs what its last session paired. Empty when the user took every pair apart.
     public var supersets: [[String]]?
+    /// The day of the past workout it repeats ("Do it again"). Optional, so older plans load.
+    public var repeats: DayDate?
+    /// The exercises on it that were left in another workout: here this once. Optional, so older plans load.
+    public var carried: [Carried]?
+    /// A day of a trip (`goingAway`): a rest day that keeps its date whatever the schedule does. Optional, so older
+    /// plans load.
+    public var away: Bool?
+    /// What an away day held before the trip, for when the user is back early: at most one plan. A list, because a
+    /// value cannot hold another of its own kind.
+    public var under: [PlannedWorkout]?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {
@@ -133,13 +146,14 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     }
 
     public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
-                turn: Turn? = nil, supersets: [[String]]? = nil) {
+                turn: Turn? = nil, supersets: [[String]]? = nil, repeats: DayDate? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
         self.chosen = chosen
         self.turn = turn
         self.supersets = supersets
+        self.repeats = repeats
     }
 
     /// The planned exercise with the same key as `name`.
@@ -153,20 +167,7 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
 
 /// The date of every entry (written or worked out, as `workoutDays` does), in log order, empty entries included.
 func entryDays(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [DayDate] {
-    let today = calendar.dateComponents([.year, .month, .day], from: now)
-    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
-    var out: [DayDate] = []
-    for entry in doc.entries.reversed() {
-        let year: Int
-        if let y = entry.year {
-            year = y
-        } else {
-            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
-        }
-        later = (year, entry.month, entry.day)
-        out.append(DayDate(year: year, month: entry.month, day: entry.day))
-    }
-    return out.reversed()
+    doc.cache.dates(doc, on: DayDate(now, calendar: calendar))
 }
 
 private func lines(_ exercises: [PlannedExercise]) -> [String] {
@@ -194,7 +195,7 @@ public func insertWorkout(_ text: String, on date: DayDate, dayName: String, _ e
     let block = ([date.logText] + (name.isEmpty ? [] : [name]) + body).joined(separator: "\n")
     if let next = dates.firstIndex(where: { $0 > date }) {
         let at = doc.entries[next].dateLine.from
-        return text.jsSlice(0, at) + block + "\n\n" + text.jsSlice(at)
+        return splice(text, at, at, block + "\n\n")
     }
     let trimmed = text.jsTrimEnd()
     return (trimmed.isEmpty ? "" : trimmed + "\n\n") + block + "\n"
@@ -208,7 +209,7 @@ public func addExercises(_ text: String, entry index: Int, _ exercises: [Planned
     guard !body.isEmpty, doc.entries.indices.contains(index) else { return text }
     let entry = doc.entries[index]
     let end = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
-    return text.jsSlice(0, end.to) + "\n" + body.joined(separator: "\n") + text.jsSlice(end.to)
+    return splice(text, end.to, end.to, "\n" + body.joined(separator: "\n"))
 }
 
 // MARK: - Pattern
@@ -323,16 +324,15 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
     return out
 }
 
-/// What a day of type `dayName` would hold if it were done now: the exercises of its last session in order (six
+/// What a day of type `dayName` would hold if it were done now: the exercises it usually has (`routine`; six
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
 /// prefill it at full effort. A plank or a carry is left out (see `measuredLastTime`).
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
     let key = normalizeDay(dayName).key
-    // The last session of this day type, exercise by exercise in its own order (a repeated exercise once).
-    // A day type never done has no last session: six that fit it.
-    let names = key.flatMap { lastSuggestable(doc, settings, dayKey: $0, before: doc.entries.count) }
+    // A day type never done has no list: six that fit it.
+    let names = key.flatMap { routine(doc, settings, dayKey: $0, before: doc.entries.count, place: place)?.list }
         ?? Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
     let exercises = names.map { name -> PlannedExercise in
         PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,
@@ -366,15 +366,17 @@ public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, 
 /// set count included. Returns nil when nothing changes.
 ///
 /// `beforeEffort` is the day's effort the plan was suggested at, when that changed too (another sport moved onto
-/// that weekday in Settings); `before` and `after` can then be the same log.
+/// that weekday in Settings); `before` and `after` can then be the same log. `beforeSettings` likewise, when a setting
+/// changed (a rep range).
 public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ settings: Settings, _ now: Date,
-                          effort: Effort = .full, beforeEffort: Effort? = nil, place: Place = .gym,
+                          effort: Effort = .full, beforeEffort: Effort? = nil,
+                          beforeSettings: Settings? = nil, place: Place = .gym,
                           units: String = "lb", calendar: Calendar = .log) -> PlannedWorkout? {
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
         guard !ex.sets.isEmpty else { continue }
-        let old = plannedSuggestion(before, settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
+        let old = plannedSuggestion(before, beforeSettings ?? settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
                                     place: place, units: units, calendar: calendar)
         let new = plannedSuggestion(after, settings, ex.name, now, count: ex.sets.count, effort: effort,
                                     place: place, units: units, calendar: calendar)
@@ -442,6 +444,7 @@ public func plannedSetsSummary(_ sets: [SetInput], units: String = "lb") -> Stri
         switch s.weight {
         case nil: return nil
         case .max: return "Max"
+        case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
     }

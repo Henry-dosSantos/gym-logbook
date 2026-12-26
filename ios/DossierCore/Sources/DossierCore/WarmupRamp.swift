@@ -33,7 +33,7 @@ public func warmupRamp(_ doc: Doc, _ settings: Settings, _ name: String, toward 
     let key = exerciseKey(name, settings.aliases)
     let barbell = equipment(name) == .barbell
     let step = unit == "kg" ? 2.5 : 5
-    let lightest = barbell ? Plates.bar(unit) : step
+    let lightest = barbell ? barWeight(settings, name, unit: unit) : step
     let assisted = isAssisted(key)
     let end = min(max(entryIndex, 0), doc.entries.count)
     let earlier = doc.entries[..<end].reversed()
@@ -123,7 +123,7 @@ private func scaled(_ warm: [SetInput], from: Double, to: Double, scale: WeightS
         case nil:
             // A bodyweight warm-up (arm circles, a set of push-ups): as typed.
             out.append(set)
-        case .max?:
+        case .max?, .band?:
             continue
         }
     }

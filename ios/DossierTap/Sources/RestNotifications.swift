@@ -16,7 +16,7 @@ enum RestNotifications {
     private static var watching: AnyCancellable?
     private static var watchingText: AnyCancellable?
     /// The end and text of the notification that is waiting, nil when none is.
-    private static var pending: (end: Date, body: String)?
+    private static var pending: (end: Date, alert: RestAlert)?
 
     /// Idempotent. Follows the rest's end, and the Settings switch for these notifications.
     static func observe(_ model: AppModel) {
@@ -26,9 +26,9 @@ enum RestNotifications {
             .sink { [weak model] end, notify in
                 guard let model else { return }
                 if notify, let end, end.timeIntervalSinceNow > 1 {
-                    let body = text(model)
-                    pending = (end, body)
-                    schedule(at: end, body: body)
+                    let alert = model.restAlert
+                    pending = (end, alert)
+                    schedule(at: end, alert)
                 } else if notify, end == nil, let due = pending?.end, due.timeIntervalSinceNow <= 0,
                           UIApplication.shared.applicationState != .active {
                     // The rest ran out by itself with the phone locked: this is the moment the notification is for.
@@ -40,22 +40,18 @@ enum RestNotifications {
                 }
             }
         // The next set can change during the rest (another exercise, other numbers): the text follows.
-        watchingText = model.objectWillChange
+        watchingText = model.changes
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak model] _ in
                 guard let model, let waiting = pending, waiting.end.timeIntervalSinceNow > 1.5 else { return }
-                let body = text(model)
-                guard body != waiting.body else { return }
-                pending = (waiting.end, body)
-                schedule(at: waiting.end, body: body)
+                let alert = model.restAlert
+                guard alert != waiting.alert else { return }
+                pending = (waiting.end, alert)
+                schedule(at: waiting.end, alert)
             }
     }
 
-    private static func text(_ model: AppModel) -> String {
-        "Rest done \u{00B7} " + (model.restNextText ?? "next set")
-    }
-
-    /// The app is on screen: "Rest done" on the Lock Screen has done its job. A workout whose sets were all logged on
+    /// The app is on screen: the alert on the Lock Screen has done its job. A workout whose sets were all logged on
     /// the watch has not asked for notifications yet, so it asks now (iOS shows the question once, ever).
     static func appOpened(_ model: AppModel) {
         service.async {
@@ -75,22 +71,23 @@ enum RestNotifications {
                 // brought the question up, ended without a sound. Hand that rest over again.
                 Task { @MainActor in
                     guard let waiting = pending, waiting.end.timeIntervalSinceNow > 1 else { return }
-                    schedule(at: waiting.end, body: waiting.body)
+                    schedule(at: waiting.end, waiting.alert)
                 }
             }
         }
     }
 
     /// Replaces any pending rest notification (same identifier) with one at `date`.
-    static func schedule(at date: Date, body: String) {
+    static func schedule(at date: Date, _ alert: RestAlert) {
         guard date.timeIntervalSinceNow >= 1 else {
             cancel()
             return
         }
         service.async {
             let content = UNMutableNotificationContent()
-            content.title = "Dossier"
-            content.body = body
+            // iOS writes the app's name above it: the title is for the exercise.
+            content.title = alert.title
+            content.body = alert.body
             content.sound = .default
             // Counted from here, so a wait for the service does not move the end of the rest.
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)

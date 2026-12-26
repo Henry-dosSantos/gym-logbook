@@ -265,7 +265,7 @@ extension LaunchTour {
             at.tap(); pause(1.4)
             step("morph workout place back", ["Gym"])
         } else { log("NOT FOUND the workout's place"); dump("workout place") }
-        if step("morph warm-up on", ["Warm-up"]) {
+        if step("morph warm-up on", ["Do my own", "Add a warm-up", "Warm-up"]) {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             allowNotifications()
             // Clear of the top bar first: a tap on it there opened the chart instead.

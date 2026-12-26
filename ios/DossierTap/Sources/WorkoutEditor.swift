@@ -12,16 +12,21 @@ struct WorkoutEditTarget: Identifiable {
 /// Tap a set to fix it, add an exercise or a set, remove an exercise or a bout (minus, or swipe the card left), or
 /// delete the workout. Changes show in the log as they're made, but only "Save changes" keeps them: X puts the log
 /// back as it was when the screen opened (after asking, if anything changed). Deleting the whole workout is the
-/// exception: it asks on the spot (the button turns red), then saves and closes.
+/// exception: it asks on the spot (the button turns red), then closes, and the workout leaves its day in History.
 struct WorkoutEditor: View {
     let target: WorkoutEditTarget
+    /// Saved after it was moved to another day: where it is now.
+    let moved: (WorkoutEditTarget) -> Void
+    /// Takes this workout out of the log, given where it is and the date line it has. Run once the card is gone, so it is
+    /// seen to go.
+    let delete: (WorkoutEditTarget, String) -> Void
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picking = false
     @State private var cardioPick: String?
     @State private var editing: LoggedSet?
-    /// The delete waiting for its second tap: "ex-<key>", "bout-<n>" or "workout".
+    /// The delete waiting for its second tap: "ex-<key>" or "bout-<n>". The whole workout's is its button's own.
     @State private var armed: String?
     /// The name is being changed: a field in its place, with the other workout names one tap away.
     @State private var renaming = false
@@ -30,6 +35,21 @@ struct WorkoutEditor: View {
     /// The log as it was when the screen opened, put back by X.
     @State private var original: String?
     @State private var opened = Date()
+    /// Where the workout is once it was moved to another day here.
+    @State private var place: WorkoutEditTarget?
+    /// The day just tapped: the card shows it at once, and the log follows when the card stands still (`settle`).
+    @State private var going: DayDate?
+    @State private var settling: Task<Void, Never>?
+    /// What goes by its date outside the log, put back by X with it.
+    @State private var marks: AppModel.WorkoutMarks?
+    /// The day or the place is being picked, under its button.
+    @State private var choosing: Choosing?
+
+    private enum Choosing { case day, place }
+
+    private var at: WorkoutEditTarget { place ?? target }
+    private var day: DayDate { going ?? at.date }
+
     @State private var discarding = false
     /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
     @State private var swipeOpen: String?
@@ -54,29 +74,14 @@ struct WorkoutEditor: View {
         var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
     }
 
-    /// What was here when the workout was deleted: the closing card keeps showing it, where the log's next workout
-    /// has moved up to this one's place.
-    private struct Deleted {
-        let workout: WorkoutDay?
-        let bouts: [CardioEntry]
-        let warmups: [String: [SetInput]]
-        let records: [String: Int]
-    }
-    @State private var deleted: Deleted?
+    /// The workout is on its way out with this card: nothing else is changed any more. The card keeps showing it, and
+    /// History takes it out of the log, and off the day, once the card is gone.
+    @State private var deleting = false
 
-    private var workout: WorkoutDay? {
-        if let deleted { return deleted.workout }
-        return model.history.first { $0.entry == target.entry }
-    }
-    private var bouts: [CardioEntry] { deleted?.bouts ?? model.cardio(on: target.entry) }
-    private func warmups(_ exercise: TodayExercise) -> [SetInput] {
-        if let deleted { return deleted.warmups[exercise.key] ?? [] }
-        return model.warmups(entry: target.entry, exercise.name)
-    }
-    private func recordIndex(_ exercise: TodayExercise) -> Int? {
-        if let deleted { return deleted.records[exercise.key] }
-        return model.recordIndex(entry: target.entry, exercise.name)
-    }
+    private var workout: WorkoutDay? { model.history.first { $0.entry == at.entry } }
+    private var bouts: [CardioEntry] { model.cardio(on: at.entry) }
+    private func warmups(_ exercise: TodayExercise) -> [SetInput] { model.warmups(entry: at.entry, exercise.name) }
+    private func recordIndex(_ exercise: TodayExercise) -> Int? { model.recordIndex(entry: at.entry, exercise.name) }
     private var animation: Animation? { reduceMotion ? nil : Theme.spring }
 
     var body: some View {
@@ -89,7 +94,7 @@ struct WorkoutEditor: View {
                         SwipeToDelete(id: "ex-\(exercise.key)", open: $swipeOpen,
                                       deleteLabel: "Remove \(properName(exercise.name))", onTap: nil, onDelete: {
                             armed = nil
-                            withAnimation(animation) { model.removeExercise(entry: target.entry, exercise.name) }
+                            withAnimation(animation) { model.removeExercise(entry: at.entry, exercise.name) }
                         }) {
                             exerciseCard(exercise)
                         }
@@ -105,7 +110,7 @@ struct WorkoutEditor: View {
                         SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Remove \(bout.name)",
                                       onTap: nil, onDelete: {
                             armed = nil
-                            withAnimation(animation) { model.removeCardio(entry: target.entry, bout: index) }
+                            withAnimation(animation) { model.removeCardio(entry: at.entry, bout: index) }
                         }) {
                             boutCard(index, bout)
                         }
@@ -135,7 +140,12 @@ struct WorkoutEditor: View {
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button("Save changes", systemImage: "checkmark") { dismiss() }
+                Button("Save changes", systemImage: "checkmark") {
+                    if !deleting { settle() }
+                    // History turns to the new day under the card.
+                    if !deleting, at.date != target.date { moved(at) }
+                    dismiss()
+                }
                     .buttonStyle(.primary)
                     .padding(.horizontal, Theme.margin)
                     .readableColumn()
@@ -147,6 +157,7 @@ struct WorkoutEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
+                        guard !deleting else { return }
                         if hasEdits { discarding = true } else { dismiss() }
                     }
                     .accessibilityHint("Discards the changes made here")
@@ -163,9 +174,9 @@ struct WorkoutEditor: View {
                         dismiss {
                             withAnimation(animation) {
                                 if let bout = ask.bout {
-                                    model.removeCardio(entry: target.entry, bout: bout)
+                                    model.removeCardio(entry: at.entry, bout: bout)
                                 } else {
-                                    model.removeExercise(entry: target.entry, ask.name)
+                                    model.removeExercise(entry: at.entry, ask.name)
                                 }
                             }
                         }
@@ -176,12 +187,12 @@ struct WorkoutEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; discard() }, cancel: { discarding = false })
             }
-            .onAppear { if original == nil { (original, opened) = (model.text, Date()) } }
+            .onAppear { if original == nil { (original, opened, marks) = (model.text, Date(), model.workoutMarks) } }
             .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
-                        CardioForm(name: cardioPick, standalone: true) { entry in
-                            withAnimation(animation) { model.addToWorkout(entry: target.entry, [], cardio: [entry]) }
+                        CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
+                            withAnimation(animation) { model.addToWorkout(entry: at.entry, [], cardio: [entry]) }
                             picking = false
                         }
                         .transition(Theme.slide(.trailing))
@@ -198,21 +209,21 @@ struct WorkoutEditor: View {
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
-                             isWarmup: edit.warmup, onSwitch: {
+                             isWarmup: edit.warmup, offersBand: offersBand(model.settings, edit.name), onSwitch: {
                     withAnimation(animation) {
                         if edit.warmup {
-                            model.makeWorkingSet(entry: target.entry, edit.name, warmup: edit.index)
+                            model.makeWorkingSet(entry: at.entry, edit.name, warmup: edit.index)
                         } else {
-                            model.makeWarmup(entry: target.entry, edit.name, at: edit.index)
+                            model.makeWarmup(entry: at.entry, edit.name, at: edit.index)
                         }
                     }
                 }) { set in
                     withAnimation(animation) {
                         let revised = model.scale(for: edit.name).edit(set, original: edit.set)
                         if edit.warmup {
-                            model.editWarmup(entry: target.entry, edit.name, at: edit.index, to: revised)
+                            model.editWarmup(entry: at.entry, edit.name, at: edit.index, to: revised)
                         } else {
-                            model.editSet(entry: target.entry, edit.name, at: edit.index, to: revised)
+                            model.editSet(entry: at.entry, edit.name, at: edit.index, to: revised)
                         }
                     }
                 }
@@ -229,25 +240,29 @@ struct WorkoutEditor: View {
 
     private var hasEdits: Bool {
         guard let original else { return false }
-        return model.text != original || (renaming && nameDraft != (workout?.dayName ?? ""))
+        return model.text != original || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
     }
 
     /// X: puts the log back as it was when the screen opened, and closes without keeping a half-typed name.
     private func discard() {
         renaming = false
         nameFocused = false
-        if let original { withAnimation(animation) { model.revertLog(to: original, since: opened) } }
+        stay()
+        if let original {
+            withAnimation(animation) {
+                model.revertLog(to: original, since: opened, marks: place == nil ? nil : marks)
+                place = nil
+            }
+        }
         dismiss()
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(target.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
             if renaming {
                 TextField("Workout name", text: $nameDraft)
                     .font(.largeTitle.bold()).fontDesign(.rounded)
+                    .textInputAutocapitalization(.words)
                     .focused($nameFocused)
                     .submitLabel(.done)
                     .onSubmit { commitName(nameDraft) }
@@ -285,17 +300,114 @@ struct WorkoutEditor: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityHint("Changes the name of this workout only")
             }
+            whenAndWhere.padding(.top, 6)
         }
         // Closed with the field still open: keep what was typed.
-        .onDisappear { if renaming { commitName(nameDraft) } }
+        .onDisappear {
+            if renaming { commitName(nameDraft) }
+            if !deleting { settle() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if !deleting { settle() }
+        }
+    }
+
+    /// The day and the place, each a button that unfolds its choices under the two.
+    @ViewBuilder private var whenAndWhere: some View {
+        let latest = workout == nil ? nil : model.latestDay(entry: at.entry)
+        let spot = model.place(entry: at.entry)
+        VStack(alignment: .leading, spacing: Theme.group) {
+            PillFlow(spacing: 8) {
+                if latest != nil {
+                    choice(.day, dayText, "calendar").accessibilityHint("Moves this workout to another day")
+                } else {
+                    // The workout under way is today's.
+                    Text(dayText).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
+                        .frame(minHeight: Theme.tap)
+                }
+                if let spot { choice(.place, spot.title, spot.symbol).accessibilityHint("Changes where it was done") }
+            }
+            if choosing == .day, let latest {
+                WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
+                           logged: Set(model.history.filter { $0.entry != at.entry }.map(\.date)), pick: move)
+                    .transition(Theme.unfold)
+            } else if choosing == .place, let spot {
+                PillFlow(spacing: 8) {
+                    ForEach(model.places.contains(spot) ? model.places : model.places + [spot]) { place in
+                        Button {
+                            withAnimation(animation) {
+                                choosing = nil
+                                if place != spot { model.setPlace(entry: at.entry, place) }
+                            }
+                        } label: {
+                            Label(place.title, systemImage: place.symbol)
+                        }
+                        .buttonStyle(ChoiceStyle(on: place == spot))
+                        .accessibilityAddTraits(place == spot ? .isSelected : [])
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+        }
+    }
+
+    private var dayText: String {
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        return day.date().formatted(day.year == model.todayDate.year ? style : style.year())
+    }
+
+    private func choice(_ which: Choosing, _ text: String, _ symbol: String) -> some View {
+        let open = choosing == which
+        return Button {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { choosing = open ? nil : which }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: symbol)
+                Text(text).monospacedDigit().rolls(text)
+                Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
+            }
+        }
+        .buttonStyle(ChoiceStyle(on: open))
+        .accessibilityLabel(text)
+    }
+
+    /// Everything in the workout goes to `new` with it. The card moves first: the log and the pages behind it follow once
+    /// it stands still, worked out meanwhile beside the main thread. The card stays on the workout.
+    private func move(to new: DayDate) {
+        guard !deleting, new != day else { return }
+        settling?.cancel()
+        withAnimation(animation) { going = new }
+        settling = Task {
+            async let still: Void? = try? Task.sleep(for: .milliseconds(450))
+            if new != at.date { await model.readyMove(entry: at.entry, to: new) }
+            _ = await still
+            guard !Task.isCancelled else { return }
+            settle()
+        }
+    }
+
+    /// Writes the day tapped last into the log. Also before anything that needs it there: saving, leaving the app.
+    private func settle() {
+        guard let new = going else { return }
+        settling?.cancel()
+        if new != at.date, let entry = model.moveWorkout(entry: at.entry, to: new) {
+            place = WorkoutEditTarget(entry: entry, date: new)
+        }
+        going = nil
+    }
+
+    /// The day tapped last is not to be written.
+    private func stay() {
+        settling?.cancel()
+        going = nil
     }
 
     /// Writes the new name on this workout only, and puts the field away.
     private func commitName(_ name: String) {
-        guard renaming else { return }
+        guard renaming, !deleting else { return }
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             renaming = false
-            model.renameWorkout(entry: target.entry, to: name)
+            model.renameWorkout(entry: at.entry, to: name)
         }
         nameFocused = false
     }
@@ -305,51 +417,40 @@ struct WorkoutEditor: View {
         let scale = model.scale(for: exercise.name)
         let unit = model.unit(exercise.name)
         let warmups = self.warmups(exercise)
-        return VStack(alignment: .leading, spacing: 8) {
+        let side = EditPills.unit((warmups + exercise.sets).map(scale.set), units: unit)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(properName(exercise.name)).font(.headline)
+                // Under one line the minus makes this room; two lines reached the pills.
+                Text(properName(exercise.name)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
                 Spacer(minLength: 8)
+                if let side {
+                    Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+                        .rolls(side, alignment: .trailing)
+                        .transition(Theme.grow(.trailing))
+                        .accessibilityHidden(true)
+                }
                 removeButton(id, label: "Remove \(properName(exercise.name))") {
-                    model.removeExercise(entry: target.entry, exercise.name)
+                    model.removeExercise(entry: at.entry, exercise.name)
                 }
             }
             // Tap a warm-up to fix it, delete it, or make it a regular set (the same card as a set).
-            ForEach(warmups.indices, id: \.self) { i in
-                Button {
-                    editing = LoggedSet(name: exercise.name, index: i, set: warmups[i], warmup: true)
-                } label: {
-                    HStack {
-                        Text("Warm-up").font(.footnote.weight(.bold)).textCase(.uppercase)
-                        Spacer()
-                        Text(Format.set(scale.set(warmups[i]), units: unit)).monospacedDigit()
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.mid)
-                    .frame(minHeight: Theme.tap)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.fluid)
-                .transition(Theme.unfold)
-                .accessibilityHint("Edit this warm-up or make it a regular set")
-            }
-            if exercise.sets.isEmpty {
-                Text("No working sets").font(.subheadline).transition(Theme.unfold)
-            } else {
-                SetRows(sets: exercise.sets.map(scale.set), units: unit, onTap: { index in
-                    editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index])
-                }, recordIndex: recordIndex(exercise),
-                   rpes: model.prefs.rpeOn ? exercise.rpes : [], showsOneRM: model.showsOneRM(exercise.name))
-            }
-            Button("Add set", systemImage: "plus") {
+            EditPills(warmups: warmups.map(scale.set), sets: exercise.sets.map(scale.set), units: unit,
+                      best: recordIndex(exercise), rpes: model.prefs.rpeOn ? exercise.rpes : [],
+                      showsOneRM: model.showsOneRM(exercise.name), onTap: { index, warmup in
+                editing = LoggedSet(name: exercise.name, index: index,
+                                    set: warmup ? warmups[index] : exercise.sets[index], warmup: warmup)
+            }, onAdd: {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
                 withAnimation(animation) {
-                    model.addToWorkout(entry: target.entry, [PlannedExercise(name: exercise.name, sets: [next])])
+                    model.addToWorkout(entry: at.entry, [PlannedExercise(name: exercise.name, sets: [next])])
                 }
-            }
-            .font(.subheadline.weight(.semibold))
-            .buttonStyle(.glassCapsule)
+            })
+            // As far from the card's edge as on the other side: the padding under it leaves room for the minus only.
+            .padding(.trailing, 8)
         }
-        .padding(16)
+        // The minus and the pills bring some of their own room.
+        .padding(EdgeInsets(top: 8, leading: 16, bottom: 11, trailing: 8))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -362,7 +463,7 @@ struct WorkoutEditor: View {
             }
             Spacer(minLength: 8)
             removeButton("bout-\(index)", label: "Remove \(bout.name)") {
-                model.removeCardio(entry: target.entry, bout: index)
+                model.removeCardio(entry: at.entry, bout: index)
             }
         }
         .padding(16)
@@ -400,31 +501,16 @@ struct WorkoutEditor: View {
     }
 
     private var deleteWorkout: some View {
-        let on = armed == "workout"
-        return Button {
-            if on {
-                armed = nil
-                // A name still being typed goes with it, or it would land on the next workout.
-                renaming = false
-                nameFocused = false
-                let exercises = workout?.exercises ?? []
-                deleted = Deleted(workout: workout, bouts: bouts,
-                                  warmups: Dictionary(exercises.map { ($0.key, warmups($0)) }) { a, _ in a },
-                                  records: Dictionary(exercises.compactMap { e in recordIndex(e).map { (e.key, $0) } }) { a, _ in a })
-                withAnimation(animation) { model.deleteWorkout(entry: target.entry) }
-                dismiss()
-            } else {
-                armed = "workout"
-            }
-        } label: {
-            Label(on ? "Tap again to delete this workout" : "Delete workout", systemImage: "trash")
-                .font(.body.weight(.semibold))
-                .rolls(on, alignment: .center)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
-                .contentShape(Theme.squircleSmall)
+        DeleteWorkoutButton(disarmed: armed != nil, arm: { if armed != nil { armed = nil } }) {
+            guard !deleting else { return }
+            // A name still being typed goes with it, or it would land on the next workout.
+            deleting = true
+            stay()
+            // Which workout it is, read now: the log is changed only when the card is gone.
+            let date = model.dateLine(entry: at.entry)
+            let last = at
+            dismiss { [delete] in if let date { delete(last, date) } }
         }
-        .buttonStyle(.fluid)
         .disabled(workout == nil && bouts.isEmpty)
     }
 
@@ -435,7 +521,186 @@ struct WorkoutEditor: View {
         }
         picking = false
         withAnimation(animation) {
-            model.addToWorkout(entry: target.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name))])
+            model.addToWorkout(entry: at.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name))])
         }
+    }
+}
+
+/// Asks on the spot: the first tap turns it red, the second deletes. It keeps its own state, so the tap draws only the
+/// button again and not every exercise over it.
+private struct DeleteWorkoutButton: View {
+    /// Another delete on the page waits for its second tap: only one at a time.
+    let disarmed: Bool
+    let arm: () -> Void
+    let delete: () -> Void
+    @State private var on = false
+
+    var body: some View {
+        Button {
+            if on {
+                delete()
+            } else {
+                arm()
+                on = true
+            }
+        } label: {
+            // The trash stays, and only the words roll.
+            HStack(spacing: 8) {
+                Image(systemName: "trash")
+                Text(on ? "Tap again to delete" : "Delete workout").rolls(on)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .picked(on, in: Theme.squircleSmall, off: Color.red.opacity(0.12), offInk: .red, fill: .red, ink: .white)
+            .contentShape(Theme.squircleSmall)
+            // In here: the button is coming back from its press, and its loose spring took the words and the red past
+            // their place and back.
+            .animation(Theme.snappy, value: on)
+        }
+        .buttonStyle(.fluid)
+        .onChange(of: disarmed) { _, other in if other { on = false } }
+        .sensoryFeedback(.impact(weight: .light), trigger: on) { _, now in now }
+    }
+}
+
+/// The day, the place and the places to pick from: a glass capsule, solid while it is open or picked.
+private struct ChoiceStyle: ButtonStyle {
+    let on: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.tap)
+            .contentShape(Capsule())
+            .picked(on, in: Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
+    }
+}
+
+/// A week to pick a day from, one tap each, with the weeks around it an arrow away. Days with a workout are filled, the
+/// one it came from keeps a ring, and those it can't go to are dimmed.
+private struct WeekChoice: View {
+    let day: DayDate
+    let original: DayDate
+    let latest: DayDate
+    let today: DayDate
+    let logged: Set<DayDate>
+    let pick: (DayDate) -> Void
+    /// The first day of the week on screen.
+    @State private var start: DayDate
+    @State private var way = PageWay()
+
+    private static let calendar = Calendar.log
+
+    init(day: DayDate, original: DayDate, latest: DayDate, today: DayDate, logged: Set<DayDate>,
+         pick: @escaping (DayDate) -> Void) {
+        self.day = day
+        self.original = original
+        self.latest = latest
+        self.today = today
+        self.logged = logged
+        self.pick = pick
+        _start = State(initialValue: Self.weekStart(day))
+    }
+
+    private static func weekStart(_ day: DayDate) -> DayDate {
+        day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                arrow("chevron.left", by: -7).accessibilityLabel("Previous week")
+                Spacer(minLength: 8)
+                Text(title).font(.headline).fontDesign(.rounded).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .rolls(title, alignment: .center)
+                Spacer(minLength: 8)
+                arrow("chevron.right", by: 7).accessibilityLabel("Next week")
+                    .disabled(start.adding(days: 7) > latest)
+            }
+            .buttonStyle(.press)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Theme.text)
+            ZStack {
+                week
+                    .id(start)
+                    .transition(Theme.transition(.turn(way)))
+            }
+            .holdsPages(way, margin: 10)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        // Seven days share the width, as in the month.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .background(Theme.tile, in: Theme.squircle)
+        .sensoryFeedback(.selection, trigger: day)
+        // X put it back.
+        .onChange(of: day) { _, now in
+            let first = Self.weekStart(now)
+            if first != start { show(first) }
+        }
+    }
+
+    private var week: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<7, id: \.self) { i in dayButton(start.adding(days: i, Self.calendar)) }
+        }
+    }
+
+    private func dayButton(_ date: DayDate) -> some View {
+        let on = date == day
+        let open = date <= latest
+        let name = date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
+        return Button { pick(date) } label: {
+            VStack(spacing: 2) {
+                Text(Self.calendar.veryShortStandaloneWeekdaySymbols[date.weekday(Self.calendar) - 1])
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(Theme.text)
+                Text("\(date.day)")
+                    .font(.body.weight(date == today ? .bold : .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: 34, height: 34)
+                    .picked(on, in: Circle(), off: logged.contains(date) ? Theme.text.opacity(0.2) : Color.clear)
+                    .overlay {
+                        if date == original, !on {
+                            Circle().inset(by: -3).strokeBorder(Theme.text, lineWidth: 2).transition(Theme.grow())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(!open)
+        .opacity(open ? 1 : 0.35)
+        .accessibilityLabel(logged.contains(date) ? "\(name), has a workout" : name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func arrow(_ symbol: String, by days: Int) -> some View {
+        Button { show(start.adding(days: days, Self.calendar)) } label: {
+            Image(systemName: symbol).frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+        }
+    }
+
+    private func show(_ first: DayDate) {
+        way.forward = first > start
+        withAnimation(Theme.motion(Theme.snappy)) { start = first }
+    }
+
+    /// "Dec 20 to 26", "Dec 27 to Jan 2".
+    private var title: String {
+        let end = start.adding(days: 6, Self.calendar)
+        let from = Format.shortDay(start, now: end.year == today.year ? DayDate(year: start.year, month: 1, day: 1) : today)
+        guard start.month == end.month else { return "\(from) to \(Format.shortDay(end, now: today))" }
+        let month = start.date().formatted(.dateTime.month(.abbreviated))
+        return "\(month) \(start.day) to \(end.day)" + (end.year == today.year ? "" : ", \(end.year)")
     }
 }

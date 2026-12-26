@@ -4,7 +4,7 @@ import SwiftUI
 /// Before a workout: what the app expects today to be (day, plan, options) and one dominant Start button.
 /// After Finish: today's summary and a way back in.
 struct HomeView: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
     private var plans: PlanStore { model.plans }
     private var goals: GoalStore { model.goals }
@@ -22,6 +22,7 @@ struct HomeView: View {
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
     @State private var remembered = PreparationMemory()
+    @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
@@ -45,11 +46,52 @@ struct HomeView: View {
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    /// A forgotten workout was finished from here: the summary comes up, as after Finish on the Workout tab.
+    let onFinish: () -> Void
+    @State private var showSaveProblem = false
+    /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
+    @State private var shortPage = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
     var body: some View {
-        content.task {
+        // The page starts under the card, so nothing on it is covered.
+        VStack(spacing: 0) {
+            if model.saveBlocked != nil {
+                Group {
+                    if shortPage, let why = model.saveBlocked {
+                        // A small phone keeps its room for the page: one line, and the card on a tap.
+                        Button { showSaveProblem = true } label: {
+                            Text(SaveProblemCard.title(why))
+                                .font(.headline)
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                                .padding(.horizontal, 18)
+                                .background(Theme.tile, in: Theme.squircle)
+                                .contentShape(Theme.squircle)
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityHint("Shows what you can do")
+                    } else {
+                        SaveProblemCard()
+                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .background(Theme.tile, in: Theme.squircle)
+                    }
+                }
+                .frame(maxWidth: 640)
+                .padding(.horizontal, screen.margin)
+                .padding(.vertical, 8)
+                .transition(Theme.unfold)
+            }
+            content
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.height < 660 } action: { shortPage = $0 }
+        .animation(changeOver, value: model.saveBlocked)
+        // Back from another tab, Today slides in as it now is.
+        .onAppear { visit.appear() }
+        .onDisappear { visit.leave() }
+        .cardCover(isPresented: $showSaveProblem) { SaveProblemSheet().environmentObject(model) }
+        .task {
             HealthSync.shared.attach(model)
             await CloudSync.shared.attach(model)
         }
@@ -64,27 +106,38 @@ struct HomeView: View {
             let tight = height < 660
             let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
             let stacked = Fold.of(geo).above != nil
-            if model.workoutFinished && (pad || (screen.columns && !regular)) {
-                let _ = remembered.plan = nil
-                Group {
-                    if pad { completedPad(stacked: stacked) } else { completedColumns }
-                }
-                .transition(Theme.onward)
-            } else if model.workoutFinished {
-                // A new workout started from here must not bring back this morning's Start screen.
-                let _ = remembered.plan = nil
-                GeometryReader { room in
-                    ScrollView {
-                        completedWorkout(tight: tight, page: room.size.height)
+            let finished = showsFinished
+            // Kept out of sight while a second workout is underway: it is Today again if all of that is taken back.
+            if finished || keepsFinished {
+                Held(still: !model.workoutFinished) {
+                    if pad {
+                        completedPad(stacked: stacked)
+                    } else if screen.columns && !regular {
+                        completedColumns
+                    } else {
+                        GeometryReader { room in
+                            ScrollView {
+                                completedWorkout(tight: tight, page: room.size.height)
+                            }
+                            .scrollBounceBehavior(.always)
+                            .returnToTop(on: .today)
+                            .clearsClock(margin: screen.margin)
+                        }
+                        .frame(maxWidth: 640)
+                        .padding(.horizontal, screen.margin)
+                        .frame(maxWidth: .infinity)
                     }
-                    .scrollBounceBehavior(.always)
-                    .returnToTop(on: .today)
-                    .clearsClock(margin: screen.margin)
                 }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, screen.margin)
-                .frame(maxWidth: .infinity)
+                .equatable()
+                .opacity(finished ? 1 : 0)
+                .allowsHitTesting(finished)
+                .accessibilityHidden(!finished)
+                // The second workout's own finished page comes in as a new one.
+                .id(remembered.session)
                 .transition(Theme.onward)
+            }
+            if finished {
+                EmptyView()
             } else if showsActiveWorkout {
                 Group {
                     if pad { activePad(stacked: stacked) }
@@ -104,10 +157,10 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
         // Finishing (with the summary off), starting and discarding a workout move Today from one state to the next.
-        .animation(Theme.spring, value: model.workoutFinished)
-        .animation(Theme.spring, value: showsActiveWorkout)
+        .animation(changeOver, value: model.workoutFinished)
+        .animation(changeOver, value: showsActiveWorkout)
         // A new day coming up with the app open: its plan and the week strip change over, never in one frame.
-        .animation(Theme.spring, value: model.todayDate)
+        .animation(changeOver, value: model.todayDate)
         .showsDayPeek(peek)
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
@@ -160,14 +213,37 @@ struct HomeView: View {
         }
     }
 
+    /// How Today goes from one state to the next: in view, a move. What changed behind another tab is only drawn as
+    /// Today slides in, and has no move then: the old Start button rode in over the clock and left half way.
+    /// The short wait is for the new page to be built: that took the move's first frames, and it began with a jump.
+    private var changeOver: Animation? { visit.settled && route.todayStands ? Theme.spring.delay(0.06) : nil }
+
     /// A started workout with sets (or one being continued) shows as in progress. A workout that was only started
     /// keeps the screen Start was tapped on: leaving it untouched ends it, and Today must already look that way
     /// when it slides back in, not change in view.
     private var showsActiveWorkout: Bool {
         guard model.today.started else { return false }
-        if model.sessionProvisional, remembered.plan != nil, remembered.date == model.todayDate { return false }
-        remembered.plan = nil
-        return true
+        // Also after a set was logged and taken back: leaving ends such a workout too.
+        return !model.sessionProvisional
+    }
+
+    /// The day's workout is done. A second one started from there, with nothing logged, leaves this page as it was.
+    private var showsFinished: Bool {
+        if model.workoutFinished {
+            // A new workout started from here must not bring back this morning's Start screen.
+            remembered.plan = nil
+            remembered.finished = model.todayDate
+            remembered.session = model.sessionID
+            return true
+        }
+        // Deleted, or the day started over: its page is not coming back.
+        if !model.today.started { remembered.finished = nil }
+        return model.sessionProvisional && keepsFinished
+    }
+
+    /// Another workout is underway on the day of a finished one.
+    private var keepsFinished: Bool {
+        model.sessionActive && remembered.finished == model.todayDate && remembered.session != model.sessionID
     }
 
     private var namePrompt: some View {
@@ -209,15 +285,14 @@ struct HomeView: View {
         CalmFrame.run { closeControls() }
     }
 
-    /// Gym, Apartment or Home: an icon, whose choices pop out beneath it.
+    /// Gym, Apartment, Home or a place of the user's own: an icon, whose choices pop out beneath it.
     private var placeControl: some View {
-        PopOutControl(name: "Place", options: [
-            PopOutOption(value: Place.gym, title: "Gym", symbol: Place.gym.symbol),
-            PopOutOption(value: Place.apartment, title: "Apartment", symbol: Place.apartment.symbol),
-            PopOutOption(value: Place.home, title: "Home", symbol: Place.home.symbol)
-        ], selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
-           face: { place in AnyView(SymbolWheel(symbols: Place.allCases.map(\.symbol),
-                                                index: Place.allCases.firstIndex(of: place) ?? 0)) }) { place in
+        let places = model.places
+        return PopOutControl(name: "Place", options: places.map {
+            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+        }, selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
+           face: { place in AnyView(SymbolWheel(symbols: places.map(\.symbol),
+                                                index: places.firstIndex(of: place) ?? 0)) }) { place in
             pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
         }
     }
@@ -235,22 +310,37 @@ struct HomeView: View {
     /// The workout name with the place and effort icons at the top right. Whatever is popped out draws over the
     /// rows below, and a tap anywhere else puts it away.
     private func header(_ choice: DayChoice?, tight: Bool, resting: Bool = false) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            workoutPicker(choice, tight: tight, title: resting ? "Rest day" : nil)
-            if model.prefs.beginnerTips {
-                BeginnerTipsButton().transition(Theme.grow())
+        VStack(alignment: .leading, spacing: 0) {
+            // A past workout to do again (History), until it is started or planned otherwise.
+            if !resting, let day = choice.flatMap({ model.repeatedDay($0.key) }) {
+                Text("Today \u{00B7} from \(Format.shortDay(day, now: model.todayDate))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
             }
-            // A rest day has no place or effort.
-            if !resting {
-                placeControl
-                effortControl
+            HStack(alignment: .center, spacing: 8) {
+                workoutPicker(choice, tight: tight, title: resting ? restTitle : nil)
+                if model.prefs.beginnerTips {
+                    BeginnerTipsButton().transition(Theme.grow())
+                }
+                if resting, let trip = model.tripToday { AwayButton(trip: trip).transition(Theme.grow()) }
+                // A rest day has no place or effort.
+                if !resting {
+                    placeControl.transition(Theme.grow())
+                    effortControl.transition(Theme.grow())
+                }
             }
+            .background { MenuBackdrop(state: menus, close: closeControls) }
+            // Its lists open over what is around it.
+            .zIndex(1)
         }
-        .background { MenuBackdrop(state: menus, close: closeControls) }
         .zIndex(1)
     }
 
     // MARK: Before a workout
+
+    private var restTitle: String { model.tripToday == nil ? "Rest day" : "Away" }
 
     /// Show the saved workout if there is one, even when the rotation skips that date.
     private func nextPlan(after today: DayDate) -> PlannedWorkout {
@@ -270,8 +360,12 @@ struct HomeView: View {
 
     private func trainingPlan(_ choice: DayChoice?) -> PlannedWorkout {
         let items = choice.map { model.plan(for: $0) } ?? []
-        return PlannedWorkout(date: model.todayDate, dayName: choice?.name ?? "",
-                              exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
+        var plan = PlannedWorkout(date: model.todayDate, dayName: choice?.name ?? "",
+                                  exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
+        if let saved = model.plans.plan(on: model.todayDate), normalizeDay(saved.dayName).key == choice?.key {
+            plan.carried = saved.carried
+        }
+        return plan
     }
 
     private var trainingChoices: [DayChoice] { model.offeredDays }
@@ -290,7 +384,7 @@ struct HomeView: View {
     /// What Today shows before a workout: rest or not, the workout, its plan and the week.
     private func preparationState() -> (resting: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
         // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
-        let frozen = model.today.started && remembered.plan != nil
+        let frozen = model.today.started && remembered.plan != nil && remembered.date == model.todayDate
         let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
         let choice = frozen ? remembered.choice : currentChoice
         let plan = remembered.plan.flatMap { frozen ? $0 : nil }
@@ -409,16 +503,19 @@ struct HomeView: View {
     @ViewBuilder private var trainingNote: some View {
         let sessions = model.prefs.training(on: model.now)
         if !sessions.isEmpty {
-            Label(sessions.map(\.name).joined(separator: " · "), systemImage: "figure.mixed.cardio")
+            Label(sessions.map(\.name).joined(separator: " · "), systemImage: CardioSymbol.symbol(sessions[0].name))
                 .font(.subheadline.weight(.medium)).padding(.top, 10)
         }
     }
 
-    private func workoutName(_ title: String, tight: Bool) -> some View {
-        Text(title)
-            .font(.system(size: regular && !tight ? 62 : tight ? 48 : 57, weight: .bold, design: .rounded))
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+    /// `beside`: something stands at its right. A name too long for one line even at half the size takes two smaller
+    /// ones, no higher together than the one: it was cut to "Upper Body Strengt…".
+    private func workoutName(_ title: String, tight: Bool, beside: Bool = false) -> some View {
+        let long = title.count > (beside ? 15 : 20) && title.contains(" ")
+        return Text(title)
+            .font(.system(size: (regular && !tight ? 62 : tight ? 48 : 57) * (long ? 0.48 : 1), weight: .bold, design: .rounded))
+            .lineLimit(long ? 2 : 1)
+            .minimumScaleFactor(long ? 0.5 : 0.35)
             .rolls(title)
             .accessibilityAddTraits(.isHeader)
     }
@@ -452,12 +549,12 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
-            SwipedNames(slide: nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }) {
+            SwipedNames(slide: nameSlide, title: shown, names: { days.map(\.name) + [restTitle] }) {
                 workoutName($0, tight: tight)
             }
             .contentShape(Rectangle())
             .gesture(nameDrag(choice))
-            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + ["Rest day"] }, began: {
+            .swipesNames(nameSlide, title: shown, names: { days.map(\.name) + [restTitle] }, waits: true, began: {
                 // The swipe took the finger: what the touch had begun is off.
                 nameDragOpened = false
                 menus.highlighted = nil
@@ -751,10 +848,16 @@ struct HomeView: View {
     }
 
     private func chooseName(_ key: String?) {
+        // Started while the name was still on its way: the workout under way keeps its plan.
+        guard !model.sessionActive else { return }
         withAnimation(Theme.snappy) {
             if trainAnyway, let key { overrideKey = key; return }
             trainAnyway = false
             model.pickToday(key)
+            // Worked out here, before the change is drawn (the model keeps both). While it was drawn, the next workout
+            // a rest day shows took so long that the page's movement was over before its first frame.
+            _ = model.weekStrip()
+            if key == nil { _ = nextPlan(after: model.todayDate) }
         }
     }
 
@@ -777,7 +880,7 @@ struct HomeView: View {
                          uniquingKeysWith: { first, _ in first })
             : [:]
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 0) {
+        let words = SharedStack {
             if upcoming {
                 Text(upcomingLabel(plan.date)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                     .padding(.bottom, 4)
@@ -789,7 +892,7 @@ struct HomeView: View {
                     Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
-                        .rolls(title)
+                        .rolls(title, past: Theme.lines)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
@@ -808,14 +911,15 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, gives ? 0 : 12)
             if gives { Give(6, 12) }
-            if exercises.isEmpty && !plan.isRest {
-                Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
-                     : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
-                    .font(.subheadline).padding(.bottom, 10)
-                    .transition(Theme.unfold)
-            }
-            // Another workout's exercises take over from the last one's, under a line that runs across.
-            VStack(alignment: .leading, spacing: 0) {
+            // Another workout's exercises take over from the last one's, under a line that runs across. So do the words of a
+            // workout without any: unfolding above the list, they lay over the exercises on their way out.
+            SharedStack {
+                if exercises.isEmpty && !plan.isRest {
+                    Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
+                         : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
+                        .font(.subheadline).padding(.bottom, 10)
+                        .transition(Theme.unfold)
+                }
                 ForEach(numbered(exercises, by: { $0.name })) { row in
                     let exercise = row.value
                     VStack(alignment: .leading, spacing: 0) {
@@ -837,6 +941,15 @@ struct HomeView: View {
                                         Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow, shared: unit != nil))
                                             .font(.subheadline).foregroundStyle(Theme.mid)
                                             .fixedSize()
+                                    }
+                                    // Here this once, brought along from the workout it was left in.
+                                    if let from = plan.carried(exercise.name, model.settings.aliases) {
+                                        Text("From \(from.dayName), \(Format.shortDay(from.from, now: model.todayDate))")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(Theme.finished)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.top, 2)
                                     }
                                     if let last = latest[model.key(exercise.name)] {
                                         Text("Last best \(last)")
@@ -871,12 +984,25 @@ struct HomeView: View {
                     .transition(Theme.unfold)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .id(plan.dayName)
             .transition(Theme.sweep(along: nameSlide.way))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Today's plan and the next one after a rest day have their headings at different heights: the card's words take
+        // over as one, or "Tomorrow" lay over "Plan".
+        return ZStack(alignment: .topLeading) {
+            if upcoming, let trip = model.tripToday {
+                AwayTile(trip: trip).padding(.bottom, gives ? 10 : 8).transition(Theme.sweep(along: nameSlide.way))
+            } else {
+                words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
+            }
         }
         .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
+        // A longer plan on its way out stays inside the card as it closes up: its last rows showed through the week below.
+        .clipShape(Theme.squircle)
     }
 
     /// "3 sets · lb": the unit only beside pills, whose numbers carry none, and only when the card's heading doesn't
@@ -903,30 +1029,27 @@ struct HomeView: View {
         }
     }
 
-    private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = 65) -> some View {
+    /// None while away: nothing is planned until the trip is over.
+    @ViewBuilder private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = 65) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
-                editPlan(plan)
+        if !resting || model.tripToday == nil {
+            layout {
+                actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
+                    editPlan(plan)
+                }
+                if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
+                    actionTile("Log cardio", "waveform.path.ecg", detail: CardioClock.shared.run != nil ? "Timer on" : resting ? "Today" : nil,
+                               height: height) { showCardio = true }
+                        .transition(Theme.grow(.trailing))
+                }
             }
-            if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
-                actionTile("Log cardio", "waveform.path.ecg", detail: resting ? "Today" : nil, height: height) { showCardio = true }
-            }
+            .transition(Theme.unfold)
         }
     }
 
-    @ViewBuilder
     private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?,
                                     height: CGFloat = 74) -> some View {
-        if resting {
-            Button("Train anyway", systemImage: "play.fill") {
-                overrideKey = trainingChoices.first { $0.key == normalizeDay(plan.dayName).key }?.key
-                trainAnyway = true
-            }
-            .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
-        } else {
-            startButton(choice, height: height)
-        }
+        startButton(choice, height: height, rests: resting ? plan : nil)
     }
 
     private func actionTile(_ name: String, _ symbol: String, detail: String?, height: CGFloat,
@@ -950,11 +1073,28 @@ struct HomeView: View {
         .buttonStyle(.fluid)
     }
 
-    private func startButton(_ choice: DayChoice?, height: CGFloat = 74) -> some View {
+    /// `rests`: the next workout, on a rest day. One button for both: two of them faded into each other when the name was
+    /// swiped to Rest day.
+    private func startButton(_ choice: DayChoice?, height: CGFloat = 74, rests: PlannedWorkout? = nil) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
-        let logsClass = choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false
-        let words = choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        let logsClass = rests == nil && (choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false)
+        let away = rests != nil && model.tripToday != nil
+        let words = away ? "I\u{2019}m back early" : rests != nil ? "Train anyway" : choice.map { logsClass ? "Log \($0.name)" : "Start \($0.name)" } ?? "New workout"
+        let lifts = rests == nil && !logsClass ? choice.flatMap { choice in
+            isCardioDay(choice.name) && model.plan(for: choice).isEmpty ? nil : choice.name
+        } : nil
+        let opening = lifts.map { WorkoutOpening.start($0) }
         return Button {
+            if away {
+                closeControls()
+                withAnimation(Theme.spring) { model.backEarly(on: model.todayDate) }
+                return
+            }
+            if let rests {
+                overrideKey = trainingChoices.first { $0.key == normalizeDay(rests.dayName).key }?.key
+                trainAnyway = true
+                return
+            }
             closeControls()
             guard let choice else { naming = true; return }
             trainAnyway = false
@@ -963,14 +1103,16 @@ struct HomeView: View {
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
-                withAnimation(Theme.spring) { model.start(choice.name) }
+                model.route.toWorkout(.start(choice.name)) { withAnimation(Theme.spring) { model.start(choice.name) } }
             }
         } label: {
-            Label(words, systemImage: logsClass ? "checkmark" : "play.fill")
-                .rolls(words, alignment: .center)
+            OpeningLabel(words: words, symbol: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
+                .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
-        .coachMark(.start, radius: 30)
+        .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
+        .opensFromMark(radius: 30)
+        .coachMark(rests == nil ? .start : nil, radius: 30)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
@@ -1011,8 +1153,10 @@ struct HomeView: View {
     /// Home while a workout is underway shows what the Workout screen doesn't: time in, sets done of the day's
     /// target, what is still to do, and the week. The set-by-set list lives on the Workout screen only.
     private func activeWorkout(tight: Bool) -> some View {
-        // Back to workout under the page, which scrolls above it, never under it.
-        VStack(spacing: 0) {
+        // The week and Back to workout under the page, which scrolls above them: a long list or a long exercise name
+        // never pushes the week behind the button. At the largest text sizes the page needs that room.
+        let pinned = !typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
             GeometryReader { room in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1022,11 +1166,13 @@ struct HomeView: View {
                             .padding(.top, tight ? 14 : 20)
                         stillToDo(left)
                             .padding(.top, 14)
-                        Spacer(minLength: 14)
-                        weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                        if !pinned {
+                            Spacer(minLength: 14)
+                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                        }
                     }
                     .padding(.top, tight ? 4 : 10)
-                    .padding(.bottom, Self.pinnedGap)
+                    .padding(.bottom, pinned ? 6 : Self.pinnedGap)
                     // A short day fills the page, so the week strip sits just above the button.
                     .frame(minHeight: max(room.size.height, 1), alignment: .top)
                 }
@@ -1034,7 +1180,13 @@ struct HomeView: View {
                 .returnToTop(on: .today)
                 .clearsClock(margin: screen.margin)
             }
-            .fadesOutAtBottom(Self.pinnedGap)
+            .fadesOutAtBottom(pinned ? 6 : Self.pinnedGap)
+            if pinned {
+                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                    // Clear of the list above also while that list runs on behind the page's end.
+                    .padding(.top, 10)
+                    .padding(.bottom, Self.pinnedGap)
+            }
             backToWorkout(tight: tight)
         }
         .padding(.bottom, 10)
@@ -1047,7 +1199,7 @@ struct HomeView: View {
     private func activeHeader(tight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                workoutName(model.today.day ?? "Workout", tight: tight)
+                workoutName(model.today.day ?? "Workout", tight: tight, beside: true)
                 Spacer(minLength: 0)
                 // The workout's date, top right while it is underway.
                 Text(model.sessionDate.date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
@@ -1058,19 +1210,40 @@ struct HomeView: View {
             let bouts = model.todayCardio
             let started = model.sessionStartedAt.map { "started \($0.formatted(date: .omitted, time: .shortened))" }
             let cardio = bouts.isEmpty ? nil : "\(jsNumber(bouts.reduce(0) { $0 + $1.minutes })) min cardio"
-            Text((["In progress"] + [started, cardio].compactMap { $0 }).joined(separator: " · "))
+            let last = model.forgottenFinish.map { "Last set \($0.formatted(date: .omitted, time: .shortened))" }
+            Text(([last ?? "In progress"] + [last == nil ? started : nil, cardio].compactMap { $0 }).joined(separator: " · "))
                 .font(.subheadline.weight(.medium))
         }
     }
 
+    /// Back to workout; or, when Finish was forgotten, finishing at the last set first.
+    @ViewBuilder
     private func backToWorkout(tight: Bool) -> some View {
+        if let last = model.forgottenFinish {
+            VStack(spacing: 8) {
+                Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
+                    if model.finish(at: last) { onFinish() }
+                }
+                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 62, radius: 30))
+                .accessibilityHint("Ends the workout at your last set")
+                Button("Keep going") { model.keepGoing() }
+                    .buttonStyle(GlassSquircleStyle(height: 46, radius: 23))
+            }
+        } else {
+            backButton(tight: tight)
+        }
+    }
+
+    private func backButton(tight: Bool) -> some View {
         Button {
-            model.atHome = false
+            model.route.toWorkout(.back) { model.atHome = false }
         } label: {
-            Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                  systemImage: "play.fill")
+            OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                         symbol: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+        .onAppear { model.route.opening = .back }
+        .opensFromMark(radius: 30)
     }
 
     // MARK: Two columns (a turned iPhone, an iPad, a foldable open)
@@ -1364,7 +1537,7 @@ struct HomeView: View {
 
     private func goalCard(_ shown: (item: ExerciseProgress, goal: Goal)) -> some View {
         let (item, goal) = shown
-        let target = SetInput(weight: .number(model.scale(for: item.key).shown(goal.weight)), reps: goal.reps)
+        let target = model.scale(for: item.key).set(goal.set(assisted: isAssisted(item.key)))
         let by = goal.date.formatted(.dateTime.month(.abbreviated).day())
         return Button { route.progressExercise = item.name } label: {
             padCard("Goal", note: "by \(by)") {
@@ -1398,15 +1571,18 @@ struct HomeView: View {
     /// Strength sets logged today, and the day's target: the plan's (or the usual) set count for each exercise,
     /// never below what was logged. Cardio is left out.
     private var setTotals: (done: Int, target: Int) {
-        model.workoutSteps.filter { cardioSpec($0.name) == nil }.reduce((0, 0)) { sum, step in
+        // Nothing is left to do of one that couldn't be done.
+        let missed = model.notDoneToday
+        return model.workoutSteps.filter { cardioSpec($0.name) == nil && missed[model.key($0.name)] == nil }.reduce((0, 0)) { sum, step in
             (sum.0 + step.sets, sum.1 + max(step.sets, model.targetCount(step.name)))
         }
     }
 
     /// In workout order, the exercises not yet at their target.
     private var remainingSteps: [LeftStep] {
-        model.workoutSteps
-            .filter { cardioSpec($0.name) == nil }
+        let missed = model.notDoneToday
+        return model.workoutSteps
+            .filter { cardioSpec($0.name) == nil && missed[model.key($0.name)] == nil }
             .map { LeftStep(name: $0.name, logged: $0.sets, target: model.targetCount($0.name)) }
             .filter { $0.left > 0 }
     }
@@ -1418,9 +1594,15 @@ struct HomeView: View {
             // Once a minute is enough for whole minutes.
             TimelineView(.everyMinute) { context in
                 let start = model.sessionStartedAt
-                let minutes = start.map { max(Int(context.date.timeIntervalSince($0) / 60), 0) }
+                // Finish forgotten: the time stands at the last set.
+                let last = model.forgottenFinish
+                let minutes = start.map { max(Int((last ?? context.date).timeIntervalSince($0) / 60), 0) }
                 scoreTile("Time", value: minutes.map(elapsedValue) ?? "\u{2013}", unit: minutes.map { $0 >= 60 ? " h" : " min" },
-                          detail: start.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "Start not saved",
+                          detail: start.map { start in
+                              // "5:12 – 6:24 PM"
+                              if let last, last > start { return (start..<last).formatted(date: .omitted, time: .shortened) }
+                              return "since \(start.formatted(date: .omitted, time: .shortened))"
+                          } ?? "Start not saved",
                           big: big)
             }
             let percent = totals.target > 0 ? Int((Double(totals.done) / Double(totals.target) * 100).rounded()) : nil
@@ -1498,8 +1680,11 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Divider()
                     Button {
-                        if model.current.map(model.key) != model.key(step.name) { model.select(step.name) }
-                        model.atHome = false
+                        let same = model.current.map(model.key) == model.key(step.name)
+                        model.route.toWorkout(same ? .back : nil) {
+                            if !same { model.select(step.name) }
+                            model.atHome = false
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             if current == model.key(step.name) {
@@ -1521,6 +1706,7 @@ struct HomeView: View {
                             }
                         }
                         .foregroundStyle(Theme.text)
+                        .padding(.vertical, 5)
                         .frame(minHeight: tightRows ? 40 : 46)
                         .contentShape(Rectangle())
                     }
@@ -1591,14 +1777,11 @@ struct HomeView: View {
                 }
                 // Right under the name; room to spare is all below it.
                 // The first that fits: everything, then one line (or exercise) fewer at a time.
+                // One list of tries: with a second one beside it SwiftUI stopped the app as the card came up.
                 ViewThatFits(in: .vertical) {
-                    if !byRow {
-                        finishedCard(byRow: false, shown: total, total: total, roomy: true)
-                        finishedCard(byRow: false, shown: total, total: total, roomy: false)
-                    }
-                    // Exercises come closer together before one is left out.
-                    ForEach(Array(stride(from: total, through: 0, by: -1)), id: \.self) { shown in
-                        finishedCard(byRow: byRow, shown: shown, total: total, roomy: false, close: true)
+                    ForEach(finishedTries(byRow: byRow, total: total), id: \.self) { size in
+                        finishedCard(byRow: byRow, shown: size.shown, total: total, roomy: size.roomy, close: size.close,
+                                     brief: size.brief)
                     }
                 }
                 .padding(.top, 14)
@@ -1621,6 +1804,25 @@ struct HomeView: View {
         model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
     }
 
+    private struct FinishedTry: Hashable {
+        let shown: Int
+        var roomy = false
+        var close = true
+        var brief = false
+    }
+
+    /// The ways to draw the Completed card, fullest first. Exercises come closer together before one is left out; at
+    /// large text, where not one fits with its sets, their names do.
+    private func finishedTries(byRow: Bool, total: Int) -> [FinishedTry] {
+        let fewer = Array(stride(from: total, through: 1, by: -1))
+        var tries = fewer.map { FinishedTry(shown: $0) }
+        if !byRow {
+            tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
+                + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        }
+        return tries + [FinishedTry(shown: 0)]
+    }
+
     /// Set by set: every warm-up, set and cardio entry is one line of the card.
     private var recapLineCount: Int {
         model.loggedSteps.reduce(0) { sum, step in
@@ -1632,7 +1834,8 @@ struct HomeView: View {
     }
 
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
-    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false) -> some View {
+    private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
+                              brief: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
@@ -1641,14 +1844,16 @@ struct HomeView: View {
                 layout {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-                        Text("Completed")
+                        Text("Completed").lineLimit(1).minimumScaleFactor(0.5)
                     }
                     .font(.title3.bold())
                     .foregroundStyle(Theme.finished)
-                    Spacer(minLength: 4)
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                    Spacer(minLength: 12)
                     if !model.today.exercises.isEmpty {
                         Text(verbatim: countText(model.today.exercises.count, unit: unit))
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }
                 .contentShape(Rectangle())
@@ -1662,17 +1867,23 @@ struct HomeView: View {
                     if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
                 }
             } else {
-                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil) }
+                ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
             }
             if steps.isEmpty {
                 Divider()
-                Text("Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
+                // Only a note was written, or what couldn't be done.
+                Text(model.note ?? model.currentEntry.flatMap { (entry: Int) -> String? in
+                    let missed = model.notDone(on: entry).map { properName($0.name) }
+                    return missed.isEmpty ? nil : "Not done: " + missed.joined(separator: ", ")
+                } ?? "Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
             }
             if shown < total {
                 Button { openCompleted() } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        Text(verbatim: byRow ? "+\(total - shown) more" : "+\(total - shown) more \(total - shown == 1 ? "exercise" : "exercises")")
+                        let left = total - shown
+                        Text(verbatim: shown == 0 && !byRow ? "See \(left == 1 ? "the exercise" : "all \(left) exercises")"
+                             : byRow ? "+\(left) more" : "+\(left) more \(left == 1 ? "exercise" : "exercises")")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
@@ -1727,9 +1938,9 @@ struct HomeView: View {
         }
     }
 
-    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap.
+    /// Sets in a line (option B): the exercise, then its sets as small pills that wrap. `brief`: without the pills.
     @ViewBuilder
-    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool) -> some View {
+    private func stepLine(_ step: AppModel.LoggedStep, roomy: Bool, close: Bool, shared: Bool, brief: Bool) -> some View {
         if let exercise = step.lift {
             let scale = model.scale(for: exercise.name)
             let unit = model.unit(exercise.name)
@@ -1750,16 +1961,20 @@ struct HomeView: View {
                     }
                     .font(.subheadline)
                     .padding(.top, roomy ? 20 : close ? 9 : 13)
-                    PillFlow(spacing: roomy ? 10 : 8) {
-                        ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                    if brief {
+                        Color.clear.frame(height: 9)
+                    } else {
+                        PillFlow(spacing: roomy ? 10 : 8) {
+                            ForEach(Array(warmups.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: "W " + Format.short(scale.set(set)), dim: true, roomy: roomy)
+                            }
+                            ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
+                                SetPill(text: Format.short(scale.set(set)), roomy: roomy)
+                            }
                         }
-                        ForEach(Array(exercise.sets.enumerated()), id: \.offset) { _, set in
-                            SetPill(text: Format.short(scale.set(set)), roomy: roomy)
-                        }
+                        .padding(.top, roomy ? 13 : close ? 6 : 9)
+                        .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                     }
-                    .padding(.top, roomy ? 13 : close ? 6 : 9)
-                    .padding(.bottom, roomy ? 22 : close ? 9 : 14)
                 }
                 .contentShape(Rectangle())
             }
@@ -1790,12 +2005,14 @@ struct HomeView: View {
     private var completedActions: some View {
         VStack(spacing: 10) {
             Button {
-                withAnimation(Theme.spring) { model.resume() }
+                model.route.toWorkout(.resume) { withAnimation(Theme.spring) { model.resume() } }
             } label: {
-                Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
-                      systemImage: "play.fill")
+                OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
+                             symbol: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            .onAppear { model.route.opening = .resume }
+            .opensFromMark(radius: 21)
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize
@@ -1805,7 +2022,7 @@ struct HomeView: View {
                     Label("New workout", systemImage: "plus")
                 }
                 .accessibilityLabel(Text(verbatim: previousSessionDate == nil ? "New workout" : "New workout, \(Format.spokenDate(newSessionDate))"))
-                Button("Log cardio", systemImage: "waveform.path.ecg") { showCardio = true }
+                Button(CardioClock.shared.run == nil ? "Log cardio" : "Cardio timer", systemImage: "waveform.path.ecg") { showCardio = true }
                 // Settings > Today's workout > Cooldown button. Small on purpose: an extra, not the next step.
                 if model.prefs.cooldownButton {
                     Button { showCooldown = true } label: {
@@ -1849,11 +2066,20 @@ struct HomeView: View {
 
 /// Both views use the same order and selection. Never substitute a planned set for a logged one.
 struct WorkoutList: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
     var onDelete: ((String, Int) -> Void)? = nil
+    /// Holding a card offers these and Delete.
+    var onRename: ((String) -> Void)? = nil
+    var onSwitch: ((String) -> Void)? = nil
+    /// Logs these sets of it, the ones its card shows as still to do.
+    var onLogAll: ((String, [SetInput]) -> Void)? = nil
+    /// Asks why it couldn't be done; false: it can be after all.
+    var onNotDone: ((String, Bool) -> Void)? = nil
     /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
     var onRegroup: (([[String]]?) -> Void)? = nil
+    /// The cards being deleted.
+    var leaving: LeavingCards? = nil
     let choose: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [String: CGRect] = [:]
@@ -1868,6 +2094,7 @@ struct WorkoutList: View {
     /// The rows' heights once the card let go has landed: a superset made or split opens or closes its title meanwhile.
     @State private var landedHeights: [String: CGFloat]?
     @Namespace private var marks
+    @State private var warmupNames = RowNames()
     /// The time a drop puts on the card let go, shown as it glides instead of popping in once it is saved.
     @State private var stamp: (key: String, at: Date)?
     @State private var consumedPress = false
@@ -1876,6 +2103,13 @@ struct WorkoutList: View {
     @State private var holdStart: CGFloat = 0
     /// The card the lifted one is over: letting go there makes them a superset.
     @State private var joinTarget: String?
+    /// The lifted card is past the end of its own superset: letting go takes it out. With only two exercises, or the
+    /// superset at the end of the workout, every place left in the list is still beside a partner.
+    @State private var pulledOut = false
+    /// The menu of a held card. Read only by its own host, so opening it never works out the list again.
+    @State private var hold = CardHold()
+    /// The card swiped open.
+    @State private var openCard = OpenCard()
 
     /// What Today planned for the workout under way, also for one that was taken off the list.
     private var todayPlan: [PlanItem] {
@@ -1890,10 +2124,12 @@ struct WorkoutList: View {
         let bouts = model.todayCardio
         let current = model.current.map(model.key)
         let plan = todayPlan
+        let missed = model.notDoneToday
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
+        let leaving = lifted.map { leaves($0, keys, drawnGroups ?? groups) } ?? false
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 ForEach(steps, id: \.name) { step in
                     let key = model.key(step.name)
                     let group = (drawnGroups ?? groups).first { $0.contains(key) }
@@ -1901,7 +2137,9 @@ struct WorkoutList: View {
                     let raised = lifted == key && drop == nil
                     // Pulled out while lifted: it already looks like a single exercise. Only drawn so: the layout
                     // keeps its room, or every card would move under the finger and the drop would land elsewhere.
-                    let pulled = joined && lifted == key && leaves(key, keys, drawnGroups ?? groups)
+                    let pulled = joined && lifted == key && leaving
+                    // Its bar and title go with the card, or with the only partner it had.
+                    let loose = pulled || leaving && group?.count == 2 && group?.contains(lifted ?? "") == true
                     let lift = model.today.exercises.first { $0.key == key }
                     let logged = lift?.sets ?? []
                     let planned = plan.first { model.key($0.name) == key }?.sets ?? []
@@ -1910,7 +2148,8 @@ struct WorkoutList: View {
                     let card = Button {
                         if !consumedPress { choose(step.name) }
                     } label: {
-                        row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
+                        row(step.name, selected: selected, joined: joined, logged: logged,
+                            planned: missed[key] == nil ? planned : [], cardio: cardio, notDone: missed[key])
                             .overlay {
                                 // Gains and loses its width in place, as in the plan (`PlanEditor`).
                                 Theme.squircleSmall
@@ -1929,24 +2168,34 @@ struct WorkoutList: View {
                         .accessibilityAction(named: "Move down") {
                             if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
                         }
-                        .accessibilityAction(named: group == nil ? "Superset with the one below" : "Take out of superset") {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                                if group != nil, let i = keys.firstIndex(of: key) {
-                                    model.leaveSuperset(step.name, to: i)
-                                } else if let i = keys.firstIndex(of: key), i + 1 < steps.count {
-                                    model.joinSuperset(step.name, onto: steps[i + 1].name)
+                        .accessibilityActions {
+                            // Taking it out of one is in the card's menu, whose options are actions too.
+                            if group == nil, let i = keys.firstIndex(of: key), i + 1 < steps.count {
+                                Button("Superset with the one below") {
+                                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                                        model.joinSuperset(step.name, onto: steps[i + 1].name)
+                                    }
                                 }
                             }
                         }
                     Group {
-                        // Swipe left: a short swipe writes a note, a long one deletes (no "..." button).
+                        // Swipe left for Delete and, with sets logged, a note.
                         if let onNote, let onDelete {
-                            NoteDeleteSwipe(noteLabel: lift?.note == nil ? "Add note" : "Edit note",
-                                            deleteLabel: "Delete \(step.name)", enabled: !logged.isEmpty,
-                                            onNote: { onNote(step.name, lift?.note) },
+                            NoteDeleteSwipe(id: key, name: step.name, open: openCard,
+                                            // Also one with nothing logged yet. Not a cardio bout already done.
+                                            enabled: cardio.isEmpty && !raised,
+                                            onNote: logged.isEmpty ? nil : { onNote(step.name, lift?.note) },
+                                            asks: { model.hasLogged(step.name) },
                                             onDelete: { onDelete(step.name, logged.count) }) { card }
                         } else {
                             card
+                        }
+                    }
+                    // Short of the card's end, so the menu stands at its left whether or not it is in a superset.
+                    .background { Color.clear.padding(.trailing, 20).menuSource(key, in: hold.sources) }
+                    .accessibilityActions {
+                        if let held = heldCard(step.name, key) {
+                            ForEach(options(held)) { option in Button(option.title, action: option.action) }
                         }
                     }
                     // A superset: its exercises sit in from the edge, joined by a bar down the left, with the word
@@ -1961,7 +2210,7 @@ struct WorkoutList: View {
                                 .frame(width: 4)
                                 // Past the gap and under the next one's round end, or the two ends left a notch.
                                 .padding(.bottom, last ? 0 : -14)
-                                .grown(!pulled, .top)
+                                .grown(!loose, .top)
                                 .transition(Theme.uncover(.top))
                                 .accessibilityHidden(true)
                         }
@@ -1974,7 +2223,7 @@ struct WorkoutList: View {
                                 .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
-                                .grown(!pulled, .leading)
+                                .grown(!loose, .leading)
                                 .transition(Theme.uncover(.leading))
                                 .accessibilityHidden(true)
                         }
@@ -1982,25 +2231,26 @@ struct WorkoutList: View {
                     .contentShape(Rectangle())
                     // UIKit long press: a drag that starts on the card scrolls; only a still hold lifts it.
                     .gesture(HoldToDrag(scrollsOver: rowSpan(keys), coordinateSpace: .named("workoutRows"),
-                                        began: { beginReorder(key, keys, at: $0.y) },
+                                        began: { beginReorder(key, step.name, keys, at: $0.y) },
                                         changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
-                    // Lifted, the card rises a little with a shadow, so it reads as on top of the others.
-                    .scaleEffect(raised ? 1.03 : 1)
-                    .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+                    .modifier(CardLift(key: key, hold: hold))
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
                     // overshot by a card). And after the scale: a frame read inside it is 3% too tall, so the others
                     // made too much room and moved 4 or 5 pt once more when the drop was saved.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workoutRows")) } action: {
                         frames[key] = $0
                     }
+                    // The 10 pt between two cards belong to the one above.
+                    .closes(key, in: self.leaving, gap: 10)
                     .id(key)
                     .transition(Theme.unfold)
                     // Outermost, so nothing after it can drop the card back under its neighbors.
-                    .zIndex(lifted == key ? 2 : 0)
+                    .modifier(CardOnTop(key: key, carried: lifted == key, hold: hold))
                 }
             }
+            .padding(.bottom, -10)
             .coordinateSpace(name: "workoutRows")
             // A saved drop draws every card where it already is.
             .transaction(value: landed) { $0.animation = nil }
@@ -2010,7 +2260,11 @@ struct WorkoutList: View {
             .animation(settle, value: keys)
             .animation(settle, value: groups)
             .sensoryFeedback(.selection, trigger: joinTarget) { _, new in new != nil }
+            .sensoryFeedback(.selection, trigger: pulledOut) { _, new in new }
+            .background { CardMenu(hold: hold, options: options) }
             .onDisappear {
+                hold.stop()
+                hold.raised = nil
                 saveDrop()
                 if lifted != nil { lifted = nil; joinTarget = nil; drawnGroups = nil; stamp = nil; model.endReorder() }
             }
@@ -2029,10 +2283,24 @@ struct WorkoutList: View {
     /// Lifted `key` would land away from every other exercise of its superset: letting go takes it out.
     private func leaves(_ key: String, _ keys: [String], _ groups: [[String]]) -> Bool {
         guard lifted == key, joinTarget == nil, let group = groups.first(where: { $0.contains(key) }) else { return false }
+        if pulledOut { return true }
         let order = landing(key, keys)
         guard let i = order.firstIndex(of: key) else { return false }
         let neighbors = [i - 1, i + 1].filter(order.indices.contains).map { order[$0] }
         return !neighbors.contains { $0 != key && group.contains($0) }
+    }
+
+    /// The lifted card's middle is past the first or the last card of its superset. It has to come 12 points back to count
+    /// as in it again, so a finger resting on the line doesn't flicker between the two.
+    private func isOut(_ key: String, _ groups: [[String]], frame: CGRect) -> Bool {
+        guard let group = groups.first(where: { $0.contains(key) }) else { return false }
+        let own = group.compactMap { frames[$0] }
+        guard own.count == group.count, let top = own.map(\.minY).min(), let bottom = own.map(\.maxY).max() else { return false }
+        // The first one's frame holds the title too, which is no part of the card.
+        let title = group.first == key ? Self.titleRoom : 0
+        let center = frame.midY + title / 2 + translation
+        let slack: CGFloat = pulledOut ? 12 : 0
+        return center < top + Self.titleRoom + slack || center > bottom - slack
     }
 
     /// The card under the lifted one's middle, when it is well inside it (the middle half): a drop there joins them.
@@ -2063,23 +2331,91 @@ struct WorkoutList: View {
         return top...bottom
     }
 
-    private func beginReorder(_ key: String, _ keys: [String], at y: CGFloat) {
-        guard lifted == nil, let from = keys.firstIndex(of: key) else { return }
+    /// What a hold on this card offers. Nil for cardio already done: it has no name or sets to change here.
+    private func heldCard(_ name: String, _ key: String) -> CardHold.Card? {
+        guard onRename != nil, !model.todayCardio.contains(where: { model.key($0.name) == key }) else { return nil }
+        return CardHold.Card(id: key, name: name)
+    }
+
+    private func options(_ card: CardHold.Card) -> [MenuOption] {
+        var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
+                       MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
+        let missed = model.notDoneToday[card.id] != nil
+        if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {
+            options.insert(MenuOption(title: missed ? "Edit reason" : "Couldn\u{2019}t do it", systemImage: "square.and.pencil") {
+                onNotDone(card.name, true)
+            }, at: 0)
+            if missed {
+                options.insert(MenuOption(title: "Do it after all", systemImage: "arrow.uturn.backward") { onNotDone(card.name, false) }, at: 0)
+            }
+        }
+        if let onLogAll, !missed {
+            let left = model.setsToLogAll(card.name, planned: todayPlan.first { model.key($0.name) == card.id }?.sets ?? [])
+            if !left.isEmpty {
+                let begun = model.today.exercises.contains { $0.key == card.id && !$0.sets.isEmpty }
+                let title = left.count == 1 ? (begun ? "Log the last set" : "Log 1 set")
+                                            : "Log \(begun ? "the last" : "all") \(left.count) sets"
+                options.insert(MenuOption(title: title, systemImage: "checkmark.circle") { onLogAll(card.name, left) }, at: 0)
+            }
+        }
+        if !model.superset(of: card.name).isEmpty {
+            options.append(MenuOption(title: "Remove from superset", systemImage: "minus.circle") { leaveSuperset(card) })
+        }
+        options.append(MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
+            onDelete?(card.name, model.today.exercises.first { $0.key == card.id }?.sets.count ?? 0)
+        })
+        return options
+    }
+
+    /// Out of its superset, right after it: from the middle of three, the other two close up.
+    private func leaveSuperset(_ card: CardHold.Card) {
+        let keys = model.workoutSteps.map { model.key($0.name) }
+        let partners = model.superset(of: card.name).map(model.key).filter { $0 != card.id }
+        guard let at = keys.firstIndex(of: card.id), !partners.isEmpty else { return }
+        let last = partners.compactMap { keys.firstIndex(of: $0) }.max() ?? at
+        let first = partners.compactMap { keys.firstIndex(of: $0) }.min() ?? at
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            model.leaveSuperset(card.name, to: at > first && at < last ? last : at)
+        }
+    }
+
+    private func beginReorder(_ key: String, _ name: String, _ keys: [String], at y: CGFloat) {
+        // One card at a time. One that left the list while it was held doesn't count.
+        guard keys.contains(key), ![lifted, hold.raised].contains(where: { $0.map(keys.contains) == true }) else { return }
         consumedPress = true
+        holdStart = y
+        if openCard.key != nil { openCard.key = nil }
+        // Nothing the list is drawn from: working out every row again held up the first frames of the lift.
+        withAnimation(reduceMotion ? nil : Theme.snappy) { hold.start(key, heldCard(name, key)) }
+    }
+
+    /// The finger moves on: from here the list makes room for the card.
+    private func carry(_ key: String, from: Int, at y: CGFloat) {
+        hold.move()
         model.beginReorder()
         lifted = key
         destination = from
         holdStart = y
-        translation = 0
         drawnGroups = model.supersets.map { $0.map(model.key) }
         landedHeights = nil
+        pulledOut = false
     }
 
     private func moveReorder(_ key: String, _ keys: [String], to y: CGFloat) {
-        guard lifted == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        guard hold.raised == key, drop == nil, let from = keys.firstIndex(of: key), let frame = frames[key] else { return }
+        if !hold.moved {
+            // Resting: the card stays put and its menu opens. A finger that moves on puts the menu away and carries the
+            // card, from where it is.
+            guard abs(y - holdStart) > 8 else { return }
+            carry(key, from: from, at: y)
+        }
         translation = y - holdStart
         // Over the middle of another card: it outlines, and the others hold still until the card moves on.
         let groups = model.supersets.map { $0.map(model.key) }
+        let out = isOut(key, groups, frame: frame)
+        if out != pulledOut {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { pulledOut = out }
+        }
         let target = cardUnder(key, keys, groups, center: frame.midY + translation)
         if target != joinTarget {
             withAnimation(settle) { joinTarget = target }
@@ -2096,9 +2432,16 @@ struct WorkoutList: View {
 
     /// The finger is up: see `ReorderDrop`.
     private func endReorder(_ key: String, _ steps: [WorkoutStep], _ groups: [[String]], cancelled: Bool) {
-        guard lifted == key, drop == nil else { return }
+        guard hold.raised == key, drop == nil else { return }
         let keys = steps.map { model.key($0.name) }
         guard let from = keys.firstIndex(of: key) else { return }
+        guard hold.moved else {
+            // Held and let go in place: only the menu, and the card settles back under it.
+            withAnimation(reduceMotion ? nil : Theme.snappy) { hold.raised = nil }
+            hold.release(cancelled: cancelled)
+            DispatchQueue.main.async { consumedPress = false }
+            return
+        }
         let name = steps[from].name
         let target = joinTarget.flatMap { t in steps.first { model.key($0.name) == t }?.name }
         let leaving = leaves(key, keys, groups)
@@ -2150,7 +2493,9 @@ struct WorkoutList: View {
         }
         withAnimation(ReorderDrop.glide) {
             drop = save
+            hold.raised = nil
             joinTarget = nil
+            pulledOut = false
             destination = place
             drawnGroups = after
             landedHeights = heights
@@ -2198,11 +2543,15 @@ struct WorkoutList: View {
     }
 
     private func row(_ name: String, selected: Bool, joined: Bool, logged: [SetInput], planned: [SetInput],
-                     cardio: [CardioEntry]) -> some View {
+                     cardio: [CardioEntry], notDone: String? = nil) -> some View {
         let count = model.targetCount(name)
         // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
         let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
         // It runs on after the name, so its coming never sends the name's words to another line.
+        let sets = logged.isEmpty ? planned : logged
+        let pills = model.prefs.finishedLayout != FinishedLayout.rows && cardio.isEmpty && !sets.isEmpty
+        // The pills are bare numbers, so their unit stands once beside the name.
+        let unit = pills && sets.contains(where: { $0.weight?.value != nil }) ? model.unit(name) : nil
         let title: Text = changed.map { (at: Date) -> Text in
             // Written out: a time saved a moment after the one shown in the glide is the same words, no change to fade.
             let clock = at.formatted(date: .omitted, time: .shortened)
@@ -2210,15 +2559,17 @@ struct WorkoutList: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.mid)
                 .accessibilityLabel("Last changed \(clock)")
-            return Text("\(Text(name))\u{2002}\(time)")
-        } ?? Text(name)
-        let sets = logged.isEmpty ? planned : logged
+            // The time and the unit go to a second line together: "· lb" stood there alone.
+            return Text("\(Text(properName(name)))\u{2002}\(time)\(small(unit, after: "\u{00A0}\u{00B7}\u{00A0}"))")
+        } ?? Text("\(Text(properName(name)))\(small(unit, after: "\u{2002}"))")
         let done = !cardio.isEmpty || (!logged.isEmpty && logged.count >= count)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     title.font(.headline).contentTransition(.numericText())
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // The time of the first set can take a second line: it shows as the pills make room for it.
+                        .clipped()
                         // The words change inside the card. Without a group of their own they came from where they last
                         // stood on the page, before the drag or a scroll: a dropped card's name flew in over the others.
                         .geometryGroup()
@@ -2228,20 +2579,28 @@ struct WorkoutList: View {
                     if selected {
                         Text("Now").font(.subheadline.bold())
                             .transition(Theme.grow(.trailing))
+                    } else if notDone != nil {
+                        Text("Not done").foregroundStyle(Theme.mid).fixedSize()
+                            .transition(Theme.grow(.trailing))
                     } else if done {
                         Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
                             .transition(Theme.grow(.trailing))
                     }
                 }
-                if let entry = model.currentEntry {
+                if !pills, let entry = model.currentEntry {
                     WarmupLines(name: name, sets: model.warmups(entry: entry, name))
                 }
-                if !cardio.isEmpty {
+                if pills {
+                    // Done sets are filled, the ones left outlined, as on Today.
+                    setPills(name, logged: logged,
+                             left: Array(planned.dropFirst(logged.count).prefix(max(0, count - logged.count))))
+                        .transition(Theme.unfold)
+                } else if !cardio.isEmpty {
                     ForEach(Array(cardio.enumerated()), id: \.offset) { _, bout in Text(bout.summary).transition(Theme.unfold) }
                 } else if !sets.isEmpty {
                     let prefix = logged.isEmpty ? "Planned" : count > 0 ? "\(logged.count) of \(count) sets" : Format.setCount(logged.count)
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
-                        Text("\(Format.setCount(count)) of \(sets[0].countText) reps" +
+                        Text("\(Format.setCount(count)) \(sets[0].failure ? "" : "of ")\(sets[0].repsPhrase)" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
@@ -2254,6 +2613,13 @@ struct WorkoutList: View {
                                 .transition(Theme.unfold)
                         }
                     }
+                } else if let notDone {
+                    // The reason, or that there is none to read: "Not done" stands beside the name, or "Now" does.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "note.text").accessibilityHidden(true)
+                        Text(notDone.isEmpty ? "Couldn\u{2019}t do it" : notDone).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .transition(Theme.unfold)
                 } else if cardioSpec(name) == nil {
                     Text("No sets logged")
                         .transition(Theme.sweep)
@@ -2267,6 +2633,8 @@ struct WorkoutList: View {
         .padding(.horizontal, 18).padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
+        // Never see-through: carried over another card, the sets of both ran into each other.
+        .background(Theme.background, in: Theme.squircleSmall)
         .overlay {
             // One outline that moves to the exercise picked.
             if selected {
@@ -2276,6 +2644,141 @@ struct WorkoutList: View {
             }
         }
         .contentShape(Theme.squircleSmall)
+    }
+}
+
+/// A finger resting on a card of the workout list: first the card lifts, ready to be carried, then its menu opens. Moving
+/// before that only carries it; moving after puts the menu away again.
+@MainActor @Observable final class CardHold {
+    struct Card: Identifiable {
+        /// The exercise's key.
+        let id: String
+        let name: String
+    }
+
+    /// The card whose menu is up.
+    var card: Card?
+    /// The key of the card that stands off the page, held or carried. Read only by the cards' own `CardLift`.
+    var raised: String?
+    @ObservationIgnored let sources = MenuSources()
+    @ObservationIgnored private(set) var moved = false
+    @ObservationIgnored private var resting: Card?
+    @ObservationIgnored private var wait: Task<Void, Never>?
+
+    func start(_ key: String, _ card: Card?) {
+        raised = key
+        moved = false
+        resting = card
+        wait?.cancel()
+        // With the 0.25 s that lifted it: half a second, as long as iOS takes for its own menus.
+        wait = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.open() }
+        }
+    }
+
+    func move() {
+        moved = true
+        stop()
+    }
+
+    /// Let go without having moved: the menu stays, or opens now.
+    func release(cancelled: Bool) {
+        if cancelled { wait?.cancel(); resting = nil } else { open() }
+    }
+
+    func stop() {
+        wait?.cancel()
+        resting = nil
+        if card != nil { card = nil }
+    }
+
+    private func open() {
+        wait?.cancel()
+        guard let resting else { return }
+        self.resting = nil
+        Haptics.lightTap()
+        card = resting
+    }
+}
+
+/// Lifted, a card rises a little with a shadow, so it reads as on top of the others. On its own, so the lift draws one card
+/// and never the list.
+private struct CardLift: ViewModifier {
+    let key: String
+    let hold: CardHold
+
+    func body(content: Content) -> some View {
+        let raised = hold.raised == key
+        content
+            .scaleEffect(raised ? 1.03 : 1)
+            .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+    }
+}
+
+/// Over the others while it is held, carried, and on its way to its place.
+private struct CardOnTop: ViewModifier {
+    let key: String
+    let carried: Bool
+    let hold: CardHold
+
+    func body(content: Content) -> some View { content.zIndex(carried || hold.raised == key ? 2 : 0) }
+}
+
+private struct CardMenu: View {
+    @Bindable var hold: CardHold
+    let options: (CardHold.Card) -> [MenuOption]
+
+    var body: some View {
+        Color.clear
+            .optionsMenu(item: $hold.card, sources: hold.sources) { card in
+                OptionsMenu(title: properName(card.name), options: options(card))
+            }
+            .accessibilityHidden(hold.card == nil)
+    }
+}
+
+private extension WorkoutList {
+    func small(_ text: String?, after space: String) -> Text {
+        guard let text else { return Text(verbatim: "") }
+        return Text(verbatim: space + text).font(.caption.weight(.medium)).foregroundStyle(Theme.mid)
+    }
+
+    func setPills(_ name: String, logged: [SetInput], left: [SetInput]) -> some View {
+        let scale = model.scale(for: name), units = model.unit(name)
+        let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
+        let sets = logged + left
+        // The warm-ups on a line of their own: in one flow, a filled-in ramp sent the sets after it across each other on
+        // their way to the next line.
+        return VStack(alignment: .leading, spacing: 7) {
+            if !warmups.isEmpty {
+                PillFlow(spacing: 7) {
+                    // By name, so deleting one closes its own place: by position the others changed their words and the
+                    // last left.
+                    ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
+                        SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
+                            .contentTransition(.numericText())
+                            .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
+                            // Out of its corner, so it only fills the room the ones after it have left.
+                            .transition(Theme.grow(.topLeading))
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+            if !sets.isEmpty {
+                PillFlow(spacing: 7) {
+                    ForEach(sets.indices, id: \.self) { i in
+                        let planned = i >= logged.count
+                        SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
+                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
+                            .transition(Theme.grow())
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+        }
+        .swept(units)
+        .padding(.top, 3)
     }
 }
 
@@ -2339,6 +2842,41 @@ private final class PreparationMemory {
     var plan: PlannedWorkout?
     var week: [WeekDay] = []
     var date: DayDate?
+    /// The day whose finished workout Today showed last, and which of its workouts that was.
+    var finished: DayDate?
+    var session: String?
+}
+
+/// A page that stays as it was last drawn while `still`.
+private struct Held<Page: View>: View, Equatable {
+    let still: Bool
+    @ViewBuilder let page: () -> Page
+
+    var body: some View { page() }
+
+    nonisolated static func == (_: Self, new: Self) -> Bool { new.still }
+}
+
+/// Whether Today stands on screen. A reference, so noting it never redraws Today.
+private final class Visit {
+    /// On screen, and past the first moment, in which a change made meanwhile is drawn (before or after `onAppear`).
+    /// Set by a timer, not read off the clock: a phone busy drawing that change used the time up before it was drawn, and
+    /// the page then landed a little high and dropped.
+    private(set) var settled = false
+    private var visits = 0
+
+    func appear() {
+        leave()
+        let visit = visits
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            if self?.visits == visit { self?.settled = true }
+        }
+    }
+
+    func leave() {
+        visits += 1
+        settled = false
+    }
 }
 
 /// See `HomeView.listFloor`. On screen; a reference, so measuring never redraws Today.
@@ -2396,7 +2934,8 @@ private struct PopOutControl<Value: Hashable>: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(isOpen, off: Theme.tile)
-                .animation(Theme.snappy, value: isOpen)
+                .animation(MenuMotion.button(isOpen), value: isOpen)
+                .contentShape([.interaction, .accessibility], Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("\(name), \(current.title)")
@@ -2421,20 +2960,21 @@ private struct PopOutControl<Value: Hashable>: View {
         let selected = option.value == selection
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
-                Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
                 Group {
                     if let optionFace { optionFace(option.value) }
                     else { Image(systemName: option.symbol) }
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // A long place name keeps to the width between the button and the screen's other edge.
+            .dynamicTypeSize(...(option.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)
             .menuCapsule(selected: selected, from: .trailingCircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.menuChoice)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -2471,10 +3011,14 @@ enum Format {
         return Calendar.log.shortMonthSymbols[parts[0] - 1] + " \(parts[1])"
     }
 
+    /// "1 rep", "8 reps".
+    static func reps(_ count: Int) -> String { count == 1 ? "1 rep" : "\(count) reps" }
+
     static func weight(_ w: Weight?) -> String {
         switch w {
         case nil: return "BW"
         case .max: return "Max"
+        case let .band(band): return band.title
         case let .number(n): return jsNumber(n)
         }
     }
@@ -2487,8 +3031,15 @@ enum Format {
         switch s.weight {
         case nil: return s.failure ? "To failure" : reps
         case .max: return "Max" + joiner + reps
+        case let .band(band): return band.phrase + joiner + reps
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")" + joiner + reps
         }
+    }
+
+    /// "205 lb × 5 reps", "60 lb each × 10 reps", "95 lb to failure": a set where the exercise's name stands above it.
+    static func times(_ s: SetInput, units: String = "lb") -> String {
+        guard !s.failure, let load = weight(s, units: units) else { return set(s, units: units) }
+        return "\(load) \u{00D7} \(s.repsPhrase)"
     }
 
     /// Only the weight a set starts at, for Home: "185 lb", "35 lb each" for a pair, "Max"; nil for bodyweight.
@@ -2496,6 +3047,7 @@ enum Format {
         switch s.weight {
         case nil: return nil
         case .max: return "Max"
+        case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(units)\(s.pair ? " each" : "")"
         }
     }
@@ -2532,25 +3084,29 @@ enum Format {
 /// Pills in rows that wrap to the width they are given.
 struct PillFlow: Layout {
     var spacing: CGFloat = 6
+    /// Between rows; as much as between pills when nil.
+    var rowSpacing: CGFloat?
+    /// Each row in the middle of the width instead of at its start.
+    var centered = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews)
         let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.reduce(0) { $0 + $1.height } + (rowSpacing ?? spacing) * CGFloat(max(0, rows.count - 1))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in arrange(width: bounds.width, subviews) {
-            var x = bounds.minX
+            var x = bounds.minX + (centered ? max(0, bounds.width - row.width) / 2 : 0)
             for index in row.items {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 let width = min(size.width, bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: size.height))
                 x += width + spacing
             }
-            y += row.height + spacing
+            y += row.height + (rowSpacing ?? spacing)
         }
     }
 
@@ -2576,23 +3132,35 @@ struct PillFlow: Layout {
 }
 
 /// A set in a pill: filled once logged, a solid outline while it is only planned.
-private struct SetPill: View {
+struct SetPill: View {
     let text: String
     var dim = false
     var planned = false
+    /// A personal best: the finish summary's orange.
+    var best = false
     let roomy: Bool
+    /// The finish summary with many exercises.
+    var small = false
+    /// The words can change while the pill stays (Edit workout): the new ones roll in.
+    var changes = false
 
-    var body: some View {
+    private var words: some View {
         Text(text)
-            .font((roomy ? Font.body : Font.subheadline).weight(.medium).monospacedDigit())
-            .foregroundStyle(dim ? Theme.mid : Theme.text)
+            .font((roomy ? Font.body : small ? .footnote : .subheadline).weight(.medium).monospacedDigit())
+            .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .padding(.horizontal, roomy ? 14 : 12).padding(.vertical, roomy ? 8 : 4)
-            .background { if !planned { Capsule().fill(Theme.text.opacity(0.1)) } }
+    }
+
+    var body: some View {
+        Group { if changes { words.rolls(text, alignment: .center) } else { words } }
+            .padding(.horizontal, roomy ? 14 : small ? 7 : 12).padding(.vertical, roomy ? 8 : small ? 2 : 4)
+            .background { if !planned { Capsule().fill(best ? Theme.accent.opacity(0.14) : Theme.text.opacity(0.1)) } }
             .overlay {
-                if planned { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
+                if planned || best { Capsule().strokeBorder(best ? Theme.finished : Theme.mid, lineWidth: best ? 1.5 : 1) }
             }
+            // On its way to another row it passes over a neighbor, whose words showed through its own.
+            .background { if changes { Capsule().fill(Theme.tile) } }
     }
 }
 
@@ -2611,6 +3179,41 @@ private struct SetLine: View {
             Text(text).font(.subheadline.monospacedDigit())
         }
         .padding(.bottom, 6)
+    }
+}
+
+/// Rows under each other that first all get the height they need, then share what is left. A `VStack` offers every row
+/// the same height: on a small iPhone a row with one line of pills took spare room that a two-line row needed, and the
+/// plan's last exercise was cut off by the card's end.
+private struct SharedStack: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights(width: width, height: proposal.height, subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (row, height) in zip(subviews, heights(width: bounds.width, height: bounds.height, subviews)) {
+            row.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+
+    private func heights(width: CGFloat, height: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard let height else { return heights }
+        var spare = height - heights.reduce(0, +)
+        guard spare > 0 else { return heights }
+        let room = zip(subviews, heights).map {
+            max(0, $0.sizeThatFits(ProposedViewSize(width: width, height: .infinity)).height - $1)
+        }
+        // Whoever can take least goes first, so what it leaves goes to the others.
+        for (turn, index) in room.indices.sorted(by: { room[$0] < room[$1] }).enumerated() {
+            let share = min(room[index], spare / CGFloat(room.count - turn))
+            heights[index] += share
+            spare -= share
+        }
+        return heights
     }
 }
 
@@ -2647,7 +3250,7 @@ private struct SetNumber: View {
 /// A planned exercise's sets, in the layout the Completed card uses (Settings > Today's workout), so Today looks the
 /// same before and after a workout.
 private struct PlanSets: View {
-    @EnvironmentObject private var model: AppModel
+    @PageModel private var model: AppModel
     let name: String
     let sets: [SetInput]
     let byRow: Bool
@@ -2712,7 +3315,7 @@ struct WeekCell: View {
         switch state {
         case let .done(name): return "\(date), \(name), done"
         case let .planned(name): return "\(date), \(name), planned"
-        case .rest: return "\(date), rest day"
+        case .rest: return day.away ? "\(date), away" : "\(date), rest day"
         case .none: return "\(date), nothing planned"
         }
     }
@@ -2723,7 +3326,7 @@ struct WeekCell: View {
     private var word: String {
         switch state {
         case let .done(name), let .planned(name): name
-        case .rest: "Rest"
+        case .rest: day.away ? "Away" : "Rest"
         case .none: ""
         }
     }
@@ -2739,8 +3342,8 @@ struct WeekCell: View {
 
     /// The workout's name in a chip: filled with its solid color once done, a solid outline while it is coming
     /// (`DayMark`). Plain and Color differ only in color.
-    private func chip(_ name: String, done: Bool) -> some View {
-        let color = colors?.color(name)
+    private func chip(_ name: String, done: Bool, plain: Bool = false) -> some View {
+        let color = plain ? nil : colors?.color(name)
         let fill = color ?? .plainDay
         let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
         let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
@@ -2766,6 +3369,7 @@ struct WeekCell: View {
             Group {
                 switch state {
                 case let .done(name), let .planned(name): chip(name, done: isDone)
+                case .rest where day.away: chip("Away", done: false, plain: true)
                 case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
                 case .none: Text(" ").padding(.vertical, 2)
                 }

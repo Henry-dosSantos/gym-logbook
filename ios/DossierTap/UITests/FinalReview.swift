@@ -19,6 +19,7 @@ extension LaunchTour {
         if part == "planner" { planReview() }
         if part.isEmpty || part == "typing" { finalPageFields() }
         if part == "days" { finalDayList() }
+        if part == "places" { placesReview() }
         if part == "turns" { finalTurns(); finalSchedule() }
         if part == "digits" { finalDigits() }
         if part == "menus" { menuReview() }
@@ -28,7 +29,9 @@ extension LaunchTour {
     /// be searched for digits drawn outside it.
     func finalDigits() {
         func box(_ name: String) {
-            let f = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            // On the app's own pad the box typed in is the selected one; the warm-up rest has the system's keyboard.
+            let own = app.buttons.matching(NSPredicate(format: "selected == true AND (label BEGINSWITH 'Weight' OR label == 'Reps')")).firstMatch
+            let f = own.exists ? own : app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
             guard f.waitForExistence(timeout: 2) else { log("NOT FOUND the typed box for \(name)"); dump(name); return }
             let r = f.frame
             log("BOX \(name.replacingOccurrences(of: " ", with: "_")) \(r.minX) \(r.minY) \(r.width) \(r.height) \(app.frame.width) \(app.frame.height)")
@@ -53,7 +56,7 @@ extension LaunchTour {
         allowNotifications()
         workoutTop()
         let set1 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1, '")).firstMatch
-        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Save"]) }
+        if set1.exists { tapMarked("set card opens", set1); enter("set", "95"); step("close set card", ["Done"]) }
         recover("set card")
         tab("settings")
         if step("Settings Rest timer", ["Rest timer"], scroll: true) {
@@ -64,7 +67,9 @@ extension LaunchTour {
         recover("rest page")
         tab("progress")
         if step("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true),
-           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true), let w = field("Weight in") {
+           step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true) {
+            let w = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight in'")).firstMatch
+            guard w.waitForExistence(timeout: 3) else { log("NOT FOUND the goal's weight"); return }
             tapMarked("morph goal weight", w); enter("goal", "315")
         }
         recover("goal")
@@ -155,12 +160,14 @@ extension LaunchTour {
         defer { if fast { pause(1.2) } }
         for (i, c) in text.enumerated() {
             let label = c == "<" ? "Delete" : String(c)
+            // The app's own number pad, else the system's keyboard.
+            let own = app.buttons["pad.done"].exists
             // The first letter of a name: the keyboard shows capitals.
             let capital = app.keyboards.keys[label.uppercased()].firstMatch
-            var k = app.keyboards.keys[label].firstMatch
-            if label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
+            var k = own ? app.buttons[c == "." ? "Point" : c == ":" ? "Colon" : label].firstMatch : app.keyboards.keys[label].firstMatch
+            if !own, label.count == 1, !k.waitForExistence(timeout: 1), capital.exists { k = capital }
             // The full keyboard's own is called "delete".
-            if label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
+            if !own, label == "Delete", !k.waitForExistence(timeout: 1) { k = app.keyboards.keys["delete"].firstMatch }
             guard k.waitForExistence(timeout: 3), k.isHittable else {
                 log("NOT FOUND key \(label) for \(name)"); dump("keypad \(name)"); return
             }
@@ -324,7 +331,7 @@ extension LaunchTour {
             mark("morph hold plus"); plus.press(forDuration: 1.6); pause(settle); alive("hold plus")
         }
         // Warm-up.
-        if step("morph warm-up on", ["Warm-up"]) {
+        if step("morph warm-up on", ["Do my own", "Add a warm-up", "Warm-up"]) {
             step("morph warm-up logged", ["Log warm-up", "Log set"])
             step("morph warm-up logged 2", ["Log warm-up", "Log set"])
             shot("warm-ups logged")
@@ -333,8 +340,8 @@ extension LaunchTour {
             step("morph warm-up off", ["Done warming up"])
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
             if row.exists, row.isHittable {
-                sideways("warm-up row", row, by: -150)
-                shot("warm-up row swiped")
+                tapMarked("morph warm-up edit", row)
+                shot("warm-up edited")
                 if step("morph warm-up deleted", ["Delete warm-up"]) { step("morph warm-up delete undo", ["Undo"]) }
                 let held = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up, '")).firstMatch
                 if held.exists, held.isHittable {
@@ -363,9 +370,9 @@ extension LaunchTour {
             tapMarked("set card opens", set1)
             shot("set card")
             keys("set weight", "95")
-            if let r = field("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
+            if let r = numberTile("Reps") { tapMarked("morph set next box", r); keys("set reps", "7") }
             shot("set card typed")
-            step("close set card saved", ["Save"])
+            step("close set card saved", ["Done"])
             shot("set saved")
             if set1.exists, set1.isHittable {
                 tapMarked("set card opens again", set1)
@@ -449,14 +456,16 @@ extension LaunchTour {
         let row = app.buttons[logged]
         if !logged.isEmpty, row.exists {
             reveal("the logged row", row)
-            // Let go before the first stop it slides back; past it a note opens; most of the way asks to delete.
+            // Let go early it slides back; past that its buttons show, and only a tap on one does something.
             sideways("workout row let back", row, by: -50, velocity: 200)
             shot("workout row let back")
             sideways("workout row note", row, by: -170)
+            _ = step("workout row note", ["Note on "])
             shot("workout row note")
             recover("workout row note")
             reveal("the logged row again", row)
             sideways("workout row far", row, by: -max(240, row.frame.width * 0.7), from: 0.95)
+            _ = step("workout row far", ["Delete "])
             shot("workout row far")
             if let no = exact("Cancel", wait: 1) { mark("close row delete question"); no.tap(); pause(closing) }
         } else { log("NOT FOUND a logged row"); dump("workout rows") }
@@ -509,7 +518,7 @@ extension LaunchTour {
                     shot("minutes card")
                     keys("minutes", "32")
                     shot("minutes typed")
-                    step("close minutes card", ["Save"])
+                    step("close minutes card", ["Done"])
                     shot("minutes on the form")
                 }
                 if let logIt = exact("Log") { tapMarked("morph cardio saved", logIt) }
@@ -564,7 +573,7 @@ extension LaunchTour {
                 tapMarked("edit set card opens", set)
                 keys("edit set weight", "150")
                 shot("edit set typed")
-                step("close edit set saved", ["Save"])
+                step("close edit set saved", ["Done"])
             }
             step("morph edit set added", ["Add set"])
             shot("edit set added")
@@ -674,19 +683,20 @@ extension LaunchTour {
         // A goal typed, saved, opened again, deleted.
         if step("goal card opens", ["Set a goal", "Edit the goal", "Goal:"], scroll: true) {
             shot("goal card")
-            if let w = field("Weight in") {
+            let w = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight in'")).firstMatch
+            if w.waitForExistence(timeout: 3) {
                 tapMarked("morph goal weight", w)
                 keys("goal weight", "315")
                 shot("goal typed")
             }
             step("morph goal more reps", ["More reps"])
             step("morph goal actual", ["Actual lift"])
-            step("close goal saved", ["Save"])
+            step("close goal saved", ["Done"])
             shot("goal on chart")
             // More reps than any set has: the chart says so instead of standing empty.
             if step("goal card for reps", ["Goal:", "Edit the goal"]) {
                 if let more = exact("More reps") { for _ in 0..<14 { more.tap() }; pause(0.6) }
-                step("close goal of many reps", ["Save"])
+                step("close goal of many reps", ["Done"])
                 recover("goal of many reps")
                 shot("goal no set reaches")
                 if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
@@ -759,10 +769,10 @@ extension LaunchTour {
                 for i in 1...4 where exact("Next", wait: 1) != nil { step("swipe tutorial \(i)", ["Next"]); shot("tutorial \(i)") }
                 step("close tutorial", ["Start logging", "Skip"])
             }
-            if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Done"]) }
+            if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Close"]) }
             if step("morph setup again", ["Set up again"]) {
                 shot("setup welcome")
-                for i in 1...7 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
+                for i in 1...3 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
                 step("setup back", ["Back"])
                 step("setup page again", ["Continue"])
                 step("morph setup skip tour", ["Skip the tour"])

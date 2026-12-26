@@ -9,6 +9,18 @@ public func estimate1RM(_ weight: Double, _ reps: Double) -> Double? {
     return (100 * weight) / (48.8 + 53.8 * exp(-0.075 * reps))
 }
 
+/// What `weight` for `reps` is worth at `goalReps`, for a goal that takes the real set: 290 for 4 is worth 316 for 1.
+/// The lower of two estimates (`estimate1RM` and Brzycki's): this one says what is left to do, and must not promise a
+/// lift that isn't there. Reps past 12 count as 12, unless the goal asks for more.
+public func worth(_ weight: Double, _ reps: Double, at goalReps: Double) -> Double? {
+    guard weight > 0, reps >= 1, goalReps >= 1 else { return nil }
+    let done = min(reps, max(12, goalReps))
+    if done == goalReps { return weight }
+    guard let a = estimate1RM(1, done), let b = estimate1RM(1, goalReps) else { return nil }
+    guard done < 37, goalReps < 37 else { return weight * a / b }
+    return weight * min(a / b, (37 - goalReps) / (37 - done))
+}
+
 /// The estimated 1RM to show beside a set: a single is the weight itself; 2 to 12 reps use `estimate1RM`. Nil for
 /// bodyweight, "max", or more than 12 reps (the estimate drifts too far to be useful there).
 public func shownOneRM(_ set: SetInput) -> Double? {
@@ -79,5 +91,20 @@ public enum OneRMFormula: String, CaseIterable, Codable, Sendable {
         if reps == 1 { return oneRM }
         guard let factor = estimate(1, reps), factor > 0 else { return nil }
         return oneRM / factor
+    }
+}
+
+/// The step the calculator rounds to, a pair of the smallest usual plates: 5 lb or 2.5 kg.
+public func loadableStep(_ unit: String) -> Double { unit.lowercased().hasPrefix("kg") ? 2.5 : 5 }
+
+extension OneRMFormula {
+    /// What goes for `reps` after a set of `typed` for `typedReps`, rounded to a weight that can be loaded. The set
+    /// typed comes back as it was, and rounding never puts fewer reps under it or more reps over it. Nil where
+    /// `estimate` is.
+    public func loadable(typed: Double, typedReps: Int, reps: Int, step: Double) -> Double? {
+        if reps == typedReps { return typed > 0 && reps >= 1 ? typed : nil }
+        guard step > 0, let oneRM = estimate(typed, typedReps), let exact = weight(forOneRM: oneRM, reps: reps) else { return nil }
+        let rounded = max(step, (exact / step).rounded() * step)
+        return reps < typedReps ? max(rounded, typed) : min(rounded, typed)
     }
 }

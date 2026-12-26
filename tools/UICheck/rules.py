@@ -24,14 +24,36 @@ RULES = [
      r"\.truncationMode", {}),
     ("an exercise name does not fit a short card's title line beside its button: put it in the card, on lines of its own",
      r"SheetCard\(title: (properName\(|[\w.]*[nN]ame\b)", {}),
+    ("every card closes the same way: CardBar, the X at the left and Done at the right only where something is saved",
+     r'Button\("(Close|Cancel)"\) \{ dismiss\(\) \}',
+     {"SummarySheet.swift": 1}),  # the finish summary keeps its Close
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
-     {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
+     {"HistoryScreen.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
     ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
      "is only for Reduce Motion, which Theme.transition sees to",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
 ]
+
+# Views on the pages of Today, History, Progress and Settings. Those pages stay alive behind the Workout tab.
+PAGES = ["HomeView", "DayPeek", "HistoryScreen", "HistorySearch", "ProgressScreen", "SettingsScreen"]
+for name in PAGES:
+    for i, l in enumerate((root / f"{name}.swift").read_text(encoding="utf-8").splitlines(), 1):
+        if re.search(r"@(EnvironmentObject|ObservedObject)\b.*\bAppModel\b", l):
+            found.append(f"{name}.swift:{i}: this view is drawn again for every logged set while its page is hidden: "
+                         "use @PageModel (PageModel.swift)")
+
+# Where a button stands, kept as a page's own state: as the button moved, the whole page was worked out again for every
+# frame (Progress, its pin button beside the search that folds). Keep it in a class nobody observes. Allowed: the box of a
+# dragged row, which has to be seen as it opens.
+for name in PAGES:
+    text = (root / f"{name}.swift").read_text(encoding="utf-8")
+    for i, l in enumerate(text.splitlines(), 1):
+        hit = re.search(r"onGeometryChange\(for: CG\w+\??\.self\).*\.frame\(in:.*action: \{ (\w+) = ", l)
+        if hit and hit[1] != "dropFrame" and re.search(rf"@State[^\n]*\bvar {hit[1]}\b", text):
+            found.append(f"{name}.swift:{i}: `{hit[1]}` is state of the page and changes with every frame its view moves: "
+                         "keep it in a class that is not observed (see PinSpot)")
 
 for path in sorted(root.rglob("*.swift")):
     lines = [re.sub(r"(^|\s)//.*", "", l) for l in path.read_text(encoding="utf-8").splitlines()]
@@ -80,6 +102,31 @@ for path in sorted(root.rglob("*.swift")):
             if not re.search(r"minimumScaleFactor|fixedSize|ViewThatFits", near):
                 found.append(f"{path.name}:{i}: one line with no way to shrink cuts long text off with \"...\": add "
                              "minimumScaleFactor, or allow more lines")
+
+# One hold or drag calls a stepper's closures many times while the row is not drawn again: a value read into a `let` as
+# the row was drawn moved it a single step.
+for path in sorted(root.rglob("*.swift")):
+    text = path.read_text(encoding="utf-8")
+    for call in re.finditer(r"(?<!struct )StepperRow\(", text):
+        depth, end = 1, call.end()
+        while depth and end < len(text):
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+        steps = text[call.start():end].partition("canDecrease:")[2]
+        start = max(text.rfind("\n    }\n", 0, call.start()), 0)
+        for name in set(re.findall(r"\blet (\w+)(?=\s*[:=])", text[start:call.start()])):
+            if re.search(r"(?<!\.)\b" + name + r"\b", steps):
+                line = text.count("\n", 0, call.start()) + 1
+                found.append(f"{path.name}:{line}: this StepperRow steps from `{name}`, read as the row was drawn: a hold "
+                             "or drag moves one step. Read the value inside its closures")
+
+# `scene?.name = words(scene?.title)`: the right side reads what the left side is already changing, and Swift stops the app.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        m = re.match(r"\s*((?:\w+\.)*\w+)\?\.[\w.?]+\s*(?:[-+*/]?=)(?!=)(.*)", l)
+        if m and re.search(r"\b" + re.escape(m[1].split(".")[-1]) + r"\b[?!]?\.", m[2]):
+            found.append(f"{path.name}:{i}: reads `{m[1]}` inside its own change, which stops the app: work it out on the "
+                         "line before")
 
 for f in found:
     print("UI RULE " + f)

@@ -342,7 +342,9 @@ struct PlanEditor: View {
                 if range != self.range(edit.name) { change { $0.ranges[model.key(edit.name)] = range } }
             }
         }
-        .cardCover(item: $typing, pageStays: true) { typing in numberCard(typing) }
+        .cardCover(item: $typing, pageStays: true) { typing in
+            if typing.weight, showsBand(typing.pick) { bandCard(typing) } else { numberCard(typing) }
+        }
     }
 
     // MARK: Header
@@ -402,6 +404,7 @@ struct PlanEditor: View {
                             .padding(.top, 2)
                             .transition(Theme.unfold)
                     }
+                    GoingAwayButton(date: date, leave: { leave(for: $0) })
                     Color.clear.frame(height: 0).id(Self.end).accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
@@ -564,7 +567,7 @@ struct PlanEditor: View {
             }
             if let line = underTitle {
                 Text(line)
-                    .rolls(line)
+                    .rolls(line, past: Theme.lines)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Theme.unfold)
@@ -579,7 +582,7 @@ struct PlanEditor: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "Same exercises as Dec 14", or what a class or cardio day asks for.
+    /// "Last done Dec 14", or what a class or cardio day asks for.
     private var underTitle: String? {
         let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !resting else { return nil }
@@ -836,16 +839,19 @@ struct PlanEditor: View {
         let index = row.sets.firstIndex { $0.id == pick.set }
         let sets = index.map { [row.sets[$0].value] } ?? row.sets.map(\.value)
         let every = pick.set == nil
-        let supportsEach = memo.fact("each " + row.name) { DossierCore.supportsEach(row.name, doc: model.doc, model.settings) }
         let pair = sets.first?.pair ?? false
         let range = range(row.name)
         let weight = boxWeight(sets, row.name), reps = boxReps(sets)
+        let banded = showsBand(pick)
+        // Different bands read "Mixed", as different weights that have no numbers do.
+        var band: Band?
+        if case let .band(one)? = sets.first?.weight, sets.allSatisfy({ $0.weight == .band(one) }) { band = one }
         let label = every ? "All sets" : "Set \((index ?? 0) + 1)"
         return VStack(spacing: lowPage ? 8 : 10) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(properName(row.name))
-                        .rolls(row.id)
+                        .rolls(row.id, past: Theme.lines)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
@@ -859,17 +865,17 @@ struct PlanEditor: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             HStack(spacing: Theme.group) {
                 ValueTile(
-                    label: unit(row.name), value: weight.text, numeric: weight.numeric,
-                    labelAction: supportsEach ? { togglePair(row.id, to: !pair) } : nil,
+                    label: banded ? "Band" : pair ? "\(unit(row.name)) each" : unit(row.name), value: weight.text, numeric: weight.numeric,
+                    labelAction: nil,
                     tap: { typing = Typing(pick: pick, weight: true) },
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
-                    noun: "weight", spoken: weight.spoken, tapHint: "Type the weight",
-                    switchTitle: supportsEach ? (pair ? "Each" : "Total") : nil,
-                    unitAction: { switchUnit(row.name) },
+                    noun: banded ? "band" : "weight", spoken: weight.spoken,
+                    tapHint: banded ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
-                    platesAction: loadsPlates(row.name) && !pair ? { typing = Typing(pick: pick, weight: true) } : nil
+                    platesAction: loadsPlates(row.name) && !pair && !banded ? { typing = Typing(pick: pick, weight: true) } : nil,
+                    band: band
                 )
                 ValueTile(
                     label: "reps", value: reps.text, numeric: reps.numeric,
@@ -1063,6 +1069,9 @@ struct PlanEditor: View {
                 return
             }
             switch scale.weight(set.weight) {
+            case let .band(band)?: set.weight = .band(band.stepped(up ? 1 : -1))
+            case nil where usesBand(model.settings, name):
+                if up { set.weight = Band(color: nil, thickness: .medium).map(Weight.band) }
             case nil: if up { set.weight = scale.input(.number(size)) }
             case .max: if !up { set.weight = .number(heaviest(model.doc, model.settings, name) ?? 100) }
             case let .number(w)?:
@@ -1133,10 +1142,20 @@ struct PlanEditor: View {
                 return
             }
             guard from.weight != .max else { return }
+            if case let .band(band)? = from.weight {
+                set.weight = .band(band.stepped(steps))
+                return
+            }
+            // No band picked yet: nothing to slide.
+            if from.weight == nil, usesBand(model.settings, name) { return }
             let value = dragAdjustedValue(start: scale.weight(from.weight)?.value ?? 0, steps: steps, increment: size,
                                           lower: allowsBodyweight(name) ? 0 : size, upper: 2000)
             set.weight = value > 0 ? scale.input(.number((value * 100).rounded() / 100), original: from.weight) : nil
         }
+    }
+
+    private func supportsEach(_ name: String) -> Bool {
+        memo.fact("each " + name) { DossierCore.supportsEach(name, doc: model.doc, model.settings) }
     }
 
     private func switchUnit(_ name: String) {
@@ -1149,13 +1168,52 @@ struct PlanEditor: View {
         }
     }
 
+    private func picked(_ pick: PlanPick) -> [SetInput] {
+        let sets = draft.rows.first { $0.id == pick.row }?.sets ?? []
+        let one = sets.filter { $0.id == pick.set }
+        return (one.isEmpty ? sets : one).map(\.value)
+    }
+
+    /// The picked sets are done with a band: their first one has one, or none yet on an exercise that takes one.
+    private func showsBand(_ pick: PlanPick) -> Bool {
+        switch picked(pick).first?.weight {
+        case .band?: return true
+        case nil: return usesBand(model.settings, name(pick))
+        case .number?, .max?: return false
+        }
+    }
+
+    private func bandCard(_ typing: Typing) -> some View {
+        let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
+        let index = row?.sets.firstIndex { $0.id == typing.pick.set }
+        var band: Band?
+        if case let .band(one)? = picked(typing.pick).first?.weight { band = one }
+        return BandCard(band: band, subtitle: "\(properName(name)), \(index.map { "Set \($0 + 1)" } ?? "All sets")",
+                        useWeight: { useBand(false, typing.pick) }) { band in
+            set(typing.pick, nil) { set, _ in
+                set.weight = .band(band)
+                set.pair = false
+            }
+        }
+    }
+
+    /// With a band or by weight, for the exercise from now on and for all its sets in this plan.
+    private func useBand(_ on: Bool, _ pick: PlanPick) {
+        let name = name(pick)
+        model.setUsesBand(name, on)
+        set(PlanPick(row: pick.row, set: nil), nil) { set, _ in set = bandFitted(set, model.doc, model.settings, name) }
+    }
+
     private func numberCard(_ typing: Typing) -> some View {
         let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
         let index = row?.sets.firstIndex { $0.id == typing.pick.set }
         let first = scale(name).set((index.flatMap { row?.sets[$0] } ?? row?.sets.first)?.value ?? SetInput(weight: nil, reps: 8))
         return PlanNumberCard(weight: typing.weight, set: first, name: name, unit: unit(name),
                               which: index.map { "Set \($0 + 1)" } ?? "All sets",
-                              allowsBodyweight: allowsBodyweight(name)) { new in
+                              allowsBodyweight: allowsBodyweight(name), pair: supportsEach(name) ? first.pair : nil,
+                              switchUnit: { switchUnit(name) },
+                              switchPair: { togglePair(typing.pick.row, to: !first.pair) },
+                              useBand: offersBand(model.settings, name) ? { useBand(true, typing.pick) } : nil) { new in
             let scale = scale(name)
             set(typing.pick, nil) { set, _ in
                 switch new {
@@ -1233,14 +1291,9 @@ struct PlanEditor: View {
     /// What a card brings in is put on the page once the card is gone (`CloseCard`).
     private func exercisePicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            HStack {
-                Text("Add exercise").font(.title2.bold())
-                Spacer()
-                Button("Close", systemImage: "xmark") { close() }
-                    .labelStyle(.iconOnly).frame(width: Theme.tap, height: Theme.tap)
-            }
+            CardBar(title: "Add exercise", close: { close() })
             ScrollView {
-                ExercisePicker(onPick: { name in close { add(name) } }, inline: true,
+                ExercisePicker(onPick: { name in close { add(name) } }, inline: true, day: draft.dayName,
                                excludedKeys: Set(draft.rows.map { model.key($0.name) }))
             }
         }
@@ -1402,7 +1455,7 @@ struct PlanEditor: View {
 
     private func dayPicker(_ close: CloseCard.Action) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            Text("Workout").font(.title2.bold())
+            CardBar(title: "Workout", close: { close() })
             HStack {
                 TextField("Custom workout name", text: $customDay)
                     .textInputAutocapitalization(.words)
@@ -1436,17 +1489,14 @@ struct PlanEditor: View {
                 }
             }
             .frame(maxHeight: 320)
-            HStack {
-                Button("Cancel") { close() }.buttonStyle(.glassCapsule)
-                Spacer(minLength: 8)
-                // Takes the day's own plan back out.
-                if (saved != nil || !steps.isEmpty) && !draft.follows {
-                    Button("Reset this day", systemImage: "arrow.counterclockwise") {
-                        close { followSchedule() }
-                    }
-                    .buttonStyle(.glassCapsule)
-                    .accessibilityHint("Puts back the workout your schedule has for this day")
+            // Takes the day's own plan back out.
+            if (saved != nil || !steps.isEmpty) && !draft.follows {
+                Button("Reset this day", systemImage: "arrow.counterclockwise") {
+                    close { followSchedule() }
                 }
+                .buttonStyle(.glassCapsule)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityHint("Puts back the workout your schedule has for this day")
             }
         }
         .padding(20)
@@ -1458,7 +1508,7 @@ struct PlanEditor: View {
 
     /// A name typed by hand: one of the usual workouts brings its exercises, a new one keeps those that are here.
     private func nameDay(_ close: CloseCard.Action) {
-        let name = customDay.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = model.typedDay(customDay)
         guard !name.isEmpty else { return }
         close {
             let known = dayTypes.contains { key(ofDay: $0) == key(ofDay: name) } || others[key(ofDay: name)] != nil
@@ -1522,6 +1572,11 @@ struct PlanEditor: View {
         let usual = model.supersets(in: plan).map { $0.map { plan.exercises[$0].name } }
         let own = names(draft)
         if start.plan.supersets != nil || Set(usual) != Set(own) { plan.supersets = own }
+        // Still there for once, while it is the same workout.
+        if let carried = start.plan.carried ?? start.saved?.carried, key(ofDay: name) == key(ofDay: start.plan.dayName) {
+            let kept = carried.filter { plan.exercise($0.name, model.settings.aliases) != nil }
+            plan.carried = kept.isEmpty ? nil : kept
+        }
         return plan
     }
 
@@ -1583,7 +1638,7 @@ struct PlanEditor: View {
                 else if back { try app.putBackPlan(before, on: day) }
             } catch { StorageProblem.saveFailed("plans", error) }
             if !units.isEmpty { app.saveUnits(units) }
-            for (key, range) in ranges { app.setRepRange(key, range) }
+            for (key, range) in ranges { app.setRepRange(key, range, keeping: plan == nil ? nil : day) }
         }
     }
 
@@ -1597,6 +1652,17 @@ struct PlanEditor: View {
             return nil
         }
         return commitment()
+    }
+
+    /// Closes the editor for a trip: what was changed here is saved first, and waits or stands aside with the rest.
+    private func leave(for trip: @escaping () -> Void) {
+        saveDrop()
+        guard !hasEdits || keep() else { return }
+        let change = leaving()
+        dismiss {
+            change?()
+            trip()
+        }
     }
 
     private func finish() {
@@ -1624,61 +1690,103 @@ private struct PlanNumberCard: View {
     /// "Set 1", "All sets".
     let which: String
     let allowsBodyweight: Bool
+    /// Nil when the exercise is never done with one in each hand.
+    let pair: Bool?
+    let switchUnit: () -> Void
+    let switchPair: () -> Void
+    /// Turns the weight into a band; nil for an exercise that is never done with one.
+    let useBand: (() -> Void)?
     let save: (Change) -> Void
     @CloseCard private var dismiss
+    @EnvironmentObject private var model: AppModel
     @Environment(\.cardShort) private var short
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    @Environment(\.cardScreen) private var screen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Nil until something is typed: the set as it is, in whichever unit it is shown.
+    @State private var edited: NumberEntry?
+    @State private var bar = LoadedBar()
+
+    private var start: String {
+        weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText
+    }
+    private var entry: Binding<NumberEntry> {
+        Binding(get: { edited ?? NumberEntry(start) }, set: { edited = $0 })
+    }
 
     private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
 
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
+        let text = entry.wrappedValue.text
         if let w = NumberField.typedWeight(text) { return w?.value }
         return text.isEmpty ? nil : set.weight?.value
     }
 
+    private var loading: BarLoading? {
+        guard weight, loadsPlates(name), !set.pair else { return nil }
+        return BarLoading(bar: bar, model: model, name: name, weightUnit: unit, weight: { typed },
+                          change: { entry.wrappedValue.put(jsNumber($0)) })
+    }
+
+    /// The largest drawing of the plates that leaves the card and its pad on the screen.
+    private var platesFit: BarLoader.Fit {
+        if short { return .row }
+        // A long exercise name takes a second line.
+        return .most(beside: 181 + 52 + (useBand != nil ? 56 : 0), screen: screen, large: typeSize > .xLarge)
+    }
+
     var body: some View {
-        SheetCard(title: weight ? "Weight" : "Reps", onCancel: { dismiss() }, onConfirm: confirm) {
+        let loading = loading
+        SheetCard(title: weight ? "Weight" : "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: confirm) {
             Text("\(properName(name)), \(which)")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: weight ? "Weight" : "Reps", text: $text,
-                            start: weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText,
-                            decimal: weight, size: 56, onSubmit: confirm)
-                    .focused($focused)
-                Text(weight ? (set.pair ? "\(unit) each" : unit) : "reps")
-                    .font(.title3.weight(.semibold))
-                    .fixedSize()
+                NumberField(label: weight ? "Weight" : "Reps", entry: entry.wrappedValue, active: !bar.typing, size: 56)
+                if weight {
+                    WeightSwitches(unit: unit, pair: pair, switchUnit: {
+                        // The weight as it was turns into the other unit; a number typed here stays as typed.
+                        if entry.wrappedValue.text == start { edited = nil }
+                        switchUnit()
+                    }, switchPair: switchPair)
+                } else {
+                    Text("reps")
+                        .font(.title3.weight(.semibold))
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
-            .onTapGesture { focused = true }
-            if weight, loadsPlates(name), !set.pair {
-                BarLoader(weight: typed, weightUnit: unit, fit: short ? .row : .full)
+            .onTapGesture {
+                bar.typeWeight()
+                entry.wrappedValue.select()
             }
-            if showsMax {
-                MaxButton(selected: set.weight == .max) { save(.weight(.max)); dismiss() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if let loading { BarLoader(loading: loading, fit: platesFit) }
+            if weight, let useBand {
+                BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                    dismiss { useBand() }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !weight {
                 FailureButton(selected: set.failure) { save(set.failure ? .reps(1) : .failure); dismiss() }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        } pad: {
+            NumberPad(entry: entry, mark: weight ? .point : nil,
+                      max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
+                      plates: loading, confirm: .init(title: "Done", action: confirm))
         }
-        .opensKeypad($focused)
-        .ridesKeyboard()
     }
 
     private func confirm() {
         if weight {
             // 0 means bodyweight, only for an exercise that can be done that way.
-            if let new = NumberField.typedWeight(text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
-        } else if let reps = NumberField.typedReps(text) {
+            if let new = NumberField.typedWeight(entry.wrappedValue.text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
+        } else if let reps = NumberField.typedReps(entry.wrappedValue.text) {
             save(.reps(reps))
         }
         dismiss()

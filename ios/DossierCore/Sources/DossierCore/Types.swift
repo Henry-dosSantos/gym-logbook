@@ -32,12 +32,13 @@ public enum LintCode: String, CaseIterable, Comparable, Sendable {
     }
 }
 
-/// A set's weight: a number, or "max" (the whole stack).
+/// A set's weight: a number, "max" (the whole stack), or the resistance band in its place.
 public enum Weight: Equatable, Hashable, Sendable {
     case number(Double)
     case max
+    case band(Band)
 
-    /// The number, or nil for max.
+    /// The number, or nil for max and a band.
     public var value: Double? {
         if case let .number(n) = self { return n }
         return nil
@@ -136,6 +137,8 @@ public final class Line {
     public let from: Int
     /// UTF-16 offset of the line end (before the "\n").
     public let to: Int
+    /// The same start, in UTF-8.
+    let byte: Int
     /// The raw line.
     public let text: String
     public internal(set) var kind: LineKind
@@ -161,13 +164,28 @@ public final class Line {
     public internal(set) var flags: [LintCode] = []
     /// Set only for a cardio line. Nil on every older line.
     public internal(set) var cardio: CardioEntry?
+    /// Set only on a note line that says an exercise couldn't be done.
+    public internal(set) var notDone: NotDone?
+    /// Answers asked of every line of the log many times per tap, worked out once when it is read
+    /// (`isWarmupLine`, `countsForHistory`, `isUsable`).
+    fileprivate(set) var warmup = false
+    fileprivate(set) var counts = false
+    fileprivate(set) var usable = false
 
-    init(n: Int, from: Int, to: Int, text: String) {
+    init(n: Int, from: Int, to: Int, byte: Int, text: String) {
         self.n = n
         self.from = from
         self.to = to
+        self.byte = byte
         self.text = text
         self.kind = .note
+    }
+
+    /// The last step of reading a line: its kind, name, sets and flags are settled.
+    func settle() {
+        warmup = readsAsWarmup(self)
+        counts = readsForHistory(self)
+        usable = counts && shorthand == nil && flags.allSatisfy { $0 == .dayAsName }
     }
 }
 
@@ -185,6 +203,18 @@ public final class Entry {
     public internal(set) var dayKey: String?
     /// Every line of the entry, date line first, up to the line before the next date line.
     public internal(set) var lines: [Line]
+    /// The lines that count as history (`countingLines`), and the tags (`tagsOf`) and the push, pull or legs (`trioOf`)
+    /// of the entry: asked of every workout of the log, so worked out once when it is read.
+    private(set) var counting: [Line] = []
+    private(set) var tags = DayTags()
+    private(set) var trio: String?
+
+    /// The last step of reading an entry, after its lines: nothing in it changes any more.
+    func settle() {
+        counting = lines.filter(\.counts)
+        tags = readTags(self)
+        trio = readTrio(self)
+    }
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
     public var year: Int? { dateLine.year.map { $0 < 100 ? 2000 + $0 : $0 } }
@@ -223,7 +253,11 @@ public struct Doc {
     public var finished: String? = nil
     /// What has been worked out from this text already (sessions per exercise, spellings), so the many questions one
     /// tap asks of the same Doc share one pass over the log.
-    let cache = DocCache()
+    let cache: DocCache
+    /// What the next version of this text goes on from (`readDoc`).
+    let reading: Reading
+    /// Read from the text once: a copy with another `finished` is still the same log.
+    public func sameLog(as other: Doc) -> Bool { cache === other.cache }
     /// UTF-16 length of the text.
     public var length: Int { lines[lines.count - 1].to }
 }
@@ -231,12 +265,20 @@ public struct Doc {
 public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var target: Double?
     public var increment: Double?
-    /// The rep range worked in (double progression); both nil means the default 6 to 10. Optional, so settings
+    /// The rep range worked in (double progression); both nil means the one for all (`defaultRepRange`). Optional, so settings
     /// written before it existed still load.
     public var repLow: Int?
     public var repHigh: Int?
     /// The last each/total choice for this exercise; nil when never chosen. Optional, so older settings load.
     public var each: Bool?
+    /// Logged with a resistance band in place of a weight, or not; nil goes by the name. Optional, so older settings load.
+    public var band: Bool?
+    /// The last change of the rep range, for as long as nothing was lifted since. Optional, so older settings load.
+    public var rangeChange: RangeChange?
+    /// The weight picked for the next time it is done. Optional, so older settings load.
+    public var nextPick: NextPick?
+    /// The bar it is done with, when that is not an Olympic one. Optional, so older settings load.
+    public var bar: BarWeight?
 
     public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil, each: Bool? = nil) {
         self.target = target
@@ -246,7 +288,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil && nextPick == nil && bar == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }
@@ -262,6 +304,8 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Keyed by exercise key.
     public var exercises: [String: ExerciseSetting]
     public var defaults: ExerciseSetting?
+    /// The exercises done in a workout they don't belong to (`Guest`). Optional, so older settings load.
+    public var guests: [Guest]?
 
     public init(aliases: [[String]], exercises: [String: ExerciseSetting] = [:], defaults: ExerciseSetting? = nil) {
         self.aliases = aliases

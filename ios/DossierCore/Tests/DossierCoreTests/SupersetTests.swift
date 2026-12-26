@@ -138,4 +138,15 @@ final class SupersetStepTests: XCTestCase {
         XCTAssertEqual(supersetStep(m, after: "A", s.aliases), .partner("C"))
         XCTAssertEqual(supersetStep(m, after: "C", s.aliases), .round("A"))
     }
+
+    func testSwitchingAnExerciseChangesOnlyThatWorkout() {
+        let text = past + "\n\n12/2\nPush\nBench (warm-up)-135-5/\nBench-285-4/\nSuperset:\nTricep pushdowns-175-6/\nDb lat raises-35-10/\n"
+        let entry = parseDoc(text).entries.count - 1
+        var out = switchExercise(text, entry: entry, from: "Bench", to: "Incline press", s)
+        XCTAssertEqual(out, past + "\n\n12/2\nPush\nIncline press (warm-up)-135-5/\nIncline press-285-4/\nSuperset:\nTricep pushdowns-175-6/\nDb lat raises-35-10/\n")
+        out = switchExercise(text, entry: entry, from: "Db lat raises", to: "Cable lat raises", s)
+        XCTAssertTrue(out.hasPrefix(past))
+        XCTAssertEqual(supersets(parseDoc(out).entries[entry], s.aliases), [["Tricep pushdowns", "Cable lat raises"]])
+        XCTAssertEqual(switchExercise(text, entry: 9, from: "Bench", to: "Dips", s), text)
+    }
 }

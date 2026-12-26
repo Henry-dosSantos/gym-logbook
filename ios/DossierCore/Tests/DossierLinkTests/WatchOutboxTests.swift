@@ -181,4 +181,45 @@ final class WatchOutboxTests: XCTestCase {
         _ = phone.receive(box.sets, dies: false)
         XCTAssertEqual(phone.text, after)
     }
+
+    func testPickingAnotherExercise() throws {
+        var now = state(2)
+        // From an older iPhone app: no list, and nothing to open.
+        XCTAssertFalse(now.canPick)
+        now.exercises = [WatchExercise(name: "Bench Press", left: 3)]
+        XCTAssertFalse(now.canPick)
+        now.exercises?.append(WatchExercise(name: "Dips", left: 1))
+        XCTAssertTrue(now.canPick)
+        XCTAssertEqual(try JSONDecoder().decode(WatchState.self, from: JSONEncoder().encode(now)), now)
+        // A kept set was the last one here: the phone says what is next.
+        var box = WatchOutbox()
+        box.add(state(4), settled: true, at: t0)
+        var last = state(4)
+        last.exercises = now.exercises
+        XCTAssertFalse(box.shown(last).canPick)
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 3).note, "3 sets left")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 1).note, "1 set left")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 0).note, "Done")
+        XCTAssertEqual(WatchExercise(name: "Dips", left: 3, notDone: true).note, "Not done")
+    }
+
+    /// The watch and the phone are not always the same version: a state without a plan still reads.
+    func testIdleStateCarriesTheDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let evening = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 30))!
+        let plan = WatchPlan(kind: .workout, date: WatchPlan.dayKey(evening, calendar: cal), name: "Push", exercises: 5,
+                             first: "Bench Press", firstSet: "205 \u{00D7} 5")
+        XCTAssertEqual(plan.ticket, "2026-12-24|Push")
+        XCTAssertTrue(plan.isFor(evening, calendar: cal))
+        XCTAssertFalse(plan.isFor(evening.addingTimeInterval(3600), calendar: cal))
+        let sent = WatchState.idle(plan)
+        let read = try JSONDecoder().decode(WatchState.self, from: JSONEncoder().encode(sent))
+        XCTAssertEqual(read, sent)
+        XCTAssertFalse(read.active)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sent)) as! [String: Any]
+        old["plan"] = nil
+        let before = try JSONDecoder().decode(WatchState.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(before, .idle)
+    }
 }

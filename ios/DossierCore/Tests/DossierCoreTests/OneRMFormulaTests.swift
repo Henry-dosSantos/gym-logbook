@@ -61,4 +61,27 @@ final class OneRMFormulaTests: XCTestCase {
         XCTAssertEqual(OneRMFormula.epley.weight(forOneRM: 300, reps: 10)!, 225, accuracy: 1e-9)
         XCTAssertNil(OneRMFormula.brzycki.weight(forOneRM: 300, reps: 37))
     }
+
+    func testLoadableWeights() {
+        // 205 for 5 is 230.6 by Brzycki.
+        let row = (1...15).map { OneRMFormula.brzycki.loadable(typed: 205, typedReps: 5, reps: $0, step: 5)! }
+        XCTAssertEqual(row, [230, 225, 220, 210, 205, 200, 190, 185, 180, 175, 165, 160, 155, 145, 140])
+        XCTAssertEqual(OneRMFormula.epley.loadable(typed: 100, typedReps: 8, reps: 1, step: 2.5), 127.5)
+        XCTAssertEqual(loadableStep("kg each"), 2.5)
+        XCTAssertEqual(loadableStep("lb"), 5)
+        XCTAssertNil(OneRMFormula.brzycki.loadable(typed: 100, typedReps: 40, reps: 1, step: 5))
+        XCTAssertNil(OneRMFormula.epley.loadable(typed: 0, typedReps: 5, reps: 5, step: 5))
+    }
+
+    func testRoundingKeepsTheOrder() {
+        for f in OneRMFormula.allCases {
+            for typed in [3.0, 12, 37.5, 101, 207, 502.5] {
+                for reps in 1...15 {
+                    let row = (1...15).map { f.loadable(typed: typed, typedReps: reps, reps: $0, step: 5)! }
+                    XCTAssertEqual(row, row.sorted(by: >), "\(f.title) \(typed) \(reps)")
+                    XCTAssertEqual(row[reps - 1], typed)
+                }
+            }
+        }
+    }
 }

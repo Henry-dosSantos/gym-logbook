@@ -65,7 +65,8 @@ final class RenamedWorkoutTests: XCTestCase {
     }
 
     func testKnownNameSwitchesToItsOwnList() {
-        XCTAssertEqual(list("Push", kept: pull), ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])
+        XCTAssertEqual(list("Push", kept: pull), ["Bench", "Incline db", "Tricep pushdowns"],
+                       "done once, lat raises are only offered")
         XCTAssertEqual(list("Legs", starter: ["Leg press"], kept: pull), ["Squat"])
     }
 
@@ -110,7 +111,7 @@ final class WorkoutListTests: XCTestCase {
         XCTAssertEqual(list(log, .gym), ["Lat pulldown", "Cable rows", "Rear Delt Rows"])
         for place in [Place.gym, .apartment, .home] {
             let before = list(log, place, unavailable: ["lat pulldown"])
-            XCTAssertEqual(before.count, 3, "\(place)")
+            XCTAssertEqual(before.count, place == .home ? 2 : 3, "\(place)")
             var text = startDay(log, "Pull", now, place: place)
             XCTAssertEqual(list(text, place, unavailable: ["lat pulldown"]), before, "\(place), started")
             for name in before {
@@ -503,22 +504,6 @@ final class WorkoutEffortTests: XCTestCase {
         XCTAssertEqual(targetSets(doc, s, "Bench", now, effort: .light), 2)
         XCTAssertEqual(targetSets(doc, s, "Db lat raises", now, effort: .light), 1, "never below one")
         XCTAssertEqual(targetSets(doc, s, "Unknown", now, effort: .light), 2)
-    }
-
-    func testMissedBadly() {
-        let sug = SetInput(weight: .number(200), reps: 8)
-        XCTAssertTrue(missedBadly(suggested: sug, logged: SetInput(weight: .number(200), reps: 5)))
-        XCTAssertTrue(missedBadly(suggested: sug, logged: SetInput(weight: .number(205), reps: 4)))
-        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: .number(200), reps: 6)))
-        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: .number(180), reps: 3)),
-                       "lowering the weight is already a response")
-        XCTAssertTrue(missedBadly(suggested: SetInput(weight: .number(100), reps: 4),
-                                  logged: SetInput(weight: .number(100), reps: 2)), "half the reps")
-        XCTAssertFalse(missedBadly(suggested: SetInput(weight: .number(100), reps: 4),
-                                   logged: SetInput(weight: .number(100), reps: 3)))
-        XCTAssertTrue(missedBadly(suggested: SetInput(weight: nil, reps: 12), logged: SetInput(weight: nil, reps: 8)))
-        XCTAssertFalse(missedBadly(suggested: SetInput(weight: nil, reps: 12), logged: SetInput(weight: nil, reps: 10)))
-        XCTAssertFalse(missedBadly(suggested: sug, logged: SetInput(weight: nil, reps: 1)))
     }
 
     func testDaysOffAndStartingEffort() {
@@ -995,9 +980,9 @@ final class TypicalSessionSizeTests: XCTestCase {
     // The test log's Push days have 3 and 4 exercises; Pull has 2.
     func testSizeIsMiddleOfRecentSessionsWithAFloorOfThree() {
         let doc = parseDoc(log)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "push"), 4)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "pull"), 3)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "never done"), 4)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "push"), 4)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "pull"), 3)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "never done"), 4)
     }
 
     func testLimitStopsHomeFromListingEveryExerciseEverDone() {
@@ -1009,7 +994,7 @@ final class TypicalSessionSizeTests: XCTestCase {
         }
         text += "\n" + log
         let doc = parseDoc(text)
-        let size = typicalSessionSize(doc, now, dayKey: "push")
+        let size = typicalSessionSize(doc, s, now, dayKey: "push")
         XCTAssertEqual(size, 4)
         let plan = usualExercises(doc, s, now, dayKey: "push")
         XCTAssertEqual(plan, ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])

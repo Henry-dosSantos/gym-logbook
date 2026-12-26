@@ -21,13 +21,12 @@ checked against Apple's limits. Edit freely: this is a starting point, not final
 
 | Field | URL |
 | --- | --- |
-| Privacy policy | https://henry-dossantos.github.io/gym-logbook/privacy.html |
-| Support | https://henry-dossantos.github.io/gym-logbook/support.html |
-| Marketing (optional) | https://henry-dossantos.github.io/gym-logbook/ |
+| Privacy policy | https://dossiergymlog.tcjrj6jkj2.workers.dev/privacy |
+| Support | https://dossiergymlog.tcjrj6jkj2.workers.dev/support |
+| Marketing (optional) | https://dossiergymlog.tcjrj6jkj2.workers.dev/ |
 | Support and feedback email | DossierGymLog@gmail.com |
 
-Both pages are `public/privacy.html` and `public/support.html` in this repo. They go live when the branch is merged
-to `main` and the Pages deploy runs. Check both links open before submitting. The support page and the in-app
+The pages are in `site/` in this repo and are uploaded by hand (`site/README.md`). Check both links open before submitting. The support page and the in-app
 feedback screen both send people to DossierGymLog@gmail.com.
 
 ## App Privacy ("nutrition label")

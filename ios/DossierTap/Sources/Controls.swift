@@ -53,16 +53,18 @@ struct ChoiceBar<Value: Hashable>: View {
     @Binding var selection: Value
     /// An icon before each label, or nil for text only.
     var symbol: ((Value) -> String)? = nil
+    /// Choices the user can add to: two to a line once they are more than three, or one has a long name.
+    var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
-            row { i in
+            row { i, scale in
                 let value = options[i].1
                 Button {
                     withAnimation(Theme.snappy) { selection = value }
                 } label: {
-                    label(i)
+                    label(i, scale)
                         .foregroundStyle(Theme.text)
                         .contentShape(Capsule())
                         .glassEffect(.regular, in: Capsule())
@@ -76,7 +78,7 @@ struct ChoiceBar<Value: Hashable>: View {
         .overlayPreferenceValue(ChoicePlaces.self) { places in
             GeometryReader { bar in
                 if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
-                    row { label($0).foregroundStyle(Theme.onText) }
+                    row { label($0, $1).foregroundStyle(Theme.onText) }
                         .background(Theme.text)
                         .clipShape(PickedWindow(place: bar[place]))
                         // Under Reduce Motion it stands still: one pill for each choice.
@@ -91,23 +93,159 @@ struct ChoiceBar<Value: Hashable>: View {
     }
 
     /// At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".
-    private func row(@ViewBuilder _ choice: @escaping (Int) -> some View) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout { ForEach(options.indices, id: \.self) { choice($0) } }
+    /// On one line all labels are one size, the largest at which they fit: "Apartment" alone shrank beside "Gym".
+    @ViewBuilder
+    private func row<Choice: View>(@ViewBuilder _ choice: @escaping (Int, CGFloat) -> Choice) -> some View {
+        let all = { (scale: CGFloat) in ForEach(options.indices, id: \.self) { choice($0, scale) } }
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 6) { all(1) }
+        } else if wraps && (options.count > 3 || options.contains { $0.0.count > 10 }) {
+            TwoPerLine(spacing: 6) { all(1) }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                ForEach([1, 0.92, 0.85, 0.78, 0.7, 0.6], id: \.self) { scale in OneLine(spacing: 6) { all(scale) } }
+            }
+        }
     }
 
-    private func label(_ i: Int) -> some View {
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 15
+
+    private func label(_ i: Int, _ scale: CGFloat) -> some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol(options[i].1)).imageScale(.small) }
             Text(options[i].0)
         }
-        .font(.subheadline.weight(.semibold))
+        .font(scale == 1 ? .subheadline.weight(.semibold) : .system(size: labelSize * scale, weight: .semibold))
         .fontDesign(.rounded)
         .lineLimit(1)
         // "Apartment" beside two others on a small iPhone, at the largest standard text size.
-        .minimumScaleFactor(0.6)
-        .padding(.horizontal, 4)
+        .minimumScaleFactor(wraps ? 0.5 : 0.6)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
+    }
+}
+
+/// Keeps what is in it to `most` points: longer words shrink into them instead of running off the screen.
+struct NoWider: Layout {
+    let most: CGFloat
+
+    /// For a name in a menu that opens beside its button: 232 on the smallest phone, more on a wider one.
+    @MainActor static var menuName: CGFloat { min(320, max(232, (ScreenPicture.window?.bounds.width ?? 375) - 143)) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(.unspecified)
+        return ideal.width <= most ? ideal : view.sizeThatFits(ProposedViewSize(width: most, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Equal parts of the width, or, when one needs more than its part, each its own width and an equal share of what is left.
+private struct OneLine: Layout {
+    let spacing: CGFloat
+
+    private func widths(_ subviews: Subviews, _ width: CGFloat?) -> [CGFloat] {
+        let own = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard let width, !own.isEmpty else { return own }
+        let room = width - spacing * CGFloat(own.count - 1), part = room / CGFloat(own.count)
+        if own.allSatisfy({ $0 <= part }) { return own.map { _ in part } }
+        let sum = own.reduce(0, +)
+        guard sum <= room else { return own.map { $0 * room / sum } }
+        return own.map { $0 + (room - sum) / CGFloat(own.count) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(subviews, proposal.width)
+        let height = zip(subviews, widths).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: widths.reduce(0, +) + spacing * CGFloat(max(0, widths.count - 1)), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(subviews, bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+}
+
+/// A title on as many lines as it needs, small enough that no word breaks inside: "Condition-ing" beside the badge.
+struct WholeWords: View {
+    let text: String
+    let style: Font.TextStyle
+    @ScaledMetric(relativeTo: .largeTitle) private var large: CGFloat = 34
+    @ScaledMetric(relativeTo: .title) private var medium: CGFloat = 28
+
+    var body: some View {
+        let longest = text.split(separator: " " as Character).max { $0.count < $1.count }.map { String($0) } ?? text
+        ViewThatFits(in: .horizontal) {
+            ForEach([1, 0.9, 0.8, 0.7, 0.6, 0.5], id: \.self) { scale in
+                WideAsWord {
+                    Text(text)
+                    Text(longest).lineLimit(1).hidden().accessibilityHidden(true)
+                }
+                .font(scale == 1 ? .system(style, design: .rounded).bold()
+                    : .system(size: (style == .title ? medium : large) * scale, weight: .bold, design: .rounded))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Asked how wide it would like to be, it answers with the second view, the longest word.
+    private struct WideAsWord: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let width = proposal.width else {
+                let word = subviews[1].sizeThatFits(.unspecified).width + 2
+                return CGSize(width: word, height: subviews[0].sizeThatFits(ProposedViewSize(width: word, height: nil)).height)
+            }
+            return subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            subviews[1].place(at: bounds.origin, proposal: .unspecified)
+        }
+    }
+}
+
+/// Equal halves of the width, line under line. One too long for half, or an odd one, has a line of its own.
+private struct TwoPerLine: Layout {
+    let spacing: CGFloat
+
+    /// Which views share a line.
+    private func lines(_ subviews: Subviews, _ width: CGFloat) -> [[Int]] {
+        let half = (width - spacing) / 2
+        var lines: [[Int]] = [], waiting = false
+        for i in subviews.indices {
+            let long = subviews[i].sizeThatFits(.unspecified).width > half
+            if waiting, !long { lines[lines.count - 1].append(i) } else { lines.append([i]) }
+            waiting = !long && lines[lines.count - 1].count == 1
+        }
+        return lines
+    }
+
+    private func height(_ subviews: Subviews, _ width: CGFloat) -> CGFloat {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let count = CGFloat(lines(subviews, width).count)
+        return CGSize(width: width, height: count * height(subviews, (width - spacing) / 2) + max(0, count - 1) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let half = (bounds.width - spacing) / 2, line = height(subviews, half)
+        for (row, views) in lines(subviews, bounds.width).enumerated() {
+            for (column, i) in views.enumerated() {
+                subviews[i].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (half + spacing),
+                                              y: bounds.minY + CGFloat(row) * (line + spacing)),
+                                  proposal: ProposedViewSize(width: views.count == 1 ? bounds.width : half, height: line))
+            }
+        }
     }
 }
 
@@ -122,7 +260,7 @@ private struct ChoicePlaces: PreferenceKey {
 // MARK: - Moving icons
 
 /// An icon that changes by rolling, like a wheel: every choice sits in a column and the column slides to the
-/// current one, so going from the first to the last passes the middle. Used for the place (Gym, Apartment, Home).
+/// current one, so going from the first to the last passes the middle. Used for the place.
 struct SymbolWheel: View {
     let symbols: [String]
     let index: Int
@@ -132,8 +270,9 @@ struct SymbolWheel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(symbols, id: \.self) { symbol in
-                Image(systemName: symbol).frame(width: size, height: size)
+            // By position: the user's own places share one icon.
+            ForEach(symbols.indices, id: \.self) { i in
+                Image(systemName: symbols[i]).frame(width: size, height: size)
             }
         }
         // The window keeps its size: grown with the text, the icons ran into each other in it.
@@ -141,6 +280,10 @@ struct SymbolWheel: View {
         .frame(width: size, height: size, alignment: .top)
         .offset(y: -CGFloat(index) * size)
         .clipped()
+        // Clipping hides the other icons and no more: their column still took touches and counted as part of the button,
+        // so a tap on the card under the place button opened its menu.
+        .allowsHitTesting(false)
+        .contentShape([.interaction, .accessibility], Rectangle())
         .animation(reduceMotion ? nil : Theme.spring, value: index)
         .accessibilityHidden(true)
     }
@@ -189,8 +332,8 @@ struct EffortDial: View {
 /// A number field whose digits move as they are typed: a new digit rolls in, a deleted one rolls out and the others
 /// slide over, the way the weight and reps numbers move everywhere else. A system field swaps its text in one frame.
 ///
-/// The system field stays underneath (keypad, cursor, VoiceOver); only its text is drawn here instead, so give it
-/// the same font and alignment.
+/// A system field stays underneath (keyboard, cursor, VoiceOver); only its text is drawn here instead, so give it
+/// the same font and alignment. `NumberField` draws its number with it too.
 struct RollingDigits: ViewModifier {
     let text: String
     let font: Font
@@ -277,16 +420,18 @@ struct StepperRow: View {
     /// What the setting does, under its title.
     var blurb: String? = nil
     let value: String
-    let canDecrease: Bool
-    let canIncrease: Bool
+    /// These four are called over and over by one hold or drag, while the row is not drawn again: each has to read the
+    /// value as it is then. With one read as the row was drawn, holding moved a single step (rules.py looks for it).
+    let canDecrease: () -> Bool
+    let canIncrease: () -> Bool
     let decrease: () -> Void
     let increase: () -> Void
     /// Steps taken by the current hold-and-drag, so the value follows the finger back to where it started.
     @State private var applied = 0
 
     private func follow(_ steps: Int) {
-        while applied < steps, canIncrease { increase(); applied += 1; if !canIncrease { break } }
-        while applied > steps, canDecrease { decrease(); applied -= 1; if !canDecrease { break } }
+        while applied < steps, canIncrease() { increase(); applied += 1; if !canIncrease() { break } }
+        while applied > steps, canDecrease() { decrease(); applied -= 1; if !canDecrease() { break } }
     }
 
     var body: some View {
@@ -309,13 +454,13 @@ struct StepperRow: View {
                 HStack(spacing: 8) {
                     Button(action: decrease) { Image(systemName: "minus") }
                         .buttonStyle(StepButtonStyle())
-                        .disabled(!canDecrease)
-                        .holdToRepeat { if canDecrease { decrease() } }
+                        .disabled(!canDecrease())
+                        .holdToRepeat { if canDecrease() { decrease() } }
                         .accessibilityLabel("Less")
                     Button(action: increase) { Image(systemName: "plus") }
                         .buttonStyle(StepButtonStyle())
-                        .disabled(!canIncrease)
-                        .holdToRepeat { if canIncrease { increase() } }
+                        .disabled(!canIncrease())
+                        .holdToRepeat { if canIncrease() { increase() } }
                         .accessibilityLabel("More")
                 }
             }
@@ -324,11 +469,49 @@ struct StepperRow: View {
         .accessibilityValue(value)
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: if canIncrease { increase() }
-            case .decrement: if canDecrease { decrease() }
+            case .increment: if canIncrease() { increase() }
+            case .decrement: if canDecrease() { decrease() }
             @unknown default: break
             }
         }
+    }
+}
+
+/// Keeps a number that is being stepped to itself, and saves it once it has rested: a save on every step of a hold
+/// redraws the whole page, and the number stutters.
+struct SettledValue<Number: Equatable & Sendable, Content: View>: View {
+    private let value: Number
+    private let save: (Number) -> Void
+    private let content: (Binding<Number>) -> Content
+    @Environment(\.scenePhase) private var scenePhase
+    /// What stands on screen. The binding reads only this: a hold keeps the binding it began with, and `value` in there
+    /// is the number from before the hold.
+    @State private var shown: Number
+    /// Stepped, and not saved yet.
+    @State private var pending = false
+
+    init(value: Number, save: @escaping (Number) -> Void, @ViewBuilder content: @escaping (Binding<Number>) -> Content) {
+        self.value = value
+        self.save = save
+        self.content = content
+        _shown = State(initialValue: value)
+    }
+
+    private func settle() {
+        guard pending else { return }
+        pending = false
+        if shown != value { save(shown) }
+    }
+
+    var body: some View {
+        content(Binding(get: { shown }, set: { if $0 != shown { shown = $0; pending = true } }))
+            .task(id: shown) {
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { settle() }
+            }
+            .onChange(of: value) { if !pending { shown = value } }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { settle() } }
+            .onDisappear(perform: settle)
     }
 }
 
@@ -494,5 +677,30 @@ func numbered<Value>(_ items: [Value], by text: (Value) -> String) -> [Numbered<
         let key = text(item)
         seen[key, default: 0] += 1
         return Numbered(id: "\(key)#\(seen[key] ?? 1)", index: index, value: item)
+    }
+}
+
+/// Names for rows that also change in place. `numbered` tells a row apart by what it says, so changing one took the old
+/// row away and put another in the same spot, one on top of the other. These remember what the list said before: a row
+/// that was changed keeps its name, and one that was deleted takes only its own with it. Kept in a view's `@State`.
+@MainActor
+final class RowNames {
+    private var lists: [String: [(id: Int, says: String)]] = [:]
+    private var next = 0
+
+    func rows<Value>(_ items: [Value], in list: String = "", by text: (Value) -> String) -> [Numbered<Value>] {
+        let new = items.map(text), old = lists[list] ?? []
+        var ids = old.map(\.id)
+        if new.count != old.count {
+            let shorter = min(new.count, old.count)
+            var top = 0
+            while top < shorter, old[top].says == new[top] { top += 1 }
+            var end = 0
+            while end < shorter - top, old[old.count - 1 - end].says == new[new.count - 1 - end] { end += 1 }
+            let added = (0..<(new.count - top - end)).map { _ in next += 1; return next }
+            ids = Array(ids.prefix(top)) + added + Array(ids.suffix(end))
+        }
+        lists[list] = Array(zip(ids, new)).map { (id: $0.0, says: $0.1) }
+        return items.indices.map { Numbered(id: "\(list)#\(ids[$0])", index: $0, value: items[$0]) }
     }
 }

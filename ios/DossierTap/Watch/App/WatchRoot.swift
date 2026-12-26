@@ -82,63 +82,135 @@ private func watchMotion(_ animation: Animation) -> Animation? {
     WKAccessibilityIsReduceMotionEnabled() ? nil : animation
 }
 
-/// One of three screens: nothing open on the phone, the rest countdown, or the set to log.
+/// Everything a page draws, kept so that a page on its way out still shows what it showed.
+private struct Shown: Equatable {
+    /// Which page. They lie side by side in this order: a later one comes in from the right.
+    enum Place: Int { case idle, day, cardio, both, one, held, rest, list }
+
+    /// Counts the pages that have been shown.
+    var id = 0
+    let place: Place
+    let state: WatchState
+    let reachable: Bool
+    let waiting: Int
+    let logging: Bool
+    let starting: Bool
+    let picked: String?
+
+    @MainActor init(_ link: PhoneLink) {
+        state = link.state
+        reachable = link.reachable
+        waiting = link.waiting
+        logging = link.logging
+        starting = link.starting
+        picked = link.picked
+        if !state.active {
+            place = waiting == 0 && state.plan?.isFor(.now) == true ? .day : .idle
+        } else if state.cardio {
+            place = .cardio
+        } else if link.picking {
+            place = .list
+        } else if state.resting {
+            place = .rest
+        } else if state.held {
+            place = .held
+        } else {
+            place = state.layout == WatchLayout.both ? .both : .one
+        }
+    }
+
+    var isSet: Bool { place == .both || place == .one }
+
+    /// Undo is the iPhone's to do: not without it, nor for a set it has not got yet.
+    var canUndo: Bool { place == .rest && reachable && waiting == 0 && state.undo != nil }
+
+    /// Another day is another page: its lines are not the ones before with other words in them.
+    func isSamePage(as other: Shown) -> Bool {
+        place == other.place && (place != .day || (state.plan?.kind == other.state.plan?.kind
+            && state.plan?.name == other.state.plan?.name && state.plan?.date == other.state.plan?.date))
+    }
+}
+
+/// The pages of a change, one beside the other, moving sideways as whole pieces. Pages used to come and go by
+/// transitions: a screen's own ran together with the one around it, and the words inside a leaving page were gone at
+/// once. Here nothing is taken away before it is off the display. `at` runs through the pages: at 3 page 3 is in place,
+/// at 3.5 page 4 is half way in.
+private struct Pages: View, Animatable {
+    struct Page: Identifiable {
+        let id: Int
+        /// The side it came in from: 1 right, -1 left.
+        let from: CGFloat
+        let view: AnyView
+    }
+
+    let pages: [Page]
+    var at: CGFloat
+    var animatableData: CGFloat {
+        get { at }
+        set { at = newValue }
+    }
+
+    var body: some View {
+        let width = WKInterfaceDevice.current().screenBounds.width + 30
+        ZStack {
+            ForEach(pages) { page in
+                page.view
+                    .offset(x: width * offset(page))
+                    .allowsHitTesting(page.id == pages.last?.id)
+                    .accessibilityHidden(page.id != pages.last?.id)
+                    .transition(.identity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// In widths of the display. It comes in from its side, then leaves by the side opposite to the next one's.
+    private func offset(_ page: Page) -> CGFloat {
+        let past = at - CGFloat(page.id)
+        if past < 0 { return page.from * min(1, -past) }
+        guard let next = pages.first(where: { $0.id == page.id + 1 }) else { return 0 }
+        return -next.from * min(1, past)
+    }
+}
+
+/// One page at a time: the day, the set to log, the rest countdown, or a message.
 struct WatchRoot: View {
     @ObservedObject private var link = PhoneLink.shared
     /// Bumped when a rest runs out, so the screen flips to logging on time.
     @State private var restOver = 0
+    /// The page on screen last, after those still leaving.
+    @State private var trail: [Shown] = []
+    /// Where the pages are (`Pages.at`).
+    @State private var at: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let state = link.state
+        let _ = restOver
+        let live = Shown(link)
+        let shown = pages(live)
         // For the top bar beside the clock (see the toolbar below).
         NavigationStack {
-        ZStack {
-            if !state.active {
-                IdleScreen(reachable: link.reachable, waiting: link.waiting)
-                    .transition(.move(edge: .bottom))
-            } else if state.cardio {
-                MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
-                    .transition(.move(edge: .bottom))
-            } else if state.resting, let end = state.restEnd {
-                RestScreen(state: state, end: end, reachable: link.reachable, waiting: link.waiting, send: link.send)
-                    .transition(.move(edge: .trailing))
-            } else if state.held {
-                MessageScreen(title: link.waiting == 1 ? "Set saved here" : "\(link.waiting) sets saved here",
-                              message: "What's next shows up when your iPhone answers.")
-                    .transition(.move(edge: .bottom))
-            } else {
-                Group {
-                    if state.layout == WatchLayout.both {
-                        BothScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.move(edge: .top))
-                    } else {
-                        OneScreen(state: state, logging: link.logging, send: link.send)
-                            .transition(.move(edge: .bottom))
+            Pages(pages: shown.indices.map { i in
+                Pages.Page(id: shown[i].id, from: i > 0 && shown[i].place.rawValue < shown[i - 1].place.rawValue ? -1 : 1,
+                           view: AnyView(page(shown[i])))
+            }, at: at)
+            // "Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row (Henry, build 23: the
+            // watch is too small to give a line to it). It stays there, empty, beside the other pages.
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    let set = shown.last { $0.isSet } ?? live
+                    ZStack(alignment: .leading) {
+                        SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
+                                 page: set.id, shows: shown.last?.isSet == true)
+                        UndoButton(shows: shown.last?.canUndo == true) { link.send(.undo) }
+                        ListTitle(day: state.day ?? "Workout", reachable: live.reachable, shows: shown.last?.place == .list,
+                                  overRest: state.resting, close: link.closeList)
                     }
                 }
-                // Use the whole screen: the navigation container's top band is taller than the set count beside the
-                // clock needs, and it keeps room at the bottom the logging screens don't need. Each screen starts
-                // just under the clock row itself (`watchTopInset`).
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
-                // "Bench Press · Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row
-                // (Henry, build 23: the watch is too small to give a line to it).
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        SetTitle(state: state, reachable: link.reachable, waiting: link.waiting)
-                    }
-                }
-                // The rest lies to the right of the set: each comes in from its side as the other leaves by its own.
-                .transition(.move(edge: .leading))
             }
         }
-        }
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.active)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.cardio)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.layout)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.resting)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: state.held)
-        .animation(watchMotion(.snappy(duration: 0.25)), value: restOver)
+        .onChange(of: live, initial: true) { _, _ in turn(to: live) }
         // Labels follow the wearer's text size; the fixed-height rows still fit up to this size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         // The wrist came up: the phone may have moved on while the watch slept.
@@ -150,9 +222,82 @@ struct WatchRoot: View {
             guard !Task.isCancelled else { return }
             // Only on time. With the wrist down watchOS can suspend the app, and this sleep then returns when the
             // wrist comes back up, long after the rest ended: a tap then would be late and for nothing (the iPhone's
-            // "Rest done" notification is what reaches a lowered wrist, see PhoneLink).
+            // notification is what reaches a lowered wrist, see PhoneLink).
             if Date().timeIntervalSince(end) < 3 { link.tapRestOver() }
             restOver += 1
+        }
+        .task(id: state.headsUp == true ? state.restEnd : nil) {
+            // Its last ten seconds, on time or not at all, as above. A rest that begins with less has none.
+            guard state.headsUp == true, let end = state.restEnd else { return }
+            let start = end.addingTimeInterval(-Double(restHeadsUp))
+            guard start.timeIntervalSinceNow > 0 else { return }
+            try? await Task.sleep(for: .seconds(start.timeIntervalSinceNow))
+            guard !Task.isCancelled, Date().timeIntervalSince(start) < 1.5 else { return }
+            link.tapRestEnding()
+        }
+    }
+
+    /// The pages to draw: the last one with what is true now, unless it is about to make way for another.
+    private func pages(_ live: Shown) -> [Shown] {
+        guard var last = trail.last else { return [live] }
+        guard last.isSamePage(as: live) else { return trail }
+        let id = last.id
+        last = live
+        last.id = id
+        return trail.dropLast() + [last]
+    }
+
+    private func turn(to live: Shown) {
+        var live = live
+        guard let last = trail.last else { trail = [live]; return }
+        if last.isSamePage(as: live) {
+            live.id = last.id
+            trail[trail.count - 1] = live
+            return
+        }
+        live.id = last.id + 1
+        trail.append(live)
+        withAnimation(watchMotion(.smooth(duration: 0.35))) {
+            at = CGFloat(live.id)
+        } completion: {
+            // Off the display by now, unless another page came meanwhile: that one's own end does it.
+            if trail.last?.id == live.id { trail = Array(trail.suffix(1)) }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ shown: Shown) -> some View {
+        let state = shown.state
+        switch shown.place {
+        case .idle:
+            IdleScreen(reachable: shown.reachable, waiting: shown.waiting)
+        case .day:
+            if let plan = state.plan {
+                DayScreen(plan: plan, reachable: shown.reachable, starting: shown.starting, send: link.send)
+                    .ignoresSafeArea(.container, edges: [.top, .bottom])
+            }
+        case .cardio:
+            MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
+        case .held:
+            MessageScreen(title: shown.waiting == 1 ? "Set saved here" : "\(shown.waiting) sets saved here",
+                          message: "What's next shows up when your iPhone answers.")
+        // Use the whole screen: the navigation container's top band is taller than the set count beside the clock
+        // needs, and it keeps room at the bottom these pages don't need. Each starts just under the clock row itself
+        // (`watchTopInset`).
+        case .rest:
+            RestScreen(state: state, end: state.restEnd ?? .now, reachable: shown.reachable, waiting: shown.waiting, open: link.openList, send: link.send)
+                .padding(.top, watchTopInset)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        case .both:
+            BothScreen(state: state, logging: shown.logging, open: link.openList, send: link.send)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        case .one:
+            OneScreen(state: state, logging: shown.logging, open: link.openList, send: link.send)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        case .list:
+            ListScreen(state: state, picked: shown.picked, pick: link.pick)
+                .padding(.top, watchTopInset)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
     }
 }
@@ -164,55 +309,113 @@ private struct RestScreen: View {
     let end: Date
     let reachable: Bool
     let waiting: Int
+    let open: () -> Void
     let send: (WatchCommand) -> Void
 
     /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
     /// not confirmed they work here.
-    private var title: String {
-        if waiting > 0 { return waitingText(waiting) }
-        return reachable ? "Rest · then \(state.warmup.map { "warm-up \($0)" } ?? "set \(state.setNumber)")" : "No iPhone"
+    private var warning: String? {
+        waiting > 0 ? waitingText(waiting) : reachable ? nil : "No iPhone"
+    }
+
+    /// "205 × 5" and "Set 3", what the rest is for. Nil while the phone has not said what comes next.
+    private var next: (set: String?, place: String)? {
+        if state.held { return nil }
+        if state.upNext != nil { return (nil, "Next up") }
+        return (state.shortSet, state.warmup.map { "Warm-up \($0)" } ?? "Set \(state.setNumber)")
     }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(title)
-                .contentTransition(.numericText())
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(reachable && waiting == 0 ? midInk : timerOrange)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .animation(watchMotion(.snappy(duration: 0.25)), value: title)
+            Group {
+                if let warning {
+                    Text(warning)
+                        .contentTransition(.numericText())
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(timerOrange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    NameButton(name: state.upNext ?? state.exercise, largest: 17, centered: true, opens: state.canPick, open: open)
+                }
+            }
+            .frame(height: 20)
+            .rolls(warning == nil)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: warning)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
+                // The last ten seconds: larger, alone, in a thicker ring.
+                let closing = Int(left.rounded(.up)) <= restHeadsUp
                 GeometryReader { room in
                     // The ring is as big as the space allows and the time is sized from it, so the digits always sit
                     // inside the ring (at a fixed 40 pt they ran over its stroke on every watch).
-                    let width: CGFloat = 7
-                    let diameter = max(40, min(room.size.width, room.size.height) - width)
+                    let usual: CGFloat = 7
+                    let diameter = max(40, min(room.size.width, room.size.height) - usual)
+                    // It grows inward: outward there is no room.
+                    let width: CGFloat = closing ? 11 : usual
                     ZStack {
-                        Circle().stroke(buttonGray, lineWidth: width)
-                        Circle()
-                            .trim(from: 0, to: fraction)
-                            .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 0.5), value: fraction)
-                        Text(clock(left))
-                            .font(.system(size: diameter * 0.32, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .contentTransition(.numericText(countsDown: true))
-                            .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
-                            .minimumScaleFactor(0.5)
-                            .lineLimit(1)
-                            // The chord of the ring at the digits' height, less the stroke and a little air.
-                            .frame(width: diameter * 0.74)
+                        Group {
+                            Circle().stroke(buttonGray, lineWidth: width)
+                            Circle()
+                                .trim(from: 0, to: fraction)
+                                .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .animation(.linear(duration: 0.5), value: fraction)
+                        }
+                        .padding((width - usual) / 2)
+                        .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
+                        // The 40 mm watch's ring has room for the time and the set, not for which set it is.
+                        let roomy = diameter >= 84
+                        // Written at its largest and shown smaller until the last seconds, in the same place.
+                        let small: CGFloat = next == nil ? 0.32 : 0.28, large: CGFloat = 0.4
+                        VStack(spacing: 0) {
+                            Text(closing ? "\(Int(left.rounded(.up)))" : clock(left))
+                                .font(.system(size: diameter * large, weight: .heavy, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .contentTransition(.numericText(countsDown: true))
+                                .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
+                                .frame(width: diameter * 0.74 * large / small)
+                                .scaleEffect(closing ? 1 : small / large)
+                                .frame(width: diameter * 0.74, height: diameter * small * 1.2)
+                                .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
+                            if let next {
+                                if let set = next.set {
+                                    Text(set)
+                                        .font(.system(size: diameter * 0.16, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white)
+                                        .contentTransition(.numericText())
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.6)
+                                        // Grows in and shrinks away: nothing fades on the watch either.
+                                        .transition(.scale(scale: 0.01))
+                                }
+                                if roomy || next.set == nil {
+                                    Text(next.place)
+                                        .font(.system(size: max(11, diameter * 0.115), weight: .semibold, design: .rounded))
+                                        .foregroundStyle(midInk)
+                                        .contentTransition(.numericText())
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .frame(width: diameter * 0.62)
+                                        .transition(.scale(scale: 0.01))
+                                }
+                            }
+                        }
+                        .animation(watchMotion(.snappy(duration: 0.25)), value: "\(next?.set ?? "")\(next?.place ?? "")")
+                        // The chord of the ring at the digits' height, less the stroke and a little air.
+                        .frame(width: diameter * 0.74)
                     }
                     .frame(width: diameter, height: diameter)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .accessibilityElement()
-                .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left")
+                .accessibilityLabel("Rest, \(Int(left.rounded(.up))) seconds left" + (next.map { ". Then \($0.place)\($0.set.map { ", " + $0 } ?? "")" } ?? ""))
             }
             HStack(spacing: 8) {
                 BigButton(label: "+15", height: 48) { send(.addRest) }
@@ -220,13 +423,98 @@ private struct RestScreen: View {
                 BigButton(label: "Skip", height: 48) { send(.skipRest) }
                     .accessibilityLabel("Skip rest")
             }
+            // In from the sides as far as the display's round corners ask, as Log set does.
+            .padding(.horizontal, max(0, (cornerClearance(height: 48, bottom: watchBottomGap) - 4).rounded(.up)))
         }
         .padding(.horizontal, 4)
+        // Down to where Log set stands: the ring gets the room under the buttons.
+        .padding(.bottom, watchBottomGap)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     private func clock(_ seconds: TimeInterval) -> String {
         let s = Int(seconds.rounded(.up))
         return "\(s / 60):" + String(format: "%02d", s % 60)
+    }
+}
+
+// MARK: Another exercise
+
+/// Today's lifts, each with what is left of it. A tap goes to it, on the iPhone too; the one on screen before goes back.
+private struct ListScreen: View {
+    let state: WatchState
+    /// Tapped, and not answered by the phone yet.
+    let picked: String?
+    let pick: (String) -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(state.exercises ?? [], id: \.name) { row($0) }
+                }
+                .padding(.horizontal, 2)
+                // The last one comes up clear of the display's round corners.
+                .padding(.bottom, max(8, (watchCorner * 0.4).rounded()))
+            }
+            // Still off the display here: a long workout opens with the exercise it is on in view.
+            .onAppear { reader.scrollTo(state.exercise, anchor: .center) }
+        }
+    }
+
+    private func row(_ exercise: WatchExercise) -> some View {
+        Button { pick(exercise.name) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(exercise.name)
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .multilineTextAlignment(.leading)
+                Text(exercise.note)
+                    .font(.footnote.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(midInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .background(exercise.over ? Color(white: 0.11) : Color(white: 0.22),
+                        in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            // Waits for the phone, as Log set and Start do.
+            .opacity(picked == exercise.name ? 0.6 : 1)
+            .animation(watchMotion(.snappy(duration: 0.15)), value: picked)
+        }
+        .buttonStyle(WatchPress())
+        .id(exercise.name)
+        .accessibilityLabel("\(exercise.name), \(exercise.note)")
+        .accessibilityAddTraits(exercise.name == state.exercise ? .isSelected : [])
+    }
+}
+
+/// The exercise's name on a set or a rest: a tap opens the list of today's.
+private struct NameButton: View {
+    let name: String
+    let largest: CGFloat
+    var centered = false
+    /// There is another exercise to go to.
+    let opens: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            ExerciseName(name: name, largest: largest, centered: centered)
+                // The line is low: a tap counts up to the clock and down to the buttons, which lie over it.
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WatchPress())
+        .padding(.vertical, -12)
+        .disabled(!opens)
+        .accessibilityHint(opens ? "Opens today's exercises" : "")
     }
 }
 
@@ -236,6 +524,7 @@ private struct RestScreen: View {
 private struct BothScreen: View {
     let state: WatchState
     let logging: Bool
+    let open: () -> Void
     let send: (WatchCommand) -> Void
     /// Turning the crown moves the weight one step per notch.
     @State private var crown = 0.0
@@ -253,7 +542,7 @@ private struct BothScreen: View {
             let logHeight = max(min(44, (rest / 3).rounded(.down)), min(54, geo.size.height * 0.24))
             let row = max(30, min(56, (rest - logHeight) / 2))
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
@@ -316,6 +605,7 @@ private struct BothScreen: View {
 private struct OneScreen: View {
     let state: WatchState
     let logging: Bool
+    let open: () -> Void
     let send: (WatchCommand) -> Void
     @State private var editingReps = false
     @State private var crown = 0.0
@@ -335,7 +625,7 @@ private struct OneScreen: View {
             let buttons = max(least, min(54, geo.size.height * 0.24))
             let switchHeight = max(least, rows - logHeight - buttons)
             VStack(spacing: spacing) {
-                ExerciseName(name: state.exercise, largest: small ? 17 : 20)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
                     .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
@@ -400,6 +690,8 @@ private struct OneScreen: View {
                         .minimumScaleFactor(0.7)
                 }
             }
+            // Clear of the outline: "112.5" and "lb each" stood against it.
+            .padding(.horizontal, 7)
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -422,6 +714,7 @@ private struct ExerciseName: View {
     let name: String
     /// The size a short name gets; 17 on the smallest watch, where the row is lower.
     var largest: CGFloat = 20
+    var centered = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -436,7 +729,7 @@ private struct ExerciseName: View {
         .rolls(name)
         .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.horizontal, 4)
         .accessibilityAddTraits(.isHeader)
     }
@@ -445,15 +738,15 @@ private struct ExerciseName: View {
 /// Sets kept on the watch until the iPhone has them.
 private func waitingText(_ count: Int) -> String { count == 1 ? "1 set to send" : "\(count) sets to send" }
 
-private extension WatchState {
-    var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
-}
-
 /// "Set 3 of 4" beside the clock, "Warm-up 2" while the phone is on warm-ups, or the warning when the phone can't be reached.
 private struct SetTitle: View {
     let state: WatchState
     let reachable: Bool
     let waiting: Int
+    /// The page these words belong to.
+    let page: Int
+    /// False beside a page that is no set: the words go down under their line, and come up again with the next set.
+    let shows: Bool
 
     var body: some View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
@@ -469,11 +762,19 @@ private struct SetTitle: View {
         .minimumScaleFactor(0.6)
         // Up to the clock: any wider and watchOS hides the time (about 110 pt on 46 mm).
         .frame(maxWidth: WKInterfaceDevice.current().screenBounds.width - 98, alignment: .leading)
-        // Level with the time: the bar centres its items a little below the clock.
-        .offset(y: -9)
         .animation(watchMotion(.snappy(duration: 0.25)), value: set)
         .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
         .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
+        // Another page has its own words, whole from the start: they roll only when the set changes on the same page.
+        .id(page)
+        .transition(.identity)
+        .offset(y: shows ? 0 : 40)
+        // Cut off above and below only: at the sides it cut into the last letter.
+        .mask { Rectangle().padding(.horizontal, -20) }
+        .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+        .accessibilityHidden(!shows)
+        // Level with the time: the bar centres its items a little below the clock.
+        .offset(y: -9)
         .accessibilityElement(children: .combine)
     }
 
@@ -481,6 +782,71 @@ private struct SetTitle: View {
         if let warmup = state.warmup { return "Warm-up \(warmup)" }
         // An extra set past the plan is just "Set 5", never "Set 5 of 4".
         return state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
+    }
+}
+
+/// Beside the clock during a rest: takes back the set just logged. It comes down from above as the set count leaves
+/// under its line, and goes back up as the count returns, so one follows the other.
+private struct UndoButton: View {
+    let shows: Bool
+    let action: () -> Void
+
+    private static let size: CGFloat = 30
+
+    var body: some View {
+        RoundButton(symbol: "arrow.uturn.backward", size: Self.size, reach: 7, action: action)
+            .accessibilityLabel("Undo last set")
+            .offset(y: shows ? 0 : -60)
+            .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+            .allowsHitTesting(shows)
+            .accessibilityHidden(!shows)
+            // Level with the time, as the set count is.
+            .offset(y: -9)
+    }
+}
+
+/// Beside the clock over the list: the workout's name, which goes back. It follows what stood there: down after the set
+/// count, up after Undo.
+private struct ListTitle: View {
+    let day: String
+    let reachable: Bool
+    let shows: Bool
+    /// The page under the list is a rest, with Undo in this place.
+    let overRest: Bool
+    let close: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if shows {
+                Button(action: close) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.backward").font(.footnote.weight(.heavy))
+                        Text(reachable ? day : "No iPhone")
+                            .font(.headline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .rolls(reachable)
+                            .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+                    }
+                    .foregroundStyle(reachable ? .white : timerOrange)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(WatchPress())
+                .accessibilityLabel("Back, \(day)")
+                .transition(.offset(x: 0, y: overRest ? 44 : -44))
+            }
+        }
+        // Up to the clock, as `SetTitle`.
+        .frame(width: WKInterfaceDevice.current().screenBounds.width - 98, height: 44, alignment: .leading)
+        .mask { Rectangle().padding(.horizontal, -20).padding(.vertical, 8) }
+        .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+        // It takes no more room in the bar than the words did.
+        .padding(.vertical, -10)
+        // Level with the time, as the set count is.
+        .offset(y: -9)
+        .allowsHitTesting(shows)
     }
 }
 
@@ -510,7 +876,9 @@ private struct LogButton: View {
                 .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
+                // Clear of the round ends: "Add weight" touched both on the 40 mm watch.
+                .padding(.horizontal, height * 0.32)
                 .foregroundStyle(state.needsWeight ? midInk : Color.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
@@ -555,6 +923,8 @@ private struct WideButton: View {
 private struct RoundButton: View {
     let symbol: String
     let size: CGFloat
+    /// How far around it a tap still counts.
+    var reach: CGFloat = 0
     let action: () -> Void
 
     var body: some View {
@@ -567,9 +937,11 @@ private struct RoundButton: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(buttonGray, in: Circle())
+                .padding(reach)
                 .contentShape(Circle())
         }
         .buttonStyle(WatchPress())
+        .padding(-reach)
     }
 }
 
@@ -587,7 +959,8 @@ private struct BigButton: View {
                 .font(.title3.bold())
                 .fontDesign(.rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, height * 0.25)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
@@ -595,6 +968,147 @@ private struct BigButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(WatchPress())
+    }
+}
+
+/// No workout open: what the day holds, and Start when that is a workout.
+private struct DayScreen: View {
+    let plan: WatchPlan
+    let reachable: Bool
+    let starting: Bool
+    let send: (WatchCommand) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let small = geo.size.width < 175
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                Text(title)
+                    .font(.system(size: small ? 30 : 36, weight: .heavy, design: .rounded))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .rolls(title)
+                    // Each line of words is one piece that moves with the room it has, or what rolls in stands apart.
+                    .geometryGroup()
+                if let under {
+                    HStack(spacing: 4) {
+                        if plan.kind == .done { Image(systemName: "checkmark.circle.fill").foregroundStyle(timerOrange) }
+                        Text(under)
+                    }
+                    .font(small ? .footnote.weight(.medium) : .body.weight(.medium))
+                    .foregroundStyle(plan.kind == .workout && !reachable ? timerOrange : midInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .rolls(under)
+                    .geometryGroup()
+                    .transition(.scale(scale: 0.01, anchor: .topLeading))
+                }
+                if let more {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let top = more.top {
+                            Text(top)
+                                .font(small ? .footnote : .body)
+                                .fontWeight(plan.kind == .workout ? .semibold : .regular)
+                                .foregroundStyle(plan.kind == .workout ? Color.white : midInk)
+                        }
+                        if let bottom = more.bottom {
+                            Text(bottom)
+                                .font(plan.kind != .workout ? .title3.weight(.bold) : small ? .footnote.monospacedDigit() : .body.monospacedDigit())
+                                .foregroundStyle(plan.kind == .workout ? midInk : Color.white)
+                        }
+                    }
+                    .lineLimit(plan.kind == .workout ? 1 : 2)
+                    .minimumScaleFactor(0.65)
+                    .rolls("\(more.top ?? "")|\(more.bottom ?? "")")
+                    .geometryGroup()
+                    .padding(.top, plan.kind == .rest ? 0 : small ? 4 : 8)
+                    .transition(.scale(scale: 0.01, anchor: .topLeading))
+                }
+                Spacer(minLength: 0)
+                if plan.kind == .workout {
+                    StartButton(ready: reachable, starting: starting,
+                                height: min(56, max(44, geo.size.height * 0.24)), width: geo.size.width, send: send)
+                        // A long workout name takes two lines, and the first set under it stood almost on Start.
+                        .padding(.top, 11)
+                        // Past the room under it too, or a strip of it was left when it was taken away.
+                        .transition(.move(edge: .bottom).combined(with: .offset(y: watchBottomGap + 10)))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
+            .animation(watchMotion(.snappy(duration: 0.25)), value: plan)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, watchTopInset)
+        .padding(.bottom, watchBottomGap)
+        .background(.black)
+    }
+
+    private var title: String { plan.kind == .rest ? plan.restTitle : plan.name }
+
+    /// Right under the name.
+    private var under: String? {
+        switch plan.kind {
+        case .workout:
+            if !reachable { return "iPhone not in reach" }
+            return plan.exercises == 0 ? nil : plan.exercises == 1 ? "1 exercise" : "\(plan.exercises) exercises"
+        case .done: return "Completed"
+        case .rest: return plan.tomorrow == nil ? nil : "Tomorrow"
+        case .activity: return "Log it on your iPhone."
+        }
+    }
+
+    /// The first exercise and its first set; tomorrow on a rest day and once today is done.
+    private var more: (top: String?, bottom: String?)? {
+        switch plan.kind {
+        case .workout:
+            guard let first = plan.first else { return nil }
+            return (top: first, bottom: plan.firstSet)
+        case .activity: return nil
+        case .rest: return plan.tomorrow.map { (top: nil, bottom: $0) }
+        case .done:
+            guard let tomorrow = plan.tomorrow else { return nil }
+            return (top: "Tomorrow", bottom: tomorrow)
+        }
+    }
+}
+
+/// White and full width, as Log set is. Gray while the iPhone is out of reach: it starts the workout.
+private struct StartButton: View {
+    let ready: Bool
+    let starting: Bool
+    let height: CGFloat
+    let width: CGFloat
+    let send: (WatchCommand) -> Void
+
+    private var inset: CGFloat {
+        let edge = (WKInterfaceDevice.current().screenBounds.width - width) / 2
+        return max(0, (cornerClearance(height: height, bottom: watchBottomGap) - edge).rounded(.up))
+    }
+
+    var body: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            send(.start)
+        } label: {
+            Text("Start")
+                .font(.title2.weight(.heavy))
+                .fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, height * 0.32)
+                .foregroundStyle(ready ? Color.black : midInk)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .background(ready ? Color.white : buttonGray, in: Capsule())
+                .contentShape(Capsule())
+                .opacity(starting ? 0.6 : 1)
+                .animation(watchMotion(.snappy(duration: 0.15)), value: starting)
+        }
+        .buttonStyle(WatchPress())
+        .disabled(!ready || starting)
+        .padding(.horizontal, inset)
+        .accessibilityLabel("Start workout")
     }
 }
 
@@ -614,6 +1128,12 @@ private struct MessageScreen: View {
     let title: String
     let message: String
 
+    /// The last two words stay on one line: "it." stood on a line of its own.
+    private var together: String {
+        guard let space = message.lastIndex(of: " ") else { return message }
+        return message.replacingCharacters(in: space...space, with: "\u{00A0}")
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             Text(title)
@@ -623,7 +1143,7 @@ private struct MessageScreen: View {
                 .fontDesign(.rounded)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
-            Text(message)
+            Text(together)
                 .rolls(message, alignment: .center)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: message)
                 .font(.body)

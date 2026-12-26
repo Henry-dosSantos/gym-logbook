@@ -9,7 +9,7 @@ extension AppModel {
     /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
     func savedPlan(on day: DayDate) -> PlannedWorkout? {
         guard let plan = plans.plan(on: day) else { return nil }
-        guard plan.exercises.isEmpty, !plan.isRest else { return plan }
+        guard plan.exercises.isEmpty, !plan.isRest else { return atPicks(plan, place: dayPlace(on: day)) }
         return suggestedPlan(plan.dayName, on: day)
     }
 
@@ -41,7 +41,29 @@ extension AppModel {
               !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
-        return planned
+        return atPicks(planned, place: place)
+    }
+
+    /// `plan` with each exercise at the weight picked for it last time: the plan holds the numbers from the day it was made.
+    private func atPicks(_ plan: PlannedWorkout, place: Place) -> PlannedWorkout {
+        var out = plan
+        for (i, ex) in plan.exercises.enumerated() where settings.exercises[key(ex.name)]?.nextPick != nil {
+            out.exercises[i].sets = atPickedWeight(ex.sets, doc, settings, ex.name, now, place: place, units: prefs.logUnit)
+        }
+        return out
+    }
+
+    /// A plan saved with another weight than the one picked last time: the plan is the newer word.
+    func dropPicks(against plan: PlannedWorkout) {
+        var next = settings
+        for ex in plan.exercises {
+            let k = key(ex.name)
+            guard settings.exercises[k]?.nextPick != nil,
+                  let weight = pickedWeight(doc, settings, ex.name, now, place: dayPlace(on: plan.date)),
+                  let planned = leadWeight(ex.sets, assisted: isAssisted(k)), abs(planned - weight) >= 0.01 else { continue }
+            next = droppingNextPick(next, ex.name)
+        }
+        if next != settings { updateSettings(next) }
     }
 
     /// The chosen preset's starting exercises for `dayName` (Push, Upper A, Full body...) while the day type has
@@ -59,7 +81,7 @@ extension AppModel {
 
     /// The sets planned today for `name`, in order; nil when it is not in today's plan.
     func plannedSets(_ name: String) -> [SetInput]? {
-        todayPlan?.exercise(name, settings.aliases)?.sets
+        todayPlan?.exercise(name, settings.aliases)?.sets.map { bandFitted($0, doc, settings, name) }
     }
 
     /// Today's planned day type first among Home's day choices.
@@ -106,8 +128,131 @@ extension AppModel {
         var plan = plan
         plan.chosen = true  // cleared by `followSchedule` when it is what the schedule has that day anyway
         try plans.set(plan)
+        dropPicks(against: plan)
         if plan.date == todayDate { selectDay(nil) }
         refreshAll()
+    }
+
+    // MARK: What a workout left
+
+    /// The lifts today's finished workout left out, and the next workout they can be done in, for once.
+    struct LeftOver {
+        let exercises: [PlannedExercise]
+        let day: DayDate
+        let dayName: String
+        let from: String
+        let session: Int
+        var added: Bool
+
+        /// "Horizontal Rows", "Horizontal Rows, Hammer Curls", "Horizontal Rows and 2 more".
+        var names: String {
+            exercises.count <= 2 ? exercises.map(\.name).joined(separator: ", ")
+                : "\(exercises[0].name) and \(exercises.count - 1) more"
+        }
+    }
+
+    /// Nil with nothing left, with no workout coming in the next two weeks, and when the next one is the same workout:
+    /// they are on that one anyway.
+    func leftOver() -> LeftOver? {
+        guard !isSample, !sessionActive, !today.exercises.isEmpty, let entry = todayEntry(doc, now),
+              let from = today.day, !isActivityDay(from) else { return nil }
+        let skipped = skippedLifts
+        guard !skipped.isEmpty else { return nil }
+        let suggested = suggestedDayTypes(through: todayDate.adding(days: 14))
+        for offset in 1...14 {
+            let day = todayDate.adding(days: offset)
+            guard let name = plans.plan(on: day)?.dayName ?? suggested[day], !isRestDay(name), !isActivityDay(name) else { continue }
+            guard normalizeDay(name).key != entry.dayKey else { return nil }
+            let plan = savedPlan(on: day) ?? suggestedPlan(name, on: day)
+            let open = skipped.filter { plan.exercise($0, settings.aliases) == nil }
+            let here = skipped.filter {
+                plan.carried($0, settings.aliases).map { $0.from == sessionDate && $0.session == entry.session } ?? false
+            }
+            let names = open.isEmpty ? here : open
+            guard !names.isEmpty else { return nil }
+            return LeftOver(exercises: names.map { leftExercise($0, on: day) }, day: day, dayName: name, from: from,
+                            session: entry.session, added: open.isEmpty)
+        }
+        return nil
+    }
+
+    private func leftExercise(_ name: String, on day: DayDate) -> PlannedExercise {
+        // Held for a time or carried a distance: as it was done last.
+        if let last = lastTime(doc, settings, name, now, place: dayPlace(on: day))?.sets, !last.isEmpty,
+           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last) }
+        return PlannedExercise(name: properName(name),
+                               sets: plannedSuggestion(doc, settings, name, now, effort: dayEffort(on: day),
+                                                       place: dayPlace(on: day), units: prefs.logUnit))
+    }
+
+    /// Puts what today's workout left on the next one, for that once, or takes it off again.
+    func carry(_ left: LeftOver, _ on: Bool) {
+        let from = sessionDate, aliases = settings.aliases
+        do {
+            if on {
+                let plan = savedPlan(on: left.day) ?? suggestedPlan(left.dayName, on: left.day)
+                guard normalizeDay(plan.dayName).key == normalizeDay(left.dayName).key else { return }
+                let next = plan.carrying(left.exercises, from: left.from, on: from, session: left.session, aliases)
+                if next != plan { try savePlan(next) }
+            } else if let plan = plans.plan(on: left.day) {
+                let next = plan.dropping(aliases) { $0.from == from && $0.session == left.session }
+                guard next != plan else { return }
+                // Nothing else of its own: the day follows the schedule again.
+                if let usual = scheduledPlan(on: left.day), usual.dayName == next.dayName, usual.exercises == next.exercises,
+                   next.supersets == nil { try removePlan(on: left.day) } else { try savePlan(next) }
+            }
+        } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    // MARK: Do it again
+
+    /// A past workout can be set up again today while today has none yet, neither under way nor finished.
+    var canRepeat: Bool { !today.started && logProblem == nil }
+
+    /// Today's plan was changed by hand and is of the same workout, so repeating one would write over it.
+    func repeatReplacesPlan(entry: Int) -> Bool {
+        guard let plan = plans.plan(on: todayDate), !plan.exercises.isEmpty, plan.repeats == nil else { return false }
+        return normalizeDay(plan.dayName).key == normalizeDay(workout(entry: entry)?.dayName ?? "Workout").key
+    }
+
+    /// Sets today up as a past workout: its exercises in its order, with the sets each would get today. Nothing is
+    /// logged. True once it is today's plan.
+    func repeatWorkout(entry: Int) -> Bool {
+        guard canRepeat, let workout = workout(entry: entry), doc.entries.indices.contains(entry) else { return false }
+        let name = workout.dayName ?? "Workout"
+        var exercises = workout.exercises.map { ex in
+            // Held for a time or carried a distance: there is no next step to work out, so as it was done.
+            PlannedExercise(name: properName(ex.name),
+                            sets: ex.sets.allSatisfy { $0.measure != nil } ? ex.sets : suggestedSets(ex.name))
+        }
+        // The class itself is the whole workout; a walk after lifting is one more thing to do.
+        if !isActivityDay(name) {
+            var listed = Set(exercises.map { key($0.name) })
+            for bout in cardio(on: entry) where listed.insert(key(bout.name)).inserted {
+                exercises.append(PlannedExercise(name: bout.name, sets: []))
+            }
+        }
+        // Picked first, so a workout planned for today moves on to its next day.
+        pickWorkout(name, on: todayDate)
+        var plan = PlannedWorkout(date: todayDate, dayName: name, exercises: exercises,
+                                  supersets: DossierCore.supersets(doc.entries[entry], settings.aliases),
+                                  repeats: workout.date)
+        // What was there for once is again.
+        let guests = DossierCore.guests(settings, in: doc.entries[entry])
+        if !guests.isEmpty { plan.carried = guests }
+        do {
+            try savePlan(plan)
+        } catch {
+            StorageProblem.saveFailed("plans", error)
+            return false
+        }
+        return true
+    }
+
+    /// The day of the workout today's plan repeats, while Today shows that plan (`key`: the day type on screen).
+    func repeatedDay(_ key: String) -> DayDate? {
+        guard !today.started, let plan = plans.plan(on: todayDate), normalizeDay(plan.dayName).key == key else { return nil }
+        return plan.repeats
     }
 
     /// The day as it was before the plan editor saved over it (every change there was undone).
@@ -148,14 +293,16 @@ extension AppModel {
     /// started, so the plan being worked through doesn't shift under the finger.
     ///
     /// `efforts` is each coming plan's effort from before a Settings change that moves it (another sport put on
-    /// that weekday), so the plan's untouched sets follow the new effort too.
-    func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:]) {
+    /// that weekday), so the plan's untouched sets follow the new effort too. `settings`: the ones from before a change
+    /// of "Reps to move up" or "Weight to add", likewise.
+    func refreshPlans(from before: Doc, efforts: [DayDate: Effort] = [:], settings old: Settings? = nil) {
         let today = todayDate
         let started = todayState(doc, settings, now).started
         let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
             return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
-                                 beforeEffort: efforts[plan.date], place: dayPlace(on: plan.date), units: prefs.logUnit)
+                                 beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
+                                 units: prefs.logUnit)
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }
@@ -166,8 +313,9 @@ extension AppModel {
     func followSchedule() {
         guard !sessionActive, logProblem == nil, !doc.entries.isEmpty else { return }
         let old = plans.plans
+        let open = plansWithoutDoneCarries(old, doc, settings, now)
         // In a weekly schedule the plan is what holds the workout on its date.
-        let own = schedule.mode == .weekly ? old : plansWithoutCopies(old, from: todayDate) {
+        let own = schedule.mode == .weekly ? open : plansWithoutCopies(open, from: todayDate) {
             isActivityDay($0.dayName) ? [] : suggestedPlan($0.dayName, on: $0.date).exercises
         }
         var next = plansFollowingSchedule(own, schedule, doc, now, split: rotationDays)
@@ -211,7 +359,7 @@ extension AppModel {
 
     /// Where a day's workout is suggested for: today's place (the apartment is only ever picked for today), else
     /// the gym.
-    func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : .gym }
+    func dayPlace(on day: DayDate) -> Place { day == todayDate ? place : usualPlace }
 
     func removePlan(on day: DayDate) throws {
         try plans.remove(on: day)
@@ -229,10 +377,64 @@ extension AppModel {
     /// This week as done, planned, rest or none for Home's strip (see `weekStrip`). Plans and the schedule fill the coming days.
     func weekStrip() -> [WeekDay] {
         if let week = cachedWeek, week.date == todayDate { return week.days }
-        let planned = plans.plans.mapValues(\.dayName)
-        let days = DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: planned)
+        let days = workedOutWeek(0)
         cachedWeek = (todayDate, days)
         return days
+    }
+
+    /// The week `weeks` after this one (before it, below 0).
+    func weekStrip(_ weeks: Int) -> [WeekDay] {
+        let current = weekStrip()
+        guard weeks != 0 else { return current }
+        if let week = cachedWeeks[weeks] { return week }
+        let days = workedOutWeek(weeks)
+        cachedWeeks[weeks] = days
+        return days
+    }
+
+    private func workedOutWeek(_ weeks: Int) -> [WeekDay] {
+        DossierCore.weekStrip(doc, settings, schedule, now, split: rotationDays, planned: plans.plans.mapValues(\.dayName),
+                              away: Set(plans.plans.values.lazy.filter(\.isAway).map(\.date)), weeks: weeks)
+    }
+
+    // MARK: Time away
+
+    /// The trip today belongs to, while nothing is logged today.
+    var tripToday: ClosedRange<DayDate>? { today.started ? nil : trip(on: todayDate) }
+
+    func trip(on day: DayDate) -> ClosedRange<DayDate>? { DossierCore.trip(plans.plans, on: day) }
+
+    /// The first day a trip can take: today, or tomorrow once today has a workout.
+    var firstFreeDay: DayDate {
+        today.started ? todayDate.adding(days: 1) : DossierCore.firstFreeDay(doc, now)
+    }
+
+    /// Away from `start` through `end`: rest days, with the workouts waiting behind them.
+    func goAway(from start: DayDate, until end: DayDate) {
+        replacePlans(goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays))
+    }
+
+    /// Back on `day`: the rest of its trip is ordinary days again.
+    func backEarly(on day: DayDate) {
+        replacePlans(DossierCore.backEarly(plans.plans, on: day, schedule, doc, now, split: rotationDays))
+    }
+
+    private func replacePlans(_ next: [DayDate: PlannedWorkout]) {
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        restOverride = nil
+        selectDay(nil)
+        refreshAll()
+    }
+
+    /// The first workout once a trip from `start` through `end` is over, before it is saved.
+    func workoutAfterTrip(from start: DayDate, until end: DayDate) -> (day: DayDate, name: String)? {
+        firstWorkout(after: end, goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays),
+                     schedule, doc, settings, now, split: rotationDays)
+    }
+
+    /// The first workout after `day`, as planned or suggested now.
+    func nextWorkout(after day: DayDate) -> (day: DayDate, name: String)? {
+        firstWorkout(after: day, plans.plans, schedule, doc, settings, now, split: rotationDays)
     }
 
     /// What a day holds, for Home's day block and the overview sheet: a logged workout, a past day with none, Rest
@@ -263,16 +465,17 @@ extension AppModel {
         DossierCore.progressionHint(doc, settings, name, now, units: prefs.logUnit)?.displayed(scale(for: name))
     }
 
-    func repRange(_ name: String) -> ClosedRange<Int> { DossierCore.repRange(settings, name) }
-
-    func setRepRange(_ name: String, _ range: ClosedRange<Int>) {
-        updateSettings(settingRepRange(settings, name, range))
+    func repRange(_ name: String) -> ClosedRange<Int> {
+        // What shows a range is drawn again at each step of its − and +.
+        _ = rangeSteps.count
+        return DossierCore.repRange(settings, name)
     }
 
-    /// "Same exercises as Dec 14": the session a suggestion is copied from. Nil's caller says nothing extra.
+    /// "Last done Dec 14". Not "same exercises as": the list comes from more than the last one (`routine`). Empty when
+    /// it was never done.
     func suggestionLabel(_ dayName: String) -> String {
         guard let basis = suggestionBasis(dayName) else { return "" }
-        return "Same exercises as \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
+        return "Last done \(basis.date().formatted(.dateTime.month(.abbreviated).day()))"
     }
 
     /// The date of the session a suggested `dayName` day is based on.
@@ -353,4 +556,22 @@ extension AppModel {
     func removeCardio(entry: Int, bout: Int) {
         apply(DossierCore.deleteCardio(text, entry: entry, bout: bout))
     }
+}
+
+/// A rep range being changed, one tap after the other: everything as it was before the first tap, and what the last
+/// one made of it, to tell whether anything else changed since.
+struct RangeRun {
+    let key: String
+    let day: DayDate
+    /// Sets logged so far.
+    let done: Int
+    var rule: ExerciseSetting?
+    var range: ClosedRange<Int>
+    var plans: [DayDate: PlannedWorkout]
+    var plansAfter: [DayDate: PlannedWorkout]
+    /// The numbers on the tiles, and whether they were changed by hand.
+    var byHand: Bool
+    var draft: SetInput?
+    var draftAfter: SetInput?
+    var draftRange: ClosedRange<Int>
 }

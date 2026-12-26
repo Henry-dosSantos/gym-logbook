@@ -1,14 +1,18 @@
 import AVFoundation
+import DossierCore
 import Foundation
 import SwiftUI
 import UIKit
 
-/// The spoken cue at the end of a rest. The switch and the phrase live in `UserDefaults` (`@AppStorage` in
+/// The spoken cue at the end of a rest: that it is over, then the next set (`AppModel.restSpeech`). The switch and the
+/// opening words live in `UserDefaults` (`@AppStorage` in
 /// Settings). The log itself stays in files.
 enum RestSpeech {
     static let enabledKey = "speakWhenRestEnds"
     static let phraseKey = "restSpeechPhrase"
-    static let defaultPhrase = "Time's up. Next set."
+    static let defaultOpening = "Time's up."
+    /// The whole cue before it said the set. Saved as the user's words by a tap on the field, so it counts as the default.
+    private static let oldDefault = "Time's up. Next set."
     static let voiceKey = "restSpeechVoice"
 
     /// How many voices Settings offers (Henry, 2026-12-23: three, no more).
@@ -38,6 +42,9 @@ enum RestSpeech {
 
     /// Looks the voices up ahead of the cue, once.
     @MainActor static func prepare() {
+        if UserDefaults.standard.string(forKey: phraseKey) == oldDefault {
+            UserDefaults.standard.removeObject(forKey: phraseKey)
+        }
         guard choices.isEmpty else { return }
         Task { await load() }
     }
@@ -115,11 +122,11 @@ enum RestSpeech {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
 
-    /// The phrase to say. An empty field is the default.
-    static var phrase: String {
+    /// The words before the set. An empty field is the default.
+    static var opening: String {
         let raw = UserDefaults.standard.string(forKey: phraseKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return raw.isEmpty ? defaultPhrase : raw
+        return raw.isEmpty || raw == oldDefault ? defaultOpening : raw
     }
 }
 
@@ -135,16 +142,20 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// A rest that ended longer ago than this is not announced (the app was away when it ran out).
     static let latestCue: TimeInterval = 2
 
-    private let synth = AVSpeechSynthesizer()
+    /// Made for the first phrase: iOS loads its voices with it, which held up the first set logged.
+    private lazy var synth: AVSpeechSynthesizer = {
+        let synth = AVSpeechSynthesizer()
+        synth.delegate = self
+        spoke = true
+        return synth
+    }()
+    private var spoke = false
     /// A rest is in progress and should be announced when it ends.
     private var armed = false
     /// The next synthesizer callback was caused by us stopping speech, so it must not release the session.
     private var ignoreNextEnd = false
 
-    private override init() {
-        super.init()
-        synth.delegate = self
-    }
+    private override init() { super.init() }
 
     /// Call when a rest starts. Does nothing when the cue is off.
     func beginRest() {
@@ -159,30 +170,30 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     /// The rest was skipped or turned off. No phrase.
     func cancel() {
         armed = false
-        guard synth.isSpeaking else { return }
+        guard spoke, synth.isSpeaking else { return }
         stopSpeech()
         release()
     }
 
-    /// The rest reached zero, `late` seconds ago. Says the phrase when the app is on screen and the rest has only
+    /// The rest reached zero, `late` seconds ago. Says `line` when the app is on screen and the rest has only
     /// just ended; a rest that ran out while the app was away stays silent when the app comes back.
-    func finish(late: TimeInterval = 0) {
+    func finish(late: TimeInterval = 0, _ line: String) {
         let shouldSpeak = armed && RestSpeech.enabled && late <= Self.latestCue
             && UIApplication.shared.applicationState == .active
         armed = false
         guard shouldSpeak else { return }
-        speak()
+        speak(line)
     }
 
-    /// Settings → Test. Says the phrase now.
+    /// Settings → Test. Says it now, with a made-up set.
     func test() {
-        speak()
+        speak(restLine(opening: RestSpeech.opening, exercise: "Bench Press", set: SetInput(weight: .number(225), reps: 5)))
     }
 
-    private func speak() {
+    private func speak(_ line: String) {
         stopSpeech()
         activate()
-        let utterance = AVSpeechUtterance(string: RestSpeech.phrase)
+        let utterance = AVSpeechUtterance(string: line)
         // Set by identifier: iOS 26 ignores the user's Spoken Content pick when an app asks by language.
         if let voice = RestSpeech.voice { utterance.voice = voice }
         synth.speak(utterance)
@@ -202,7 +213,7 @@ final class RestSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func stopSpeech() {
-        guard synth.isSpeaking else { return }
+        guard spoke, synth.isSpeaking else { return }
         ignoreNextEnd = true
         synth.stopSpeaking(at: .immediate)
     }

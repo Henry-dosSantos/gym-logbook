@@ -105,16 +105,10 @@ struct DayListCard: View {
 
     /// Rows come from the side and leave by it, whole: nothing fades.
     /// Without the bounce of what closes up around them: over that way it carried a row past the edge of the screen.
-    private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.4))) }
+    private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.32))) }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text("Your workouts").font(.title2.bold()).fontDesign(.rounded)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-            Button("Done") { dismiss() }
-                .buttonStyle(.glassCapsule)
-        }
+        CardBar(title: "Your workouts", close: { dismiss() })
         .padding(.horizontal, Theme.margin)
         .padding(.top, 20)
         .padding(.bottom, 8)
@@ -147,7 +141,7 @@ struct DayListCard: View {
                     Text(row.name).font(.body.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(row.name)
+                        .rolls(row.name, past: Theme.lines)
                     if row.listed { Image(systemName: "pencil").font(.footnote.weight(.semibold)).transition(Theme.grow()) }
                     Spacer(minLength: 0)
                 }
@@ -205,7 +199,7 @@ struct DayListCard: View {
     // MARK: Changes
 
     private func add(_ typed: String, _ page: ScrollViewProxy) {
-        let name = cleanDayName(typed)
+        let name = model.typedDay(typed)
         guard !name.isEmpty else { return }
         withAnimation(Theme.spring) { model.changeDayList { $0.add(name) } }
         withAnimation(Theme.spring) { page.scrollTo(rowID(name)) }
@@ -302,7 +296,7 @@ struct RenameDayCard: View {
                        ? "Every \(name) workout in your log gets the new name." : nil,
                    placeholder: "Name", text: $text, actionTitle: "Rename",
                    suggestions: model.workoutNames.filter { normalizeDay($0).key != key }, action: {
-            let new = text.trimmingCharacters(in: .whitespaces)
+            let new = model.typedDay(text, renaming: name)
             done(new.isEmpty || new == name ? nil : new)
         }, cancel: { done(nil) })
     }

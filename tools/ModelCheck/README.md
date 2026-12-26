@@ -1,0 +1,22 @@
+# ModelCheck
+
+The app's model (`AppModel` and everything it saves and works out, no views) compiled on Linux, where the app itself can't
+be. `prepare.py` copies the app's own source files in; `Combine`, `SwiftUI` and `Stand-ins.swift` stand in for the little
+they use of iOS. Nothing here ships.
+
+`./check.sh` uses the model the way a person would and fails when:
+
+- **speed**: a tap on a log of 16 years takes much longer than on one of 2. Both are timed side by side, so a slow machine
+  gives the same answer. `GrowthTests` in DossierCore does the same for each answer on its own.
+- **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
+  tenth of a second, or lacks one it said was saved.
+- **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
+  shows, or anything it shows differs from what a second process works out from the files alone. That is how something kept
+  from before a change, and no longer true, is found. At the end the log's file can't be written for a moment, and iCloud's
+  copy (a folder here, `Sources/Model/iCloud.swift`) has to be the newest.
+
+A failure names the seed and the last steps. `./check.sh 300 7` runs seed 7 for 300 steps. When a new thing is shown from the
+log, add it to `answers` in `Sources/Check/Answers.swift`; a new way to change the log goes in `act` in `RandomUse.swift`.
+
+`Bench` prints how long each part of a tap takes (release build: `./build.sh run -c release -Xswiftc -enable-testing Bench`,
+with a log in `$CFFIXED_USER_HOME/Documents`). It checks nothing.

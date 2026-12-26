@@ -22,28 +22,26 @@ public func entryDates(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [D
     let nowYear = calendar.component(.year, from: today)
     let (nowMonth, nowDay) = calendar.monthDay(today)
 
-    // Years per entry, newest to oldest.
-    var years = [Int](repeating: nowYear, count: entries.count)
-    for i in stride(from: entries.count - 1, through: 0, by: -1) {
-        let entry = entries[i]
-        if let written = entry.year {
-            years[i] = written
-        } else if entry === newest {
-            years[i] = (entry.month, entry.day) > (nowMonth, nowDay) ? nowYear - 1 : nowYear
-        } else {
-            let next = entries[i + 1]
-            if next.year != nil {
-                years[i] = (entry.month, entry.day) > (next.month, next.day) ? years[i + 1] - 1 : years[i + 1]
+    return doc.cache.realDates(doc, calendar, today: today) {
+        // Years per entry, newest to oldest.
+        var years = [Int](repeating: nowYear, count: entries.count)
+        for i in stride(from: entries.count - 1, through: 0, by: -1) {
+            let entry = entries[i]
+            if let written = entry.year {
+                years[i] = written
+            } else if entry === newest {
+                years[i] = (entry.month, entry.day) > (nowMonth, nowDay) ? nowYear - 1 : nowYear
             } else {
-                years[i] = entry.month - next.month >= 6 ? years[i + 1] - 1 : years[i + 1]
+                let next = entries[i + 1]
+                if next.year != nil {
+                    years[i] = (entry.month, entry.day) > (next.month, next.day) ? years[i + 1] - 1 : years[i + 1]
+                } else {
+                    years[i] = entry.month - next.month >= 6 ? years[i + 1] - 1 : years[i + 1]
+                }
             }
         }
+        return years
     }
-
-    func date(_ i: Int) -> Date? {
-        calendar.date(from: DateComponents(year: years[i], month: entries[i].month, day: entries[i].day))
-    }
-    return entries.indices.map { date($0) ?? today }
 }
 
 // MARK: - Formatting
@@ -70,6 +68,7 @@ private func weightText(_ w: Weight?) -> String {
     switch w {
     case nil: return "BW"
     case .max: return "max"
+    case let .band(band): return band.phrase
     case let .number(n): return jsNumber(n)
     }
 }
@@ -148,7 +147,7 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
             ? "For an assisted exercise the weight is the help the machine gives, so less is better. " : "")
         + "Tags after the day: Light (about 85% of normal weight, one fewer set), Maintain (same weights, one fewer "
         + "set), then where it was: Gym (the main gym, full equipment), Apartment (a small apartment gym with limited equipment), Home (training at home, with its own bar and "
-        + "plates).\n\n"
+        + "plates)" + customPlaces(doc).map { ", " + $0.title }.joined() + ".\n\n"
 
     // Progress.
     var rows: [String] = []

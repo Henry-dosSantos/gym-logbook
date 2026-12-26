@@ -5,8 +5,8 @@ import SwiftUI
 /// walkthrough when the brand new lifter preset is picked, then from the small tips button on Today, and from
 /// Settings > Beginner tips at any time.
 struct BeginnerTipsView: View {
-    /// "Start lifting" the first time, "Done" after.
-    var doneTitle = "Done"
+    /// "Start lifting" the first time. Nil when opened again: a card with its X.
+    var doneTitle: String?
     let onDone: () -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -16,13 +16,28 @@ struct BeginnerTipsView: View {
     private var columnWidth: CGFloat { hSize == .regular ? 760 : .infinity }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if doneTitle == nil {
+                CardBar(title: "Lifting basics", close: onDone)
+                    .padding(.horizontal, margin)
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
+            }
+            tips
+        }
+        .background(Theme.background)
+    }
+
+    private var tips: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.section) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Lifting basics")
-                        .font(.largeTitle.bold())
-                        .fontDesign(.rounded)
-                        .accessibilityAddTraits(.isHeader)
+                    if doneTitle != nil {
+                        Text("Lifting basics")
+                            .font(.largeTitle.bold())
+                            .fontDesign(.rounded)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     Text("Short notes from the person who built Dossier. Turn the tips button off any time in Settings.")
                         .font(.body)
                 }
@@ -37,17 +52,18 @@ struct BeginnerTipsView: View {
             }
             .frame(maxWidth: columnWidth, alignment: .leading)
             .padding(.horizontal, margin)
-            .padding(.top, Theme.section)
+            .padding(.top, doneTitle == nil ? Theme.group : Theme.section)
             .padding(.bottom, Theme.group)
             .frame(maxWidth: .infinity)
         }
-        .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
-            Button(doneTitle, action: onDone)
-                .buttonStyle(.primary)
-                .frame(maxWidth: columnWidth)
-                .padding(.horizontal, margin)
-                .padding(.bottom, 8)
+            if let doneTitle {
+                Button(doneTitle, action: onDone)
+                    .buttonStyle(.primary)
+                    .frame(maxWidth: columnWidth)
+                    .padding(.horizontal, margin)
+                    .padding(.bottom, 8)
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import UIKit
 /// tap outside, a button on the card, or the owner clearing its state): `closing` comes from the owner, which
 /// keeps the cover up until the slide has finished.
 struct CardStage<Card: View>: View {
+    @State private var place = UUID()
     var tall = false
     /// How dark the screen behind gets. Nil: 0.72 in Dark; lighter in Light, where the clock above a tall card is
     /// black and could hardly be read on the dark gray.
@@ -41,6 +42,9 @@ struct CardStage<Card: View>: View {
     @State private var spans = false
     /// The card's page moves for its keypad by itself (`movesForKeypad()`): nothing is held for it here.
     @State private var movesItself = false
+    /// The card has the app's number pad as its lower part (`SheetCard`): on a half-open Duo it gets both halves, the pad
+    /// under the crease and the rest above it.
+    @State private var hasPad = false
     /// The slide away, run here inside the cover. Animated from the owner's side (`closing` changing in its
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
@@ -105,7 +109,7 @@ struct CardStage<Card: View>: View {
             } else {
                 insets.leading = max(0, fold.maxX)
             }
-        case .horizontal(let fold) where !spans && fold.minY >= 330:
+        case .horizontal(let fold) where !spans && !hasPad && fold.minY >= 330:
             if size.height - fold.maxY >= 360 {
                 insets.top = max(0, fold.maxY)
             } else {
@@ -123,6 +127,11 @@ struct CardStage<Card: View>: View {
             insets.bottom = max(insets.bottom, held - geo.safeAreaInsets.bottom)
         }
         return insets
+    }
+
+    private func padFold(_ geo: GeometryProxy) -> PadFold? {
+        guard hasPad, case .horizontal(let fold) = Fold.of(geo), geo.size.height - fold.maxY >= 220 else { return nil }
+        return PadFold(below: geo.size.height - fold.maxY, crease: fold.height)
     }
 
     var body: some View {
@@ -170,6 +179,8 @@ struct CardStage<Card: View>: View {
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
                                      screen < 720 || (!spans && Fold.of(geo).above != nil))
+                        .environment(\.cardScreen, screen)
+                        .environment(\.padFold, padFold(geo))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
                 // lost against the page behind.
@@ -255,6 +266,12 @@ struct CardStage<Card: View>: View {
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
         .onPreferenceChange(CardSpansFold.self) { spans = $0 }
         .onPreferenceChange(CardMovesForKeypad.self) { movesItself = $0 }
+        .onPreferenceChange(CardHasPad.self) { hasPad = $0 }
+        .onAppear { CardStack.up.append(place) }
+        .onDisappear { CardStack.up.removeAll { $0 == place } }
+        .onReceive(NotificationCenter.default.publisher(for: .closeTopCard)) { _ in
+            if CardStack.up.last == place, dragToClose, closeGuard.allows() { closeByHand() }
+        }
         .onAppear {
             // One turn of the run loop first, so the card's `ridesKeyboard()` has been read. The card is still off
             // screen until then.
@@ -309,14 +326,14 @@ struct CardStage<Card: View>: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($dragging) { _, on, _ in on = true }
             .onChanged { value in
-                guard !letGo else { return }
+                guard !letGo, !closeGuard.pad.contains(value.startLocation) else { return }
                 // In a transaction of its own. In the gesture's, the system tracks the card's speed from one touch to
                 // the next and hands it to the animation after it: two touches in one frame made it ten times the
                 // finger's, and a flicked card was off the screen in one frame.
                 withTransaction(Transaction()) { pull = grip.follow(value) }
             }
             .onEnded { value in
-                guard !letGo else { return }
+                guard !letGo, !closeGuard.pad.contains(value.startLocation) else { return }
                 let travel = value.translation.height
                 let flick = travel >= 38 && value.velocity.height > 520
                 // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
@@ -467,9 +484,24 @@ private final class CardGrip {
     }
 }
 
+/// The cards on screen, the one on top last.
+@MainActor
+enum CardStack {
+    fileprivate(set) static var up: [UUID] = []
+    static var count: Int { up.count }
+    static var isUp: Bool { !up.isEmpty }
+}
+
+extension Notification.Name {
+    /// The card on top closes, as if tapped outside of: one with unsaved edits asks first.
+    static let closeTopCard = Notification.Name("DossierTap.closeTopCard")
+}
+
 /// Set by a card that must ask before a drag or a tap outside closes it. `allows()` runs the card's check, which
 /// shows its own question and answers false when there is something to lose.
 final class CardCloseGuard {
+    /// Where the card's number pad is on the screen: a drag that starts on a key is none.
+    var pad = CGRect.zero
     var check: (() -> Bool)?
     /// What closing the card changes on the page behind it, for once it is gone. Nil for nothing.
     var change: (() -> (() -> Void)?)?
@@ -523,8 +555,18 @@ extension EnvironmentValues {
     /// on once the keypad is up): a card that stands on the keypad takes its smaller form. The whole screen's
     /// height, so it doesn't change as the keypad comes and goes.
     @Entry var cardShort = false
+    /// The height of that screen, which stays the same as the keypad comes and goes too.
+    @Entry var cardScreen: CGFloat = 0
     /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
     @Entry var cardTall = false
+    /// On a half-open Duo stood on a table, for a card with a number pad.
+    @Entry var padFold: PadFold? = nil
+}
+
+/// The room of a card's number pad under the crease, and the height of the crease itself.
+struct PadFold: Equatable {
+    let below: CGFloat
+    let crease: CGFloat
 }
 
 /// Closes the card a view sits in by sliding it away, the same as the grabber does.
@@ -600,7 +642,7 @@ extension View {
 }
 
 /// How every card moves: one curve in, one curve out.
-/// Set by a card that brings up the keypad as it opens (the number pads, the notes): see `CardStage`.
+/// Set by a card that brings up the keyboard as it opens (the notes): see `CardStage`.
 struct CardRidesKeyboard: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
@@ -618,6 +660,12 @@ struct CardMovesForKeypad: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// Set by a card while its number pad is up: see `CardStage`.
+struct CardHasPad: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension View {
     /// This tall card's page makes room for the keypad by itself.
     func movesForKeypad(_ on: Bool = true) -> some View { preference(key: CardMovesForKeypad.self, value: on) }
@@ -626,7 +674,7 @@ extension View {
     func spansFold(_ on: Bool = true) -> some View { preference(key: CardSpansFold.self, value: on) }
 
     /// This card focuses a text field as it opens, so it waits for the keypad and rises with it.
-    func ridesKeyboard() -> some View { preference(key: CardRidesKeyboard.self, value: true) }
+    func ridesKeyboard(_ on: Bool = true) -> some View { preference(key: CardRidesKeyboard.self, value: on) }
 }
 
 extension View {
@@ -651,13 +699,14 @@ private struct OpensKeypad: ViewModifier {
 }
 
 enum CardMotion {
-    static let open = Animation.spring(duration: 0.38, bounce: 0.08)
-    /// A tall card has the whole screen to cross: at the short cards' pace it came up in a few big steps, and it has no
-    /// room to spring past its place.
-    static let openTall = Animation.smooth(duration: 0.46)
+    static let open = Animation.spring(duration: 0.3, bounce: 0.06)
+    /// A tall card has the whole screen to cross, and no room to spring past its place.
+    static let openTall = Animation.smooth(duration: 0.34)
     /// The keypad's own curve.
-    static let keypad = Animation.smooth(duration: 0.34)
-    static let close = Animation.smooth(duration: 0.26)
+    static let keypad = Animation.smooth(duration: 0.28)
+    static let close = Animation.smooth(duration: 0.24)
+    /// A card's number pad coming up in it, or giving its room back.
+    static var pad: Animation { Theme.reduceMotion ? Theme.fade : .smooth(duration: 0.28) }
 
     /// `close` for a card let go at `speed` with `distance` still to go: it goes on at the finger's speed and gathers
     /// pace. A curve, because a spring takes over whatever speed the system has tracked.
@@ -834,56 +883,102 @@ extension View {
     }
 }
 
-/// A short card with a title in the middle, Cancel on the left and the confirming button on the right: what
-/// the number pad cards and the note cards are built on. It is as tall as its contents, so it sits right on
-/// top of the keyboard.
-struct SheetCard<Content: View>: View {
+/// The line at the top of every card: the X that closes it at the left, its title in the middle, and Done at the right
+/// only where that saves something. A card that only shows things, or saves as it goes, has the X alone.
+struct CardBar: View {
     let title: String
+    /// A line over the title ("Combine into").
+    var over: String?
+    /// Said by VoiceOver. "Cancel" beside a Done: what was changed is not kept.
+    var closeLabel = "Close"
+    let close: () -> Void
     var confirmTitle = "Done"
-    /// Nil for no Cancel button (the grabber and a tap outside still close it).
-    var onCancel: (() -> Void)? = nil
-    let onConfirm: () -> Void
-    @ViewBuilder var content: () -> Content
+    var confirmEnabled = true
+    var confirm: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: Theme.group) {
-            ZStack {
+        ZStack {
+            VStack(spacing: 2) {
+                if let over { Text(over).font(.subheadline.weight(.semibold)) }
                 Text(title)
                     .font(.headline)
                     .fontDesign(.rounded)
-                    .lineLimit(1)
+                    // A name stands on as many lines as it needs. Beside Done a card's title is a word or two, and the
+                    // card has only one line to spare over its keypad.
+                    .lineLimit(confirm == nil ? 4 : 1)
                     .minimumScaleFactor(0.8)
-                    // Centred between Cancel and the button. With no Cancel it starts at the left edge: centred, a long
-                    // title ran up against Done with the whole left side empty.
-                    .padding(.leading, onCancel == nil ? 4 : Theme.tap + 72)
-                    .padding(.trailing, Theme.tap + 72)
-                    .frame(maxWidth: .infinity, alignment: onCancel == nil ? .leading : .center)
-                    .accessibilityAddTraits(.isHeader)
-                HStack {
-                    if let onCancel {
-                        Button(action: onCancel) { Image(systemName: "xmark") }
-                            .buttonStyle(GlassCircleStyle())
-                            .accessibilityLabel("Cancel")
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: onConfirm) {
+            }
+            .multilineTextAlignment(.center)
+            // As much room on both sides, so it stands in the middle of the card.
+            .padding(.horizontal, confirm == nil ? Theme.tap + 12 : Theme.tap + 72)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .buttonStyle(GlassCircleStyle())
+                    .accessibilityLabel(closeLabel)
+                    .accessibilityIdentifier("card.close")
+                Spacer(minLength: 0)
+                if let confirm {
+                    Button(action: confirm) {
                         Label(confirmTitle, systemImage: "checkmark")
                             .font(.subheadline.weight(.bold))
                     }
                     .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+                    .disabled(!confirmEnabled)
+                    // It is on the number pad while that is up.
+                    .transition(Theme.grow(.trailing))
                 }
             }
-            // The title and its button share a line, and the card shares the screen with a keypad: larger text
-            // covered the one and ran behind the other.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            content()
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 22)
-        .padding(.bottom, 20)
+        // The title and its buttons share a line: larger text covered the one and ran behind the other.
+        .dynamicTypeSize(...(confirm == nil ? DynamicTypeSize.xxxLarge : .xLarge))
+    }
+}
+
+/// A short card with its `CardBar` on top: what the number cards and the note cards are built on. It is as tall as its
+/// contents: a note card sits right on top of the keyboard, and a number card has its `NumberPad` as its lower part, with
+/// Done on it.
+struct SheetCard<Content: View, Pad: View>: View {
+    let title: String
+    var confirmTitle = "Done"
+    /// The pad is up. Changed inside `withAnimation(CardMotion.pad)`.
+    let padUp: Bool
+    let onCancel: () -> Void
+    /// Nil where nothing is saved.
+    var onConfirm: (() -> Void)?
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var pad: () -> Pad
+    @Environment(\.padFold) private var fold
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: Theme.group) {
+                CardBar(title: title, closeLabel: onConfirm == nil ? "Close" : "Cancel", close: onCancel,
+                        confirmTitle: confirmTitle, confirm: padUp ? nil : onConfirm)
+                content()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, padUp ? 14 + (fold?.crease ?? 0) : 20)
+            if padUp {
+                pad().transition(Theme.uncover(.bottom))
+            }
+        }
         .frame(maxWidth: .infinity)
         .cardSurface()
+        .preference(key: CardHasPad.self, value: padUp)
+    }
+}
+
+extension SheetCard where Pad == EmptyView {
+    /// Without a number pad.
+    init(title: String, confirmTitle: String = "Done", onCancel: @escaping () -> Void, onConfirm: (() -> Void)? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, confirmTitle: confirmTitle, padUp: false, onCancel: onCancel, onConfirm: onConfirm,
+                  content: content, pad: { EmptyView() })
     }
 }
 
@@ -935,9 +1030,13 @@ struct PromptCard: View {
     var suggestions: [String] = []
     /// Tapping a suggestion does this instead of filling it in (Start: starts that workout in one tap).
     var onPick: ((String) -> Void)? = nil
+    /// The most characters the field takes; it says so once they are used up. Nil: any number.
+    var limit: Int? = nil
     let action: () -> Void
     let cancel: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var full: Bool { limit.map { text.count >= $0 } ?? false }
 
     /// Nothing typed yet: the button waits, dimmed.
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -958,6 +1057,15 @@ struct PromptCard: View {
                 .textInputAutocapitalization(.words)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircleSmall)
+                .onChange(of: text) { _, new in
+                    if let limit, new.count > limit { text = String(new.prefix(limit)) }
+                }
+            if full, let limit {
+                Text("That’s the longest a name can be: \(limit) characters.")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
+            }
             // A long list (the exercise catalog) is cut to the closest few; typing more narrows it.
             let matches = Array(PromptCard.matches(suggestions, for: text).prefix(24))
             if !matches.isEmpty {
@@ -993,6 +1101,7 @@ struct PromptCard: View {
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reduceMotion ? nil : Theme.snappy, value: PromptCard.matches(suggestions, for: text))
+        .animation(reduceMotion ? nil : Theme.snappy, value: full)
         .cardSurface()
         // Empty for the next time, once the card is gone. Emptied as it closed, the name went, the button dimmed and
         // every suggestion came back while the card slid away.

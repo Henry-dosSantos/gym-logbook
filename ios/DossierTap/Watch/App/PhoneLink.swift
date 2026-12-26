@@ -3,6 +3,7 @@ import Foundation
 import UserNotifications
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 /// The watch side of the link to the phone. Holds the latest `WatchState` the phone sent and sends taps back. A set
 /// logged here is kept (`WatchOutbox`) and sent again until the phone says it is in the log.
@@ -16,6 +17,12 @@ final class PhoneLink: NSObject, ObservableObject {
     @Published private(set) var reachable = true
     /// A Log set tap is on its way to the phone for the first time. The button waits, so a double tap is one set.
     @Published private(set) var logging = false
+    /// Start was tapped and the phone has not answered yet.
+    @Published private(set) var starting = false
+    /// Today's exercises are on screen, to go to another one.
+    @Published private(set) var picking = false
+    /// The one tapped there, until the phone answers.
+    @Published private(set) var picked: String?
     /// Sets kept on the watch until the phone has them, apart from the one on its way.
     @Published private(set) var waiting = 0
     /// The state as the phone sent it.
@@ -41,6 +48,18 @@ final class PhoneLink: NSObject, ObservableObject {
             state = .sample(name)
             reachable = !name.contains("nophone")
             waiting = name.contains("waiting") ? 1 : 0
+            starting = name.contains("starting")
+            picking = name.contains("list")
+            if name.contains("moves") {
+                // Films: what changes on this screen by itself or with a tap.
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    if name.contains("away") { reachable = false } else if name.contains("off") { state = .sample("off") } else { starting = true }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    reachable = true
+                    if name.contains("start") { state = .sample("one"); starting = false } else { state = .sample("push") }
+                }
+            }
             return
         }
         #endif
@@ -57,6 +76,9 @@ final class PhoneLink: NSObject, ObservableObject {
         switch command {
         case .log:
             log()
+            return
+        case .start:
+            startWorkout()
             return
         case .addRest, .skipRest:
             // The rest after a kept set runs here alone: the phone has not heard of it.
@@ -78,7 +100,9 @@ final class PhoneLink: NSObject, ObservableObject {
             step = steps
             unanswered = steps
         }
-        session.sendMessage([WatchKeys.command: command.rawValue], replyHandler: { reply in
+        var message = [WatchKeys.command: command.rawValue]
+        if command == .undo { message[WatchKeys.undo] = state.undo }
+        session.sendMessage(message, replyHandler: { reply in
             let answer = PhoneAnswer(reply)
             Task { @MainActor in
                 if step == self.unanswered { self.unanswered = nil }
@@ -89,6 +113,83 @@ final class PhoneLink: NSObject, ObservableObject {
             Task { @MainActor in
                 if step == self.unanswered { self.unanswered = nil }
                 self.reachable = WCSession.default.isReachable
+            }
+        })
+    }
+
+    /// Starts the workout on screen. The phone keeps the log, so without it there is nothing to start.
+    private func startWorkout() {
+        guard !starting, let plan = state.plan, plan.kind == .workout else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        starting = true
+        session.sendMessage([WatchKeys.command: WatchCommand.start.rawValue, WatchKeys.plan: plan.ticket], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.take(answer)
+                // Not started: the screen shows what the day holds now.
+                WKInterfaceDevice.current().play(self.state.active ? .start : .failure)
+                self.starting = false
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                self.starting = false
+                WKInterfaceDevice.current().play(.failure)
+            }
+        })
+    }
+
+    // MARK: Another exercise
+
+    /// The phone goes to the exercise too, so not without it, nor before it has every set logged here.
+    func openList() {
+        guard !picking, !logging, state.canPick else { return }
+        guard reachable, waiting == 0 else {
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        WKInterfaceDevice.current().play(.click)
+        picking = true
+    }
+
+    func closeList() {
+        guard picking, picked == nil else { return }
+        WKInterfaceDevice.current().play(.click)
+        picking = false
+    }
+
+    func pick(_ name: String) {
+        guard picking, picked == nil else { return }
+        // The one already on screen: back to it.
+        guard name != state.exercise else { return closeList() }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        WKInterfaceDevice.current().play(.click)
+        picked = name
+        session.sendMessage([WatchKeys.command: WatchCommand.pick.rawValue, WatchKeys.exercise: name], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.picked = nil
+                self.take(answer)
+                // Not in the workout any more: the list shows what is.
+                if self.state.exercise == name { self.picking = false } else { WKInterfaceDevice.current().play(.failure) }
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                self.picked = nil
+                WKInterfaceDevice.current().play(.failure)
             }
         })
     }
@@ -199,7 +300,46 @@ final class PhoneLink: NSObject, ObservableObject {
         if state != shown { state = shown }
         let kept = outbox.sets.filter { $0.id != leaving }.count
         if waiting != kept { waiting = kept }
+        // The workout was finished, or left with one exercise.
+        if picking, !shown.canPick { picking = false }
+        face()
     }
+
+    // MARK: Watch face
+
+    private var faceState: WatchState?
+    private var faceReload: Task<Void, Never>?
+
+    /// Hands the state to the widget on the watch face. A held or often tapped button is one redraw, once it is over.
+    private func face() {
+        var now = state
+        now.ticket = nil
+        now.undo = nil
+        now.exercises = nil
+        guard stamp > 0, now != faceState else { return }
+        faceState = now
+        WatchFace.save(now, made: Date(timeIntervalSince1970: stamp))
+        faceReload?.cancel()
+        faceReload = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { WidgetCenter.shared.reloadAllTimelines() }
+        }
+    }
+
+    /// watchOS woke the app for something from the phone: stays until it is in, and the face has it.
+    func takeInBackground() async {
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(250))
+            let session = WCSession.default
+            if session.activationState == .activated, !session.hasContentPending { break }
+        }
+        // What came in last is handed over on the main thread after the session is empty.
+        try? await Task.sleep(for: .milliseconds(200))
+        await faceReload?.value
+    }
+
+    /// Ten seconds to go: a light one.
+    func tapRestEnding() { WKInterfaceDevice.current().play(.click) }
 
     /// The rest is over: one tap on the wrist, whichever of the app's own timer and the iPhone's notification is first.
     func tapRestOver() {
@@ -261,7 +401,7 @@ private struct PhoneAnswer: Sendable {
 }
 
 /// With the wrist down, this app stays the frontmost one for two minutes, longer than most rests, and watchOS hands it
-/// the iPhone's "Rest done" instead of showing it. With nobody listening the end of a rest was silent.
+/// the iPhone's rest notification instead of showing it. With nobody listening the end of a rest was silent.
 extension PhoneLink: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -288,6 +428,12 @@ extension PhoneLink: WCSessionDelegate {
         Task { @MainActor in self.take(answer) }
     }
 
+    /// Sent for the watch face while this app was closed.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        let answer = PhoneAnswer(userInfo)
+        Task { @MainActor in self.take(answer) }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let answer = PhoneAnswer(message)
         Task { @MainActor in
@@ -311,15 +457,26 @@ private extension WatchState {
     static func sample(_ name: String) -> WatchState {
         var s = WatchState(active: true, exercise: "Bench Press", setNumber: 3, targetSets: 4, weight: "185",
                            unit: "lb", reps: "8", failure: false, restEnd: nil, restTotal: 0, needsWeight: false,
-                           cardio: false)
+                           cardio: false, day: "Push", exercises: [
+                               WatchExercise(name: "Bench Press", left: 2), WatchExercise(name: "Incline Dumbbell Press", left: 0),
+                               WatchExercise(name: "Single Arm Cable Lateral Raises", left: 3),
+                               WatchExercise(name: "Triceps Pushdown", left: 1), WatchExercise(name: "Dips", left: 3, notDone: true)])
         for part in name.split(separator: ",") {
             switch part {
             case "idle": s = .idle
+            case "push", "activity", "off", "done":
+                let long = name.contains("long"), part = name.contains("moves") ? "push" : part
+                s = .idle(WatchPlan(
+                    kind: part == "push" ? .workout : part == "activity" ? .activity : part == "off" ? .rest : .done,
+                    date: WatchPlan.dayKey(.now), name: part == "activity" ? "Pilates" : long ? "Shoulders and Arms" : "Push",
+                    exercises: 5, first: long ? "Single Arm Cable Lateral Raises" : "Bench Press",
+                    firstSet: long ? "112.5s \u{00D7} 12" : "205 \u{00D7} 5", tomorrow: long ? "Lower Body Strength" : "Pull"))
             case "both": s.layout = WatchLayout.both
             case "rest":
                 s.restEnd = Date().addingTimeInterval(75)
                 s.restTotal = 90
-            case "long":
+                s.undo = "sample"
+            case "long" where s.active:
                 s.exercise = "Single Arm Cable Lateral Raises"
                 s.weight = "112.5"
                 s.unit = "lb each"
@@ -332,6 +489,7 @@ private extension WatchState {
                 s.needsWeight = true
             case "failure": s.failure = true
             case "held": s.held = true
+            case "next": s.upNext = "Incline Dumbbell Press"
             case "half": s.reps = "8.5"
             case "warmup":
                 s.warmup = 2

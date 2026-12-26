@@ -13,14 +13,74 @@ public struct LogSummary: Equatable, Sendable {
     public let exercises: Int
     /// The names of the three most-done exercises, most first.
     public let top: [String]
+    /// The workouts by month, one for every year from the first to the last, oldest first.
+    public let years: [WorkoutYear]
 
-    public init(workouts: Int, first: Date?, last: Date?, exercises: Int, top: [String]) {
+    public init(workouts: Int, first: Date?, last: Date?, exercises: Int, top: [String], years: [WorkoutYear] = []) {
         self.workouts = workouts
         self.first = first
         self.last = last
         self.exercises = exercises
         self.top = top
+        self.years = years
     }
+}
+
+/// How many workouts a year holds, month by month.
+public struct WorkoutYear: Equatable, Sendable, Identifiable {
+    public let year: Int
+    /// Twelve counts, January first.
+    public let months: [Int]
+    public var id: Int { year }
+    public var total: Int { months.reduce(0, +) }
+
+    public init(year: Int, months: [Int]) {
+        self.year = year
+        self.months = months
+    }
+}
+
+/// `dates` by year and month, oldest year first. A year with none keeps its place between two that have some, up to
+/// ten in a row: one mistyped year must not add a thousand empty ones.
+public func workoutYears(_ dates: [Date], calendar: Calendar = .log) -> [WorkoutYear] {
+    var counts: [Int: [Int]] = [:]
+    for date in dates {
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        guard let year = parts.year, let month = parts.month, (1...12).contains(month) else { continue }
+        counts[year, default: Array(repeating: 0, count: 12)][month - 1] += 1
+    }
+    var out: [WorkoutYear] = []
+    for year in counts.keys.sorted() {
+        if let before = out.last?.year, year - before <= 11 {
+            for empty in (before + 1)..<year {
+                out.append(WorkoutYear(year: empty, months: Array(repeating: 0, count: 12)))
+            }
+        }
+        out.append(WorkoutYear(year: year, months: counts[year] ?? []))
+    }
+    return out
+}
+
+/// What a saved copy of the log holds, for the lists of copies: how many workouts, and the last one.
+public struct CopySummary: Equatable, Sendable {
+    public let workouts: Int
+    /// The last workout's name ("Pull"); nil when it has none, or without workouts.
+    public let lastName: String?
+    public let lastDate: Date?
+
+    public init(workouts: Int, lastName: String?, lastDate: Date?) {
+        self.workouts = workouts
+        self.lastName = lastName
+        self.lastDate = lastDate
+    }
+}
+
+/// `made` is when the copy was saved: the log has no years, so the last workout is placed on or before that day.
+public func summarizeCopy(_ text: String, made: Date, calendar: Calendar = .log) -> CopySummary {
+    let doc = parseDoc(text)
+    let name = doc.entries.last?.dayRaw ?? ""
+    return CopySummary(workouts: doc.entries.count, lastName: name.isEmpty ? nil : name,
+                       lastDate: entryDates(doc, made, calendar: calendar).last)
 }
 
 /// Counts, date range and most-done exercises of `text`. The log has no years, so they are worked out from `now`
@@ -30,7 +90,7 @@ public func summarize(_ text: String, _ now: Date, calendar: Calendar = .log) ->
     let dates = entryDates(doc, now, calendar: calendar)
     let list = exerciseList(doc, defaultSettings.aliases)
     return LogSummary(workouts: doc.entries.count, first: dates.min(), last: dates.max(), exercises: list.count,
-                      top: list.prefix(3).map(\.name))
+                      top: list.prefix(3).map(\.name), years: workoutYears(dates, calendar: calendar))
 }
 
 /// A line of an imported log that could not be fully read. Nothing is dropped: the line stays in the log exactly as
@@ -576,7 +636,7 @@ The most important rule: keep names and notes apart. Workout names and exercise 
 
 Sessions
 - A session starts with a date line: month/day/year, such as 11/21/26. Nothing else goes on it, except #2 for a second workout on the same date (11/21/26 #2) and #3 for a third. The first session that day has no mark.
-- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
+- The line right after the date is the workout name and nothing else: the training day in one to three words, such as Push, Pull, Legs, Upper, Heavy pull, Power push, Cardio. Words for the kind of training (Heavy, Power) stay in the name. A light or deload day gets the tag (light) after the name: Legs (light). A workout at home gets the tag (home): Push (home). Both together are one group: Push (light, home). A tag already written as (place: Iron Temple) stays exactly as it is. Any other place (at the gym, at a friend's), people (with a friend), times (at 11 pm), and words like quick, short, again, continued move to the note.
 - Spell each workout name the same way everywhere (always Legs, never legs or Leg day in other sessions).
 - If that line has no training day in it, only a remark such as "Got 4 hours of sleep", name the session from its exercises, using a name the log already uses for that kind of day. The remark goes to the note.
 - The session note is the last line of the session and starts with Note: followed by every remark about that session, joined with periods, in the person's own words. This includes remarks written on their own lines between exercises. Inside a note write commas instead of - / or :. Leave the Note line out when there are no remarks.
@@ -603,7 +663,7 @@ Step 1, read. Read the whole log first. Make two lists: every workout name and e
 Step 2, convert. Write the log in the format above, using one spelling per name. Put sessions in date order, oldest first.
 Step 3, lint. Check every line of your draft against this list and write down each line that fails:
 - Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
-- The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light) and (home) tags.
+- The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light), (home) and (place: ...) tags.
 - Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers, failure, a time (60s) or a distance (40m).
 - No exercise is named after a workout day (Legs, Push, Pull) and no workout is named after an exercise.
 - Every exercise name is spelled the same as in your list.
@@ -808,13 +868,19 @@ private struct WorkoutShape {
         }
         for line in entry.lines {
             if let cardio = line.cardio {
-                add(cardio.classType ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
+                add(cardio.classType ?? cardio.sport ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
             } else if countsForHistory(line), let name = line.name {
                 let key = exerciseKey(name, defaultSettings.aliases)
                 exercises.insert(key)
                 for set in line.sets ?? [] {
                     // To a tenth, so a weight changed from pounds to kilograms and back is still the same.
-                    let weight = set.weight.map { $0.value.map { jsNumber(($0 * 10).rounded() / 10) } ?? "max" } ?? ""
+                    let weight: String
+                    switch set.weight {
+                    case nil: weight = ""
+                    case let .number(n)?: weight = jsNumber((n * 10).rounded() / 10)
+                    case .max?: weight = "max"
+                    case let .band(band)?: weight = band.logText
+                    }
                     add(key, weight + "-" + (set.measure?.logText ?? (set.failure ? "failure" : jsNumber(set.reps ?? 0))))
                 }
             }

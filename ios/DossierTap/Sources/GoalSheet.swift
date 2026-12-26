@@ -8,31 +8,94 @@ struct GoalSheet: View {
     let name: String
     /// The exercise's sessions (estimated 1RM points), to start the numbers from.
     let points: [ProgressPoint]
+    /// The same with the sessions at Max in them, and those without weight: what a goal in reps goes by.
+    let charted: [ProgressPoint]
+    let bodyweight: [ProgressPoint]
 
     @EnvironmentObject private var model: AppModel
     private var goals: GoalStore { model.goals }
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var weight: Double = 0
-    @State private var weightText = ""
-    @State private var weightSelection: TextSelection?
-    /// The weight the field was opened with: deleting everything goes back to it, not to the last digit left.
-    @State private var openedWeight: Double?
-    @State private var reps = 5
-    @State private var date = Date()
-    @State private var mode: GoalMode = .estimated
-    @State private var month = Date()
-    @State private var loaded = false
+    @State private var weight: Double
+    /// The weight as it is typed. Deleting everything goes back to the one it opened with, not to the last digit left.
+    @State private var entry: NumberEntry
+    @State private var reps: Int
+    @State private var date: Date
+    @State private var mode: GoalMode
+    /// A goal in reps: with the whole stack or without weight. Nil: a weight.
+    @State private var repsOf: RepsOf?
+    /// The reps of a goal in reps, apart from those a weight is done for.
+    @State private var most: Int
+    @State private var month: Date
     @State private var confirmRemove = false
-    @FocusState private var typing: Bool
+    /// The number pad is up for the weight.
+    @State private var typing = false
+
+    /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
+    init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], model: AppModel) {
+        self.key = key
+        self.name = name
+        self.points = points
+        self.charted = charted
+        let bodyweight = counted.map(\.charted)
+        self.bodyweight = bodyweight
+        let calendar = Calendar.current
+        let tomorrow = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+        let scale = model.scale(for: key)
+        let weight: Double, reps: Int, date: Date
+        let saved = model.goals.goals[key]
+        // A new goal is for what was done last: the whole stack, a weight, or neither.
+        let kind: RepsOf? = saved != nil ? saved?.repsOf
+            : charted.last?.isMax == true ? .max : points.isEmpty && charted.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
+        _repsOf = State(initialValue: kind)
+        if let saved, saved.repsOf != nil {
+            _most = State(initialValue: saved.reps)
+        } else {
+            // Half as many again, 2 to 5 more.
+            let done = kind == .bodyweight ? bodyweight.last?.best.reps : charted.last(where: \.isMax)?.best.reps
+            _most = State(initialValue: done.map { min(Goal.mostReps, $0 + min(5, max(2, $0 / 2))) } ?? 10)
+        }
+        if let goal = saved, goal.repsOf == nil {
+            weight = scale.shown(goal.weight)
+            reps = goal.reps
+            _mode = State(initialValue: goal.mode)
+        } else {
+            let latest = points.last
+            let shown = scale.shown(latest?.best.weight?.value ?? 0)
+            let step = Self.step(model.unit(key))
+            weight = isAssisted(key) ? Self.down(shown, step) : Self.up(shown, step)
+            reps = latest?.best.reps ?? 5
+            _mode = State(initialValue: .estimated)
+        }
+        if let goal = saved {
+            // Overdue: four more weeks, like the button beside this card's; tomorrow asked for all of it in a day.
+            let today = calendar.startOfDay(for: Date())
+            date = goal.date < today ? calendar.date(byAdding: .weekOfYear, value: 4, to: today) ?? tomorrow : max(goal.date, tomorrow)
+        } else {
+            date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
+        }
+        _weight = State(initialValue: weight)
+        _entry = State(initialValue: NumberEntry(jsNumber(weight)))
+        _reps = State(initialValue: min(30, max(1, reps)))
+        _date = State(initialValue: date)
+        _month = State(initialValue: date)
+    }
 
     /// 5 lb or 2.5 kg, the same step as the workout's − and +.
-    private var step: Double { units == "kg" ? 2.5 : 5 }
+    private static func step(_ units: String) -> Double { units == "kg" ? 2.5 : 5 }
+    private var step: Double { Self.step(units) }
     private var units: String { model.unit(key) }
     /// The weight is help: less is the goal, down to none, and there is nothing to estimate.
     private var assisted: Bool { isAssisted(key) }
     private var existing: Goal? { goals.goals[key] }
+    /// The kind of goal in reps this exercise can have beside a weight, or instead of one. Not for help, where a goal is less of it.
+    private var countable: RepsOf? {
+        if let repsOf = existing?.repsOf { return repsOf }
+        if assisted { return nil }
+        return charted.contains(where: \.isMax) ? .max : points.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
+    }
+    private var canSave: Bool { repsOf != nil || weight > 0 || assisted }
     private var calendar: Calendar { .current }
     private var tomorrow: Date {
         calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
@@ -41,46 +104,75 @@ struct GoalSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    if assisted { assistedExplanation } else { modeSwitch }
-                    numbers
-                    dates
-                    Text(summary)
-                        .font(.headline)
-                        .contentTransition(.numericText())
-                        .animation(Theme.quick, value: summary)
-                    if existing != nil {
-                        removeButton
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.section) {
+                        if let countable { kindSwitch(countable) }
+                        if repsOf == nil {
+                            Group {
+                                if assisted { assistedExplanation } else { modeSwitch }
+                            }
+                            .transition(Theme.unfold)
+                        }
+                        numbers
+                        if canSave { climb.transition(Theme.unfold) }
+                        dates
+                        if existing != nil {
+                            removeButton
+                        }
                     }
+                    .animation(reduceMotion ? nil : Theme.snappy, value: canSave)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.bottom, Theme.margin)
                 }
-                .padding(.horizontal, Theme.margin)
-                .padding(.bottom, Theme.margin)
+                .onScrollPhaseChange { _, phase in if phase == .interacting { showPad(false) } }
+                // On a small phone the pad could cover the weight it types: into sight once the pad has its room.
+                .onChange(of: typing) { _, now in
+                    if now { DispatchQueue.main.async { withAnimation(CardMotion.pad) { page.scrollTo("weight") } } }
+                }
             }
-            .scrollDismissesKeyboard(.immediately)
+            if typing {
+                NumberPad(entry: $entry, confirm: .init(action: { showPad(false) }), atEdge: true)
+                    .transition(Theme.rise)
+            }
         }
         .background(Theme.background)
         .presentationDetents([.large])
         .presentationSizing(.form)
-        .onAppear(perform: load)
     }
 
     // MARK: Header
 
     private var header: some View {
-        HStack {
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.glassCapsule)
-            Spacer()
-            Text("Goal").font(.headline)
-            Spacer()
-            Button("Save") { save() }
-                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: nil, fullWidth: false, radius: Theme.tap / 2))
-                .disabled(weight <= 0 && !assisted)
-        }
+        CardBar(title: "Goal", closeLabel: "Cancel", close: { dismiss() }, confirmEnabled: canSave, confirm: save)
         .padding(.horizontal, Theme.margin)
         .padding(.top, 16)
         .padding(.bottom, 12)
+    }
+
+    // MARK: Weight or reps
+
+    /// "Weight" or "Reps at Max"; only the words for an exercise that has no weight to raise.
+    private func kindSwitch(_ kind: RepsOf) -> some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            if !points.isEmpty {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        choice("Weight", repsOf == nil) { repsOf = nil }
+                        choice(kind == .max ? "Reps at Max" : "Reps", repsOf != nil) { showPad(false); repsOf = kind }
+                    }
+                }
+            }
+            if repsOf != nil {
+                Text("Reached when you do \(Format.reps(most))\(kind == .max ? " with the whole stack" : "").")
+                    .contentTransition(.numericText())
+                    .animation(Theme.quick, value: most)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(Theme.unfold)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: repsOf)
     }
 
     // MARK: Mode
@@ -89,13 +181,13 @@ struct GoalSheet: View {
         VStack(alignment: .leading, spacing: Theme.group) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    modeButton(.estimated, "Estimated")
-                    modeButton(.actual, "Actual lift")
+                    choice("Estimated", mode == .estimated) { mode = .estimated }
+                    choice("Actual lift", mode == .actual) { mode = .actual }
                 }
             }
             Text(modeExplanation)
                 .contentTransition(.numericText())
-                .rolls(mode)
+                .rolls(mode, past: Theme.lines)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .animation(Theme.snappy, value: mode)
@@ -107,7 +199,7 @@ struct GoalSheet: View {
         Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
              : "Reached when you do \(goalSet) with no help.")
             .contentTransition(.numericText())
-            .rolls(weight > 0)
+            .rolls(weight > 0, past: Theme.lines)
             .animation(Theme.quick, value: goalSet)
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
@@ -127,14 +219,15 @@ struct GoalSheet: View {
         }
     }
 
-    private func modeButton(_ value: GoalMode, _ title: String) -> some View {
-        let selected = mode == value
-        return Button {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { mode = value }
+    private func choice(_ title: String, _ selected: Bool, _ pick: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { pick() }
         } label: {
             Text(title)
                 .font(.headline)
                 .fontDesign(.rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
                 .contentShape(Capsule())
                 .picked(selected, in: Capsule())
@@ -147,44 +240,19 @@ struct GoalSheet: View {
 
     private var numbers: some View {
         HStack(spacing: Theme.group) {
+            if repsOf == nil { weightTile.id("weight").transition(Theme.grow(.leading)) }
             VStack(spacing: 8) {
-                TextField("Weight", text: $weightText, selection: $weightSelection, prompt: Text(verbatim: " "))
-                    .keyboardType(.decimalPad)
-                    .focused($typing)
+                Text("\(shownReps)")
                     .font(Theme.number(44))
                     .monospacedDigit()
-                    .multilineTextAlignment(.center)
-                    .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
-                                            placeholder: jsNumber(weight)))
-                    .onChange(of: typing) { _, now in
-                        if now { openedWeight = weight } else if weightText.isEmpty { weightText = jsNumber(weight) }
-                        // The whole number is selected, so the first key replaces it.
-                        weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
-                    }
-                    .onChange(of: weightText) { _, new in
-                        if new.isEmpty, let openedWeight { weight = openedWeight }
-                        let typed = new.replacingOccurrences(of: ",", with: ".")
-                        if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
-                    }
-                    .accessibilityLabel("Weight in \(units)")
-                Text(units).font(.subheadline.weight(.semibold))
-                stepper(minus: { setWeight(roundedDown(weight)) }, plus: { setWeight(roundedUp(weight)) },
-                        label: "weight")
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity)
-            .background(Theme.tile, in: Theme.squircle)
-
-            VStack(spacing: 8) {
-                Text("\(reps)")
-                    .font(Theme.number(44))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(reps)))
-                    .animation(Theme.quick, value: reps)
+                    .contentTransition(.numericText(value: Double(shownReps)))
+                    .animation(Theme.quick, value: shownReps)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("\(reps) reps")
-                Text(reps == 1 ? "rep" : "reps").font(.subheadline.weight(.semibold))
-                stepper(minus: { reps = max(1, reps - 1) }, plus: { reps = min(30, reps + 1) }, label: "reps")
+                    .accessibilityLabel(Format.reps(shownReps))
+                Text("\(shownReps == 1 ? "rep" : "reps")\(repsOf == .max ? " at Max" : "")")
+                    .font(.subheadline.weight(.semibold))
+                    .rolls(repsOf, alignment: .center)
+                stepper(minus: { stepReps(-1) }, plus: { stepReps(1) }, label: "reps")
             }
             .padding(16)
             .frame(maxWidth: .infinity)
@@ -192,33 +260,77 @@ struct GoalSheet: View {
         }
     }
 
+    private var weightTile: some View {
+        VStack(spacing: 8) {
+            NumberField(label: "Weight in \(units)", entry: entry, active: typing, size: 44, alignment: .center)
+                .contentShape(Rectangle())
+                .onTapGesture { showPad(true) }
+                .onChange(of: entry.text) { _, new in
+                    if let w = Double(new.isEmpty ? entry.start : new), w.isFinite, w >= 0 { weight = min(w, 2000) }
+                }
+            Text(units).font(.subheadline.weight(.semibold))
+            stepper(minus: { setWeight(Self.down(weight, step)) }, plus: { setWeight(Self.up(weight, step)) },
+                    label: "weight")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// The one number both kinds of goal have, each with its own.
+    private var shownReps: Int { repsOf == nil ? reps : most }
+
+    private func stepReps(_ by: Int) {
+        if repsOf == nil { reps = min(30, max(1, reps + by)) } else { most = min(Goal.mostReps, max(1, most + by)) }
+    }
+
     private func stepper(minus: @escaping () -> Void, plus: @escaping () -> Void, label: String) -> some View {
         HStack(spacing: 8) {
-            Button(action: { typing = false; minus() }) { Image(systemName: "minus") }
-                .holdToRepeat { typing = false; minus() }
+            Button(action: { showPad(false); minus() }) { Image(systemName: "minus") }
+                .holdToRepeat { showPad(false); minus() }
                 .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("Less \(label)")
-            Button(action: { typing = false; plus() }) { Image(systemName: "plus") }
-                .holdToRepeat { typing = false; plus() }
+            Button(action: { showPad(false); plus() }) { Image(systemName: "plus") }
+                .holdToRepeat { showPad(false); plus() }
                 .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("More \(label)")
         }
     }
 
     /// Down to the previous multiple of the step (or one step), like the workout's −.
-    private func roundedDown(_ w: Double) -> Double {
+    private static func down(_ w: Double, _ step: Double) -> Double {
         let r = (w / step).rounded(.down) * step
         return max(0, r < w ? r : w - step)
     }
 
-    private func roundedUp(_ w: Double) -> Double {
+    private static func up(_ w: Double, _ step: Double) -> Double {
         let r = (w / step).rounded(.up) * step
         return min(2000, r > w ? r : w + step)
     }
 
     private func setWeight(_ w: Double) {
         weight = w
-        weightText = jsNumber(w)
+        entry = NumberEntry(jsNumber(w))
+    }
+
+    private func showPad(_ on: Bool) {
+        guard typing != on else { return }
+        // Opened, or emptied and left: the weight as it stands, for the next key to replace.
+        entry = NumberEntry(jsNumber(weight))
+        withAnimation(CardMotion.pad) { typing = on }
+    }
+
+    /// The way from the last sessions to the goal being set.
+    private var climb: some View {
+        let scale = model.scale(for: key)
+        let goal = current
+        let sessions = goal.repsOf == nil ? points : goal.repsOf == .max ? charted : bodyweight
+        let path = GoalPath(goal, sessions, now: Date())
+        let latest = pacePoints(sessions, goal).last?.best
+        let asked = goal.repsOf != nil ? goal.set(assisted: false)
+            : SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)
+        return GoalClimb(path: path, now: latest.map { Format.short(scale.set($0)) }, goal: Format.short(asked),
+                         scale: scale, units: units, assisted: assisted, reps: goal.reps, counts: goal.repsOf != nil)
     }
 
     // MARK: Date
@@ -229,10 +341,11 @@ struct GoalSheet: View {
         var out = [("4 weeks", add(.weekOfYear, 4)), ("8 weeks", add(.weekOfYear, 8)), ("12 weeks", add(.weekOfYear, 12)),
                    ("6 months", add(.month, 6))]
         let year = calendar.component(.year, from: today)
-        if let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31)), end >= tomorrow {
+        // Only while it is further off than the shortest pick: in December it was a goal for a few days from now.
+        if let end = calendar.date(from: DateComponents(year: year, month: 12, day: 31)), end > out[0].1 {
             out.append(("End of year", end))
         }
-        return out
+        return out.sorted { $0.1 < $1.1 }
     }
 
     private var dates: some View {
@@ -241,29 +354,26 @@ struct GoalSheet: View {
                 .font(.title3.bold())
                 .rolls(date)
                 .animation(Theme.quick, value: date)
-            ScrollView(.horizontal) {
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(quickDates.enumerated()), id: \.offset) { _, quick in
-                            let selected = calendar.isDate(quick.1, inSameDayAs: date)
-                            Button {
-                                pick(quick.1)
-                            } label: {
-                                Text(quick.0)
-                                    .font(.subheadline.weight(.semibold))
-                                    .fontDesign(.rounded)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: Theme.tap)
-                                    .contentShape(Capsule())
-                                    .picked(selected, in: Capsule())
-                            }
-                            .buttonStyle(.glassPress)
+            // Wraps on a small iPhone or with large text, so no date is cut off at the edge.
+            GlassEffectContainer(spacing: 8) {
+                PillFlow(spacing: 8) {
+                    ForEach(Array(quickDates.enumerated()), id: \.offset) { _, quick in
+                        let selected = calendar.isDate(quick.1, inSameDayAs: date)
+                        Button {
+                            pick(quick.1)
+                        } label: {
+                            Text(quick.0)
+                                .font(.subheadline.weight(.semibold))
+                                .fontDesign(.rounded)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.tap)
+                                .contentShape(Capsule())
+                                .picked(selected, in: Capsule())
                         }
+                        .buttonStyle(.glassPress)
                     }
-                    .padding(.vertical, 2)
                 }
             }
-            .scrollIndicators(.hidden)
             MonthGrid(month: $month, selected: date, earliest: tomorrow, onPick: pick)
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
@@ -272,61 +382,38 @@ struct GoalSheet: View {
     }
 
     private func pick(_ day: Date) {
-        typing = false
+        showPad(false)
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             date = max(day, tomorrow)
             month = date
         }
     }
 
-    // MARK: Summary and remove
+    // MARK: Goal and remove
 
-    private var current: Goal { Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: assisted ? .actual : mode) }
-
-    /// "315 lb for 3 reps by May 1 ≈ 333 lb est. 1RM", or "315 lb for 1 rep on the bar by Dec 31".
-    private var summary: String {
-        let set = goalSet
-        let day = date.formatted(.dateTime.month(.abbreviated).day())
-        if assisted { return weight > 0 ? "\(set) by \(day)" : "\(set) with no help by \(day)" }
-        if mode == .actual { return "\(set) on the bar by \(day)" }
-        return "\(set) by \(day)"
+    private var current: Goal {
+        if let repsOf { return Goal(reps: most, of: repsOf, date: date) }
+        return Goal(weight: model.scale(for: key).stored(weight, original: existing?.weight), reps: reps, date: date, mode: assisted ? .actual : mode)
     }
 
     private var removeButton: some View {
-        Button(confirmRemove ? "Tap again to remove" : "Remove goal") {
+        Button {
             if confirmRemove {
                 dismiss { withAnimation(Theme.spring) { model.goals.remove(for: key) } }
             } else {
                 withAnimation(Theme.snappy) { confirmRemove = true }
             }
+        } label: {
+            Text(confirmRemove ? "Tap again to remove" : "Remove goal").rolls(confirmRemove, alignment: .center)
+                .animation(Theme.snappy, value: confirmRemove)
         }
         .buttonStyle(.glassSquircle)
     }
 
-    // MARK: Load and save
-
-    private func load() {
-        guard !loaded else { return }
-        loaded = true
-        if let goal = existing {
-            setWeight(model.scale(for: key).shown(goal.weight))
-            reps = min(30, max(1, goal.reps))
-            date = max(goal.date, tomorrow)
-            mode = goal.mode
-        } else {
-            let latest = points.last
-            let w = latest?.best.weight?.value ?? 0
-            let shown = model.scale(for: key).shown(w)
-            setWeight(assisted ? roundedDown(shown) : roundedUp(shown))
-            reps = min(30, max(1, latest?.best.reps ?? 5))
-            date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
-        }
-        month = date
-    }
+    // MARK: Save
 
     private func save() {
-        guard weight > 0 || assisted else { return }
-        Haptics.success()
+        guard canSave else { return }
         dismiss { [current] in withAnimation(Theme.spring) { model.goals.set(current, for: key) } }
     }
 }

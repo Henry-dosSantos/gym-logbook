@@ -68,7 +68,7 @@ final class SystemQA: XCTestCase {
 
     func test2QuickActions() {
         app.launch(); _ = app.buttons["tab.today"].waitForExistence(timeout: 60)
-        for (title, id) in [("History", "history"), ("Progress", "progress"), ("Start workout", "workout")] {
+        for (title, id) in [("History", "history"), ("Progress", "progress"), ("Log cardio", "cardio"), ("Start ", "workout")] {
             for cold in [false, true] {
                 if cold { app.terminate() } else { XCUIDevice.shared.press(.home) }
                 sleep(2)
@@ -76,13 +76,14 @@ final class SystemQA: XCTestCase {
                 if !icon.isHittable { XCUIDevice.shared.press(.home); sleep(1); home.swipeLeft(); sleep(1) }
                 guard icon.waitForExistence(timeout: 5) else { check(false, "the icon is on the Home Screen"); return }
                 icon.press(forDuration: 1.3)
-                let item = home.buttons[title]
+                // Its second line is part of the label.
+                let item = home.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
                 guard item.waitForExistence(timeout: 5) else { check(false, "quick action \(title) is listed"); continue }
                 if title == "History", !cold { shot("quick-actions") }
                 item.tap()
                 _ = app.wait(for: .runningForeground, timeout: 20)
                 _ = app.buttons["tab.today"].waitForExistence(timeout: 30); sleep(2)
-                check(on(id), "quick action \(title)\(cold ? ", app closed" : "")")
+                check(id == "cardio" ? app.staticTexts["Cardio"].waitForExistence(timeout: 5) : on(id), "quick action \(title)\(cold ? ", app closed" : "")")
             }
         }
     }

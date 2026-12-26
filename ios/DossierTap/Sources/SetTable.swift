@@ -1,52 +1,190 @@
 import DossierCore
 import SwiftUI
 
-/// One session of sets as a table: a header (date left, day and tags right), then a row per set:
-/// number in a circle, the weight, the reps, and a star on the session's best set.
-/// Used wherever a list of sets appears, so they all read the same.
-struct SetTable: View {
-    /// "Dec 2". Nil for no header at all.
-    var title: String?
-    /// "Push · Light", in full colour on the right of the header.
-    var detail: String?
-    /// Under the header, over the working sets.
-    var warmups: WarmupLines?
+/// One workout's sets of an exercise under its chart: the day, then the sets as Today's pills, a personal best in orange.
+struct SessionPills: View {
+    /// "Dec 2, 2026".
+    let title: String
+    /// "Push · Light", at the right of the day.
+    let detail: String?
+    let warmups: [SetInput]
     let sets: [SetInput]
     let units: String
-    var rpes: [Double?] = []
-    var showsOneRM = false
+    /// The set that beat every earlier workout's best (recordStars).
+    let best: Int?
+    /// The RPE on each set, after its reps. Empty with RPE off.
+    let rpes: [Double?]
+    let showsOneRM: Bool
+    /// What was written about the exercise that day, then about single sets.
+    var note: String? = nil
+    var setNotes: [RecentSession.SetNote] = []
+
+    /// The best estimate of the workout, once, in place of one on every set.
+    private var oneRM: String? {
+        guard showsOneRM else { return nil }
+        return sets.compactMap(shownOneRM).max().map { "Est. 1RM \(jsNumber($0.rounded())) \(units)" }
+    }
+
+    /// The pills don't say the unit. Bodyweight has none.
+    private var side: String? {
+        let weighed = (sets + warmups).contains { if case .number = $0.weight { true } else { false } }
+        let parts = [detail, weighed ? units : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+
+    private func text(_ i: Int) -> String {
+        let rpe = rpes.indices.contains(i) ? rpes[i].map { " " + AdvancedFormat.rpe($0) } : nil
+        return Format.short(sets[i]) + (rpe ?? "")
+    }
+
+    private var spoken: String {
+        ([Format.spokenDate(title), detail?.replacingOccurrences(of: " \u{00B7} ", with: ", ")].compactMap { $0 }
+         + warmups.map { "Warm-up, " + Format.set($0, units: units) }
+         + sets.indices.map { i in
+             Format.set(sets[i], units: units) + (rpes.indices.contains(i) ? rpes[i].map { ", RPE " + RPE.label($0) } ?? "" : "")
+                 + (i == best ? ", personal best" : "")
+         } + [oneRM, note.map { "Note: " + $0 }].compactMap { $0 }
+         + setNotes.map { "Note on \(Format.set($0.set, units: units)): \($0.note)" }).joined(separator: ", ")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            if title != nil || detail != nil {
-                HStack(alignment: .firstTextBaseline) {
-                    if let title { Text(title).font(.headline) }
-                    Spacer(minLength: 8)
-                    if let detail {
-                        Text(detail)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { header }
+                VStack(alignment: .leading, spacing: 2) { header }
+            }
+            PillFlow(spacing: 6) {
+                ForEach(warmups.indices, id: \.self) { i in
+                    SetPill(text: "W " + Format.short(warmups[i]), dim: true, roomy: false)
+                }
+                ForEach(sets.indices, id: \.self) { i in
+                    SetPill(text: text(i), best: i == best, roomy: false)
+                }
+            }
+            if let oneRM {
+                Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+            }
+            if note != nil || !setNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let note { Text(note) }
+                    ForEach(setNotes.indices, id: \.self) { i in
+                        Text("\(Text(Format.short(setNotes[i].set)).fontWeight(.bold).monospacedDigit())  \(setNotes[i].note)")
                     }
                 }
-                // One element: "December 2, Push, Light".
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(headerLabel)
-                .accessibilityAddTraits(.isHeader)
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
             }
-            if let warmups, !warmups.sets.isEmpty { VStack(alignment: .leading, spacing: 8) { warmups } }
-            SetRows(sets: sets, units: units, rpes: rpes, showsOneRM: showsOneRM)
         }
+        .swept(units)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    @ViewBuilder private var header: some View {
+        Text(title).font(.headline).fixedSize()
+        if let side {
+            Spacer(minLength: 0)
+            Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+        }
+    }
+}
+
+/// The sets of one exercise as pills to edit: tap one to fix it, + adds one. Warm-ups stand on rows of their own above
+/// the sets. Edit workout and a missed day share it.
+struct EditPills: View {
+    var warmups: [SetInput] = []
+    let sets: [SetInput]
+    let units: String
+    /// The set that beat every earlier workout's best (recordStars).
+    var best: Int? = nil
+    /// The RPE on each set, after its reps. Empty with RPE off.
+    var rpes: [Double?] = []
+    var showsOneRM = false
+    /// The set's place, and whether it is a warm-up.
+    let onTap: (Int, Bool) -> Void
+    let onAdd: () -> Void
+    @State private var names = RowNames()
+
+    /// What the pills leave out, for beside the exercise's name: "lb", "lb each"; nil with no weight to name.
+    static func unit(_ sets: [SetInput], units: String) -> String? {
+        let weighed = sets.filter { $0.weight?.value != nil }
+        guard !weighed.isEmpty else { return nil }
+        return weighed.allSatisfy(\.pair) ? "\(units) each" : units
+    }
+
+    private func rpe(_ i: Int) -> Double? { rpes.indices.contains(i) ? rpes[i] : nil }
+
+    private var oneRM: String? {
+        guard showsOneRM else { return nil }
+        return sets.compactMap(shownOneRM).max().map { "Est. 1RM \(jsNumber($0.rounded())) \(units)" }
+    }
+
+    var body: some View {
+        // Each pill is 44 points to tap, and that makes the space between the rows.
+        VStack(alignment: .leading, spacing: 0) {
+            if !warmups.isEmpty {
+                PillFlow(spacing: 6, rowSpacing: 0) {
+                    ForEach(names.rows(warmups, in: "warmups", by: { "\($0)" })) { row in
+                        pill("W " + Format.short(row.value), dim: true) { onTap(row.index, true) }
+                            .accessibilityLabel("Warm-up \(row.index + 1), \(Format.set(row.value, units: units))")
+                            .accessibilityHint("Edit this warm-up or make it a regular set")
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+            PillFlow(spacing: 6, rowSpacing: 0) {
+                ForEach(names.rows(sets, in: "sets", by: { "\($0)" })) { row in
+                    let i = row.index
+                    pill(Format.short(row.value) + (rpe(i).map { " " + AdvancedFormat.rpe($0) } ?? ""), best: i == best) {
+                        onTap(i, false)
+                    }
+                    .accessibilityLabel("Set \(i + 1), \(Format.set(row.value, units: units))"
+                                        + (i == best ? ", personal record" : "")
+                                        + (rpe(i).map { ", RPE " + RPE.label($0) } ?? ""))
+                    .accessibilityHint("Edit this set")
+                }
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 38)
+                        .overlay { Circle().strokeBorder(Theme.mid, lineWidth: 1) }
+                        .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel("Add set")
+            }
+            if let oneRM {
+                Text(oneRM).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.mid)
+                    .padding(.vertical, 6)
+                    .rolls(oneRM)
+                    .transition(Theme.unfold)
+            }
+        }
+        .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var headerLabel: String {
-        var parts: [String] = []
-        if let title { parts.append(Format.spokenDate(title)) }
-        if let detail { parts.append(detail.replacingOccurrences(of: " \u{00B7} ", with: ", ")) }
-        return parts.joined(separator: ", ")
+    private func pill(_ text: String, dim: Bool = false, best: Bool = false, tap: @escaping () -> Void) -> some View {
+        Button {
+            guard !HoldGate.justHeld else { return }
+            tap()
+        } label: {
+            SetPill(text: text, dim: dim, planned: dim, best: best, roomy: true, changes: true)
+                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        // Into its own left end, so the next pill closes up behind it and never slides over it.
+        .transition(Theme.grow(.leading))
     }
+}
 
+enum SetTable {
     /// "Push · Light · Apartment"; nil when there is nothing to say.
     static func detail(day: String?, tags: DayTags) -> String? {
         var parts: [String] = []
@@ -57,7 +195,7 @@ struct SetTable: View {
     }
 }
 
-/// The rows alone, for a screen that draws its own header (the workout's "Sets" with Undo).
+/// The rows alone, for a screen that draws its own header (the workout's sets).
 struct SetRows: View {
     @Namespace private var marks
     let sets: [SetInput]
@@ -74,7 +212,9 @@ struct SetRows: View {
     var rpes: [Double?] = []
     /// Show each set's estimated 1RM after its weight (1RM switch on).
     var showsOneRM = false
-    /// Buttons at the end of the last row (Undo while logging). They move down to each new set. Every row keeps their
+    /// What each set gained on the same set last time (same order as `sets`), under its reps; empty for none.
+    var gains: [SetGain?] = []
+    /// A button at the end of the last row (a note while logging). It moves down to each new set. Every row keeps its
     /// room free, so the reps stay in one column.
     var newest: AnyView? = nil
 
@@ -118,6 +258,7 @@ struct SetRows: View {
     }
 
     private func note(_ i: Int) -> String? { notes.indices.contains(i) ? notes[i] : nil }
+    private func gain(_ i: Int) -> SetGain? { gains.indices.contains(i) ? gains[i] : nil }
     private func rpe(_ i: Int) -> Double? { rpes.indices.contains(i) ? rpes[i] : nil }
 
     private func row(_ i: Int, _ set: SetInput, best: Int?) -> some View {
@@ -152,6 +293,7 @@ struct SetRows: View {
     private func spoken(_ i: Int, _ set: SetInput, best: Int?) -> String {
         var parts = ["Set \(i + 1)", Format.set(set, units: units)]
         if best == i { parts.append("personal record") }
+        if let gain = gain(i) { parts.append(gain.spoken) }
         if let rpe = rpe(i) { parts.append("RPE " + RPE.label(rpe)) }
         if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) { parts.append("estimated " + oneRM) }
         if let note = note(i) { parts.append("note: " + note) }
@@ -188,11 +330,24 @@ struct SetRows: View {
                     .transition(Theme.grow(.leading))
             }
             Spacer(minLength: 8)
-            Text(Self.reps(set))
-                .font(.body)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            // Under the reps, as in the finish summary: beside them there is no room on a small iPhone.
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(Self.reps(set))
+                    .font(.body)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let gain = gain(i) {
+                    Text(gain.text)
+                        .font(.footnote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.finished)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .rolls(gain.text, alignment: .trailing)
+                        .transition(Theme.unfold)
+                }
+            }
             if !rpes.isEmpty {
                 // Its own column, so reps line up whether or not a set has an RPE.
                 Text(rpe(i).map(AdvancedFormat.rpe) ?? "")
@@ -225,6 +380,7 @@ struct SetRows: View {
         switch set.weight {
         case nil: return "Bodyweight"
         case .max: return "Max"
+        case let .band(band): return band.title
         case let .number(n): return "\(jsNumber(n)) \(units)\(set.pair ? " each" : "")"
         }
     }

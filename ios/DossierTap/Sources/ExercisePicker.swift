@@ -10,9 +10,15 @@ struct ExercisePicker: View {
     /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
     var onPick: ((String) -> Void)? = nil
     var inline = false
+    /// Planning a workout: its name. The list starts with what is usually done on it.
+    var day: String? = nil
     var excludedKeys: Set<String> = []
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
+    /// Off where the pick takes over sets already logged: those can't become a cardio bout.
+    var offersCardio = true
+    /// Switch exercise: the one to replace. The user's own for the same muscle come first, in case its machine is taken.
+    var insteadOf: String? = nil
     /// Just before a pick changes the workout screen.
     var willPick: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
@@ -29,7 +35,17 @@ struct ExercisePicker: View {
     /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
     /// to the pick under the finger, and names wrapped anew and rows moved as the card left.
     @State private var atClose: Shown?
+    /// The body parts open in the catalog. One stays open as another opens: closed above it, it pulled the page up and
+    /// carried the name just tapped out of sight.
+    @State private var openGroups: Set<String> = []
+    @State private var position = ScrollPosition()
     @FocusState private var searching: Bool
+    @State private var typed = TypedName()
+    @State private var swaps = SwapList()
+    @State private var dayList = UsualList()
+    /// Add beside the field: 1 once it is out.
+    @State private var addGlide = SearchGlide(seconds: 0.24)
+    @State private var addWidth: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -57,20 +73,40 @@ struct ExercisePicker: View {
 
     /// Hidden exercises stay out of the lists until a search names them.
     private func listed(_ name: String) -> Bool {
-        matches(name) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
+        matches(name) && (offersCardio || cardioSpec(name) == nil) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
     }
 
-    private var suggested: [String] { next.filter(listed) }
+    /// What to do in place of `insteadOf`. A search goes through the lists under it.
+    private var instead: [Substitute] {
+        guard let name = insteadOf, query.isEmpty else { return [] }
+        return swaps.list(of: name, model)
+    }
+
+    private var insteadKeys: Set<String> { Set(instead.map { model.key($0.name) }) }
+
+    private var suggested: [String] {
+        let shown = insteadKeys
+        return next.filter { listed($0) && !shown.contains(model.key($0)) }
+    }
 
     /// Away from the gym: exercises done at this place before, minus what is already under Up next.
     private var atApartment: [String] {
         guard model.place != .gym else { return [] }
-        let shown = Set(suggested.map { model.key($0) })
+        let shown = insteadKeys.union(suggested.map { model.key($0) })
         return model.placeNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
+    /// "At home", "At the apartment", "At Iron Temple".
+    private var atPlace: String {
+        switch model.place {
+        case .home: return "At home"
+        case .apartment: return "At the apartment"
+        default: return "At \(model.place.title)"
+        }
+    }
+
     private var rest: [String] {
-        let shown = Set((suggested + atApartment).map { model.key($0) })
+        let shown = insteadKeys.union((suggested + atApartment).map { model.key($0) })
         return model.allNames.filter { !shown.contains(model.key($0)) && listed($0) }
     }
 
@@ -78,20 +114,25 @@ struct ExercisePicker: View {
     private var yourNames: [String] { model.next + model.allNames }
 
     private var catalog: [String] { exerciseCatalog.filter(matches) }
+    private var cardio: [String] { offersCardio ? cardioCatalog.filter(matches) : [] }
 
     /// The typed name when it is new: not one of yours, not in the catalog.
-    private var newName: String? {
-        let name = cleanExerciseName(search)
-        guard !name.isEmpty else { return nil }
-        let k = model.key(name)
-        let known = yourNames + exerciseCatalog + cardioCatalog
-        return known.contains(where: { model.key($0) == k }) ? nil : name
-    }
+    private var newName: String? { read.new }
 
     /// A close name for a new one, yours before the catalog's. Offered, never forced.
-    private var didYouMean: String? {
-        guard let newName else { return nil }
-        return closeMatch(newName, among: yourNames + exerciseCatalog)
+    private var didYouMean: String? { read.close }
+
+    /// Every name there is, gone through once for each letter typed: asked for again by each part of the card, it held up
+    /// the frame in which the list and Add begin to move.
+    private var read: TypedName.Reading {
+        typed.reading(of: search, log: model.text) {
+            let name = cleanExerciseName(search)
+            guard !name.isEmpty else { return .init() }
+            let k = model.key(name), yours = yourNames
+            guard !(yours + exerciseCatalog + cardioCatalog).contains(where: { model.key($0) == k }) else { return .init() }
+            let new = properName(name)
+            return .init(new: new, close: closeMatch(new, among: yours + exerciseCatalog))
+        }
     }
 
     var body: some View {
@@ -105,24 +146,51 @@ struct ExercisePicker: View {
     private var inlinePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             searchField
-            ForEach(Array(inlineMatches.prefix(12)), id: \.self) { name in
-                row(name, icon: "plus")
+            let usual = self.usual
+            VStack(alignment: .leading, spacing: 8) {
+                if let day, !usual.isEmpty {
+                    inlineTitle("Usually on \(day)")
+                    ForEach(usual, id: \.name) { item in
+                        row(item.name, icon: "plus", last: item)
+                    }
+                    inlineTitle("Other exercises")
+                }
+                ForEach(Array(inlineMatches(after: usual).prefix(12)), id: \.self) { name in
+                    row(name, icon: "plus")
+                }
             }
+            .clipped()
+            .animation(Theme.snappy, value: query)
         }
-        .clipped()
-        .animation(Theme.snappy, value: query)
     }
 
-    private var inlineMatches: [String] {
-        var seen = excludedKeys
-        return (suggested + atApartment + rest + catalog).filter { name in
+    private func inlineTitle(_ title: String) -> some View {
+        Text(title).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
+            .slidesOver(gap: 8)
+    }
+
+    /// What is usually done on `day` and not in its plan yet. A search goes through everything at once.
+    private var usual: [Substitute] {
+        guard let day, query.isEmpty else { return [] }
+        return dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+    }
+
+    private func inlineMatches(after usual: [Substitute] = []) -> [String] {
+        var seen = excludedKeys.union(usual.map { model.key($0.name) })
+        // Up next is about today, whatever day is planned.
+        let mine = day == nil ? suggested + atApartment + rest : model.allNames.filter(listed)
+        return (mine + catalog).filter { name in
             cardioSpec(name) == nil && seen.insert(model.key(name)).inserted
         }
     }
 
     private var canAddTypedName: Bool {
         let name = cleanExerciseName(search)
-        guard !name.isEmpty else { return false }
+        guard !name.isEmpty, offersCardio || cardioSpec(name) == nil else { return false }
         return !inline || (cardioSpec(name) == nil && !excludedKeys.contains(model.key(name)))
     }
 
@@ -162,11 +230,24 @@ struct ExercisePicker: View {
                 .animation(Theme.snappy, value: query)
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollPosition($position)
+            // What a search finds starts at the top: typed further down the list, it stood above the screen, which
+            // showed an empty page.
+            .onChange(of: query) { _, _ in
+                withAnimation(reduceMotion ? nil : SearchResults.motion) { position.scrollTo(edge: .top) }
+            }
         }
         .background(Theme.background)
+        .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                if let renamed = model.shownRenameUndo {
+                    RenameUndoBar(renamed: renamed, margin: Theme.margin).transition(Theme.grow(.bottom))
+                }
+            }
+        }
         // The keyboard stays down until the field is tapped, so the whole list shows. With none of your own lifts
         // yet ("Yours" would hold only cardio), the picker opens on the catalog.
-        .onAppear { if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty { tab = .catalog } }
+        .onAppear { if instead.isEmpty && suggested.isEmpty && atApartment.isEmpty && rest.isEmpty { tab = .catalog } }
         .optionsMenu(item: Binding<PickerName?>(get: { optionsFor.map(PickerName.init) },
                                                 set: { if $0 == nil { optionsFor = nil } }), sources: menuSources) {
             options($0.id)
@@ -184,9 +265,9 @@ struct ExercisePicker: View {
         }
         .cardCover(item: $merging) { merge in
             ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
-                        message: "Every set of the first moves into the second. A backup in Settings is the way back.",
+                        message: mergeMessage,
                         confirmTitle: "Merge", confirm: {
-                withAnimation(Theme.spring) { model.renameExercise(merge.from, to: merge.into) }
+                withAnimation(Theme.spring) { model.renameWithUndo(merge.from, to: merge.into, merged: true) }
                 merging = nil
             }, cancel: { merging = nil })
         }
@@ -194,7 +275,7 @@ struct ExercisePicker: View {
 
     /// Renames, or asks first when the new name is another exercise you have (the two would become one).
     private func rename(_ from: String, to raw: String) {
-        let name = cleanExerciseName(raw)
+        let name = properName(cleanExerciseName(raw))
         guard !name.isEmpty else { return }
         let k = model.key(name)
         if k != model.key(from), let other = yourNames.first(where: { model.key($0) == k }) {
@@ -204,7 +285,7 @@ struct ExercisePicker: View {
                 merging = Merge(from: from, into: other)
             }
         } else {
-            withAnimation(Theme.spring) { model.renameExercise(from, to: name) }
+            withAnimation(Theme.spring) { model.renameWithUndo(from, to: name, merged: false) }
         }
     }
 
@@ -212,19 +293,7 @@ struct ExercisePicker: View {
 
     private var header: some View {
         VStack(spacing: Theme.group) {
-            HStack {
-                Text("Exercise")
-                    .font(.largeTitle.bold())
-                    .fontDesign(.rounded)
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(GlassCircleStyle())
-                .accessibilityLabel("Close")
-            }
+            CardBar(title: "Exercise", close: { dismiss() })
             searchField
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -241,43 +310,49 @@ struct ExercisePicker: View {
     /// The name field and Add: the main action. Add takes the typed name as it is; a name you already have (case
     /// and spacing aside) goes to that exercise instead of making a second one.
     private var searchField: some View {
-        HStack(spacing: 8) {
+        let adds = canAddTypedName
+        return ZStack(alignment: .trailing) {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .fontWeight(.bold)
                     .accessibilityHidden(true)
                 TextField(inline ? "Search exercises" : "Search or add", text: $search)
                     .focused($searching)
-                    .textInputAutocapitalization(.sentences)
+                    .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .onSubmit(submit)
-                if !search.isEmpty {
-                    Button {
-                        search = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear")
-                    .transition(Theme.transition(.scale))
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
                 }
+                .buttonStyle(.press)
+                .scaleEffect(search.isEmpty ? 0 : 1)
+                .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
+                .allowsHitTesting(!search.isEmpty)
+                .accessibilityHidden(search.isEmpty)
+                .accessibilityLabel("Clear")
             }
             .font(.title3.weight(.semibold))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)
+            // The words get their new width at once and only the tile behind them moves: the system's text field was laid
+            // out again for every frame.
+            .padding(.trailing, adds ? addWidth + 8 : 0)
             .frame(minHeight: Theme.actionHeight)
-            .background(Theme.tile, in: Theme.squircleSmall)
+            .background { FieldTile(glide: addGlide, room: addWidth + 8) }
 
-            // Only there once there is a name to add, so it never shows greyed out.
-            if canAddTypedName {
-                Button("Add", action: add)
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
-                    .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
-                    .transition(Theme.transition(.scale(scale: 0, anchor: .trailing)))
-            }
+            // Only out once there is a name to add, so it never shows greyed out.
+            Button("Add", action: add)
+                .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { addWidth = $0 }
+                .modifier(ComesOut(glide: addGlide))
+                .allowsHitTesting(adds)
+                .accessibilityHidden(!adds)
         }
-        .animation(Theme.snappy, value: canAddTypedName)
+        .onChange(of: adds) { _, out in addGlide.go(folded: out, atOnce: reduceMotion) }
     }
 
     private func add() {
@@ -290,15 +365,15 @@ struct ExercisePicker: View {
         guard !cleanExerciseName(search).isEmpty else { return }
         if newName != nil, let top = topMatch {
             choose(top)
-        } else {
+        } else if canAddTypedName {
             add()  // an exact name you have, one from the catalog, or nothing matches
         }
     }
 
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
-        if inline { return inlineMatches.first }
-        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardioCatalog.filter(matches))
+        if inline { return inlineMatches().first }
+        let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardio)
         switch tab {
         case .yours: return mine.first ?? catalog.first
         case .catalog: return catalog.first ?? mine.first
@@ -352,11 +427,11 @@ struct ExercisePicker: View {
     @ViewBuilder
     private var yours: some View {
         // Cardio is part of the list like any exercise: first when the search names it, else after yours.
-        let bouts = cardioCatalog.filter(matches)
+        let bouts = cardio
         if !query.isEmpty && !bouts.isEmpty {
             section("Cardio", bouts, owned: false)
         }
-        if suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
+        if instead.isEmpty && suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
             if newName == nil {
                 Text(query.isEmpty ? "No exercises yet. Type a name above and tap Add."
                                    : "None of yours match. Tap Add to make it.")
@@ -365,40 +440,132 @@ struct ExercisePicker: View {
                     .slidesOver(gap: Theme.section)
             }
         } else {
+            insteadSection
             section("Up next", suggested)
-            section(model.place == .home ? "At home" : "At the apartment", atApartment)
+            section(atPlace, atApartment)
             section("All exercises", rest)
             if query.isEmpty { section("Cardio", bouts, owned: false) }
         }
     }
 
+    /// "Instead of Underhand Rows": each with the set done last on it, to load the next machine by.
     @ViewBuilder
-    private var catalogList: some View {
-        let cardio = cardioCatalog.filter(matches)
-        if catalog.isEmpty && cardio.isEmpty {
-            Text("Nothing in the catalog matches.")
-                .font(.body)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            let mine = Set(yourNames.map { model.key($0) })
-            VStack(spacing: 8) {
-                if !cardio.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Cardio").font(.headline)
-                        ForEach(cardio, id: \.self) { name in
-                            row(name, icon: nil, owned: false)
-                        }
-                    }
-                }
+    private var insteadSection: some View {
+        let list = instead
+        if let insteadOf, !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Instead of \(insteadOf)").font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
                 exerciseGrid {
-                    ForEach(catalog, id: \.self) { name in
-                        // Already yours: shows your spelling, logs under it.
-                        let yoursToo = mine.contains(model.key(name))
-                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                    ForEach(list, id: \.name) { item in
+                        row(item.name, icon: unavailable(item.name) ? "slash.circle" : nil, owned: true, last: item)
                     }
                 }
             }
+            .clipped()
+            .slidesOver(gap: Theme.section)
         }
+    }
+
+    /// "450 × 8" over "Oct 11".
+    private func lastTime(_ item: Substitute) -> some View {
+        let set = model.scale(for: item.name).set(item.last), date = item.day.date()
+        let thisYear = Calendar.current.isDate(date, equalTo: model.now, toGranularity: .year)
+        let day = date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        return VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
+            Text(Format.short(set)).font(.body.weight(.semibold))
+            Text(day).font(.footnote).foregroundStyle(Theme.mid)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Last time \(Format.set(set, units: model.unit(item.name))), \(day)")
+    }
+
+    /// By body part, folded; what a search finds slides up over them in one list.
+    private var catalogList: some View {
+        let mine = Set(yourNames.map { model.key($0) })
+        return ZStack(alignment: .top) {
+            if query.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(catalogGroups + (offersCardio ? [.cardio] : []), id: \.title) { catalogGroup($0, mine: mine) }
+                }
+                .staysUnderResults()
+            } else {
+                catalogResults(mine).risesOver()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func catalogResults(_ mine: Set<String>) -> some View {
+        let cardio = self.cardio
+        VStack(alignment: .leading, spacing: 8) {
+            if catalog.isEmpty && cardio.isEmpty {
+                Text("Nothing in the catalog matches.")
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .slidesOver(gap: 8)
+            }
+            if !cardio.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Cardio").font(.headline)
+                    ForEach(cardio, id: \.self) { name in
+                        row(name, icon: nil, owned: false)
+                    }
+                }
+                .slidesOver(gap: 8)
+            }
+            exerciseGrid {
+                ForEach(catalog, id: \.self) { name in
+                    // Already yours: shows your spelling, logs under it.
+                    let yoursToo = mine.contains(model.key(name))
+                    row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo)
+                }
+            }
+        }
+        .clipped()
+    }
+
+    /// One body part of the catalog: its name and how many it holds, and its exercises under it once tapped.
+    private func catalogGroup(_ group: CatalogGroup, mine: Set<String>) -> some View {
+        let open = openGroups.contains(group.title)
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : Theme.move) {
+                    if open { openGroups.remove(group.title) } else { openGroups.insert(group.title) }
+                }
+            } label: {
+                HStack {
+                    Text(group.title).font(.body.weight(.semibold))
+                    Spacer()
+                    Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(group.title)
+            .accessibilityValue("\(group.names.count), \(open ? "expanded" : "collapsed")")
+            if open {
+                VStack(spacing: 0) {
+                    ForEach(group.names, id: \.self) { name in
+                        Divider().padding(.leading, 16)
+                        let yoursToo = mine.contains(model.key(name))
+                        row(yoursToo ? model.canonicalName(name) : name, icon: nil, owned: yoursToo, inGroup: true)
+                    }
+                }
+                .transition(Theme.unfold)
+            }
+        }
+        .background(Theme.tile, in: Theme.squircleSmall)
+        .unfolds(in: Theme.squircleSmall)
     }
 
     @ViewBuilder
@@ -418,12 +585,14 @@ struct ExercisePicker: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Preserve reading order and give long names one column as text grows.
     @ViewBuilder
     private func exerciseGrid<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
         if hSize != .regular || typeSize.isAccessibilitySize {
-            VStack(spacing: 8, content: rows)
+            // Only the rows on screen are built: every exercise at once held up the card as it opened.
+            LazyVStack(spacing: 8, content: rows)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.group)], spacing: 8, content: rows)
         }
@@ -435,7 +604,8 @@ struct ExercisePicker: View {
 
     // MARK: Rows
 
-    private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false) -> some View {
+    private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false, inGroup: Bool = false,
+                     last: Substitute? = nil) -> some View {
         Button {
             if !HoldGate.justHeld { choose(name) }
         } label: {
@@ -446,19 +616,26 @@ struct ExercisePicker: View {
                         .accessibilityLabel(icon == "slash.circle" ? "Not available here" : "")
                         .accessibilityHidden(icon != "slash.circle")
                 }
-                Text("\(prefix)\(Text(name).fontWeight(.semibold))")
-                    .font(.body)
-                    .lineLimit(4).minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.leading)
+                // Large text: the last set goes under the name.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(prefix)\(Text(name).fontWeight(.semibold))")
+                        .font(.body)
+                        .lineLimit(4).minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.leading)
+                    if let last, typeSize.isAccessibilitySize { lastTime(last) }
+                }
                 Spacer(minLength: 8)
+                if let last, !typeSize.isAccessibilitySize { lastTime(last) }
                 if onPick == nil, let current = now, model.key(current) == model.key(name) {
                     Image(systemName: "checkmark").fontWeight(.semibold)
                 }
             }
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 16)
+            .padding(.vertical, last == nil ? 0 : 6)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(Theme.tile, in: Theme.squircleSmall)
+            // In a body part of the catalog the rows stand on that part's own tile.
+            .background(inGroup ? Color.clear : Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
@@ -466,7 +643,7 @@ struct ExercisePicker: View {
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
         .menuSource(name, in: menuSources)
         .accessibilityAction(named: "Options") { if owned { optionsFor = name } }
-        .slidesOver(gap: 8)
+        .slidesOver(gap: 8, fill: inGroup ? .clear : Theme.background)
     }
 
     private func options(_ name: String) -> OptionsMenu {
@@ -513,6 +690,101 @@ struct ExercisePicker: View {
             dismiss()
         }
     }
+}
+
+/// Under the question whether to merge.
+let mergeMessage = "Every set of the first moves into the second. You can undo it for 10 seconds. After that, a backup in Settings is the way back."
+
+/// "Merged into Underhand Rows" or "Renamed to Rows", with Undo.
+struct RenameUndoBar: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let renamed: RenamedExercise
+    let margin: CGFloat
+
+    var body: some View {
+        UndoBar(text: renamed.title, icon: renamed.merged ? "arrow.triangle.merge" : "pencil",
+                label: "Undo, \(renamed.from) as it was", id: renamed.id,
+                // What is left of it: a card can close over a page that shows it too.
+                seconds: max(0.5, RenamedExercise.time - model.now.timeIntervalSince(renamed.at)), margin: margin) {
+            withAnimation(reduceMotion ? nil : Theme.spring) { model.undoRename() }
+        } dismiss: { id in
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { model.clearRenameUndo(id) }
+        }
+    }
+}
+
+/// What to do in place of an exercise, worked out once while the card is open and the log stays as it is.
+private final class SwapList {
+    private var known: (name: String, text: String, hidden: [String], list: [Substitute])?
+
+    @MainActor
+    func list(of name: String, _ model: AppModel) -> [Substitute] {
+        let hidden = model.prefs.hiddenExercises
+        if let known, known.name == name, known.hidden == hidden, known.text == model.text { return known.list }
+        // What today has anyway is under Up next.
+        let today = Set(model.workoutSteps.map { model.key($0.name) })
+        let list = substitutes(model.doc, model.settings, for: name, among: model.allNames.filter { cardioSpec($0) == nil },
+                               excluding: today.union(model.hidden), model.now)
+        known = (name, model.text, hidden, list)
+        return list
+    }
+}
+
+/// What is usually done on a day, worked out once while the card is open and the log stays as it is.
+private final class UsualList {
+    private var known: (day: String, text: String, list: [Substitute])?
+
+    @MainActor
+    func list(of day: String, _ model: AppModel) -> [Substitute] {
+        if let known, known.day == day, known.text == model.text { return known.list }
+        let list = usualOn(model.doc, model.settings, day: day, model.now).map {
+            Substitute(name: model.canonicalName($0.name), last: $0.last, day: $0.day)
+        }
+        known = (day, model.text, list)
+        return list
+    }
+}
+
+/// What a typed name comes to, kept until another letter or a change of the log.
+private final class TypedName {
+    struct Reading {
+        /// Nil when the name is already there.
+        var new: String?
+        var close: String?
+    }
+    private var last: (search: String, log: String, reading: Reading)?
+
+    func reading(of search: String, log: String, make: () -> Reading) -> Reading {
+        if let last, last.search == search, last.log == log { return last.reading }
+        let reading = make()
+        last = (search, log, reading)
+        return reading
+    }
+}
+
+/// The tile behind the name field: it draws back from Add as that comes out.
+private struct FieldTile: View {
+    let glide: SearchGlide
+    let room: CGFloat
+    var body: some View {
+        Theme.squircleSmall.fill(Theme.tile).padding(.trailing, room * SearchFold.ease(glide.fold))
+    }
+}
+
+/// Add grows out of the field's end. Gone, not only small, while there is nothing to add.
+private struct ComesOut: ViewModifier {
+    let glide: SearchGlide
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(max(0.01, SearchFold.ease(glide.fold)), anchor: .trailing)
+            .opacity(glide.fold > 0 ? 1 : 0)
+    }
+}
+
+private extension CatalogGroup {
+    /// Last in the picker's catalog: most who open it are after a lift.
+    static let cardio = CatalogGroup("Cardio", cardioCatalog)
 }
 
 /// Hold for options only where there are options to show (a catalog name has none).

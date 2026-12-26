@@ -4,35 +4,54 @@ import Foundation
 // compared by their exercise key (case and spacing ignored), so a catalog name and the same name in the log are
 // one exercise.
 
-/// Common exercises, grouped loosely by body part, title-cased (`properName`).
-public let exerciseCatalog: [String] = catalogSource.map(properName)
+/// One body part's names in the catalog, title-cased (`properName`).
+public struct CatalogGroup: Equatable, Sendable {
+    public let title: String
+    public let names: [String]
 
-private let catalogSource: [String] = [
-    // Chest
-    "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
-    "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
-    // Back
-    "Deadlift", "Romanian deadlift", "Pull ups", "Chin ups", "Lat pulldown", "Close grip lat pulldown",
-    "Barbell row", "Dumbbell row", "Seated cable row", "T bar row", "Chest supported row", "Machine row",
-    "Straight arm pulldown", "Face pulls", "Shrugs", "Back extension",
-    // Shoulders
-    "Overhead press", "Dumbbell shoulder press", "Machine shoulder press", "Arnold press", "Lateral raises",
-    "Cable lateral raises", "Front raises", "Rear delt fly", "Reverse pec deck", "Upright row",
-    // Arms
-    "Barbell curl", "Dumbbell curl", "Hammer curl", "Preacher curl", "Incline dumbbell curl", "Cable curl",
-    "Concentration curl", "Tricep pushdowns", "Rope pushdowns", "Overhead tricep extension", "Skull crushers",
-    "Close grip bench press", "Tricep dips", "Wrist curls",
-    // Legs
-    "Squat", "Front squat", "Hack squat", "Leg press", "Bulgarian split squat", "Lunges", "Walking lunges",
-    "Goblet squat", "Leg extension", "Lying leg curl", "Seated leg curl", "Hip thrust", "Glute bridge",
-    "Standing calf raises", "Seated calf raises", "Hip abduction", "Hip adduction", "Step ups", "Good mornings",
-    "Sumo deadlift", "Trap bar deadlift",
-    // Core
-    "Plank", "Hanging leg raises", "Cable crunch", "Ab wheel", "Sit ups", "Crunches", "Russian twists",
-    "Pallof press", "Decline sit ups",
-    // Full body and conditioning
-    "Power clean", "Kettlebell swings", "Farmer's carry", "Sled push", "Burpees", "Box jumps",
+    public init(_ title: String, _ names: [String]) {
+        self.title = title
+        self.names = names.map(properName)
+    }
+}
+
+/// Common exercises by body part, in the order the picker shows them. Each stands where Progress puts it (`bodyPart`).
+public let catalogGroups: [CatalogGroup] = [
+    CatalogGroup("Chest", [
+        "Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press",
+        "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push ups", "Dips",
+    ]),
+    CatalogGroup("Back", [
+        "Deadlift", "Sumo deadlift", "Trap bar deadlift", "Pull ups", "Chin ups", "Lat pulldown",
+        "Close grip lat pulldown", "Barbell row", "Dumbbell row", "Seated cable row", "T bar row", "Chest supported row",
+        "Machine row", "Straight arm pulldown", "Shrugs", "Back extension",
+    ]),
+    CatalogGroup("Shoulders", [
+        "Overhead press", "Dumbbell shoulder press", "Machine shoulder press", "Arnold press", "Lateral raises",
+        "Cable lateral raises", "Front raises", "Rear delt fly", "Reverse pec deck", "Face pulls", "Upright row",
+    ]),
+    CatalogGroup("Arms", [
+        "Barbell curl", "Dumbbell curl", "Hammer curl", "Preacher curl", "Incline dumbbell curl", "Cable curl",
+        "Concentration curl", "Tricep pushdowns", "Rope pushdowns", "Overhead tricep extension", "Skull crushers",
+        "Close grip bench press", "Tricep dips", "Wrist curls",
+    ]),
+    CatalogGroup("Legs", [
+        "Squat", "Front squat", "Hack squat", "Leg press", "Bulgarian split squat", "Lunges", "Walking lunges",
+        "Goblet squat", "Romanian deadlift", "Leg extension", "Lying leg curl", "Seated leg curl",
+        "Hip thrust", "Glute bridge", "Standing calf raises", "Seated calf raises", "Hip abduction", "Hip adduction",
+        "Step ups", "Good mornings",
+    ]),
+    CatalogGroup("Core", [
+        "Plank", "Hanging leg raises", "Cable crunch", "Ab wheel", "Sit ups", "Crunches", "Russian twists",
+        "Pallof press", "Decline sit ups",
+    ]),
+    CatalogGroup("Full Body", [
+        "Power clean", "Kettlebell swings", "Farmer's carry", "Sled push", "Burpees", "Box jumps",
+    ]),
 ]
+
+/// The same names in one list.
+public let exerciseCatalog: [String] = catalogGroups.flatMap(\.names)
 
 /// The closest name to `typed` among `names` when `typed` looks like a typo of it: within one edit for a short
 /// name, two for a medium one, three for a long one, spaces ignored ("Pullups" matches "Pull ups"). Nil when the
@@ -79,10 +98,16 @@ func editDistance(_ a: [Character], _ b: [Character], cap: Int) -> Int {
 
 // MARK: - Names
 
-private let smallWords: Set<String> = ["a", "an", "and", "at", "in", "of", "on", "or", "per", "the", "to", "vs", "with"]
+/// Joining words and prepositions, lower case inside a name. Left out are the ones that are part of a movement: "Bent
+/// Over Row", "Step Up", "Pull Through".
+private let smallWords: Set<String> = [
+    "a", "an", "and", "the", "or", "nor", "but", "as", "at", "by", "for", "from", "in", "into", "of", "on", "onto",
+    "per", "to", "toward", "towards", "vs", "via", "with", "within", "without", "against", "behind", "between",
+    "beneath", "under",
+]
 private let abbreviations: Set<String> = ["db", "bb", "kb", "ez", "rdl", "ohp", "sldl", "ghr", "jm", "bw", "rfe", "ss"]
 
-/// An exercise name as it should read: each word capitalized ("Bench Press"), short joining words lower case after
+/// A name as it should read: each word capitalized ("Bench Press"), joining words and prepositions lower case after
 /// the first ("Row with Pause"), gym abbreviations in capitals ("DB Row", "RDL"). A word already written with
 /// capitals inside it ("McGill") or with a digit is left as it is. Spacing is tidied; nothing else changes, so the
 /// exercise key stays the same.
@@ -92,9 +117,24 @@ public func properName(_ name: String) -> String {
         if word.dropFirst().contains(where: \.isUppercase) || word.contains(where: \.isNumber) { return word }
         let lower = word.lowercased()
         if abbreviations.contains(lower) { return lower.uppercased() }
-        if i > 0, smallWords.contains(lower) { return lower }
-        return lower.prefix(1).uppercased() + lower.dropFirst()
+        // The letter of "Upper A" is a name, not an article.
+        let letter = lower == "a" && (i == words.count - 1 || (word == "A" && !smallWords.contains(words[i - 1].lowercased())))
+        if i > 0, smallWords.contains(lower), !letter { return lower }
+        // The first letter, also behind a bracket: "(Heavy)".
+        guard let first = lower.firstIndex(where: \.isLetter) else { return word }
+        return lower[..<first] + lower[first].uppercased() + lower[lower.index(after: first)...]
     }.joined(separator: " ")
+}
+
+/// A workout name typed by hand, ready for the log. One you already have keeps its spelling, so typing it again never
+/// makes a second one; a new one is capitalized (`properName`). `old` is the name being changed: left as it was it
+/// stays, and changing only its capitals works too.
+public func typedDayName(_ typed: String, known: [String], renaming old: String? = nil) -> String {
+    let name = cleanDayName(typed)
+    guard !name.isEmpty, name != old, !known.contains(name) else { return name }
+    let key = normalizeDay(name).key
+    if let old, normalizeDay(old).key == key { return properName(name) }
+    return known.first { normalizeDay($0).key == key } ?? properName(name)
 }
 
 // MARK: - Bodyweight

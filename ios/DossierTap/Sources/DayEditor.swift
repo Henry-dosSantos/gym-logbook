@@ -120,7 +120,7 @@ struct DayEditor: View {
                 .cardCover(item: $editingSet, pageStays: true) { edit in
                     SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                                  allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
-                                 allowsMax: offersMax(edit.name)) { set in
+                                 allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
                         update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                     }
                     .environmentObject(model)
@@ -143,7 +143,7 @@ struct DayEditor: View {
     private var picker: some View {
         ZStack {
             if let cardioPick {
-                CardioForm(name: cardioPick, standalone: true) { entry in
+                CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
                     withAnimation(Theme.spring) {
                         bouts.append(entry)
                         if dayName.isEmpty || resting { dayName = "Cardio" }
@@ -327,8 +327,14 @@ struct DayEditor: View {
     private func exerciseCard(_ i: Int, _ ex: DraftExercise) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             HStack(alignment: .firstTextBaseline) {
-                Text(properName(ex.name)).font(.headline)
+                Text(properName(ex.name)).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                if let side = EditPills.unit(ex.sets.map(model.scale(for: ex.name).set), units: model.unit(ex.name)) {
+                    Text(side).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid).fixedSize()
+                        .rolls(side, alignment: .trailing)
+                        .transition(Theme.grow(.trailing))
+                        .accessibilityHidden(true)
+                }
                 Button {
                     exerciseMenu = ExerciseMenu(id: ex.id, name: ex.name)
                 } label: {
@@ -355,18 +361,12 @@ struct DayEditor: View {
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    @ViewBuilder
     private func exerciseSets(_ exercise: DraftExercise) -> some View {
-        if exercise.sets.isEmpty {
-            Text("No sets yet.").font(.body)
-        } else {
-            SetRows(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name)) { index in
-                editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name,
-                                       index: index, set: exercise.sets[index])
-            }
-        }
-        Button("Add set", systemImage: "plus") { addSet(exercise.id) }
-            .buttonStyle(.glassCapsule)
+        EditPills(sets: exercise.sets.map(model.scale(for: exercise.name).set), units: model.unit(exercise.name),
+                  onTap: { index, _ in
+            editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name,
+                                   index: index, set: exercise.sets[index])
+        }, onAdd: { addSet(exercise.id) })
     }
 
     private func add(_ name: String) {
@@ -413,7 +413,6 @@ struct DayEditor: View {
 
     private func save() {
         let kept = rows.filter { !$0.sets.isEmpty }
-        let name = dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch target.mode {
         case .past:
             if resting {
@@ -421,7 +420,8 @@ struct DayEditor: View {
                     try model.savePlan(PlannedWorkout(date: target.date, dayName: restDayName, exercises: []))
                 } catch { withAnimation(Theme.spring) { saveFailed = true }; return }
             } else {
-                model.logPastWorkout(on: target.date, dayName: name, kept, cardio: bouts)
+                let name = model.typedDay(dayName, renaming: target.start.dayName)
+                model.logPastWorkout(on: target.date, dayName: name.isEmpty ? "Workout" : name, kept, cardio: bouts)
             }
         case let .addTo(entry):
             model.addToWorkout(entry: entry, kept, cardio: bouts)
@@ -465,10 +465,10 @@ struct RepRangeSheet: View {
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                StepperRow(title: "From", value: "\(low) reps", canDecrease: low > 1, canIncrease: low < 30,
+                StepperRow(title: "From", value: Format.reps(low), canDecrease: { low > 1 }, canIncrease: { low < 30 },
                            decrease: { low -= 1 },
                            increase: { low += 1; high = max(low, high) })
-                StepperRow(title: "To", value: "\(high) reps", canDecrease: high > 1, canIncrease: high < 40,
+                StepperRow(title: "To", value: Format.reps(high), canDecrease: { high > 1 }, canIncrease: { high < 40 },
                            decrease: { high -= 1; low = min(low, high) },
                            increase: { high += 1 })
             }

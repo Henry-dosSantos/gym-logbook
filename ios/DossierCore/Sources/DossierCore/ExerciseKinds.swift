@@ -47,11 +47,11 @@ private let bodyPartWords: [(BodyPart, [String])] = [
              "good morning", "nordic", "quad", "sldl", "stiff leg", "leg day", "sled", "pistol", "bulgarian"]),
     (.core, ["leg raise", "knee raise", "sit up", "situp", "crunch", "plank", "ab wheel", "rollout", "russian twist",
              "pallof", "hollow", "toes to bar", "dragon flag", "oblique", "woodchop", "dead bug", " abs", "core",
-             "v up", "flutter"]),
+             "v up", "flutter", "curl ups", "curl up "]),
     (.triceps, ["tricep", "pushdown", "push down", "skull", "close grip bench", "cgbp", "jm press", "kickback",
                 "french press", "overhead ext"]),
     (.biceps, ["curl", "bicep"]),
-    (.forearms, ["wrist", "forearm", "grip", "farmer"]),
+    (.forearms, ["wrist", "forearm", "gripper", "farmer"]),
     (.shoulders, ["shoulder", "overhead press", "ohp", "military", "arnold", "lateral", "lat raise", "side raise",
                   "front raise", "rear delt", "reverse fly", "reverse pec", "face pull", "upright row", "delt",
                   "landmine press"]),
@@ -63,6 +63,8 @@ private let bodyPartWords: [(BodyPart, [String])] = [
              // Traps: trained on pull days, so shrugs count as back.
              "shrug"]),
     (.fullBody, ["clean", "snatch", "jerk", "thruster", "burpee", "swing", "carry", "turkish", "box jump"]),
+    // Last: in most names it only says how the bar is held ("Close grip pull ups" are back).
+    (.forearms, ["grip"]),
 ]
 
 private func padded(_ name: String) -> String {
@@ -72,7 +74,7 @@ private func padded(_ name: String) -> String {
 
 /// What a name was found to mean. It never changes, and working it out reads the name against every word above: Progress
 /// asks it of every exercise each time a menu, a pin or a filter there changes.
-private final class NameFacts<Fact>: @unchecked Sendable {
+final class NameFacts<Fact>: @unchecked Sendable {
     private var known: [String: Fact] = [:]
     private let lock = NSLock()
 
@@ -90,6 +92,7 @@ private final class NameFacts<Fact>: @unchecked Sendable {
 
 private let knownParts = NameFacts<BodyPart>()
 private let knownEquipment = NameFacts<Equipment?>()
+private let knownAssisted = NameFacts<Bool>()
 
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
 public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBodyPart) }
@@ -97,7 +100,9 @@ public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBod
 private func findBodyPart(_ name: String) -> BodyPart {
     let n = padded(name)
     // The short log name means a press. Longer names such as “Incline DB row” use the movement.
-    if n == " incline db " { return .chest }
+    if n == " incline db " || n == " close grip incline db " { return .chest }
+    // Lying on the pad is how a row is done, not what it works.
+    if n.contains(" row"), n.contains(" chest supported ") || n.contains(" chest support ") { return .back }
     for (part, words) in bodyPartWords where words.contains(where: { n.contains($0.hasPrefix(" ") ? $0 : " " + $0) }) {
         return part
     }
@@ -127,6 +132,16 @@ private func findEquipment(_ name: String) -> Equipment? {
     return nil
 }
 
+/// Whether it is done with a barbell or dumbbells, which weigh the same at every gym. A machine or a cable stack does
+/// not, and a name that doesn't say what it is done with counts as one, but for the few always done with dumbbells.
+public func isFreeWeight(_ name: String) -> Bool {
+    switch equipment(name) {
+    case .barbell, .dumbbell: return true
+    case .machine, .cable, .bodyweight: return false
+    case nil: return ["hammer curl", "concentration curl", "arnold", "goblet"].contains { padded(name).contains(" " + $0) }
+    }
+}
+
 /// "Max" (the whole stack) only makes sense where there is a stack: machines and cables. Barbell, dumbbell and
 /// bodyweight exercises never offer it. A name that does not say what it is done with still does, since it may
 /// be a machine ("Shoulder press").
@@ -139,7 +154,9 @@ public func offersMax(_ name: String) -> Bool {
 
 /// Assisted pull-ups, dips and the like: the weight is the help the machine (or band) gives, so less of it is
 /// progress and none at all (a bodyweight set) is best. Judged by the name, or for a group by the name it goes by.
-public func isAssisted(_ name: String) -> Bool {
+public func isAssisted(_ name: String) -> Bool { knownAssisted.fact(name, findAssisted) }
+
+private func findAssisted(_ name: String) -> Bool {
     let words = padded(name).split { !$0.isLetter && !$0.isNumber }
     guard let i = words.firstIndex(where: { ["assisted", "assist", "gravitron"].contains($0) }) else { return false }
     return i == 0 || !["non", "not", "no", "un"].contains(words[i - 1])

@@ -90,18 +90,22 @@ public func dragWay(dx: Double, dy: Double, reach: Double, slack: Double, ratio:
     return across >= reach ? .sideways : .undecided
 }
 
-/// Move one step along `order`. The names stay where they are. Either direction stops at the ends.
+/// Move one step along `order`, over the steps `passing` says. The names stay where they are. Either direction stops at
+/// the ends.
 public func swipeWorkout(
     _ order: [WorkoutStep],
     from index: Int,
-    forward: Bool
+    forward: Bool,
+    passing: (WorkoutStep) -> Bool = { _ in false }
 ) -> (order: [WorkoutStep], index: Int) {
     guard order.count > 1, order.indices.contains(index) else {
         return (order, order.isEmpty ? 0 : min(max(index, 0), order.count - 1))
     }
     // Stops at the ends instead of wrapping around.
-    let next = forward ? min(index + 1, order.count - 1) : max(index - 1, 0)
-    return (order, next)
+    var next = forward ? index + 1 : index - 1
+    // Over the ones that couldn't be done; with only those left it stays where it is.
+    while order.indices.contains(next), passing(order[next]) { next += forward ? 1 : -1 }
+    return (order, order.indices.contains(next) ? next : index)
 }
 
 /// Keys are canonical. A manual move changes only the order, never the completion ledger.
@@ -144,6 +148,23 @@ public enum RestSource: Equatable, Sendable {
         guard enabled else { return nil }
         let seconds = self == .working ? working : warmup
         return seconds > 0 ? seconds : nil
+    }
+}
+
+/// The rest after a working set, exercise by exercise: the one kept for it, else the one for all.
+public enum ExerciseRest {
+    /// `total` seconds, the length −15 and +15 made this rest, when it can be kept for the exercise: not the one it has
+    /// already.
+    public static func offer(_ total: Double, now: Int) -> Int? {
+        let seconds = Int(total.rounded())
+        return (15...1800).contains(seconds) && seconds != now ? seconds : nil
+    }
+
+    /// `kept` with `seconds` for `key`. The same as for every other exercise is nothing to keep.
+    public static func keeping(_ seconds: Int, for key: String, in kept: [String: Int], usual: Int) -> [String: Int] {
+        var out = kept
+        out[key] = seconds == usual ? nil : seconds
+        return out
     }
 }
 

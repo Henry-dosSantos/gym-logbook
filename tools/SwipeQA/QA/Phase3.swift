@@ -35,7 +35,7 @@ final class Phase3: XCTestCase {
         XCTAssertTrue(warm.exists)
         XCTAssertFalse(a.buttons["Log set"].exists)
         XCTAssertEqual(warm.frame.midY, frame.midY, accuracy: 4, "the button moved")
-        XCTAssertTrue(a.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'WARM UP - '")).firstMatch.exists)
+        XCTAssertTrue(a.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'WARM UP'")).firstMatch.exists)
         snap("warmup-mode")
         warm.tap(); sleep(1)
         XCTAssertEqual(warmups.count, 1)
@@ -57,7 +57,7 @@ final class Phase3: XCTestCase {
         a.buttons["Increase weight"].firstMatch.tap()
         snap("edit-in-place")
         a.buttons["Save warm-up"].firstMatch.tap(); sleep(1)
-        a.buttons["Done warming up"].firstMatch.tap(); sleep(1)
+        XCTAssertTrue(a.buttons["Log set"].exists, "saving one warm-up stayed in warm-up mode")
         XCTAssertEqual(warmups.count, 1, "editing appended a warm-up")
         if let restBefore { XCTAssertNotEqual(rest.value as? String, restBefore, "rest froze") }
         // Working-set draft untouched.

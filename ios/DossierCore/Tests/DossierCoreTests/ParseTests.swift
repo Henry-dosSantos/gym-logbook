@@ -12,6 +12,7 @@ private func show(_ w: Weight?) -> String {
     switch w {
     case nil: return "_"
     case .max?: return "max"
+    case let .band(band)?: return band.logText
     case let .number(n)?: return jsNumber(n)
     }
 }

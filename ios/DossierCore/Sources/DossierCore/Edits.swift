@@ -2,10 +2,6 @@ import Foundation
 
 // Edits to sets already logged today, and renaming an exercise across the whole log.
 
-private func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
-    text.jsSlice(0, from) + with + text.jsSlice(to)
-}
-
 /// Replaces set number `index` (0-based, in today's order for `name`) with `set`, or removes it when `set` is nil.
 /// The line holding it is rewritten as "Name-135-8/135-8/"; a line left with no sets is removed. Returns the text
 /// unchanged when there is no such set, or when the line is shorthand ("3x8") or has a set the buttons cannot
@@ -153,15 +149,16 @@ public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: Strin
     return out
 }
 
-/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, and nothing else changes.
+/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, that it couldn't be done too, and nothing
+/// else changes.
 public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String, _ settings: Settings) -> String {
     let doc = parseDoc(text)
     guard doc.entries.indices.contains(entryIndex) else { return text }
     let key = exerciseKey(name, settings.aliases)
     var out = text
-    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) }
+    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) || $0.notDone != nil }
     for line in lines.reversed()
-    where line.name.map({ exerciseKey($0, settings.aliases) == key }) == true {
+    where (line.name ?? line.notDone?.name).map({ exerciseKey($0, settings.aliases) == key }) == true {
         let from = line.from > 0 ? line.from - 1 : line.from
         let to = line.from > 0 ? line.to : min(line.to + 1, out.jsLength)
         out = splice(out, from, to, "")
@@ -174,13 +171,27 @@ public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String
 /// start is left alone. If `to` is the name of another exercise, the two become one. Returns the text unchanged
 /// when `to` is empty after cleaning.
 public func renameExercise(_ text: String, from: String, to: String, _ settings: Settings) -> String {
+    renamed(text, from: from, to: to, in: nil, settings)
+}
+
+/// Another exercise in place of `from` in one workout: its sets, warm-ups and notes there go under `to`. Every other
+/// workout keeps them as they are.
+public func switchExercise(_ text: String, entry entryIndex: Int, from: String, to: String, _ settings: Settings) -> String {
+    renamed(text, from: from, to: to, in: entryIndex, settings)
+}
+
+/// `entryIndex` nil: the whole log.
+private func renamed(_ text: String, from: String, to: String, in entryIndex: Int?, _ settings: Settings) -> String {
     let name = cleanExerciseName(to)
     guard !name.isEmpty else { return text }
     let key = exerciseKey(from, settings.aliases)
     let doc = parseDoc(text)
+    if let entryIndex, !doc.entries.indices.contains(entryIndex) { return text }
     var out = text
-    for line in doc.lines.reversed() {
-        guard line.kind == .exercise, !line.inherited, let old = line.name, !old.isEmpty,
+    for line in (entryIndex.map { doc.entries[$0].lines } ?? doc.lines).reversed() {
+        // Switched for another one in this workout, what couldn't be done is still the old one.
+        let missed = entryIndex == nil ? line.notDone?.name : nil
+        guard line.kind == .exercise || missed != nil, !line.inherited, let old = missed ?? line.name, !old.isEmpty,
               exerciseKey(old, settings.aliases) == key else { continue }
         let lead = line.text.utf16.prefix(while: { $0 == 0x20 || $0 == 0x09 }).count
         guard line.text.jsSlice(lead).hasPrefix(old) else { continue }
@@ -212,6 +223,14 @@ public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
     return splice(text, from, to, "")
 }
 
+extension Entry {
+    /// Nothing was logged in it, or all of it was taken back: only its date and name are left. Warm-ups, cardio, a class
+    /// and anything written by hand (a note, why an exercise couldn't be done) are something.
+    public var isBare: Bool {
+        lines.allSatisfy { $0 === dateLine || $0 === dayLine || $0.kind == .blank || $0.kind == .superset }
+    }
+}
+
 // MARK: - Past workouts
 
 /// One workout in the log, for the calendar: its date (the year worked out when the date line has none), day type,
@@ -226,31 +245,32 @@ public struct WorkoutDay: Equatable, Sendable {
     public let exercises: [TodayExercise]
 }
 
+/// How many workouts each month had, by `year * 12 + month - 1`. Two on one day count as two.
+public func workoutsPerMonth(_ days: [WorkoutDay]) -> [Int: Int] {
+    days.reduce(into: [:]) { $0[$1.year * 12 + $1.month - 1, default: 0] += 1 }
+}
+
+/// The note written on an exercise (by its key) in the last workout before entry `before` that had it. Only that one: a
+/// note from longer ago was already read, and not written again.
+public func lastExerciseNote(_ days: [WorkoutDay], _ key: String, before: Int? = nil) -> String? {
+    days.last { day in
+        day.entry < before ?? .max && day.exercises.contains { $0.key == key }
+    }?.exercises.first { $0.key == key }?.note
+}
+
 /// Every workout with a working set or a cardio entry, oldest first. A date written without a year ("12/2") takes the year of
 /// the workout after it, one less when it falls later in the year than that one (the log runs oldest first); the
 /// last one takes `now`'s year, or the one before if it would be in the future.
 public func workoutDays(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> [WorkoutDay] {
-    let today = calendar.dateComponents([.year, .month, .day], from: now)
-    var later = (year: today.year ?? 2026, month: today.month ?? 12, day: today.day ?? 31)
-    var out: [WorkoutDay] = []
-    for entry in doc.entries.reversed() {
-        let year: Int
-        if let y = entry.year {
-            year = y
-        } else {
-            year = (entry.month, entry.day) > (later.month, later.day) ? later.year - 1 : later.year
-        }
-        later = (year, entry.month, entry.day)
-        let exercises = exercisesOf(entry, settings, includeWarmups: true)
-        if exercises.isEmpty && cardioEntries(entry).isEmpty { continue }
-        out.append(WorkoutDay(entry: entry.index, year: year, month: entry.month, day: entry.day,
-                              dayName: entry.dayRaw, exercises: exercises))
-    }
-    return out.reversed()
+    doc.cache.days(doc, settings.aliases, on: DayDate(now, calendar: calendar))
 }
 
 /// An entry's exercises in order, lines of the same exercise merged.
 public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bool = false) -> [TodayExercise] {
+    readExercises(entry, aliasIndex(settings.aliases), includeWarmups: includeWarmups)
+}
+
+func readExercises(_ entry: Entry, _ aliases: AliasIndex, includeWarmups: Bool) -> [TodayExercise] {
     var order: [String] = []
     var names: [String: String] = [:]
     var sets: [String: [SetInput]] = [:]
@@ -258,7 +278,7 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     var setNotes: [String: [String?]] = [:]
     var rpes: [String: [Double?]] = [:]
     for line in countingLines(entry) {
-        let key = exerciseKey(line.name!, settings.aliases)
+        let key = aliases.key(line.name!)
         if names[key] == nil {
             order.append(key)
             names[key] = line.name!
@@ -278,7 +298,7 @@ public func exercisesOf(_ entry: Entry, _ settings: Settings, includeWarmups: Bo
     if includeWarmups {
         for line in entry.lines where isWarmupLine(line) {
             guard let name = line.name else { continue }
-            let key = exerciseKey(name, settings.aliases)
+            let key = aliases.key(name)
             if names[key] == nil {
                 order.append(key)
                 names[key] = name

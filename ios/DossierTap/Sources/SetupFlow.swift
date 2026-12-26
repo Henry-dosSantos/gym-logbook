@@ -1,16 +1,17 @@
 import DossierCore
 import SwiftUI
 
-/// First launch: a few short pages, each with the suggested choice already picked and Continue in the same place at
-/// the bottom, so someone in a hurry can tap Continue straight through to their first workout. Every choice is
-/// applied as it is made (the look changes live) and every one can be changed later in Settings.
+/// First launch: four short pages, each with the suggested choice already picked and Continue in the same place at the
+/// bottom, so someone in a hurry can tap Continue straight through to their first workout. Every choice is applied as
+/// it is made (the look changes live) and every one can be changed later in Settings. The rest timer, RPE and 1RM and
+/// the week's colors are not asked about: they start on what is suggested, and the last page says so.
 struct SetupFlow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Step: Int, CaseIterable {
-        case welcome, history, units, split, rest, tracking, look, tour
+        case welcome, split, basics, tour
     }
 
     enum HistoryChoice: Hashable { case ai, file, fresh }
@@ -22,17 +23,13 @@ struct SetupFlow: View {
     /// The import screens, over the setup pages, while an import is under way.
     @State private var importing: ImportFlow.Start?
     @State private var units = "lb"
-    /// The log came from an import (or back from iCloud) that didn't say its unit: the units page asks which one it is in, and nothing
-    /// is converted.
+    /// The log came from an import (or back from iCloud) that didn't say its unit: the page with the units asks which one
+    /// it is in, and nothing is converted.
     @State private var importUnitUnknown = false
     /// Whether there was a log when the choices were last suggested; nil before the first time.
     @State private var suggestedWithLog: Bool?
     @State private var split = SplitPreset.pushPullLegs
-    /// Rest in seconds; 0 is the timer off.
-    @State private var rest = 90
-    @State private var extras = false
     @State private var appearance = "dark"
-    @State private var colors = false
     @State private var tour = true
     /// Opened again from Settings: every page starts on what is set now, so Continue all the way changes nothing.
     @State private var rerun = false
@@ -51,7 +48,7 @@ struct SetupFlow: View {
                            onImported: { unknown in
                                if unknown { importUnitUnknown = true }
                                withAnimation(motion) { self.importing = nil }
-                               go(to: .units)
+                               go(to: .split)
                            },
                            start: importing)
                     .transition(Theme.slide(.trailing))
@@ -83,11 +80,14 @@ struct SetupFlow: View {
             topBar
             GeometryReader { room in
                 let pair = room.size.width >= 740 && !typeSize.isAccessibilitySize
+                let short = room.size.height < 540
                 ScrollView {
-                    page(step, paired: pair)
+                    page(step, paired: pair, short: short)
                         .frame(maxWidth: columnWidth, alignment: .leading)
                         .padding(.horizontal, margin)
-                        .padding(.vertical, Theme.section)
+                        .padding(.top, short ? Theme.group : Theme.section)
+                        // Clear of the soft edge: with less, the last choice stood half faded at the end of the page.
+                        .padding(.bottom, Theme.section)
                         .frame(maxWidth: .infinity, minHeight: pair ? room.size.height : nil)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -139,51 +139,44 @@ struct SetupFlow: View {
         .animation(motion, value: step)
     }
 
+    /// `short`: a small iPhone, where the picked choice of the first page has to show without scrolling.
     @ViewBuilder
-    private func page(_ step: Step, paired: Bool) -> some View {
+    private func page(_ step: Step, paired: Bool, short: Bool) -> some View {
         switch step {
         case .welcome:
-            let layout = paired ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            let layout = paired ? AnyLayout(HStackLayout(spacing: 40))
+                                : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.section))
             layout {
-                DossierPlate(size: paired ? 168 : 80)
-                    .padding(.bottom, Theme.group)
-                    // The half plate's straight edge stands over the text's, not in the middle of its own square.
-                    .padding(.leading, paired ? 0 : -80 * DossierPlate.hub.x)
-                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Dossier")
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    // The logo over the name; beside it on a small iPhone.
+                    let plate: CGFloat = short ? 48 : 80
+                    let name = short ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    name {
+                        DossierPlate(size: plate)
+                            // The half plate's straight edge stands over the text's, not in the middle of its own square.
+                            .padding(.leading, -plate * DossierPlate.hub.x)
+                            .accessibilityHidden(true)
+                        Text("Dossier")
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    }
                     Text("Log a workout in a few taps.")
                         .font(.title3.weight(.semibold))
-                    Text("Setup takes under a minute. The suggested choice on each page is already picked, so you can tap Continue all the way through. Everything can be changed later in Settings.")
+                    Text(hasLog ? "Your workouts are here already. You can still bring in more."
+                         : "Trained before? Bring your workouts in, and the next one comes planned and filled in.")
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, Theme.group)
+                        .padding(.top, 4)
                 }
-            }
-            .padding(.top, paired ? 0 : 40)
-        case .history:
-            SetupPage(paired: paired, title: "Bring your workouts in",
-                      line: "Dossier learns your split, exercises and weights from your history, so your next workout comes planned and filled in.") {
+                .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
                 SetupChoices(options: [
                     SetupOption(.ai, "Import with AI", symbol: "sparkles",
-                                detail: "From any app, notes or spreadsheet. A chatbot converts it and asks you before changing anything."),
+                                detail: "From any app or notes, with a chatbot."),
                     SetupOption(.file, "Import a file", symbol: "doc",
-                                detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
+                                detail: "From Strong, Hevy, Excel or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
-                                detail: hasLog ? "Your log already has \(model.doc.entries.count) workouts." : "No history yet. Dossier learns as you go."),
+                                detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "No history yet. Dossier learns as you go."),
                 ], suggested: .fresh, selection: $history)
-            }
-        case .units:
-            SetupPage(paired: paired, title: "Pounds or kilograms?", line: unitUnknown
-                ? "Pick the one your imported weights are in. You can still pick a unit for any one exercise later."
-                : "You can still pick a unit for any one exercise later.") {
-                SetupChoices(options: [
-                    SetupOption("lb", "Pounds", symbol: "scalemass", detail: "lb"),
-                    SetupOption("kg", "Kilograms", symbol: "scalemass", detail: "kg"),
-                ], suggested: suggestedUnits, selection: $units)
-                PowerlifterOption()
-                    .padding(.top, Theme.group)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .split:
             SetupPage(paired: paired, title: "How do you train?",
@@ -193,29 +186,15 @@ struct SetupFlow: View {
                     .font(.subheadline)
                     .padding(.top, 4)
             }
-        case .rest:
-            SetupPage(paired: paired, title: "Rest between sets",
-                      line: "Log each set as soon as you finish it: the timer starts then, and buzzes when it's time, even with the screen off.") {
-                SetupChoices(options: [
-                    SetupOption(60, "1:00", symbol: "timer"),
-                    SetupOption(90, "1:30", symbol: "timer"),
-                    SetupOption(120, "2:00", symbol: "timer"),
-                    SetupOption(180, "3:00", symbol: "timer", detail: "Heavy compound lifts"),
-                    SetupOption(0, "No timer", symbol: "timer.slash"),
-                ] + customRest, suggested: 90, selection: $rest)
-            }
-        case .tracking:
-            SetupPage(paired: paired, title: "What to track",
-                      line: "Weight and reps are all you need to see progress.") {
-                SetupChoices(options: [
-                    SetupOption(false, "Weight and reps", symbol: "dumbbell",
-                                detail: "Simple and fast. Most sets are one tap."),
-                    SetupOption(true, "Add RPE and 1RM", symbol: "gauge.with.needle",
-                                detail: "Rate how hard each set felt, and see your estimated one-rep max."),
-                ], suggested: false, selection: $extras)
-            }
-        case .look:
-            SetupPage(paired: paired, title: "How it looks", line: "This changes as you pick.") {
+        case .basics:
+            SetupPage(paired: paired, title: "Units and look", line: "Both can be changed any time.") {
+                Text(unitUnknown ? "Which unit are your imported weights in?" : "Weights")
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                unitTiles
+                Text("Look")
+                    .font(.headline)
+                    .padding(.top, Theme.group)
                 SetupChoices(options: [
                     SetupOption("dark", "Dark", symbol: "moon.fill"),
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
@@ -231,26 +210,6 @@ struct SetupFlow: View {
                         }
                     }
                 }))
-                Text("Home's week")
-                    .font(.headline)
-                    .padding(.top, Theme.section)
-                SetupChoices(options: [
-                    SetupOption(true, "Colored", symbol: "paintpalette",
-                                detail: "Each workout gets its own color: Push, Pull, Legs and so on."),
-                    SetupOption(false, "Plain", symbol: "circle.dashed",
-                                detail: "Done days are solid, planned days dashed."),
-                ], suggested: true, selection: Binding(get: { colors }, set: { new in
-                    withAnimation(motion) { colors = new }
-                    model.setWeekColors(new)
-                }))
-                .rowPreview { value in WeekPreview(colored: value, picked: value == colors) }
-                if colors {
-                    Text("Colors")
-                        .font(.headline)
-                        .padding(.top, Theme.section)
-                    WorkoutColorPicker()
-                        .transition(Theme.unfold)
-                }
             }
         case .tour:
             SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
@@ -260,23 +219,70 @@ struct SetupFlow: View {
                     SetupOption(false, "Skip the tour", symbol: "forward",
                                 detail: "It's in Settings any time, under How Dossier works."),
                 ], suggested: true, selection: $tour)
+                Text(startsWith)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.tile, in: Theme.squircle)
             }
         }
     }
 
     // MARK: Choices
 
+    /// Pounds and kilograms side by side; one under the other at accessibility text sizes.
+    private var unitTiles: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10))
+                                                  : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            unitTile("lb", "Pounds")
+            unitTile("kg", "Kilograms")
+        }
+        .sensoryFeedback(.selection, trigger: units)
+    }
+
+    private func unitTile(_ value: String, _ title: String) -> some View {
+        let picked = units == value
+        return Button { withAnimation(Theme.quick) { units = value } } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "scalemass")
+                    .font(.title3.weight(.semibold))
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .picked(picked, in: Theme.squircle, off: Theme.tile)
+            .overlay {
+                if value == suggestedUnits { Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3) }
+            }
+            .contentShape(Theme.squircle)
+        }
+        .buttonStyle(.fluid)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(value == suggestedUnits ? "Suggested" : "")
+    }
+
+    /// What setup didn't ask about, as it is set now.
+    private var startsWith: String {
+        let prefs = model.prefs
+        let rest = prefs.restTimer
+            ? "Rest is \(prefs.restSeconds / 60):\(String(format: "%02d", prefs.restSeconds % 60)) between sets."
+            : "The rest timer is off."
+        let extras = prefs.showRPE == prefs.showOneRM
+            ? "RPE and 1RM are \(prefs.showRPE ? "on" : "off")."
+            : prefs.showRPE ? "RPE is on and 1RM is off." : "RPE is off and 1RM is on."
+        return "\(rest) \(extras) Both are in Settings."
+    }
+
     private var suggestedUnits: String {
         if hasLog && !unitUnknown { return model.prefs.units }
         return Locale.current.measurementSystem == .us ? "lb" : "kg"
-    }
-
-    /// A rest length set in Settings that is not one of the four choices, so it is kept on Continue.
-    private var customRest: [SetupOption<Int>] {
-        let seconds = model.prefs.restSeconds
-        guard model.prefs.restTimer, ![60, 90, 120, 180].contains(seconds) else { return [] }
-        return [SetupOption(seconds, String(format: "%d:%02d", seconds / 60, seconds % 60), symbol: "timer",
-                            detail: "Your current rest")]
     }
 
     /// With a log, its own rotation; without one, push/pull/legs.
@@ -315,11 +321,7 @@ struct SetupFlow: View {
         suggestedWithLog = hasLog
         units = rerun && !unitUnknown ? model.prefs.units : suggestedUnits
         split = rerun ? model.prefs.split : suggestedSplit
-        rest = model.prefs.restTimer ? model.prefs.restSeconds : 0
-        extras = model.prefs.showRPE || model.prefs.showOneRM
         appearance = model.prefs.appearance
-        // Colored is suggested; a rerun from Settings starts on what is set now.
-        colors = rerun ? model.prefs.weekColors : true
         history = .fresh
         tour = !model.prefs.tutorialSeen
     }
@@ -329,14 +331,16 @@ struct SetupFlow: View {
     private func next() {
         Haptics.lightTap()
         switch step {
-        case .welcome: go(to: .history)
-        case .history:
+        case .welcome:
             switch history {
             case .ai: withAnimation(motion) { importing = .ai }
             case .file: withAnimation(motion) { importing = .file }
-            case .fresh: go(to: .units)
+            case .fresh: go(to: .split)
             }
-        case .units:
+        case .split:
+            model.setSplit(split)
+            go(to: .basics)
+        case .basics:
             if unitUnknown {
                 // Kept for Back: the unit can still be corrected without converting anything.
                 importUnitUnknown = true
@@ -344,27 +348,11 @@ struct SetupFlow: View {
             } else {
                 model.setUnits(units)
             }
-            go(to: .split)
-        case .split:
-            model.setSplit(split)
-            go(to: .rest)
-        case .rest:
-            model.setRestTimer(rest > 0)
-            if rest > 0 { model.setRestSeconds(rest) }
-            go(to: .tracking)
-        case .tracking:
-            // Only a changed answer is applied, so one of the two turned on by itself in Settings stays that way.
-            if extras != (model.prefs.showRPE || model.prefs.showOneRM) {
-                model.setShowRPE(extras)
-                model.setShowOneRM(extras)
-            }
-            go(to: .look)
-        case .look:
-            // The suggested pick counts even when it was never tapped.
-            if colors != model.prefs.weekColors { model.setWeekColors(colors) }
             go(to: .tour)
         case .tour:
             Haptics.success()
+            // A new user's week starts colored; run again, or with settings that came back, it stays as it is.
+            if !rerun { model.setWeekColors(true) }
             LaunchGate.hold()
             AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
         }
@@ -435,20 +423,6 @@ struct SetupChoices<Value: Hashable>: View {
     let options: [SetupOption<Value>]
     let suggested: Value?
     @Binding var selection: Value
-    var accessoryView: ((Value) -> AnyView)?
-
-    init(options: [SetupOption<Value>], suggested: Value?, selection: Binding<Value>) {
-        self.options = options
-        self.suggested = suggested
-        _selection = selection
-    }
-
-    /// Something drawn inside each row under its text, such as a small preview.
-    func rowPreview<V: View>(@ViewBuilder _ make: @escaping (Value) -> V) -> SetupChoices {
-        var copy = self
-        copy.accessoryView = { AnyView(make($0)) }
-        return copy
-    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -457,8 +431,7 @@ struct SetupChoices<Value: Hashable>: View {
                                detail: option.detail,
                                symbol: option.symbol,
                                selected: option.value == selection,
-                               suggested: option.value == suggested,
-                               accessory: accessoryView?(option.value)) {
+                               suggested: option.value == suggested) {
                     withAnimation(Theme.quick) { selection = option.value }
                 }
             }
@@ -474,7 +447,6 @@ struct SetupChoiceRow: View {
     var symbol: String?
     let selected: Bool
     let suggested: Bool
-    var accessory: AnyView?
     let action: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -506,7 +478,6 @@ struct SetupChoiceRow: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let accessory { accessory.padding(.top, 4) }
                 }
                 Spacer(minLength: 8)
                 ZStack {
@@ -544,42 +515,5 @@ struct SuggestedTag: View {
             .background(Theme.accent, in: Capsule())
             .fixedSize()
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-    }
-}
-
-/// A week of day chips as Home draws them, plain or colored, inside the Look choices.
-private struct WeekPreview: View {
-    @EnvironmentObject private var model: AppModel
-    let colored: Bool
-    /// On the picked row, which is solid in the text colour: plain days drawn in that colour were lost on it.
-    let picked: Bool
-
-    /// The user's own first three workouts, so the preview matches the split just picked.
-    private var days: [String] {
-        let own = Array(model.colorDays.prefix(3))
-        return own.isEmpty ? ["Push", "Pull", "Legs"] : own
-    }
-
-    var body: some View {
-        let scheme = model.dayColorScheme
-        HStack(spacing: 6) {
-            ForEach(days, id: \.self) { name in
-                Text(name)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
-                    .foregroundStyle(colored ? .black : picked ? Theme.text : Theme.onText)
-                    .background(colored ? scheme.color(name) : picked ? Theme.onText : Theme.text, in: Capsule())
-            }
-            Text(days[0])
-                .font(.caption2.bold())
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .overlay { Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])) }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .dynamicTypeSize(...DynamicTypeSize.large)
-        .accessibilityHidden(true)
     }
 }

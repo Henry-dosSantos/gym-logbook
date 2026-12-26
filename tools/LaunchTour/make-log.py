@@ -5,7 +5,7 @@ log has: three splits, warm-ups, dumbbell pairs ("80s"), Max, failure sets, note
 studio classes. It ends yesterday, so today is open and Home offers today's workout. Before 4 AM it ends the day before
 that: until then the app takes last night's workout as still going (Suggest.swift), and Home would show it in progress.
 
-    python3 make-log.py OUT
+    python3 make-log.py OUT [YEARS]
 """
 import datetime, json, random, sys
 
@@ -13,7 +13,7 @@ out = sys.argv[1]
 random.seed(7)  # same log every run
 now = datetime.datetime.now()
 end = now.date() - datetime.timedelta(days=2 if now.hour < 4 else 1)
-start = datetime.date(end.year - 4, 7, 11)
+start = datetime.date(end.year - (int(sys.argv[2]) if len(sys.argv) > 2 else 4), 7, 11)
 
 SPLITS = {
     "Push": [("Bench", 135, 5, 4, "bar"), ("Incline DB", 60, 8, 3, "db"), ("Overhead Press", 95, 6, 3, "bar"),

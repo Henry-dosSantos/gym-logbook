@@ -22,6 +22,9 @@ enum Theme {
     static let accent = LivePalette.timer
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
     static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
+    /// The "Rest over" pill: solid, so the time reads over whatever scrolls under it (white Log set too).
+    static let restOver = Color(light: 0xA84600, dark: 0xFF9F0A)
+    static let restOverFill = Color(light: 0xFFF1E0, dark: 0x2B1C05)
     /// Warm-up mode on the workout screen: its title prefix, tiles and button.
     static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
@@ -45,9 +48,9 @@ enum Theme {
     /// The motion system: three named curves. Each one turns into a short cross-fade timing (no travel, no bounce)
     /// when Reduce Motion is on, so every call site respects it without its own check.
     /// `move`: things that change place or size (cards, rows, pages). The one spring every change rides on.
-    static var move: Animation { reduceMotion ? fade : .spring(duration: 0.42, bounce: 0.22) }
+    static var move: Animation { reduceMotion ? fade : .spring(duration: 0.34, bounce: 0.16) }
     /// `pop`: small state changes (a chip, a toggle, a label swap).
-    static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.28) }
+    static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.24) }
     /// `fade`: what `move` and `pop` become under Reduce Motion. Nothing else fades (Moves.swift).
     static let fade = Animation.easeInOut(duration: 0.2)
     /// Older names for `move` and `pop`, kept so existing call sites read the same.
@@ -135,14 +138,26 @@ private struct PushStep: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        // The clip is the name's own place, which the offset doesn't move. In its place nothing is cut.
-        content.offset(x: side * width)
-            .clipShape(Rectangle().inset(by: side == 0 ? -400 : 0))
+        content.offset(x: side * width).clipShape(NameRoom(moves: side != 0))
+    }
+}
+
+/// What a name on its way may cover: from past the screen's left edge to its own right end, where the buttons begin, a
+/// place the offset doesn't move. In its place nothing is cut. Not animated: an inset that grew with the slide let the
+/// leaving name run over the buttons and cut the first letters of the one coming back.
+private struct NameRoom: Shape {
+    let moves: Bool
+    func path(in rect: CGRect) -> Path {
+        guard moves else { return Path(rect.insetBy(dx: -400, dy: -400)) }
+        return Path(CGRect(x: rect.minX - 60, y: rect.minY, width: rect.width + 60, height: rect.height))
     }
 }
 
 extension AnyTransition {
-    @MainActor static func push(_ way: PageWay) -> AnyTransition { AnyTransition(PagePush(way: way)) }
+    /// Without the page's bounce: past its place, the new name's first letters were cut off at the edge for a moment.
+    @MainActor static func push(_ way: PageWay) -> AnyTransition {
+        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.3))
+    }
     @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }
 
@@ -188,6 +203,7 @@ extension Glass {
 /// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
 /// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
 /// Only the buttons of the top bars keep `.interactive()`; tools/UICheck/rules.py fails CI on any other use.
+/// A main button (Start, Log set) answers the touch itself: see `answersTouch`.
 struct GlassPress: ViewModifier {
     let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -258,21 +274,104 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .font(.title3.weight(.semibold))
-            .fontDesign(.rounded)
-            .foregroundStyle(Theme.onText)
-            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes.
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.85)
+            .primaryWords()
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular.tint(tint), in: shape)
             .glassEffectTransition(.identity)
-            .modifier(GlassPress(isPressed: configuration.isPressed))
+            .modifier(AnswersTouch(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
+    }
+}
+
+/// `GlassPress` from the moment the finger lands. In a page that scrolls, iOS holds a button's own press state back for
+/// about 0.15 s, and a quick tap is over by then: the button showed nothing until its work was done. A finger that moves
+/// on to scroll lets go of it again.
+private struct AnswersTouch: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var touched = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(GlassPress(isPressed: isPressed || touched && enabled))
+            .gesture(TouchDown { touched = $0 })
+    }
+}
+
+/// Tells when a finger is on a view and still. It never takes the touch: taps, holds and scrolls go on as without it.
+private struct TouchDown: UIGestureRecognizerRepresentable {
+    let changed: (Bool) -> Void
+
+    final class Watcher: UIGestureRecognizer {
+        var changed: (Bool) -> Void = { _ in }
+        private var start: CGPoint?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard start == nil, let touch = touches.first else { return }
+            start = touch.location(in: nil)
+            changed(true)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let start, let now = touches.first?.location(in: nil), hypot(now.x - start.x, now.y - start.y) > 8 else { return }
+            over()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { over() }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { over() }
+        override func reset() {
+            super.reset()
+            letGo()
+        }
+
+        private func over() {
+            letGo()
+            state = .failed
+        }
+
+        private func letGo() {
+            guard start != nil else { return }
+            start = nil
+            changed(false)
+        }
+
+        override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> Watcher {
+        let watcher = Watcher()
+        watcher.cancelsTouchesInView = false
+        watcher.delaysTouchesEnded = false
+        watcher.delegate = context.coordinator
+        watcher.changed = changed
+        return watcher
+    }
+
+    func updateUIGestureRecognizer(_ watcher: Watcher, context: Context) { watcher.changed = changed }
+}
+
+extension View {
+    /// How the main button sets its words. The opening draws them the same way.
+    func primaryWords() -> some View {
+        font(.title3.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.onText)
+            // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
+            // workout name shrinks further: at 0.85 it ended in dots.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
     }
 }
 
@@ -280,6 +379,8 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct GlassSquircleStyle: ButtonStyle {
     var height: CGFloat = Theme.actionHeight
     var radius: CGFloat = Theme.radiusButton
+    /// The least room beside the label.
+    var inset: CGFloat = 16
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
@@ -290,7 +391,7 @@ struct GlassSquircleStyle: ButtonStyle {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(shape)
             .glassEffect(.regular, in: shape)
@@ -358,6 +459,30 @@ extension ButtonStyle where Self == GlassCapsuleStyle {
     static var glassCapsule: GlassCapsuleStyle { GlassCapsuleStyle() }
 }
 
+/// A name offered under a list ("+ Calf raises"): outlined, as a planned set is, so it doesn't pass for one of the list's
+/// own cards. A long name shrinks to fit its line.
+struct ExtraPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.tap)
+            .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
+            .contentShape(Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
+            .modifier(PressHaptic(feedback: .impact(weight: .light), isPressed: configuration.isPressed))
+    }
+}
+
+extension ButtonStyle where Self == ExtraPillStyle {
+    static var extra: ExtraPillStyle { ExtraPillStyle() }
+}
+
 /// A button that shows nothing while pressed: no dimming, no haptic. For rows that are also held to reorder.
 struct StillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
@@ -374,14 +499,18 @@ struct FluidButtonStyle: ButtonStyle {
     var haptic = true
     /// True for a bare word in a bar: see `wordReach`.
     var word = false
+    /// The part that stays in its place under the finger.
+    var anchor: UnitPoint = .center
+    /// False: comes back up without swinging past its size.
+    var bounces = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
-            .animation(configuration.isPressed ? .spring(duration: 0.18, bounce: 0)
-                                               : .spring(response: 0.38, dampingFraction: 0.5),
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
+                                                           : .spring(response: 0.38, dampingFraction: 0.5),
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
@@ -392,6 +521,9 @@ extension ButtonStyle where Self == FluidButtonStyle {
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
+    /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
+    /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.
+    static var menuChoice: FluidButtonStyle { FluidButtonStyle(anchor: .trailing, bounces: false) }
 }
 
 extension View {
@@ -416,6 +548,7 @@ extension Place {
         case .gym: return "dumbbell"
         case .apartment: return "building.2"
         case .home: return "house"
+        default: return "mappin"
         }
     }
 }

@@ -27,12 +27,12 @@ Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the E
 
 | Field | URL |
 | --- | --- |
-| Privacy policy | https://henry-dossantos.github.io/gym-logbook/privacy.html |
-| Support | https://henry-dossantos.github.io/gym-logbook/support.html |
+| Privacy policy | https://dossiergymlog.tcjrj6jkj2.workers.dev/privacy |
+| Support | https://dossiergymlog.tcjrj6jkj2.workers.dev/support |
+| Marketing (optional) | https://dossiergymlog.tcjrj6jkj2.workers.dev/ |
 
-Both pages live in `public/`. `.github/workflows/pages.yml` publishes that folder when it changes on `main`, so
-edits are not live until they reach `main`. Open both links before submitting: until the first run, the site still
-shows the 28 November pages about the typed-text app.
+The pages live in `site/` and are uploaded by hand, so a merge does not change them: see `site/README.md`. The old
+github.io addresses only forward to these (`public/`), for build 41 and older. Copyright: `2026 Dossier`.
 
 ## App Privacy
 
@@ -41,6 +41,14 @@ requests. A problem report is an email the user chooses to send from their own m
 `Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data, and two required-reason APIs
 (UserDefaults CA92.1, file timestamps C617.1).
 
+Location (Settings > Places > Switch by itself, 2026-12-26) does not change this answer either. Apple: "Data that is
+processed only on device is not collected and does not need to be disclosed" (developer.apple.com/app-store/app-privacy-details,
+read 2026-12-26). The app asks for the place once each time it opens, compares it on the phone, sends nothing, and keeps
+only the saved spots, outside backups. If a spot or a location is ever sent or synced, the answer has to change.
+Precise Location is asked for, When In Use only, with the text in `project.yml`.
+
+A shared note (Share > Dossier, 2026-12-26) is read on the phone and added to the log there: also nothing collected.
+
 Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
 on the device and copies the log, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
 the description must say the app works with Apple Health (see the line in the description below), and
@@ -48,53 +56,37 @@ the description must say the app works with Apple Health (see the line in the de
 
 ## Promotional text (170)
 
-Log a set in one tap. Dossier fills in your next weight and reps from your own history, times your rest, and
-keeps your whole log as a plain text file you own.
+Tired of bloated gym apps with microtransactions? Log a set in one tap. Dossier fills in your next weight and reps,
+times your rest, and keeps your log in a file you own.
 
-(160 characters.)
+(170 characters.)
 
 ## Description (4000)
 
-Dossier is a gym log with nothing extra. No feed, no coaching upsell, no account. Open it, tap Start, and log.
+Plain sentences, no all-caps headings and no slogans. The opening paragraph, about who makes the app and why, is kept
+only in App Store Connect. Switching places by itself and sharing from Notes are left out until tried on a real iPhone.
 
-ONE TAP PER SET
-Your next set is already filled in from what you did last time. Tap Log set, or change the weight and reps
-first: tap to type, hold plus or minus to run, or hold a number and drag.
+Dossier has no account, no ads and no subscription. You buy it once and log your workouts.
 
-IT KNOWS WHAT IS NEXT
-Dossier works out today's workout from your own pattern, lines up the exercises in the order you do them, and
-raises the weight when your reps have earned it. Plan a day ahead on the calendar if you want to.
+I also want to hear what you think of it. If something is broken, looks bad or is missing, shake your phone on that screen. Dossier takes a picture of it, you write what's wrong, and it goes to me by email. There's no support team in between. I read the reports myself and use them to decide what to work on next.
 
-REST TIMER THAT STAYS OUT OF THE WAY
-The rest starts when you log a set. See it count down on the Lock Screen and in the Dynamic Island, and get a
-notification when it ends. Add time or skip it in the app or on your Apple Watch.
+When you start a workout, your exercises are already there in the order you usually do them, with the weight and reps filled in from last time. If that's what you lifted, tap Log set. If it isn't, change the number first. Once you've hit your reps, Dossier suggests more weight for the next session. You decide how many reps that takes and how much gets added.
 
-WARM-UPS AND CARDIO
-Log warm-up sets apart from working sets so they never bend your numbers. Log runs, rides and rows with time,
-distance and pace, and Pilates and core classes.
+Your rest timer starts when you log a set. It shows on the Lock Screen and in the Dynamic Island, so you can put your phone away between sets. If you wear an Apple Watch, you can log the next set from your wrist.
 
-APPLE WATCH
-Your rest timer on your wrist, then log the set with big plus and minus buttons for weight and reps. Your
-iPhone keeps the log.
+Every exercise has a chart, so you can see whether your bench is actually going up. You can also set a goal for a lift. The calendar keeps every workout you've done, and you can go back to fix a set or add a workout you forgot to log.
 
-PROGRESS YOU CAN READ
-A chart for every exercise, by weight, reps or estimated one-rep max. Set a goal for a lift and watch the line
-reach it. Personal records are marked as you set them.
+A few other things it does:
 
-HISTORY
-A calendar of every workout. Open a day to see it, fix a set, or log one you missed.
+- Warm-up sets are kept separate, so they don't mess with your numbers
+- Supersets, cardio, Pilates and core classes
+- A plate calculator that shows what to load on the bar
+- Pounds or kilograms
+- Different weights for the gym and for home
+- Imports your history from a CSV or Excel file
+- Saves finished workouts to Apple Health, if you turn that on
 
-YOUR LOG IS A TEXT FILE
-Everything you log is one plain text file in the Files app, with dated backup copies. Export it, read it, keep
-it. Import a CSV or Excel export from another gym app. With iCloud Drive on, your log, plans, goals and settings are
-also copied to your own iCloud Drive, with a copy for each of the last 60 days, and a new iPhone gets them back.
-
-WORKS WITH APPLE HEALTH
-Each workout you finish can be saved to the Health app, so it shows with the rest of your workouts. Off until
-you turn it on.
-
-PRIVATE BY DESIGN
-No account. No analytics. Your log stays on your iPhone and in your own iCloud.
+Your log is a normal text file. You can open it in the Files app, copy it or take it somewhere else whenever you want. If you use iCloud Drive, a backup goes there too, so you can get everything back on a new iPhone. There are no analytics, and I never see your workouts unless you send me a report with one in the picture.
 
 ## Keywords (100)
 
@@ -127,29 +119,39 @@ No iPad set: 1.0 is iPhone only. iPhone Duo pictures (1398 x 2034 outer, 2007 x 
 
 ## Notes for the reviewer
 
-Dossier needs no account. On first launch, tap Continue through the short setup (the suggested choice is
-already picked on each page), then the Start button on Today. Pick an exercise, tap Log set, and the rest timer
-starts. History and Progress fill in as sets are logged.
+Dossier needs no account. On first launch, tap Continue through the short setup (you can keep the suggested
+choices). The guided tour can be skipped at any time. Then tap Start on Today, pick an exercise and tap Log set.
+The rest timer starts. History and Progress fill in as sets are logged.
 
-Apple Health is optional and off by default: Settings > Apple Health > Save workouts to Health writes each
-finished workout. The app reads nothing from Health.
+Apple Health is optional and off by default. Settings > Apple Health > Save workouts to Health writes each finished
+workout. Cardio from Apple Watch reads walks, runs and other cardio recorded by the Watch in the last week and
+offers them on the Cardio card. Nothing is logged until the user taps Add, and cardio added this way is left out of
+the iCloud backup.
 
-The Apple Watch app needs the iPhone app nearby; it shows the rest timer and logs the next set.
+The Apple Watch app needs the iPhone app nearby. It shows the rest timer and logs the next set.
 
-Shake to report (Settings > Feedback, on by default): shaking the phone opens a report sheet with a picture of the
+Location is optional and off by default: Settings > Places > Switch by itself. The app compares where the phone is
+with the places the user saved, on the phone only, to pick Gym or Home when it opens.
+
+Sharing a note: in Notes, share a note such as "Push, Bench 185x5, 185x4" and pick Dossier. The card shows the
+workout it read, and the app adds it the next time it opens.
+
+Shake to report (Settings > Feedback, on by default): shaking the phone opens a report with a picture of the
 current screen. Nothing is sent unless the user taps Submit and then sends the email.
 
-Where a law requires it, the app asks for the Declared Age Range at launch. The app is the same at every age, so the
-answer changes nothing and is not kept.
+Where a law requires it, the app asks for the Declared Age Range at launch. The app works the same at every age and
+does not keep the answer.
 
-The app makes no network requests of its own. The Import screen offers a prompt the user can copy into any
-chatbot; the app does not send anything to one.
+The app makes no network requests of its own. Import offers a prompt the user can copy into a chatbot. The app
+sends nothing to one.
 
 ## Before submitting
 
 - [ ] `bash tools/release.sh R723VG82L9 --upload` checks the build and sends it.
       The bundle id cannot change after the first upload. Test one iCloud restore in TestFlight. If iCloud is left out of 1.0, take the iCloud lines out of the description and `privacy.html`.
-- [ ] Both URLs above open and show the current pages.
+- [ ] The URLs above open and show the current pages.
+- [ ] The build is newer than 41: 41 still opens the old github.io addresses from Settings > Feedback.
+- [ ] The live privacy page matches `site/privacy.html`.
 - [ ] App Privacy: "Data Not Collected". Age rating and regulated medical device answered as in the table above.
 - [ ] Screenshots: both iPhone sizes and the Apple Watch set, as above. Made-up log only.
 - [ ] Store name "Dossier: Gym Log" accepted when the record is created; the Home Screen stays "Dossier".

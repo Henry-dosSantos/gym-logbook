@@ -66,12 +66,10 @@ public struct Schedule: Codable, Equatable, Sendable {
 /// day types done at least twice in the last twelve workouts, least recently done first (every one if none twice).
 /// The next one first when `rotated` (the day type after the last one done).
 func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [String] {
-    var latestName: [String: String] = [:]
-    var done: [Entry] = []
-    for e in doc.entries where !countingLines(e).isEmpty {
-        done.append(e)
-        if let k = e.dayKey, let raw = e.dayRaw, !isRestDay(raw) { latestName[k] = raw }
-    }
+    doc.cache.cycle(DocCache.CycleKey(split: split, rotated: rotated)) { workedOutCycle(doc, split: split, rotated: rotated) }
+}
+
+private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [String] {
     var cycle: [String] = []
     if let split, !split.isEmpty {
         var keys: [(key: String, name: String)] = []
@@ -80,12 +78,17 @@ func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [Strin
             if let k = normalizeDay(name).key, !isRestDay(name), !keys.contains(where: { $0.key == k }) { keys.append((k, name)) }
         }
         // The last workout of the split, whatever was done after it (a core class is not a step in the split).
-        let start = done.reversed().lazy.compactMap { e in keys.firstIndex { $0.key == e.dayKey } }.first
+        let start = doc.entries.reversed().lazy
+            .compactMap { e in e.counting.isEmpty ? nil : keys.firstIndex { $0.key == e.dayKey } }.first
             .map { ($0 + 1) % keys.count } ?? 0
         if !keys.isEmpty { cycle = (rotated ? Array(keys[start...] + keys[..<start]) : keys).map(\.name) }
         return cycle
     }
-    let keyed = done.compactMap { $0.dayKey }.filter { !isRestDay($0) }.suffix(12)
+    var keyed: [String] = []
+    for e in doc.entries.reversed() where keyed.count < 12 && !e.counting.isEmpty {
+        if let key = e.dayKey, !isRestDay(key) { keyed.append(key) }
+    }
+    keyed.reverse()
     var count: [String: Int] = [:]
     var lastAt: [String: Int] = [:]
     for (i, k) in keyed.enumerated() {
@@ -94,33 +97,21 @@ func rotationCycle(_ doc: Doc, split: [String]?, rotated: Bool = true) -> [Strin
     }
     var keys = count.keys.filter { count[$0]! >= 2 }
     if keys.isEmpty { keys = Array(count.keys) }
-    return keys.sorted { lastAt[$0]! < lastAt[$1]! }.map { latestName[$0] ?? $0 }
+    return keys.sorted { lastAt[$0]! < lastAt[$1]! }.map { latestName(doc, $0) ?? $0 }
 }
 
-/// The day type keys of the workouts logged on each date, the one done most often in the log first: a second workout
-/// on a day (a core class after Push) must not hide the first one from the schedule.
-private func workoutDates(_ doc: Doc, _ now: Date, calendar: Calendar) -> [DayDate: [String]] {
-    let dates = entryDays(doc, now, calendar: calendar)
-    var out: [DayDate: [String]] = [:]
-    var times: [String: Int] = [:]
-    for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty {
-        let key = e.dayKey ?? ""
-        out[dates[i], default: []].append(key)
-        if !key.isEmpty { times[key, default: 0] += 1 }
-    }
-    for (date, keys) in out where keys.count > 1 {
-        out[date] = keys.enumerated().sorted {
-            let a = times[$0.element] ?? 0, b = times[$1.element] ?? 0
-            return a != b ? a > b : $0.offset < $1.offset
-        }.map(\.element)
-    }
-    return out
+/// A day type as it was last written on a workout with something logged in it.
+private func latestName(_ doc: Doc, _ key: String) -> String? {
+    doc.entries.last { $0.dayKey == key && !$0.counting.isEmpty }?.dayRaw
+}
+
+private func workedDays(_ doc: Doc, _ now: Date, calendar: Calendar) -> WorkedDays {
+    doc.cache.worked(doc, on: DayDate(now, calendar: calendar))
 }
 
 /// What each weekday (Sunday first) usually was over the last four weeks: the most common day type, or Rest when
 /// most of them had no workout. `reliable` when every weekday had the same outcome in at least three of its four.
-private func weeklyGuess(_ worked: [DayDate: [String]], _ latestName: [String: String], _ today: DayDate,
-                         _ calendar: Calendar) -> (weekly: [String], reliable: Bool) {
+private func weeklyGuess(_ doc: Doc, _ worked: WorkedDays, _ today: DayDate, _ calendar: Calendar) -> (weekly: [String], reliable: Bool) {
     var weekly: [String] = []
     var reliable = true
     for weekday in 1...7 {
@@ -135,7 +126,7 @@ private func weeklyGuess(_ worked: [DayDate: [String]], _ latestName: [String: S
             continue
         }
         if top.value < 3 || top.key == "?" { reliable = false }
-        weekly.append(top.key == "rest" || top.key == "?" ? restDayName : (latestName[top.key] ?? top.key))
+        weekly.append(top.key == "rest" || top.key == "?" ? restDayName : (latestName(doc, top.key) ?? top.key))
     }
     return (weekly, reliable)
 }
@@ -144,12 +135,7 @@ private func weeklyGuess(_ worked: [DayDate: [String]], _ latestName: [String: S
 /// or not.
 public func weeklyGuess(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [String] {
     let today = DayDate(now, calendar: calendar)
-    var latestName: [String: String] = [:]
-    for e in doc.entries where !countingLines(e).isEmpty {
-        if let k = e.dayKey, let raw = e.dayRaw { latestName[k] = raw }
-    }
-    let worked = workoutDates(doc, now, calendar: calendar).filter { $0.key < today }
-    return weeklyGuess(worked, latestName, today, calendar).weekly
+    return weeklyGuess(doc, workedDays(doc, now, calendar: calendar), today, calendar).weekly
 }
 
 /// The schedule the log suggests. Weekly when, over the last four weeks, every weekday had the same outcome (the
@@ -158,15 +144,12 @@ public func weeklyGuess(_ doc: Doc, _ now: Date, calendar: Calendar = .log) -> [
 /// finished streaks in the last eight weeks (3 when there are fewer than two). Marked `guessed`.
 public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calendar: Calendar = .log) -> Schedule {
     let today = DayDate(now, calendar: calendar)
-    let worked = workoutDates(doc, now, calendar: calendar).filter { $0.key < today }
-    var latestName: [String: String] = [:]
-    for e in doc.entries where !countingLines(e).isEmpty {
-        if let k = e.dayKey, let raw = e.dayRaw { latestName[k] = raw }
-    }
+    let worked = workedDays(doc, now, calendar: calendar)
 
     // Weekly: four weeks, 28 days before today.
-    if let first = worked.keys.min(), first <= today.adding(days: -21, calendar) {
-        let guess = weeklyGuess(worked, latestName, today, calendar)
+    let threeWeeksAgo = today.adding(days: -21, calendar)
+    if worked.any(where: { $0 <= threeWeeksAgo }) {
+        let guess = weeklyGuess(doc, worked, today, calendar)
         if guess.reliable, guess.weekly.filter({ !isRestDay($0) }).count >= 2 {
             return Schedule(mode: .weekly, restEvery: 3, weekly: guess.weekly, guessed: true)
         }
@@ -178,7 +161,7 @@ public func inferSchedule(_ doc: Doc, _ settings: Settings, _ now: Date, calenda
     var started = false
     for back in stride(from: 56, through: 1, by: -1) {
         let d = today.adding(days: -back, calendar)
-        if worked[d] != nil {
+        if worked.has(d) {
             started = true
             run += 1
         } else if started {
@@ -204,8 +187,8 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
                                 split: [String]? = nil, planned: [DayDate: String] = [:], through: DayDate,
                                 calendar: Calendar = .log) -> [DayDate: String] {
     let today = DayDate(now, calendar: calendar)
-    let worked = workoutDates(doc, now, calendar: calendar)
-    let from = worked[today] != nil ? today.adding(days: 1, calendar) : today
+    let worked = workedDays(doc, now, calendar: calendar)
+    let from = worked.has(today) ? today.adding(days: 1, calendar) : today
     var out: [DayDate: String] = [:]
     var day = from
     var guardCount = 0
@@ -246,22 +229,18 @@ private struct RotationWalk {
     private var lastSeen: [String: DayDate] = [:]
 
     /// Nil when there is no day type to rotate through yet.
-    init?(_ schedule: Schedule, _ doc: Doc, _ worked: [DayDate: [String]], from: DayDate, split: [String]?,
+    init?(_ schedule: Schedule, _ doc: Doc, _ worked: WorkedDays, from: DayDate, split: [String]?,
           _ calendar: Calendar) {
         restEvery = schedule.restEvery
         cycle = rotationCycle(doc, split: split)
         guard !cycle.isEmpty else { return nil }
         keys = cycle.map { normalizeDay($0).key ?? $0.lowercased() }
         var back = from.adding(days: -1, calendar)
-        while worked[back] != nil && streak < 60 {
+        while worked.has(back) && streak < 60 {
             streak += 1
             back = back.adding(days: -1, calendar)
         }
-        for (d, done) in worked where d < from {
-            for k in done where keys.contains(k) {
-                if lastSeen[k].map({ d > $0 }) ?? true { lastSeen[k] = d }
-            }
-        }
+        for k in keys { lastSeen[k] = worked.byKey[k]?.filter { $0 < from }.max() }
     }
 
     func contains(_ name: String) -> Bool { normalizeDay(name).key.map(keys.contains) ?? false }
@@ -302,24 +281,24 @@ private struct RotationWalk {
 /// on. A workout the user picked over the schedule's (`chosen`, cleared here when it is what the schedule has anyway)
 /// keeps its date unless a day off leaves workouts that come before it (`turn`). Rest days follow the order too,
 /// except one the user picked. What stays on its date: that one, workouts outside the rotation (a class, cardio) and
-/// days already trained. A weekly schedule goes by dates, so nothing moves. `displaced` is a plan that just lost its
-/// day to another workout; it waits for its next turn too.
+/// days already trained, and the days of a trip (`goingAway`). A weekly schedule goes by dates, so nothing moves.
+/// `displaced` are plans that just lost their day, to another workout or to a trip; they wait for their next turn too.
 public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedule: Schedule, _ doc: Doc, _ now: Date,
-                                   split: [String]? = nil, displaced: PlannedWorkout? = nil,
+                                   split: [String]? = nil, displaced: [PlannedWorkout] = [],
                                    calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
     let today = DayDate(now, calendar: calendar)
-    let worked = workoutDates(doc, now, calendar: calendar)
-    let from = worked[today] != nil ? today.adding(days: 1, calendar) : today
+    let worked = workedDays(doc, now, calendar: calendar)
+    let from = worked.has(today) ? today.adding(days: 1, calendar) : today
     guard schedule.mode == .rotation,
           var walk = RotationWalk(schedule, doc, worked, from: from, split: split, calendar) else { return plans }
-    let lifted = worked.filter { $0.value.contains(where: walk.contains) }.keys
-    let lastLift = lifted.max()
+    let lifting = worked.byKey.filter { walk.contains($0.key) }.values
+    let lastLift = lifting.compactMap { $0.max() }.max()
     // The days that went by without their workout, since the last one done.
     let missed = plans.values.filter { plan in
         plan.date < today && lastLift.map { plan.date > $0 } ?? true && walk.contains(plan.dayName)
     }.sorted { $0.date < $1.date }
-    guard let last = (Array(plans.keys) + [displaced?.date].compactMap { $0 }).max(),
-          last >= from || !missed.isEmpty else { return plans }
+    guard let last = (Array(plans.keys) + displaced.map(\.date)).max(),
+          last >= from || !missed.isEmpty || !displaced.isEmpty else { return plans }
 
     func key(_ name: String) -> String? { normalizeDay(name).key }
     var out = plans
@@ -340,12 +319,13 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
         out[plan.date] = nil
         if plan.chosen == true { picks.append(plan) } else { wait(plan) }
     }
-    if let displaced, walk.contains(displaced.dayName) { wait(displaced) }
+    for plan in displaced where walk.contains(plan.dayName) { wait(plan) }
 
     var workouts = 0
     func isReady(_ plan: PlannedWorkout) -> Bool {
         guard let turn = plan.turn else { return true }
-        return workouts + lifted.filter { $0 >= turn.since && $0 < from }.count >= turn.before
+        let since = lifting.reduce(into: Set<DayDate>()) { $0.formUnion($1.lazy.filter { $0 >= turn.since && $0 < from }) }
+        return workouts + since.count >= turn.before
     }
     // Past the last plan far enough for every day type to come round again.
     let end = max(last, from).adding(days: 60, calendar)
@@ -363,7 +343,9 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
             out[day] = nil
             here = nil
         }
-        if let plan = here, plan.isRest, isRestDay(scheduled) {
+        if let plan = here, plan.isAway {
+            taken = plan.dayName
+        } else if let plan = here, plan.isRest, isRestDay(scheduled) {
             out[day]?.chosen = nil
         } else if let plan = here, plan.isRest ? plan.chosen == true : !walk.contains(plan.dayName) {
             taken = plan.dayName
@@ -439,7 +421,8 @@ public func pickingWorkout(_ name: String, on day: DayDate, _ plans: [DayDate: P
     var open = plans
     open[day] = nil
     func followed() -> [DayDate: PlannedWorkout] {
-        plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: displaced, calendar: calendar)
+        plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: [displaced].compactMap { $0 },
+                               calendar: calendar)
     }
     let back = followed()
     let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: back.mapValues(\.dayName),
@@ -476,29 +459,28 @@ public struct WeekDay: Equatable, Sendable {
     public let date: DayDate
     public let isToday: Bool
     public let state: State
+    /// A rest day of a trip (`goingAway`).
+    public let away: Bool
 }
 
-/// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), each as done,
-/// planned, rest or none. A logged workout wins; then a plan in `planned` (day type by date); then the schedule's
-/// suggestion. Past days without a workout are none (or rest when they were planned as rest).
+/// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), or of the one
+/// `weeks` after it (before it, below 0), each as done, planned, rest or none. A logged workout wins; then a plan in
+/// `planned` (day type by date); then the schedule's suggestion. Past days without a workout are none (or rest when they
+/// were planned as rest). `away`: the days of trips.
 public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ now: Date, split: [String]? = nil,
-                      planned: [DayDate: String] = [:], calendar: Calendar = .log) -> [WeekDay] {
+                      planned: [DayDate: String] = [:], away: Set<DayDate> = [], weeks: Int = 0,
+                      calendar: Calendar = .log) -> [WeekDay] {
     let today = DayDate(now, calendar: calendar)
-    let back = (today.weekday(calendar) - calendar.firstWeekday + 7) % 7
-    let first = today.adding(days: -back, calendar)
+    let first = firstDayOfWeek(today, calendar).adding(days: weeks * 7, calendar)
     let week = (0..<7).map { first.adding(days: $0, calendar) }
 
     var done: [DayDate: String] = [:]
-    let dates = entryDays(doc, now, calendar: calendar)
-    // A day with two workouts shows the one done most often: Push, with a core class after it.
-    let main = workoutDates(doc, now, calendar: calendar).compactMapValues { $0.count > 1 ? $0.first : nil }
-    for (i, e) in doc.entries.enumerated() where !countingLines(e).isEmpty && dates.indices.contains(i) {
-        if let key = main[dates[i]], key != e.dayKey ?? "" { continue }
-        if let raw = e.dayRaw, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
-            done[dates[i]] = raw
-        } else {
-            done[dates[i]] = "Workout"
-        }
+    let worked = workedDays(doc, now, calendar: calendar)
+    for day in week where worked.has(day) {
+        // A day with two workouts shows the one done most often: Push, with a core class after it.
+        let main = worked[day]!.first!
+        let raw = worked.entries(on: day).last { $0.dayKey ?? "" == main }!.dayRaw ?? ""
+        done[day] = raw.trimmingCharacters(in: .whitespaces).isEmpty ? "Workout" : raw
     }
     let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: week[6],
                                         calendar: calendar)
@@ -513,8 +495,13 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
         } else {
             state = .none
         }
-        return WeekDay(date: d, isToday: d == today, state: state)
+        return WeekDay(date: d, isToday: d == today, state: state, away: state == .rest && away.contains(d))
     }
+}
+
+/// The first day of the week `day` is in, as the calendar starts its weeks.
+public func firstDayOfWeek(_ day: DayDate, _ calendar: Calendar = .log) -> DayDate {
+    day.adding(days: -((day.weekday(calendar) - calendar.firstWeekday + 7) % 7), calendar)
 }
 
 /// A one-line summary of exercise names for Home: as many as fit in `maxChars` joined with commas, then " +N" for the
@@ -534,16 +521,36 @@ public func exerciseSummaryLine(_ names: [String], maxChars: Int = 34) -> String
 
 // MARK: - Double progression
 
-/// The rep range an exercise is worked in, 6 to 10 unless the user set another.
+/// The top of the rep range when no setting says otherwise.
+public let builtinTopReps = 10
+
+/// The rep range of every exercise without its own: up to "Reps to move up" in Settings and from four under it, so 6 to
+/// 10 until that is changed.
+public func defaultRepRange(_ settings: Settings) -> ClosedRange<Int> {
+    let set = settings.defaults?.target.flatMap { $0.isFinite ? $0 : nil } ?? Double(builtinTopReps)
+    let top = Int(min(40, max(1, set.rounded())))
+    return max(1, top - 4)...top
+}
+
+/// `settings` with "Reps to move up" at `reps`.
+public func settingTopReps(_ settings: Settings, _ reps: Int) -> Settings {
+    var out = settings
+    var defaults = settings.defaults ?? ExerciseSetting()
+    defaults.target = reps == builtinTopReps ? nil : Double(reps)
+    out.defaults = defaults.isEmpty ? nil : defaults
+    return out
+}
+
+/// The rep range an exercise is worked in: its own, or the one for all (`defaultRepRange`).
 public func repRange(_ settings: Settings, _ name: String) -> ClosedRange<Int> {
     let key = exerciseKey(name, settings.aliases)
-    let rule = settings.exercises[key]
+    let rule = settings.exercises[key], usual = defaultRepRange(settings)
     if rule?.repLow != nil || rule?.repHigh != nil {
-        let low = rule?.repLow ?? 6
-        let high = rule?.repHigh ?? 10
+        let low = rule?.repLow ?? usual.lowerBound
+        let high = rule?.repHigh ?? usual.upperBound
         return min(low, high)...max(low, high)
     }
-    return 6...10
+    return usual
 }
 
 /// Plain bench used to have a range of 1 to 4 when nothing was saved. For a log that already has bench in it, that
@@ -558,17 +565,23 @@ public func keepingOldBenchRange(_ settings: Settings, _ doc: Doc) -> Settings {
     return out
 }
 
-/// `settings` with the rep range of `name` set (the default range clears it).
-public func settingRepRange(_ settings: Settings, _ name: String, _ range: ClosedRange<Int>) -> Settings {
+/// `settings` with the rep range of `name` set (the default range clears it). `day` is when it was changed, so what
+/// was lifted for the old range is moved into the new one (`RangeChange`); back at the range that day began with,
+/// nothing was changed.
+public func settingRepRange(_ settings: Settings, _ name: String, _ range: ClosedRange<Int>, on day: DayDate? = nil) -> Settings {
     var out = settings
     let key = exerciseKey(name, settings.aliases)
     var rule = out.exercises[key] ?? ExerciseSetting()
-    if range == 6...10 {
+    if range == defaultRepRange(settings) {
         rule.repLow = nil
         rule.repHigh = nil
     } else {
         rule.repLow = range.lowerBound
         rule.repHigh = range.upperBound
+    }
+    if let day {
+        let old = rule.rangeChange.flatMap { $0.day == day ? $0.range : nil } ?? repRange(settings, name)
+        rule.rangeChange = old == range ? nil : RangeChange(day: day, from: old)
     }
     out.exercises[key] = rule.isEmpty ? nil : rule
     return out
@@ -608,9 +621,10 @@ public struct ProgressionHint: Equatable, Sendable {
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
                             place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
-    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
-    guard let sets = history.last, !sets.isEmpty else { return nil }
-    let assisted = isAssisted(exerciseKey(name, settings.aliases))
+    let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
+    guard let (sets, day) = history.last else { return nil }
+    let key = exerciseKey(name, settings.aliases)
+    let assisted = isAssisted(key)
     func load(_ s: SetInput) -> Double {
         if assisted { return -(assistance(s.weight) ?? .infinity) }
         if case let .number(w)? = s.weight { return w }
@@ -625,19 +639,22 @@ public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ 
     }
     let top = sets[topIndex]
     if case .max? = top.weight { return nil }
-    let prior = history.count >= 2 ? history[history.count - 2] : []
-    let previous = topIndex < prior.count ? prior[topIndex] : nil
+    let prior = history.count >= 2 ? history[history.count - 2] : nil
+    let previous = prior.flatMap { topIndex < $0.sets.count ? (set: $0.sets[topIndex], day: $0.day) : nil }
     let range = repRange(settings, name)
-    let next = nextSetTarget(top, previous: previous, range: range, units: units, assisted: assisted)
+    var next = movedOn(top, on: day, previous: previous, settings, key, units: units, assisted: assisted)
+    if pickedWeight(doc, settings, name, now, place: place, calendar: calendar) != nil,
+       let picked = predictedSets(doc, settings, name, now, place: place, units: units, calendar: calendar),
+       topIndex < picked.count { next = picked[topIndex] }
     return ProgressionHint(last: top, next: next, range: range)
 }
 
 /// The next step for one set. The weight stays and the aim is one more rep, never past the top of the range.
-/// The weight goes up one step (5 lb, 2.5 kg) only when this set and the same set last time both reached that top;
+/// The weight goes up one `step` (5 lb or 2.5 kg unless given) only when this set and the same set last time both reached that top;
 /// the new aim is one rep under the top. Bodyweight has no weight to add, so it is one more rep. Max stays Max.
 /// `assisted`: the weight is help, so it goes down one step instead, and from the last step to none (bodyweight).
 public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: ClosedRange<Int>, units: String = "lb",
-                          assisted: Bool = false) -> SetInput {
+                          step: Double? = nil, assisted: Bool = false) -> SetInput {
     if case .max? = set.weight { return set }
     var next = set
     let top = range.upperBound
@@ -648,7 +665,7 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
             return previous.reps >= top
         }()
         if atTop && previousAtTop {
-            let step = units == "kg" ? 2.5 : 5.0
+            let step = step.flatMap { $0 > 0 ? $0 : nil } ?? loadableStep(units)
             next.weight = !assisted ? .number(w + step) : w > step ? .number(w - step) : nil
             next.reps = max(1, top - 1)
         } else {
@@ -662,25 +679,91 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 
 /// Each set of the last session of an exercise, moved on by nextSetTarget, using the same set from the session
 /// before that. Nil without history. `place` uses that place's own sessions. A light day eases every
-/// weight to about 85% (more help for an assisted exercise) and drops the last set, so the prediction matches a lighter workout.
+/// weight to about 85% (more help for an assisted exercise). As many sets as `targetSets`: one fewer on Maintain and
+/// Light, and a set to failure last time, which gives no reps to go on, counts as one more like the set before it.
+/// A weight picked for today wins (`pickedSets`).
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
-    let history = recentReferenceSets(doc, settings, name, now, place: place, calendar: calendar)
-    guard let sets = history.last, !sets.isEmpty else { return nil }
-    let prior = history.count >= 2 ? history[history.count - 2] : []
-    let range = repRange(settings, name)
-    let assisted = isAssisted(exerciseKey(name, settings.aliases))
+    let usual = usualSets(doc, settings, name, now, effort: effort, place: place, units: units, calendar: calendar)
+    return pickedSets(doc, settings, name, now, usual: usual, effort: effort, place: place, units: units,
+                      calendar: calendar) ?? usual
+}
+
+private func usualSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort,
+                       place: Place, units: String, calendar: Calendar) -> [SetInput]? {
+    let key = exerciseKey(name, settings.aliases)
+    let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases, place: place)
+    let history = countedDays(sessions, now, calendar)
+    guard let (sets, day) = history.last else { return nil }
+    let prior = history.count >= 2 ? history[history.count - 2] : nil
+    let assisted = isAssisted(key)
     var out = sets.enumerated().map { i, set in
-        nextSetTarget(set, previous: i < prior.count ? prior[i] : nil, range: range, units: units,
-                      assisted: assisted)
+        movedOn(set, on: day, previous: prior.flatMap { i < $0.sets.count ? (set: $0.sets[i], day: $0.day) : nil },
+                settings, key, units: units, assisted: assisted)
     }
     if effort == .light {
         let step = weightStep(doc, settings, name, units: units)
         out = out.map { lightened($0, step: step, assisted: assisted) }
-        if out.count > 1 { out.removeLast() }
     }
-    return out
+    let usual = sessions.last.map { $0.sets.compactMap(SetInput.init).count } ?? out.count
+    let count = effort == .full ? usual : max(1, usual - 1)
+    if out.count > count { out.removeLast(out.count - count) }
+    while out.count < count, let last = out.last { out.append(last) }
+    return out.map { bandFitted($0, doc, settings, name) }
+}
+
+/// The prediction for the set after `today`'s, or nil when last time had no set with that number. When the set just
+/// logged was not last time's weight, the next one moves by the same amount: 205 and 180 last time, 210 today, so 185.
+/// Its reps are last time's then, not one more. `effort` light compares with last time's weight eased the same way.
+/// Max, a weight on one side only and "each" against a total say nothing about the next set, so it stays as predicted.
+public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
+                             effort: Effort = .full, place: Place = .gym, units: String = "lb",
+                             calendar: Calendar = .log) -> SetInput? {
+    guard let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units,
+                                        calendar: calendar), today.count < predicted.count else { return nil }
+    let next = predicted[today.count]
+    guard let previous = today.last,
+          let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last, !last.isEmpty else { return next }
+    let key = exerciseKey(name, settings.aliases)
+    let assisted = isAssisted(key)
+    let step = weightStep(doc, settings, name, units: units)
+    // On from a weight picked for today: the sets still to come move with what was lifted instead of it.
+    if pickedWeight(doc, settings, name, now, place: place, calendar: calendar) != nil {
+        let planned = predicted[today.count - 1]
+        guard previous.pair == planned.pair, let lifted = previous.weight?.value, let weight = planned.weight?.value,
+              case let .number(coming)? = next.weight, lifted != weight else { return next }
+        var out = next
+        let moved = snapWeight(coming + lifted - weight)
+        out.weight = assisted && moved <= 0 ? nil : .number(max(assisted ? 0 : min(step, coming), moved))
+        return out
+    }
+    /// Last time's set as today would repeat it: in a rep range changed since, and eased on a light day.
+    /// A set to failure last time is not in `last`: like in the prediction, it repeats the set before it.
+    func repeated(_ i: Int) -> SetInput {
+        var set = last[min(i, last.count - 1)]
+        if let change = settings.exercises[key]?.rangeChange, day <= change.day {
+            set = fittingRange(set, to: repRange(settings, key), from: change.range, units: units, assisted: assisted)
+        }
+        return effort == .light ? lightened(set, step: step, assisted: assisted) : set
+    }
+    let before = repeated(today.count - 1)
+    // Another band than last time: on with that one.
+    if case .band? = previous.weight {
+        var out = next
+        if previous.weight != before.weight { out.weight = previous.weight }
+        return out
+    }
+    var out = repeated(today.count)
+    // No weight on an assisted exercise is no help: 0. On any other it is bodyweight, which has no number to compare.
+    func number(_ set: SetInput) -> Double? { assisted ? assistance(set.weight) : set.weight?.value }
+    guard previous.measure == nil, before.measure == nil, out.measure == nil,
+          previous.pair == before.pair || previous.weight == nil || before.weight == nil,
+          let lifted = number(previous), let then = number(before), let weight = number(out), lifted != then else { return next }
+    let moved = snapWeight(weight + lifted - then)
+    out.weight = assisted && moved <= 0 ? nil : .number(max(assisted ? 0 : min(step, weight), moved))
+    // Where the prediction already had this weight, its reps count.
+    return out.weight == next.weight ? next : out
 }
 
 // MARK: - "Each" (a dumbbell or weight in each hand)
@@ -702,14 +785,7 @@ public func supportsEach(_ name: String) -> Bool {
 /// Whether the exercise can be "each": by name, or because some logged set of it was recorded as each.
 public func supportsEach(_ name: String, doc: Doc, _ settings: Settings) -> Bool {
     if supportsEach(name) { return true }
-    let key = exerciseKey(name, settings.aliases)
-    for entry in doc.entries {
-        for line in entry.lines where line.kind == .exercise {
-            guard let ln = line.name, exerciseKey(ln, settings.aliases) == key else { continue }
-            if (line.sets ?? []).contains(where: { $0.pair }) { return true }
-        }
-    }
-    return false
+    return doc.cache.isPaired(doc, exerciseKey(name, settings.aliases), settings.aliases)
 }
 
 /// The each/total choice to start an exercise with: what the user last set for it, else the last session's

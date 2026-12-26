@@ -43,7 +43,7 @@ extension LaunchTour {
             shot("renamed")
         }
         print("QA list:", order())
-        mark("close edit list"); exact("Done")?.tap(); pause(closing)
+        mark("close edit list"); exact("Close")?.tap(); pause(closing)
         shot("today after")
         // Every name the swipe goes through.
         var names: [String] = []

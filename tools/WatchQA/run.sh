@@ -25,7 +25,7 @@ echo "QA built $app"
 runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.watchOS-[0-9]+(-[0-9]+)*' | tail -1)
 [ -n "$runtime" ] || { echo "QA no watchOS simulator runtime installed"; exit 1; }
 echo "QA runtime $runtime"
-states="one,waiting one,long,waiting both,waiting rest,waiting held,waiting idle,waiting one one,long one,noweight one,failure one,nophone both both,long both,max rest rest,long idle idle,nophone cardio"
+states="${STATES:-one,waiting one,long,waiting both,waiting rest,waiting held,waiting idle,waiting one one,long one,noweight one,failure one,nophone both both,long both,max rest rest,long rest,max rest,warmup rest,next rest,held rest,nophone idle idle,nophone cardio push push,long push,nophone push,starting off off,long done done,long activity}"
 # One device type per case size, smallest to largest, newest model of each size.
 for size in ${SIZES:-40mm 41mm 42mm 44mm 45mm 46mm 49mm}; do
   # The newest watch of that size the runtime supports (listed newest first; older models do not install).
@@ -43,6 +43,14 @@ print(ok[0] if ok else '')" "$runtime" "$size")
     SIMCTL_CHILD_WATCH_QA="$state" xcrun simctl launch "$u" "$bundle" > /dev/null || { echo "QA launch failed $size $state"; continue; }
     sleep 4
     xcrun simctl io "$u" screenshot --mask=black "$qa/shots/$size-$(echo "$state" | tr ',' '-').png" > /dev/null 2>&1
+  done
+  # MOVES=1: Start, the workout coming up, the day changing under it, and the phone going out of reach, as films.
+  for state in ${MOVES:+push,start push,off push,away}; do
+    xcrun simctl terminate "$u" "$bundle" > /dev/null 2>&1; rm -f "$qa/rec.err"
+    xcrun simctl io "$u" recordVideo --codec h264 --force "$qa/shots/$size-$(echo "$state" | tr ',' '-').mp4" 2> "$qa/rec.err" & rec=$!
+    for _ in $(seq 1 100); do grep -q "Recording started" "$qa/rec.err" && break; sleep 0.1; done
+    SIMCTL_CHILD_WATCH_QA="$state,moves" xcrun simctl launch "$u" "$bundle" > /dev/null
+    sleep 11; kill -INT $rec; wait $rec 2>/dev/null
   done
   echo "QA shot $type"
   xcrun simctl shutdown "$u"; xcrun simctl delete "$u"

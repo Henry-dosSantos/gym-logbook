@@ -7,7 +7,13 @@ struct DossierWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["WATCH_QA"]?.contains("face") == true { FaceSamples() } else { WatchRoot() }
+            #else
             WatchRoot()
+            #endif
         }
+        // The phone sent something for the watch face while the app was closed.
+        .backgroundTask(.watchConnectivity) { await PhoneLink.shared.takeInBackground() }
     }
 }
