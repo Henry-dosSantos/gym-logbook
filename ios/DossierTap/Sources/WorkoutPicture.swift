@@ -137,3 +137,37 @@ private struct WorkoutPictureView: View {
             .overlay { if edge { Capsule().strokeBorder(orange, lineWidth: 1.5) } }
     }
 }
+
+extension AppModel {
+    /// A past workout as a picture to send, the same one the finish summary sends. Its notes and heart rates stay on
+    /// the phone. Nil with nothing logged.
+    func picture(of workout: WorkoutDay) -> WorkoutPicture? {
+        var bests = 0
+        var rows = workout.exercises.map { exercise in
+            let scale = scale(for: exercise.name)
+            let best = recordIndex(entry: workout.entry, exercise.name)
+            if best != nil { bests += 1 }
+            return WorkoutPicture.Row(lift: WorkoutPicture.Lift(name: properName(exercise.name), unit: unit(exercise.name),
+                                                                warmups: warmups(entry: workout.entry, exercise.name).map(scale.set),
+                                                                sets: exercise.sets.map(scale.set), best: best), bouts: [])
+        }
+        rows += cardio(on: workout.entry).map { bout in
+            var open = bout
+            open.avgHeartRate = nil
+            open.maxHeartRate = nil
+            return WorkoutPicture.Row(lift: nil, bouts: [[bout.name, open.summary]])
+        }
+        guard !rows.isEmpty else { return nil }
+        return WorkoutPicture(title: workout.dayName ?? "Workout", date: Format.shortDay(workout.date, now: todayDate),
+                              highlight: bests == 0 ? nil : bests == 1 ? "1 personal best" : "\(bests) personal bests",
+                              rows: rows)
+    }
+}
+
+extension Format {
+    /// "Dec 13", and "Dec 13, 2024" in another year.
+    static func shortDay(_ day: DayDate, now: DayDate) -> String {
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return day.date().formatted(day.year == now.year ? style : style.year())
+    }
+}

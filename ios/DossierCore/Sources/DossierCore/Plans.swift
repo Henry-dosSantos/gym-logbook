@@ -123,6 +123,8 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// The exercises done together (names, each group in workout order). Nil when that was never touched in the plan:
     /// the day then pairs what its last session paired. Empty when the user took every pair apart.
     public var supersets: [[String]]?
+    /// The day of the past workout it repeats ("Do it again"). Optional, so older plans load.
+    public var repeats: DayDate?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {
@@ -136,13 +138,14 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     }
 
     public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
-                turn: Turn? = nil, supersets: [[String]]? = nil) {
+                turn: Turn? = nil, supersets: [[String]]? = nil, repeats: DayDate? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
         self.chosen = chosen
         self.turn = turn
         self.supersets = supersets
+        self.repeats = repeats
     }
 
     /// The planned exercise with the same key as `name`.

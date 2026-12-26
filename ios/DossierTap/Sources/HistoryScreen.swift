@@ -36,6 +36,9 @@ struct HistoryScreen: View {
     @State private var suggestions: [DayDate: String] = [:]
     @State private var expandedExercise: String?
     @State private var editingWorkout: WorkoutEditTarget?
+    /// The workout to do again, asked about first where that writes over today's own plan.
+    @State private var repeating: WorkoutEditTarget?
+    @State private var undo = DeletedWorkoutState()
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
     @State private var search = HistorySearchState()
@@ -77,6 +80,7 @@ struct HistoryScreen: View {
             .contentMargins(.bottom, Theme.section, for: .scrollContent)
             .scrollIndicators(.hidden)
             .background(Theme.background)
+            .overlay(alignment: .bottom) { DeletedWorkoutBar(state: undo, margin: screen.margin, undo: undoDelete) }
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 start(today)
@@ -118,7 +122,14 @@ struct HistoryScreen: View {
         // The app's own card, not a system cover: it slides up and slides away however it is closed. Only its
         // own buttons close it, so its Discard changes? question can't be skipped.
         .cardCover(item: $editingWorkout, tall: true, dragToClose: false) { target in
-            WorkoutEditor(target: target) { deleteWorkout(target, dateLine: $0) }.environmentObject(model)
+            WorkoutEditor(target: target, moved: { openFound($0.date, $0.entry) }, delete: { deleteWorkout($0, dateLine: $1) })
+                .environmentObject(model)
+        }
+        .cardCover(item: $repeating) { past in
+            ClosesCard { dismiss in
+                ConfirmCard(title: "Replace today's plan?", message: "You planned today by hand. These exercises take its place.",
+                            confirmTitle: "Replace", confirm: { dismiss { repeatWorkout(past.entry) } }, cancel: { dismiss() })
+            }
         }
         // Once it closes: until then exercises can still be added, or X puts back what was taken out.
         .onChange(of: editingWorkout == nil) { _, closed in if closed { model.endIfNothingLeft() } }
@@ -765,9 +776,10 @@ struct HistoryScreen: View {
         let motion = Theme.motion(.smooth(duration: 0.4))
         withAnimation(motion) {
             let before = model.text
-            model.deleteWorkout(entry: target.entry, dateLine: dateLine)
+            let gone = model.deleteWorkoutForUndo(entry: target.entry, dateLine: dateLine)
             guard model.text != before else { return }
             deleted.append(target.entry)
+            undo.deleted = gone
             // With it, not after: what is next on this day would come in late.
             refreshSuggestions()
         }
@@ -776,6 +788,32 @@ struct HistoryScreen: View {
             try? await Task.sleep(for: .milliseconds(700))
             if spots.turn == turn { switcherRoom = 0 }
         }
+    }
+
+    /// The deleted workout comes back as it was, on its day.
+    private func undoDelete(_ gone: DeletedWorkout) {
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            undo.deleted = nil
+            guard model.canUndoDelete(gone) else { return }
+            if deleted.last == gone.entry { deleted.removeLast() }
+            model.undoDeleteWorkout(gone)
+            let day = gone.date
+            if year != day.year || month != day.month {
+                way.forward = (day.year, day.month) > (year, month)
+                page += 1
+                year = day.year
+                month = day.month
+            }
+            jumping = false
+            selected = day
+            refreshSuggestions()
+        }
+    }
+
+    /// Today is set up as this workout, and comes on screen. Nothing is logged until Start and Log set.
+    private func repeatWorkout(_ entry: Int) {
+        guard model.repeatWorkout(entry: entry) else { return }
+        route.tab = .today
     }
 
     private func title(_ name: String, status: String) -> some View {
@@ -972,13 +1010,60 @@ struct HistoryScreen: View {
                 exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: true)
                     .accessibilityElement(children: .combine)
             }
-            // Adding, removing and deleting all live in one place.
-            Button("Edit workout", systemImage: "square.and.pencil") {
-                editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
-            }
-            .buttonStyle(.glassSquircle)
-            .padding(.top, Theme.group)
+            workoutActions(workout, on: day, picture: active || model.isSample ? nil : model.picture(of: workout))
+                .padding(.top, Theme.group)
         }
+    }
+
+    /// Edit workout (adding, removing and deleting all live in there), Do it again and Share. Where the words don't fit,
+    /// Edit is said shorter; the largest text takes two rows.
+    private func workoutActions(_ workout: WorkoutDay, on day: DayDate, picture: WorkoutPicture?) -> some View {
+        let past = WorkoutEditTarget(entry: workout.entry, date: day)
+        // While today has a workout already there is nothing to set up.
+        let repeats = model.canRepeat && !model.isSample
+        let edit = { (words: String) in
+            Button { editingWorkout = past } label: { Label(words, systemImage: "square.and.pencil").fixedSize() }
+                .buttonStyle(.glassSquircle)
+                .accessibilityLabel("Edit workout")
+        }
+        let again = Button {
+            if model.repeatReplacesPlan(entry: past.entry) { repeating = past } else { repeatWorkout(past.entry) }
+        } label: {
+            Label("Do it again", systemImage: "arrow.counterclockwise").fixedSize()
+        }
+        .buttonStyle(.glassSquircle)
+        .accessibilityHint("Plans today with these exercises at today's weights")
+        // Offered its room first: shared evenly, its words ran out of their half on a narrow phone.
+        .layoutPriority(1)
+        let share = picture.map { picture in
+            ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
+                Image(systemName: "square.and.arrow.up").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .buttonStyle(GlassSquircleStyle(inset: 0))
+            .frame(width: Theme.actionHeight)
+            .accessibilityLabel("Share workout")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                edit("Edit workout")
+                if repeats { again }
+                share
+            }
+            HStack(spacing: 8) {
+                edit("Edit")
+                if repeats { again }
+                share
+            }
+            VStack(spacing: 8) {
+                if repeats { again }
+                HStack(spacing: 8) {
+                    edit("Edit")
+                    share
+                }
+            }
+        }
+        // Larger than this the words were wider than the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     /// An exercise as on Today: its name, how many sets, and the sets under it as pills or a line each
@@ -1018,6 +1103,39 @@ struct HistoryScreen: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The workout just deleted, read only by its bar: the page isn't drawn again as the bar comes and goes.
+@MainActor @Observable private final class DeletedWorkoutState {
+    var deleted: DeletedWorkout?
+}
+
+/// "Pull deleted" with Undo above the tabs for 10 seconds, or until the log changes in another way.
+private struct DeletedWorkoutBar: View {
+    let state: DeletedWorkoutState
+    let margin: CGFloat
+    let undo: (DeletedWorkout) -> Void
+    @PageModel private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shown: DeletedWorkout? { state.deleted.flatMap { model.canUndoDelete($0) ? $0 : nil } }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if let gone = shown {
+                UndoBar(text: "\(gone.name) deleted", icon: "trash", label: "Undo delete \(gone.name)", id: gone.id,
+                        seconds: 10, margin: margin) {
+                    undo(gone)
+                } dismiss: { id in
+                    if state.deleted?.id == id { state.deleted = nil }
+                }
+                // Out of the tab bar under it.
+                .transition(Theme.grow(.bottom))
+            }
+        }
+        .frame(maxWidth: 640)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: shown?.id)
     }
 }
 

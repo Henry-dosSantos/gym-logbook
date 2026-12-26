@@ -28,7 +28,7 @@ RULES = [
      r'Button\("(Close|Cancel)"\) \{ dismiss\(\) \}',
      {"SummarySheet.swift": 1}),  # the finish summary keeps its Close
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
-     {"HistoryScreen.swift": 1, "GoalSheet.swift": 1}),  # next month
+     {"HistoryScreen.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
     ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
      "is only for Reduce Motion, which Theme.transition sees to",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
