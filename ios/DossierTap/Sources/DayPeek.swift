@@ -314,6 +314,7 @@ struct PeekDay: Equatable {
             for bout in model.cardio(on: workout.entry) {
                 rows.append(Row(id: rows.count, name: bout.name, texts: [bout.summary]))
             }
+            for missed in model.notDone(on: workout.entry) { rows.append(Row(notDone: missed, id: rows.count)) }
             if let note = Self.note(workout.entry, model) {
                 rows.append(Row(id: rows.count, name: "Note", texts: [note]))
             }
@@ -362,6 +363,13 @@ extension PeekDay.Row {
         for index in exercise.sets.indices {
             if let note = exercise.setNote(index) { texts.append("Set \(index + 1): \(note)") }
         }
+    }
+
+    /// One that couldn't be done, and why.
+    init(notDone missed: NotDone, id: Int) {
+        self.init(id: id, name: properName(missed.name))
+        count = "Not done"
+        if !missed.reason.isEmpty { texts = [missed.reason] }
     }
 
     /// An exercise still to come.
@@ -894,7 +902,8 @@ struct PeekRow: View {
         }
         .padding(.top, roomy ? 10 : 6).padding(.bottom, roomy ? 12 : 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([row.name] + row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long } + row.texts)
+        .accessibilityLabel(([row.name] + (row.lines.isEmpty ? row.count.map { [$0] } ?? [] : [])
+            + row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long } + row.texts)
             .joined(separator: ", "))
     }
 }

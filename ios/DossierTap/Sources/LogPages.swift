@@ -99,6 +99,9 @@ private struct LogWorkout: View {
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 line(bout.name, sets: bout.summary)
             }
+            ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
+                line(properName(missed.name), sets: "Not done", notes: missed.reason.isEmpty ? [] : [missed.reason])
+            }
             if let note = PeekDay.note(workout.entry, model) { line("Note", sets: "", notes: [note]) }
         }
         .padding(.bottom, 28)

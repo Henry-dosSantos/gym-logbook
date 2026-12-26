@@ -526,6 +526,7 @@ struct CoachStep: Identifiable, Equatable {
         p.restSeconds = own.restSeconds
         p.warmupSeconds = own.warmupSeconds
         p.restNotify = false
+        p.restHeadsUp = own.restHeadsUp
         p.showRPE = own.showRPE
         p.showOneRM = own.showOneRM
         p.powerlifter = own.powerlifter

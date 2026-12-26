@@ -150,6 +150,8 @@ struct Prefs: Codable, Equatable {
     /// A notification when the rest ends (with the rest timer on). On by default: it is how the phone buzzes with
     /// the screen off.
     var restNotify = true
+    /// One light tap ten seconds before the rest ends, on the iPhone and on the Watch.
+    var restHeadsUp = true
     /// The welcome screen has been dealt with (started fresh or imported), or the log already had workouts.
     var onboarded = false
     /// The first-run setup has been finished. Older files have no key: whoever was onboarded already counts as set up.
@@ -279,6 +281,7 @@ struct Prefs: Codable, Equatable {
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
         exerciseRests = (try? c.decodeIfPresent([String: Int].self, forKey: .exerciseRests)) ?? [:]
         restNotify = try c.decodeIfPresent(Bool.self, forKey: .restNotify) ?? true
+        restHeadsUp = try c.decodeIfPresent(Bool.self, forKey: .restHeadsUp) ?? true
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         setupDone = try c.decodeIfPresent(Bool.self, forKey: .setupDone) ?? onboarded
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
@@ -324,7 +327,7 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
-        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
@@ -342,7 +345,7 @@ struct Prefs: Codable, Equatable {
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
             case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
-            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
+            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
@@ -1200,6 +1203,42 @@ final class AppModel: ObservableObject {
     func setExerciseNote(_ name: String, _ note: String) {
         guard let entry = todayIndex else { return }
         apply(DossierCore.setExerciseNote(text, entry: entry, name, note, settings))
+    }
+
+    // MARK: An exercise that couldn't be done
+
+    /// Today's, by key, each with its reason (it can be empty).
+    var notDoneToday: [String: String] {
+        guard today.started, let entry = todayEntry(doc, now) else { return [:] }
+        return Dictionary(DossierCore.notDone(entry, settings).map { (key($0.name), $0.reason) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Those of any workout.
+    func notDone(on entry: Int) -> [NotDone] {
+        doc.entries.indices.contains(entry) ? DossierCore.notDone(doc.entries[entry], settings) : []
+    }
+
+    /// Marks `name` as not done today, with a reason or an empty one; nil: it can be done after all. The one on screen
+    /// makes way for the next with something left to do.
+    func setNotDone(_ name: String, reason: String?) {
+        guard logProblem == nil, let entry = todayIndex else { return }
+        let revised = DossierCore.setNotDone(text, entry: entry, name, reason: reason, settings)
+        guard revised != text else { return }
+        let marked = key(name)
+        guard reason != nil else {
+            applyRemoval(revised)
+            objectWillChange.send()
+            return
+        }
+        if case let .warmup(id, _) = restSource, id == marked { skipRest() }
+        apply(revised)
+        guard current.map(key) == marked, let place = workoutIndex else { return }
+        let steps = workoutSteps, missed = notDoneToday
+        let open = steps.indices.filter { i in
+            let name = steps[i].name
+            return missed[key(name)] == nil && !isDone(name) && !todayCardio.contains { key($0.name) == key(name) }
+        }
+        if let next = open.first(where: { $0 > place }) ?? open.first { select(steps[next].name) }
     }
 
     /// The weights offered for the next time an exercise is done, in the unit it is shown in: today's heaviest and one
@@ -2514,6 +2553,8 @@ final class AppModel: ObservableObject {
 
     func setRestNotify(_ on: Bool) { setPrefs { $0.restNotify = on } }
 
+    func setRestHeadsUp(_ on: Bool) { setPrefs { $0.restHeadsUp = on } }
+
     func setWarmupSeconds(_ seconds: Int) { setPrefs { $0.warmupSeconds = seconds } }
     func setAutomaticOrder(_ on: Bool) { setPrefs { $0.automaticOrder = on } }
     func setPowerlifter(_ on: Bool) { setPrefs { $0.powerlifter = on } }
@@ -2549,18 +2590,23 @@ final class AppModel: ObservableObject {
     // MARK: Rest timer
 
     private var restSource: RestSource?
-    /// The exercise the rest under way comes after a working set of, and whether −15 or +15 changed that rest.
+    /// The exercise the rest under way comes after a working set of, and whether −15, +15 or the ring changed that rest.
     private var restExercise: String?
     private var restChanged = false
+    /// How long that rest is from its first second to its last. `restTotal` is the time a full ring stands for, which
+    /// turning the ring can leave longer.
+    private var restLength: TimeInterval = 0
+    /// A finger has the ring's end: the rest neither counts down on screen nor runs out under it.
+    private var restTurning = false
 
     /// The rest after a working set of `name`: its own, or the one from Settings.
     func workingRest(_ name: String) -> Int { prefs.exerciseRests[key(name)] ?? prefs.restSeconds }
 
-    /// After −15 or +15: the exercise and the length this rest got, to keep for it. Nil once it is kept, and for a
+    /// After −15, +15 or a turn of the ring: the exercise and the length this rest got, to keep for it. Nil once it is kept, and for a
     /// warm-up's rest.
     var restOffer: (name: String, seconds: Int)? {
         guard restChanged, restEnds != nil, restSource == .working, let name = restExercise,
-              let seconds = ExerciseRest.offer(restTotal, now: workingRest(name)) else { return nil }
+              let seconds = ExerciseRest.offer(restLength, now: workingRest(name)) else { return nil }
         return (name, seconds)
     }
 
@@ -2579,6 +2625,8 @@ final class AppModel: ObservableObject {
         restChanged = false
         endRestOver()
         let seconds = TimeInterval(duration)
+        restTurning = false
+        restLength = seconds
         restTotal = seconds
         restEnds = now.addingTimeInterval(seconds)
         restRemaining = duration
@@ -2592,14 +2640,38 @@ final class AppModel: ObservableObject {
         let old = max(0, end.timeIntervalSince(now))
         let new = max(0, old + TimeInterval(seconds))
         restChanged = true
+        restLength += new - old
         restEnds = now.addingTimeInterval(new)
         restTotal = max(1, restTotal + (new - old))
         restRemaining = Int(new.rounded(.up))
     }
 
+    /// The ring's end was taken. What is left of the rest now, or nil when none runs.
+    func beginRestTurn() -> TimeInterval? {
+        guard let end = restEnds, end > now else { return nil }
+        restTurning = true
+        return end.timeIntervalSince(now)
+    }
+
+    /// The finger let go of the ring at `seconds`; nil leaves the rest as it was (nothing turned, or the touch was taken
+    /// away). It is set only here: at every step of the turn it would draw the workout again, and the Lock Screen and the
+    /// Watch with it.
+    func endRestTurn(at seconds: Int?) {
+        guard restTurning else { return }
+        restTurning = false
+        guard let seconds, let end = restEnds else { return }
+        let left = TimeInterval(seconds)
+        restChanged = true
+        restLength = RestTurn.length(of: restLength, left: max(0, end.timeIntervalSince(now)), turnedTo: seconds)
+        restEnds = now.addingTimeInterval(left)
+        restTotal = max(restTotal, left)
+        restRemaining = seconds
+    }
+
     /// Stops the timer without the finish haptic.
     func skipRest() {
         restSource = nil
+        restTurning = false
         endRestOver()
         restTask?.cancel()
         restTask = nil
@@ -2640,6 +2712,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     private func tickRest() -> Bool {
         guard let end = restEnds else { return false }
+        if restTurning { return true }
         let left = end.timeIntervalSince(now)
         if left <= 0 {
             restEnds = nil
@@ -3278,6 +3351,7 @@ final class AppModel: ObservableObject {
                 skipRest()
             } else {
                 restTotal = max(restTotal, real.timeIntervalSince(tap.at))
+                restLength = restTotal
                 restEnds = real
                 restRemaining = Int(real.timeIntervalSince(now).rounded(.up))
             }
@@ -3489,12 +3563,15 @@ final class AppModel: ObservableObject {
     var workoutSteps: [WorkoutStep] {
         if let cachedSteps { return cachedSteps }
         // Bouts participate in navigation without counting as strength sets.
+        let removed = Set(removedToday)
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
             + todayCardio.map { WorkoutStep(name: $0.name, sets: 0) }
+            // One that couldn't be done stays, also when it was only added today. Not once it was switched for another.
+            + (currentEntry.map(notDone(on:)) ?? []).filter { !removed.contains(key($0.name)) }
+                .map { WorkoutStep(name: $0.name, sets: 0) }
         let template = todayPlan?.exercises.map(\.name) ?? todayList
         // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
-        let removed = Set(removedToday)
         let swaps = swapsToday
         let listed = template.map { swaps[key($0)] ?? $0 }
         let steps = fixedWorkoutOrder(template: listed.filter { !removed.contains(key($0)) }, logged: logged,
@@ -3629,7 +3706,8 @@ final class AppModel: ObservableObject {
     var workoutNextName: String? {
         let steps = workoutSteps
         guard let index = workoutIndex, steps.count > 1 else { return nil }
-        let result = swipeWorkout(steps, from: index, forward: true)
+        let missed = notDoneToday
+        let result = swipeWorkout(steps, from: index, forward: true) { missed[key($0.name)] != nil }
         let name = result.order[result.index].name
         return key(name) == key(current ?? "") ? nil : name
     }
@@ -3638,7 +3716,8 @@ final class AppModel: ObservableObject {
     func pageWorkout(forward: Bool) {
         let steps = workoutSteps
         guard let index = workoutIndex, steps.count > 1 else { return }
-        let result = swipeWorkout(steps, from: index, forward: forward)
+        let missed = notDoneToday
+        let result = swipeWorkout(steps, from: index, forward: forward) { missed[key($0.name)] != nil }
         select(result.order[result.index].name)
     }
 
@@ -4526,9 +4605,10 @@ final class AppModel: ObservableObject {
     }
 
     private func nextUp(_ now: Date) -> [String] {
-        planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
+        let missed = notDoneToday
+        return planOrdered(upNext(doc, settings, now, current: current, dayKey: today.started ? nil : choices.first?.key,
                             place: place, unavailable: unavailable).map(properName), excluding: current)
-            .filter { !removedToday.contains(key($0)) }
+            .filter { !removedToday.contains(key($0)) && missed[key($0)] == nil }
     }
 
     /// After the exercise on screen changed: up next and the values for it.
@@ -4569,11 +4649,15 @@ final class AppModel: ObservableObject {
                ?? targetSets(doc, settings, latest.name, now, effort: todayEffort, place: place)) {
             select(latest.name)
         } else if today.started, hasSessionOrder,
-                  let pending = workoutSteps.first(where: { !prefs.completedKeys.contains(key($0.name)) }) {
+                  let pending = workoutSteps.first(where: {
+                      !prefs.completedKeys.contains(key($0.name)) && notDoneToday[key($0.name)] == nil
+                  }) {
             select(pending.name)
         } else if today.started,
                   let name = planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
-                                         excluding: nil).first(where: { !removedToday.contains(key($0)) }) {
+                                         excluding: nil).first(where: {
+                                             !removedToday.contains(key($0)) && notDoneToday[key($0)] == nil
+                                         }) {
             select(name)
         } else {
             current = nil

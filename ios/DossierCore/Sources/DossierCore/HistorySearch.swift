@@ -54,6 +54,7 @@ public struct HistoryIndex: Sendable {
                 add(exercise.note, on: properName(exercise.name))
                 for note in exercise.setNotes { add(note, on: properName(exercise.name)) }
             }
+            for missed in entry?.lines.compactMap(\.notDone) ?? [] { add(missed.reason, on: properName(missed.name)) }
             for name in Set((entry.map(cardioEntries) ?? []).map(\.name)).sorted() {
                 exercises.add("cardio " + normName(name), name, day)
             }

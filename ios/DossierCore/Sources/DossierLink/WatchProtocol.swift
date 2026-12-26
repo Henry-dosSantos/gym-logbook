@@ -51,12 +51,14 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var held: Bool
     /// With no workout open: what today holds. Nil from an older iPhone app, or before the app is set up.
     public var plan: WatchPlan?
+    /// One light tap ten seconds before the rest ends. Nil, from an older iPhone app, is none.
+    public var headsUp: Bool?
 
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
                 movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
-                held: Bool = false, plan: WatchPlan? = nil) {
+                held: Bool = false, plan: WatchPlan? = nil, headsUp: Bool? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -79,6 +81,7 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.undo = undo
         self.held = held
         self.plan = plan
+        self.headsUp = headsUp
     }
 
     public static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",
@@ -100,6 +103,9 @@ public struct WatchState: Codable, Equatable, Sendable {
 
     public var resting: Bool { restEnd.map { $0.timeIntervalSinceNow > 0 } ?? false }
 }
+
+/// The end of a rest: its last seconds are shown larger, alone ("10", not "0:10"), and begin with a light tap.
+public let restHeadsUp = 10
 
 /// What the day holds while no workout is open, for the watch's first screen.
 public struct WatchPlan: Codable, Equatable, Sendable {

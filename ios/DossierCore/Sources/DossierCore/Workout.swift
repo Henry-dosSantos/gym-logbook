@@ -1109,7 +1109,7 @@ private func logSet(_ text: String, _ entry: Entry, _ name: String, _ set: SetIn
         return splice(text, line.from, line.to, trimmed + written)
     }
     let newLine = writtenName(name) + "-" + written
-    return insertLine(text, entry, name, newLine, group: superset, settings.aliases)
+    return clearingNotDone(insertLine(text, entry, name, newLine, group: superset, settings.aliases), entry, name, settings)
 }
 
 /// Writes one cardio bout onto today. Starts a Cardio day when today has no entry yet. The line is not an
@@ -1188,10 +1188,10 @@ private func logWarmup(_ text: String, _ entry: Entry, _ name: String, _ set: Se
     let key = exerciseKey(name, settings.aliases)
     if let line = warmupLines(entry, key, settings).last, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
         let trimmed = line.text.jsTrimEnd()
-        return splice(text, line.from, line.to, trimmed + set.logText + "/")
+        return clearingNotDone(splice(text, line.from, line.to, trimmed + set.logText + "/"), entry, name, settings)
     }
     let newLine = writtenName(name) + " (warm-up)-" + set.logText + "/"
-    return insertLine(text, entry, name, newLine, group: [], settings.aliases)
+    return clearingNotDone(insertLine(text, entry, name, newLine, group: [], settings.aliases), entry, name, settings)
 }
 
 /// Removes warm-up set `index` of `name` from workout `entry`; a warm-up line left empty is removed.

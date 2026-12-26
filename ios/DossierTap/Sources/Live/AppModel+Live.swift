@@ -26,11 +26,11 @@ extension AppModel {
 
     /// The next exercise with sets left: after the one on screen, else one that was passed over. Nil when all are done.
     private var liveUnfinished: String? {
-        let steps = workoutSteps
+        let steps = workoutSteps, missed = notDoneToday
         guard let index = workoutIndex else { return nil }
         return (steps[(index + 1)...] + steps[..<index]).first { step in
             if cardioSpec(step.name) != nil { return !todayCardio.contains { key($0.name) == key(step.name) } }
-            return step.sets < targetCount(step.name)
+            return missed[key(step.name)] == nil && step.sets < targetCount(step.name)
         }?.name
     }
 

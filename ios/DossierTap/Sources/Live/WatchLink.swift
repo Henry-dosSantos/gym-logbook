@@ -221,7 +221,8 @@ extension AppModel {
             movesOn: inSuperset,
             othersLeft: othersLeft,
             upNext: currentDone && !warmupMode ? workoutNextName : nil,
-            undo: prefs.restTimer && end != nil ? lastLogged?.id : nil)
+            undo: prefs.restTimer && end != nil ? lastLogged?.id : nil,
+            headsUp: prefs.restHeadsUp)
     }
 
     /// What the watch shows while no workout is open: today's workout to start, or a rest day and what comes tomorrow.

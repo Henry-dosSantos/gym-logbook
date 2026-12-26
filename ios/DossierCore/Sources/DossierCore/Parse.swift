@@ -536,6 +536,11 @@ private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
             line.kind = .superset
             continue
         }
+        if let notDone = NotDone.read(line.text) {
+            // Stays a note: nothing that counts exercises may see it.
+            line.notDone = notDone
+            continue
+        }
         if let cardio = CardioEntry.read(norm) {
             line.kind = .cardio
             line.cardio = cardio
@@ -566,7 +571,7 @@ private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
     func candidatesOf(_ entry: Entry) -> [Line] {
         var out: [Line] = []
         for l in entry.lines.dropFirst() {
-            if l.kind == .exercise || l.kind == .superset { break }
+            if l.kind == .exercise || l.kind == .superset || l.notDone != nil { break }
             if l.kind == .note && out.count < 3 { out.append(l) }
         }
         return out
@@ -640,7 +645,7 @@ private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
         var name = ""
         if let prev, prev.kind == .exercise, let prevName = prev.name, !prevName.isEmpty {
             name = prevName
-        } else if let prev, prev.kind == .note {
+        } else if let prev, prev.kind == .note, prev.notDone == nil {
             name = nameFromNote(prev.text)
         }
         line.name = name

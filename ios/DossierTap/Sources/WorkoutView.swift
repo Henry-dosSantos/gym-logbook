@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
@@ -11,6 +12,7 @@ private enum WorkoutCover: Identifiable {
     case mergeNames(String, String)
     case switchExercise(String)
     case writeNote(NoteTarget)
+    case notDone(String)
 
     var id: String {
         switch self {
@@ -28,6 +30,7 @@ private enum WorkoutCover: Identifiable {
         case .mergeNames(let from, let into): return "merge-\(from)\n\(into)"
         case .switchExercise(let name): return "switch-\(name)"
         case .writeNote(let target): return "write-\(target.id)"
+        case .notDone(let name): return "notDone-\(name)"
         }
     }
 
@@ -221,8 +224,9 @@ struct WorkoutView: View {
             }
             .onAppear { Haptics.prepareWorkout() }
             // A light tick at 3, 2, 1 and three beats when the rest is over.
+            // One before that with ten seconds to go. Not when −15 or the ring takes the rest there.
             .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { (old: Int, new: Int) -> Bool in
-                new >= 1 && new <= 3 && new < old
+                (new >= 1 && new <= 3 && new < old) || (new == restHeadsUp && old == new + 1 && model.prefs.restHeadsUp)
             }
             .onChange(of: model.restFinished) { Haptics.restOver() }
     }
@@ -872,6 +876,10 @@ struct WorkoutView: View {
                     case let .set(index, _): model.setSetNote(at: index, text)
                     }
                 }
+            }
+        case .notDone(let name):
+            NotDoneCard(name: name, initial: model.notDoneToday[model.key(name)] ?? "") { reason in
+                withAnimation(reduceMotion ? nil : Theme.spring) { model.setNotDone(name, reason: reason) }
             }
         case .rename:
             ClosesCard { dismiss in
@@ -2351,6 +2359,11 @@ struct WorkoutView: View {
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onLogAll: logAll,
+                        onNotDone: { name, asks in
+                            if asks { cover = .notDone(name) } else {
+                                withAnimation(reduceMotion ? nil : Theme.spring) { model.setNotDone(name, reason: nil) }
+                            }
+                        },
                         onRegroup: { droppedSupersets = $0 }, leaving: leavingCards) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
@@ -3617,6 +3630,45 @@ struct TextNoteSheet: View {
         typed = ""
         typedFrom = picked.map(jsNumber) ?? ""
         withAnimation(Theme.quick) { typing = true }
+    }
+}
+
+/// "Couldn't do it": why, in one tap or in your own words, or not at all.
+private struct NotDoneCard: View {
+    let name: String
+    let initial: String
+    let onSave: (String) -> Void
+    @CloseCard private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        SheetCard(title: "Couldn\u{2019}t do it", onCancel: { dismiss() }, onConfirm: {
+            dismiss { [text] in onSave(text) }
+        }) {
+            Text(properName(name))
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TextField("Why, if you like", text: $text, axis: .vertical)
+                .font(.body)
+                .lineLimit(2...5)
+                .focused($focused)
+                .padding(16)
+                .background(Theme.tile, in: Theme.squircle)
+            PillFlow(spacing: 8) {
+                ForEach(NotDone.reasons, id: \.self) { reason in
+                    let on = text == reason
+                    Button { withAnimation(Theme.quick) { text = on ? "" : reason } } label: { Text(reason) }
+                        .buttonStyle(MaxCapsuleStyle(selected: on))
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .onAppear { text = initial }
+        .opensKeypad($focused)
+        .ridesKeyboard()
     }
 }
 

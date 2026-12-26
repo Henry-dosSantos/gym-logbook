@@ -149,15 +149,16 @@ public func setExerciseNote(_ text: String, entry entryIndex: Int, _ name: Strin
     return out
 }
 
-/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, and nothing else changes.
+/// Removes every line of `name` from a workout: its sets, warm-ups and notes go, that it couldn't be done too, and nothing
+/// else changes.
 public func deleteExercise(_ text: String, entry entryIndex: Int, _ name: String, _ settings: Settings) -> String {
     let doc = parseDoc(text)
     guard doc.entries.indices.contains(entryIndex) else { return text }
     let key = exerciseKey(name, settings.aliases)
     var out = text
-    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) }
+    let lines = doc.entries[entryIndex].lines.filter { countsForHistory($0) || isWarmupLine($0) || $0.notDone != nil }
     for line in lines.reversed()
-    where line.name.map({ exerciseKey($0, settings.aliases) == key }) == true {
+    where (line.name ?? line.notDone?.name).map({ exerciseKey($0, settings.aliases) == key }) == true {
         let from = line.from > 0 ? line.from - 1 : line.from
         let to = line.from > 0 ? line.to : min(line.to + 1, out.jsLength)
         out = splice(out, from, to, "")
@@ -188,7 +189,9 @@ private func renamed(_ text: String, from: String, to: String, in entryIndex: In
     if let entryIndex, !doc.entries.indices.contains(entryIndex) { return text }
     var out = text
     for line in (entryIndex.map { doc.entries[$0].lines } ?? doc.lines).reversed() {
-        guard line.kind == .exercise, !line.inherited, let old = line.name, !old.isEmpty,
+        // Switched for another one in this workout, what couldn't be done is still the old one.
+        let missed = entryIndex == nil ? line.notDone?.name : nil
+        guard line.kind == .exercise || missed != nil, !line.inherited, let old = missed ?? line.name, !old.isEmpty,
               exerciseKey(old, settings.aliases) == key else { continue }
         let lead = line.text.utf16.prefix(while: { $0 == 0x20 || $0 == 0x09 }).count
         guard line.text.jsSlice(lead).hasPrefix(old) else { continue }
@@ -222,7 +225,7 @@ public func deleteWorkout(_ text: String, entry entryIndex: Int) -> String {
 
 extension Entry {
     /// Nothing was logged in it, or all of it was taken back: only its date and name are left. Warm-ups, cardio, a class
-    /// and anything written by hand (a note) are something.
+    /// and anything written by hand (a note, why an exercise couldn't be done) are something.
     public var isBare: Bool {
         lines.allSatisfy { $0 === dateLine || $0 === dayLine || $0.kind == .blank || $0.kind == .superset }
     }
