@@ -1352,7 +1352,7 @@ extension SettingsScreen {
             }
             Divider()
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
-            PrivacyNote("Dossier has no servers and no accounts, so nothing here is ever sent to us or anyone else. What it reads from your Watch is only offered to you. If you tap Add, it is saved in your log on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves it out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
+            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. What it reads from your Watch is only offered to you. If you tap Add, it is saved in your log on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves it out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
