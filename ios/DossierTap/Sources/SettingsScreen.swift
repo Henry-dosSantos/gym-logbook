@@ -1764,8 +1764,8 @@ struct PowerlifterOption: View {
     }
 }
 
-/// The pages App Store Connect also lists (AppStore.md, URLs). They live in `public/` and deploy from `main`.
+/// The pages App Store Connect also lists (AppStore.md, URLs). The files are in `site/`, uploaded by hand (site/README.md).
 enum AppLinks {
-    static let privacy = URL(string: "https://henry-dossantos.github.io/gym-logbook/privacy.html")!
-    static let support = URL(string: "https://henry-dossantos.github.io/gym-logbook/support.html")!
+    static let privacy = URL(string: "https://dossiergymlog.tcjrj6jkj2.workers.dev/privacy")!
+    static let support = URL(string: "https://dossiergymlog.tcjrj6jkj2.workers.dev/support")!
 }

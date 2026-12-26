@@ -179,8 +179,8 @@ Done:
       the required-reason entry.
 - [x] **Export compliance**: `ITSAppUsesNonExemptEncryption = NO` is set.
 - [x] **Minimum functionality** (guideline 4.2): the lint panel, dashboard and settings are ported.
-- [x] **Privacy policy and support pages**: `public/privacy.html` and `public/support.html`, published by the
-      Pages deploy once merged to `main`.
+- [x] **Privacy policy and support pages**: `site/privacy.html` and `site/support.html`, uploaded by
+      hand (`site/README.md`).
 - [x] **Screenshots**: five 6.9-inch shots (1320 x 2868) in `AppStore/images/`, from a made-up log.
 - [x] **Release build**: builds for devices with no warnings (unsigned until signing is set up).
 

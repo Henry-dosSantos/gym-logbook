@@ -1,8 +1,6 @@
-# Publishes public/ (the privacy policy and support pages) to GitHub Pages:
-#   https://henry-dossantos.github.io/gym-logbook/privacy.html
-#   https://henry-dossantos.github.io/gym-logbook/support.html
-# App Store Connect and Settings > Feedback link to both, so they have to stay up and match the app. They are plain
-# HTML: there is no build step. (The retired web app's Deploy workflow used to publish them.)
+# Publishes public/ to GitHub Pages. It holds only pages that forward from the old addresses
+# (henry-dossantos.github.io/gym-logbook) to the real site, because build 41 and older link to them.
+# The site itself is in site/ and is uploaded by hand: see site/README.md.
 name: Pages
 
 on:
