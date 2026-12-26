@@ -276,6 +276,16 @@ struct DossierShortcuts: AppShortcutsProvider {
                     phrases: ["Start a workout in \(.applicationName)", "Start my \(.applicationName) workout"],
                     shortTitle: "Start workout",
                     systemImageName: "figure.strengthtraining.traditional")
+        AppShortcut(intent: SayLogSetIntent(),
+                    phrases: ["Log my set in \(.applicationName)", "Log a set in \(.applicationName)",
+                              "Log set in \(.applicationName)"],
+                    shortTitle: "Log set",
+                    systemImageName: "checkmark.circle")
+        AppShortcut(intent: SayUndoSetIntent(),
+                    phrases: ["Undo my set in \(.applicationName)", "Undo my last set in \(.applicationName)",
+                              "Undo set in \(.applicationName)"],
+                    shortTitle: "Undo set",
+                    systemImageName: "arrow.uturn.backward")
         AppShortcut(intent: OpenHistoryIntent(),
                     phrases: ["Open my \(.applicationName) history"],
                     shortTitle: "History",

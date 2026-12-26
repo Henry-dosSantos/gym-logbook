@@ -1698,40 +1698,58 @@ private struct PlanNumberCard: View {
     let useBand: (() -> Void)?
     let save: (Change) -> Void
     @CloseCard private var dismiss
+    @EnvironmentObject private var model: AppModel
     @Environment(\.cardShort) private var short
-    @State private var text = ""
-    @State private var fill: NumberField.Fill?
-    /// The weight in its new unit, on its way into the field: until it was there, the plates were worked out from the old
-    /// number in the new unit for a moment.
-    @State private var waiting: String?
-    /// The weight in the field before anything is typed.
-    @State private var shown = ""
-    @FocusState private var focused: Bool
+    @Environment(\.cardScreen) private var screen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Nil until something is typed: the set as it is, in whichever unit it is shown.
+    @State private var edited: NumberEntry?
+    @State private var bar = LoadedBar()
+
+    private var start: String {
+        weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText
+    }
+    private var entry: Binding<NumberEntry> {
+        Binding(get: { edited ?? NumberEntry(start) }, set: { edited = $0 })
+    }
 
     private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
 
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
-        // The unit has just changed and the field has not followed yet.
-        if waiting == nil, !text.isEmpty, text == shown { return set.weight?.value }
-        let entered = waiting ?? text
-        if let w = NumberField.typedWeight(entered) { return w?.value }
-        return entered.isEmpty ? nil : set.weight?.value
+        let text = entry.wrappedValue.text
+        if let w = NumberField.typedWeight(text) { return w?.value }
+        return text.isEmpty ? nil : set.weight?.value
+    }
+
+    private var loading: BarLoading? {
+        guard weight, loadsPlates(name), !set.pair else { return nil }
+        return BarLoading(bar: bar, model: model, name: name, weightUnit: unit, weight: { typed },
+                          change: { entry.wrappedValue.put(jsNumber($0)) })
+    }
+
+    /// The largest drawing of the plates that leaves the card and its pad on the screen.
+    private var platesFit: BarLoader.Fit {
+        if short { return .row }
+        // A long exercise name takes a second line.
+        return .most(beside: 181 + 52 + (useBand != nil ? 56 : 0), screen: screen, large: typeSize > .xLarge)
     }
 
     var body: some View {
-        SheetCard(title: weight ? "Weight" : "Reps", onCancel: { dismiss() }, onConfirm: confirm) {
+        let loading = loading
+        SheetCard(title: weight ? "Weight" : "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: confirm) {
             Text("\(properName(name)), \(which)")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: weight ? "Weight" : "Reps", text: $text,
-                            start: weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText,
-                            decimal: weight, size: 56, fill: fill, onSubmit: confirm)
-                    .focused($focused)
+                NumberField(label: weight ? "Weight" : "Reps", entry: entry.wrappedValue, active: !bar.typing, size: 56)
                 if weight {
-                    WeightSwitches(unit: unit, pair: pair, switchUnit: switchUnit, switchPair: switchPair)
+                    WeightSwitches(unit: unit, pair: pair, switchUnit: {
+                        // The weight as it was turns into the other unit; a number typed here stays as typed.
+                        if entry.wrappedValue.text == start { edited = nil }
+                        switchUnit()
+                    }, switchPair: switchPair)
                 } else {
                     Text("reps")
                         .font(.title3.weight(.semibold))
@@ -1742,21 +1760,14 @@ private struct PlanNumberCard: View {
             .padding(.vertical, 6)
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
-            .onTapGesture { focused = true }
-            if weight, loadsPlates(name), !set.pair {
-                BarLoader(name: name, weight: typed, weightUnit: unit, fit: short ? .row : .full,
-                          backToWeight: { focused = true })
+            .onTapGesture {
+                bar.typeWeight()
+                entry.wrappedValue.select()
             }
-            if showsMax || weight && useBand != nil {
-                HStack(spacing: Theme.group) {
-                    if showsMax {
-                        MaxButton(selected: set.weight == .max) { save(.weight(.max)); dismiss() }
-                    }
-                    if weight, let useBand {
-                        BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
-                            dismiss { useBand() }
-                        }
-                    }
+            if let loading { BarLoader(loading: loading, fit: platesFit) }
+            if weight, let useBand {
+                BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                    dismiss { useBand() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1764,25 +1775,18 @@ private struct PlanNumberCard: View {
                 FailureButton(selected: set.failure) { save(set.failure ? .reps(1) : .failure); dismiss() }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        } pad: {
+            NumberPad(entry: entry, mark: weight ? .point : nil,
+                      max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
+                      plates: loading, confirm: .init(title: "Done", action: confirm))
         }
-        // The weight as it was turns into the other unit; a number typed here stays as typed.
-        .onChange(of: unit) {
-            guard weight, text == shown else { return }
-            shown = NumberField.weightText(set.weight)
-            waiting = shown
-            fill = NumberField.Fill(text: shown, count: (fill?.count ?? 0) + 1)
-        }
-        .onChange(of: text) { waiting = nil }
-        .onAppear { shown = NumberField.weightText(set.weight) }
-        .opensKeypad($focused)
-        .ridesKeyboard()
     }
 
     private func confirm() {
         if weight {
             // 0 means bodyweight, only for an exercise that can be done that way.
-            if let new = NumberField.typedWeight(text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
-        } else if let reps = NumberField.typedReps(text) {
+            if let new = NumberField.typedWeight(entry.wrappedValue.text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
+        } else if let reps = NumberField.typedReps(entry.wrappedValue.text) {
             save(.reps(reps))
         }
         dismiss()

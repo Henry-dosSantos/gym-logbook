@@ -31,6 +31,11 @@ final class WatchLink: NSObject {
             }
     }
 
+    /// This iPhone has an Apple Watch, with Dossier on it or not.
+    var isPaired: Bool {
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isPaired
+    }
+
     private var state: WatchState { model?.watchState ?? .idle }
 
     /// Sends the state when it changed. The application context keeps the latest for a watch that is asleep; a
@@ -221,7 +226,8 @@ extension AppModel {
             movesOn: inSuperset,
             othersLeft: othersLeft,
             upNext: currentDone && !warmupMode ? workoutNextName : nil,
-            undo: prefs.restTimer && end != nil ? lastLogged?.id : nil)
+            undo: prefs.restTimer && end != nil ? lastLogged?.id : nil,
+            headsUp: prefs.restHeadsUp)
     }
 
     /// What the watch shows while no workout is open: today's workout to start, or a rest day and what comes tomorrow.

@@ -281,6 +281,9 @@ final class PhoneLink: NSObject, ObservableObject {
         await faceReload?.value
     }
 
+    /// Ten seconds to go: a light one.
+    func tapRestEnding() { WKInterfaceDevice.current().play(.click) }
+
     /// The rest is over: one tap on the wrist, whichever of the app's own timer and the iPhone's notification is first.
     func tapRestOver() {
         guard Date().timeIntervalSince(restTapped) > 5 else { return }

@@ -34,6 +34,9 @@ private struct Done {
 /// Someone who goes back and forth between versions of a day (Push A, Push B) gets the version whose turn it is, and
 /// two in a row are counted within that version (`versions`).
 ///
+/// An exercise marked as one that couldn't be done (`NotDone`) counts as done here when the workout before had it: a
+/// machine that is taken two weeks in a row doesn't take it off the day.
+///
 /// An exercise left out and done in the next workout instead (`Guest`) counts as done here, and not as done there.
 ///
 /// Nil when the day was never done. An empty list when all it ever had was planks or carries (see `measuredLastTime`).
@@ -74,7 +77,8 @@ private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, 
             var workout = done(entry)
             guard !workout.order.isEmpty else { continue }
             // What it left and was done elsewhere, where it stood the time before.
-            for name in doneElsewhere(doc, settings, entry, before: before) {
+            let missed = notDone(entry, settings).map(\.name).filter { out.last?.names[exerciseKey($0, aliases)] != nil }
+            for name in doneElsewhere(doc, settings, entry, before: before) + missed {
                 let key = exerciseKey(name, aliases)
                 guard workout.names[key] == nil, place == .gym || !unavailable.contains(key) else { continue }
                 let earlier = out.last?.order ?? []

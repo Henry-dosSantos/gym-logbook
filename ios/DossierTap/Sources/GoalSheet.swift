@@ -18,10 +18,8 @@ struct GoalSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var weight: Double
-    @State private var weightText: String
-    @State private var weightSelection: TextSelection?
-    /// The weight the field was opened with: deleting everything goes back to it, not to the last digit left.
-    @State private var openedWeight: Double?
+    /// The weight as it is typed. Deleting everything goes back to the one it opened with, not to the last digit left.
+    @State private var entry: NumberEntry
     @State private var reps: Int
     @State private var date: Date
     @State private var mode: GoalMode
@@ -31,7 +29,8 @@ struct GoalSheet: View {
     @State private var most: Int
     @State private var month: Date
     @State private var confirmRemove = false
-    @FocusState private var typing: Bool
+    /// The number pad is up for the weight.
+    @State private var typing = false
 
     /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
     init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], model: AppModel) {
@@ -77,7 +76,7 @@ struct GoalSheet: View {
             date = calendar.date(byAdding: .weekOfYear, value: 12, to: tomorrow) ?? tomorrow
         }
         _weight = State(initialValue: weight)
-        _weightText = State(initialValue: jsNumber(weight))
+        _entry = State(initialValue: NumberEntry(jsNumber(weight)))
         _reps = State(initialValue: min(30, max(1, reps)))
         _date = State(initialValue: date)
         _month = State(initialValue: date)
@@ -105,27 +104,37 @@ struct GoalSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.section) {
-                    if let countable { kindSwitch(countable) }
-                    if repsOf == nil {
-                        Group {
-                            if assisted { assistedExplanation } else { modeSwitch }
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.section) {
+                        if let countable { kindSwitch(countable) }
+                        if repsOf == nil {
+                            Group {
+                                if assisted { assistedExplanation } else { modeSwitch }
+                            }
+                            .transition(Theme.unfold)
                         }
-                        .transition(Theme.unfold)
+                        numbers
+                        if canSave { climb.transition(Theme.unfold) }
+                        dates
+                        if existing != nil {
+                            removeButton
+                        }
                     }
-                    numbers
-                    if canSave { climb.transition(Theme.unfold) }
-                    dates
-                    if existing != nil {
-                        removeButton
-                    }
+                    .animation(reduceMotion ? nil : Theme.snappy, value: canSave)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.bottom, Theme.margin)
                 }
-                .animation(reduceMotion ? nil : Theme.snappy, value: canSave)
-                .padding(.horizontal, Theme.margin)
-                .padding(.bottom, Theme.margin)
+                .onScrollPhaseChange { _, phase in if phase == .interacting { showPad(false) } }
+                // On a small phone the pad could cover the weight it types: into sight once the pad has its room.
+                .onChange(of: typing) { _, now in
+                    if now { DispatchQueue.main.async { withAnimation(CardMotion.pad) { page.scrollTo("weight") } } }
+                }
             }
-            .scrollDismissesKeyboard(.immediately)
+            if typing {
+                NumberPad(entry: $entry, confirm: .init(action: { showPad(false) }), atEdge: true)
+                    .transition(Theme.rise)
+            }
         }
         .background(Theme.background)
         .presentationDetents([.large])
@@ -150,7 +159,7 @@ struct GoalSheet: View {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         choice("Weight", repsOf == nil) { repsOf = nil }
-                        choice(kind == .max ? "Reps at Max" : "Reps", repsOf != nil) { typing = false; repsOf = kind }
+                        choice(kind == .max ? "Reps at Max" : "Reps", repsOf != nil) { showPad(false); repsOf = kind }
                     }
                 }
             }
@@ -231,7 +240,7 @@ struct GoalSheet: View {
 
     private var numbers: some View {
         HStack(spacing: Theme.group) {
-            if repsOf == nil { weightTile.transition(Theme.grow(.leading)) }
+            if repsOf == nil { weightTile.id("weight").transition(Theme.grow(.leading)) }
             VStack(spacing: 8) {
                 Text("\(shownReps)")
                     .font(Theme.number(44))
@@ -253,25 +262,12 @@ struct GoalSheet: View {
 
     private var weightTile: some View {
         VStack(spacing: 8) {
-            TextField("Weight", text: $weightText, selection: $weightSelection, prompt: Text(verbatim: " "))
-                .keyboardType(.decimalPad)
-                .focused($typing)
-                .font(Theme.number(44))
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .modifier(RollingDigits(text: weightText, font: Theme.number(44), alignment: .center,
-                                        placeholder: jsNumber(weight)))
-                .onChange(of: typing) { _, now in
-                    if now { openedWeight = weight } else if weightText.isEmpty { weightText = jsNumber(weight) }
-                    // The whole number is selected, so the first key replaces it.
-                    weightSelection = now ? TextSelection(range: weightText.startIndex..<weightText.endIndex) : nil
+            NumberField(label: "Weight in \(units)", entry: entry, active: typing, size: 44, alignment: .center)
+                .contentShape(Rectangle())
+                .onTapGesture { showPad(true) }
+                .onChange(of: entry.text) { _, new in
+                    if let w = Double(new.isEmpty ? entry.start : new), w.isFinite, w >= 0 { weight = min(w, 2000) }
                 }
-                .onChange(of: weightText) { _, new in
-                    if new.isEmpty, let openedWeight { weight = openedWeight }
-                    let typed = new.replacingOccurrences(of: ",", with: ".")
-                    if let w = Double(typed), w.isFinite, w >= 0 { weight = min(w, 2000) }
-                }
-                .accessibilityLabel("Weight in \(units)")
             Text(units).font(.subheadline.weight(.semibold))
             stepper(minus: { setWeight(Self.down(weight, step)) }, plus: { setWeight(Self.up(weight, step)) },
                     label: "weight")
@@ -290,12 +286,12 @@ struct GoalSheet: View {
 
     private func stepper(minus: @escaping () -> Void, plus: @escaping () -> Void, label: String) -> some View {
         HStack(spacing: 8) {
-            Button(action: { typing = false; minus() }) { Image(systemName: "minus") }
-                .holdToRepeat { typing = false; minus() }
+            Button(action: { showPad(false); minus() }) { Image(systemName: "minus") }
+                .holdToRepeat { showPad(false); minus() }
                 .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("Less \(label)")
-            Button(action: { typing = false; plus() }) { Image(systemName: "plus") }
-                .holdToRepeat { typing = false; plus() }
+            Button(action: { showPad(false); plus() }) { Image(systemName: "plus") }
+                .holdToRepeat { showPad(false); plus() }
                 .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
                 .accessibilityLabel("More \(label)")
         }
@@ -314,7 +310,14 @@ struct GoalSheet: View {
 
     private func setWeight(_ w: Double) {
         weight = w
-        weightText = jsNumber(w)
+        entry = NumberEntry(jsNumber(w))
+    }
+
+    private func showPad(_ on: Bool) {
+        guard typing != on else { return }
+        // Opened, or emptied and left: the weight as it stands, for the next key to replace.
+        entry = NumberEntry(jsNumber(weight))
+        withAnimation(CardMotion.pad) { typing = on }
     }
 
     /// The way from the last sessions to the goal being set.
@@ -379,7 +382,7 @@ struct GoalSheet: View {
     }
 
     private func pick(_ day: Date) {
-        typing = false
+        showPad(false)
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             date = max(day, tomorrow)
             month = date

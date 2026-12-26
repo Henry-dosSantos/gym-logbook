@@ -58,7 +58,7 @@ targets:
             NSUbiquitousContainerSupportedFolderLevels: Any
     # The App Group the widgets read the app's snapshot from (WidgetSnapshot). Works with the free Personal Team;
     # if signing ever refuses it, delete this block and the one on DossierTapLive: only the widgets go blank.
-    # HealthKit (HealthSync: finished workouts are written to Apple Health) also works with the free Personal Team.
+    # HealthKit (HealthSync: finished workouts go to Apple Health, cardio from the Watch is read) also works with the free Personal Team.
     entitlements:
       path: DossierTap.entitlements
       properties:
@@ -86,8 +86,7 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES # lock screen logging (Live Activity)
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Dossier saves each workout you finish to Health, with its start and end time."
-        # Nothing is read from Health, but App Store Connect refuses an app with HealthKit without this text.
-        INFOPLIST_KEY_NSHealthShareUsageDescription: "Dossier does not read your Health data. It only saves the workouts you finish."
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Dossier reads the walks, runs and other cardio your Apple Watch recorded, with their time and distance, so you can add them to your log."
         # "Switch by itself" in Settings > Places (PlaceFinder). Without this text iOS refuses the question.
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Dossier picks your gym or home by itself when you open it. Where you are never leaves this iPhone."
         GENERATE_INFOPLIST_FILE: YES

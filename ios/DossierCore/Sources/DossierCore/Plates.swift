@@ -12,7 +12,11 @@ public struct PlateLoad: Equatable, Sendable {
 
     /// How far the loaded bar is under what was asked for (0 when it loads exactly). Never negative: the loader
     /// rounds down rather than loading more than was typed.
-    public var short: Double { max(0, ((target - loaded) * 1000).rounded() / 1000) }
+    /// Under a hundredth or so is a weight rounded on its way between pounds and kilograms.
+    public var short: Double {
+        let gap = ((target - loaded) * 1000).rounded() / 1000
+        return gap > 0.012 ? gap : 0
+    }
     /// The weight asked for is lighter than the empty bar.
     public var underBar: Bool { target < bar - 0.001 }
 }
@@ -68,8 +72,8 @@ public enum Plates {
         let barWeight = bar ?? Self.bar(unit)
         let sizes = (plates ?? standard(unit)).sorted(by: >)
         guard total.isFinite, total < 1_000_000 else { return PlateLoad(plates: [], loaded: barWeight, target: 0, bar: barWeight) }
-        // A hair of tolerance so a weight converted between units (59.9999996 kg) still counts as 60.
-        var side = Int((((total - barWeight) / 2) * 1000 + 0.01).rounded(.down))
+        // A hair of tolerance: a weight kept to two decimals in the other unit (110 kg as 242.51 lb) is up to 0.011 off.
+        var side = Int((((total - barWeight) / 2) * 1000 + 6).rounded(.down))
         var out: [Double] = []
         for size in sizes {
             let step = Int((size * 1000).rounded())
@@ -81,6 +85,20 @@ public enum Plates {
         }
         let loaded = barWeight + 2 * out.reduce(0, +)
         return PlateLoad(plates: out, loaded: loaded, target: total, bar: barWeight)
+    }
+
+    public static func converted(_ weight: Double, from: String, to: String) -> Double {
+        from == to ? weight : weight * (to == "kg" ? 0.45359237 : 1 / 0.45359237)
+    }
+
+    /// One side for `weight`, given in `weightUnit`: the way it was built by hand while it still makes that weight, else
+    /// the fewest plates. No weight is the empty bar.
+    public static func load(_ weight: Double?, in weightUnit: String, unit: String, bar: Double, built: BuiltSide?) -> PlateLoad {
+        if let built, built.unit == unit, let weight, abs(weight - built.weight) < 0.005 {
+            let loaded = bar + 2 * built.plates.reduce(0, +)
+            return PlateLoad(plates: built.plates, loaded: loaded, target: loaded, bar: bar)
+        }
+        return load(weight.map { converted($0, from: weightUnit, to: unit) } ?? bar, unit: unit, bar: bar)
     }
 
     /// What to take off and put on each side for `next`, after the weights in `done` (oldest first). The first one is
@@ -124,6 +142,25 @@ public enum Plates {
         }
         leave(0, [])
         return best.plates
+    }
+}
+
+/// One side as it was put on by hand, plate after plate. Two 10s and a 5 stay that, though a 25 is fewer plates.
+public struct BuiltSide: Equatable, Sendable {
+    /// Nearest the collar first.
+    public let plates: [Double]
+    public let unit: String
+    /// What the whole bar weighs, in the unit the weight is typed in, to two decimals.
+    public let weight: Double
+    /// The plate put on last, by its place.
+    public var newest: Int?
+
+    public init(plates: [Double], unit: String, bar: Double, weightUnit: String, newest: Int? = nil) {
+        self.plates = plates
+        self.unit = unit
+        self.newest = newest
+        let total = Plates.converted(bar + 2 * plates.reduce(0, +), from: unit, to: weightUnit)
+        weight = (total * 100).rounded() / 100
     }
 }
 

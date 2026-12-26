@@ -332,8 +332,8 @@ struct EffortDial: View {
 /// A number field whose digits move as they are typed: a new digit rolls in, a deleted one rolls out and the others
 /// slide over, the way the weight and reps numbers move everywhere else. A system field swaps its text in one frame.
 ///
-/// The system field stays underneath (keypad, cursor, VoiceOver); only its text is drawn here instead, so give it
-/// the same font and alignment.
+/// A system field stays underneath (keyboard, cursor, VoiceOver); only its text is drawn here instead, so give it
+/// the same font and alignment. `NumberField` draws its number with it too.
 struct RollingDigits: ViewModifier {
     let text: String
     let font: Font

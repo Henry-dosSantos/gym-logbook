@@ -224,22 +224,29 @@ struct CalculatorGlyph: View {
 struct OneRMCalculator: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
-    var startWeight: Double? = nil
-    var startReps: Int? = nil
-    var unit: String? = nil
+    private let unit: String?
 
-    @State private var weight = ""
-    @State private var reps = ""
+    @State private var weight: NumberEntry
+    @State private var reps: NumberEntry
     /// "auto" or a formula's raw value; kept for next time.
     @AppStorage("oneRMFormula") private var picked = "auto"
-    @FocusState private var field: Field?
+    /// The box the number pad types into; nil once it was put away to see all the weights.
+    @State private var field: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Field { case weight, reps }
 
+    init(startWeight: Double? = nil, startReps: Int? = nil, unit: String? = nil) {
+        self.unit = unit
+        _weight = State(initialValue: NumberEntry(startWeight.map { jsNumber($0) } ?? ""))
+        _reps = State(initialValue: NumberEntry(startReps.map(String.init) ?? ""))
+        let first: Field? = startWeight == nil ? .weight : .reps
+        _field = State(initialValue: first)
+    }
+
     private var choices: [String] { ["auto"] + OneRMFormula.allCases.map(\.rawValue) }
-    private var typedWeight: Double? { Double(weight.replacingOccurrences(of: ",", with: ".")) }
-    private var typedReps: Int? { Int(reps) }
+    private var typedWeight: Double? { Double(weight.text) }
+    private var typedReps: Int? { Int(reps.text) }
 
     /// The formula in use: the picked one, or Auto's pick for these reps (nil for a single).
     private var formula: OneRMFormula? {
@@ -265,28 +272,29 @@ struct OneRMCalculator: View {
 
     var body: some View {
         let units = unit ?? model.prefs.units
-        SheetCard(title: "1RM calculator", onCancel: { dismiss() }) {
+        SheetCard(title: "1RM calculator", padUp: field != nil, onCancel: { dismiss() }, onConfirm: nil) {
             HStack(spacing: Theme.group) {
                 box(units, .weight) {
-                    NumberField(label: "Weight", text: $weight, start: startWeight.map { jsNumber($0) } ?? "",
-                                onSubmit: { field = .reps })
-                        .focused($field, equals: .weight)
+                    NumberField(label: "Weight", entry: weight, active: field == .weight)
                 }
                 box("reps", .reps) {
-                    NumberField(label: "Reps", text: $reps, start: startReps.map(String.init) ?? "", decimal: false,
-                                onSubmit: { field = nil })
-                        .focused($field, equals: .reps)
+                    NumberField(label: "Reps", entry: reps, active: field == .reps)
                 }
             }
             scrollArea(units)
+        } pad: {
+            // Nothing to save: the tall key puts the pad away.
+            NumberPad(entry: field == .weight ? $weight : $reps, mark: field == .weight ? .point : nil,
+                      confirm: .init(action: { showPad(nil) }))
         }
         .sensoryFeedback(.selection, trigger: picked)
-        .onAppear { field = startWeight == nil ? .weight : .reps }
-        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
-        .ridesKeyboard()
     }
 
-    /// Everything under the two boxes, at its full height. Only where the keypad leaves less than that (a small iPhone,
+    private func showPad(_ next: Field?) {
+        withAnimation(CardMotion.pad) { field = next }
+    }
+
+    /// Everything under the two boxes, at its full height. Only where the pad leaves less than that (a small iPhone,
     /// large text) does it scroll.
     private func scrollArea(_ units: String) -> some View {
         // Down into the card's own padding: cut off above it, the weights ended in a straight line in mid card.
@@ -402,6 +410,9 @@ struct OneRMCalculator: View {
         .background(Theme.tile, in: Theme.squircleSmall)
         .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
-        .onTapGesture { field = focus }
+        .onTapGesture {
+            if focus == .weight { weight.select() } else { reps.select() }
+            showPad(focus)
+        }
     }
 }

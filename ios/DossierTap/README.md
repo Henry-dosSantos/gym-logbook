@@ -69,7 +69,10 @@ card and a glass "Keep going".
   days get a suggested workout. Plan it saves it as is, Edit changes it first. Each training
   weekday keeps its own day type when it has one (Push on Mondays); otherwise day types rotate from the last
   workout, in the Split setting's order or the log's own.
-- Tap the weight to type it on the number pad (0 is bodyweight); tap the reps for a wheel.
+- Tap the weight or the reps to type them on the app's own number pad (0 is bodyweight), part of the card with Done
+  under the thumb (`NumberPad.swift`).
+- Barbell lifts: tap the bar on the Weight card and the pad shows plates. A tap puts one on each side, a tap on one on
+  the bar takes it off, and the weight adds up.
 - Tap the `LB` label to switch to a dumbbell pair (`LB × 2`, written `60s`). Bodyweight is `BW` (written reps only).
 - Undo takes back the last set and puts it back in the boxes to fix. Tap any logged set to fix its weight or reps in
   place, or delete it (`editSet`); the sets after it stay as they are.
@@ -256,6 +259,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `HomeView.swift`        | Day capsules, plan card, effort picker, finished card, `Format`         |
 | `SetTable.swift`        | A workout's sets as pills, and the rows of the workout going on         |
 | `Layout.swift`          | Size classes (`ScreenSize`), `fillingScroll`, `FillOrScroll`            |
+| `NumberPad.swift`       | The number pad, its plates, and the number typed on it                  |
 | `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |

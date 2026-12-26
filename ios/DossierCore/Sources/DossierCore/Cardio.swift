@@ -67,6 +67,9 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var startTime: String?
     /// The user's own word for a sport ("BJJ"). Its activity is `other`, which is what a line without this reads as.
     public var sport: String?
+    /// Apple Health's id of the workout this was added from (`RecordedBout`). Nil for a bout logged by hand. A line with
+    /// one never goes to iCloud (`logForICloud`).
+    public var healthID: String?
 
     public init(activity: CardioActivity, place: CardioPlace, minutes: Double, incline: Double? = nil,
                 speed: Double? = nil, speedUnit: String? = nil, milePaceSeconds: Int? = nil, distance: Double? = nil, distanceUnit: String? = nil,
@@ -197,6 +200,9 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         }
         return changed ? lines.joined(separator: "\n") : text
     }
+
+    /// Whether any line was added from Apple Health.
+    static func mentionsHealth(_ text: String) -> Bool { contains(text, "healthID") }
 
     /// Looked for byte by byte: `String.contains` takes 80 times as long on a long log.
     private static func contains(_ text: String, _ word: StaticString) -> Bool {

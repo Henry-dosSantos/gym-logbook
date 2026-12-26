@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
@@ -11,6 +12,7 @@ private enum WorkoutCover: Identifiable {
     case mergeNames(String, String)
     case switchExercise(String)
     case writeNote(NoteTarget)
+    case notDone(String)
 
     var id: String {
         switch self {
@@ -28,6 +30,7 @@ private enum WorkoutCover: Identifiable {
         case .mergeNames(let from, let into): return "merge-\(from)\n\(into)"
         case .switchExercise(let name): return "switch-\(name)"
         case .writeNote(let target): return "write-\(target.id)"
+        case .notDone(let name): return "notDone-\(name)"
         }
     }
 
@@ -221,8 +224,9 @@ struct WorkoutView: View {
             }
             .onAppear { Haptics.prepareWorkout() }
             // A light tick at 3, 2, 1 and three beats when the rest is over.
+            // One before that with ten seconds to go. Not when −15 or the ring takes the rest there.
             .sensoryFeedback(.impact(weight: .light), trigger: model.restRemaining) { (old: Int, new: Int) -> Bool in
-                new >= 1 && new <= 3 && new < old
+                (new >= 1 && new <= 3 && new < old) || (new == restHeadsUp && old == new + 1 && model.prefs.restHeadsUp)
             }
             .onChange(of: model.restFinished) { Haptics.restOver() }
     }
@@ -873,6 +877,10 @@ struct WorkoutView: View {
                     }
                 }
             }
+        case .notDone(let name):
+            NotDoneCard(name: name, initial: model.notDoneToday[model.key(name)] ?? "") { reason in
+                withAnimation(reduceMotion ? nil : Theme.spring) { model.setNotDone(name, reason: reason) }
+            }
         case .rename:
             ClosesCard { dismiss in
                 PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
@@ -1229,7 +1237,7 @@ struct WorkoutView: View {
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
                        skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
-                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name),
+                       last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name), timed: !model.isSample,
                        saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
@@ -2351,6 +2359,11 @@ struct WorkoutView: View {
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onLogAll: logAll,
+                        onNotDone: { name, asks in
+                            if asks { cover = .notDone(name) } else {
+                                withAnimation(reduceMotion ? nil : Theme.spring) { model.setNotDone(name, reason: nil) }
+                            }
+                        },
                         onRegroup: { droppedSupersets = $0 }, leaving: leavingCards) { name in
                 withAnimation(reduceMotion ? nil : Theme.snappy) {
                     if model.current.map(model.key) != model.key(name) { model.select(name) }
@@ -2757,131 +2770,9 @@ enum WheelTarget: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// A big number field for the number pad. It opens showing `start`, highlighted; the first key replaces it, as if
-/// it were selected, and Delete clears it, so a new number is typed straight in. Coming back to the field highlights
-/// the number again. The digits roll in and out as they are typed (`RollingDigits`) and scale with Dynamic Type.
-struct NumberField: View {
-    let label: String
-    @Binding var text: String
-    /// The value the field opens with. Left empty it shows dimmed: nothing typed keeps it.
-    let start: String
-    var decimal = true
-    /// Another keyboard than the number pad, for a pace ("8:30").
-    var keyboard: UIKeyboardType? = nil
-    var size: CGFloat = 48
-    /// A number put in by a button beside the field. It rolls in, and the next key replaces it like the first number.
-    var fill: Fill? = nil
-    var onSubmit: () -> Void = {}
-
-    struct Fill: Equatable {
-        let text: String
-        /// Goes up with every tap, so the same number can be put in again after typing over it.
-        let count: Int
-    }
-    /// The number `fill` is putting in: this change to `text` is not typing.
-    @State private var filling: String?
-    /// The next key replaces the number.
-    @State private var fresh = true
-    /// Something was typed or deleted.
-    @State private var touched = false
-    /// The digits on screen. Follows `text` once a replaced number has been dropped, so the old and the new number
-    /// never show joined together.
-    @State private var drawn: String?
-    @FocusState private var focused: Bool
-    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
-
-    var body: some View {
-        let font = Theme.number(size * min(scale, 1.6))
-        TextField(label, text: $text, prompt: Text(verbatim: " "))
-            .keyboardType(keyboard ?? (decimal ? .decimalPad : .numberPad))
-            .font(font)
-            .monospacedDigit()
-            .multilineTextAlignment(.trailing)
-            .minimumScaleFactor(0.5)
-            .focused($focused)
-            .onSubmit(onSubmit)
-            .modifier(RollingDigits(text: drawn ?? start, font: font, placeholder: start.isEmpty ? "0" : start,
-                                    selected: fresh && focused))
-            .onAppear { if text.isEmpty { text = start } }
-            .onChange(of: focused) { _, now in
-                if now, touched { fresh = !text.isEmpty }
-            }
-            .onChange(of: text) { old, new in
-                // The first change is filling in `start`; the ones after it are the user.
-                if !touched, old.isEmpty, new == start { return }
-                touched = true
-                if let filling {
-                    self.filling = nil
-                    if new == filling { return }
-                }
-                var result = new
-                if fresh {
-                    fresh = false
-                    if !old.isEmpty { result = Self.inserted(new, into: old) }
-                }
-                if result != new { text = result }
-                drawn = result
-            }
-            .onChange(of: fill) { _, now in
-                guard let now else { return }
-                touched = true
-                fresh = true
-                drawn = now.text
-                guard text != now.text else { return }
-                filling = now.text
-                text = now.text
-            }
-            .accessibilityLabel(label)
-    }
-
-    /// What was typed into `old` to make `new`, wherever the cursor was; empty when something was deleted.
-    static func inserted(_ new: String, into old: String) -> String {
-        guard new.count > old.count else { return "" }
-        let head = zip(old, new).prefix { $0 == $1 }.count
-        return String(new.dropFirst(head).prefix(new.count - old.count))
-    }
-
-    /// "135" for a weight field: "Max", or "0" for bodyweight.
-    static func weightText(_ weight: Weight?) -> String {
-        switch weight {
-        // A band has no number: the field starts as with no weight.
-        case nil, .band: return "0"
-        case .max: return "Max"
-        case let .number(n): return jsNumber(n)
-        }
-    }
-
-    /// The weight typed, or nil when nothing usable was typed (keep what was there). 0 is bodyweight; a comma
-    /// keypad's "62,5" works.
-    static func typedWeight(_ text: String) -> Weight?? {
-        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let w = Double(typed), w.isFinite, w >= 0 else { return nil }
-        let clamped = (min(w, 2000) * 100).rounded() / 100
-        return .some(clamped == 0 ? nil : .number(clamped))
-    }
-
-    /// The reps typed, 1 to 100, or nil to keep what was there.
-    /// The reps typed, 1 to 100, in whole or half reps ("8.5" from a set dragged to a half rep; a comma keypad's
-    /// "8,5" works). Anything else to the nearest half.
-    static func typedReps(_ text: String) -> Double? {
-        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let r = Double(typed), r.isFinite else { return nil }
-        let half = (r * 2).rounded() / 2
-        guard (1...100).contains(half) else { return nil }
-        return half
-    }
-
-    /// The seconds or the distance of a set that has one in place of reps.
-    static func typedAmount(_ text: String) -> Double? {
-        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let n = Double(typed), n > 0, n < 100_000 else { return nil }
-        return (n * 100).rounded() / 100
-    }
-}
-
 /// Type the weight on the number pad. Empty keeps the weight as it was; 0 means bodyweight. With `logAfter`
-/// (Log set tapped on a lift with no weight yet), the button also logs the set. A short card right on top of
-/// the keypad, so the number and the keys are read together.
+/// (Log set tapped on a lift with no weight yet), the button also logs the set. A short card with the pad as its lower
+/// part, so the number and the keys are read together.
 struct WeightEntrySheet: View {
     var logAfter = false
 
@@ -2890,44 +2781,47 @@ struct WeightEntrySheet: View {
     @Environment(\.cardShort) private var short
     @Environment(\.cardScreen) private var screen
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var text = ""
-    @State private var fill: NumberField.Fill?
-    /// The weight in its new unit, on its way into the field: until it was there, the plates were worked out from the old
-    /// number in the new unit for a moment.
-    @State private var waiting: String?
-    @FocusState private var focused: Bool
+    /// Nil until something is typed or picked: the weight as it is, in whichever unit it is shown.
+    @State private var edited: NumberEntry?
+    @State private var bar = LoadedBar()
 
     /// The whole stack, for a machine or cable maxed out. Not offered on barbell, dumbbell or bodyweight lifts.
     private var showsMax: Bool { model.draft.weight == .max || (model.current.map(offersMax) ?? false) }
 
     private var showsBandButton: Bool { model.current.map { offersBand(model.settings, $0) } ?? false }
-    private var showsPills: Bool { showsMax || showsBandButton }
+
+    /// The weight in the field before anything is typed.
+    private var start: String { NumberField.weightText(model.displayWeight(model.draft.weight)) }
+    private var entry: Binding<NumberEntry> {
+        Binding(get: { edited ?? NumberEntry(start) }, set: { edited = $0 })
+    }
 
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
-        let entered = waiting ?? text
-        if let w = NumberField.typedWeight(entered) { return w?.value }
-        return entered.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
+        let text = entry.wrappedValue.text
+        if let w = NumberField.typedWeight(text) { return w?.value }
+        return text.isEmpty ? nil : model.displayWeight(model.draft.weight)?.value
     }
 
-    /// The largest drawing of the plates that leaves the card above the keypad.
+    private func put(_ weight: Double) { entry.wrappedValue.put(jsNumber(weight)) }
+
+    /// The largest drawing of the plates that leaves the card and its pad on the screen.
     private func plates(beside pills: Bool) -> BarLoader.Fit {
-        if short { return showsPills || pills ? .row : .short }
-        guard pills else { return .full }
-        // What is left between the clock and a keypad, and what the card takes with the full drawing. The shorter plates
-        // take 70 less.
-        let room = screen - 374
-        let height = (442 + 56 + (showsPills ? 56 : 0)) * (typeSize > .xLarge ? 1.15 : 1)
-        return height <= room ? .full : height - 70 <= room ? .short : .row
+        if short { return showsBandButton || pills ? .row : .short }
+        return .most(beside: 181 + (pills ? 56 : 0) + (showsBandButton ? 56 : 0), screen: screen, large: typeSize > .xLarge)
+    }
+
+    /// The bar, for a barbell lift.
+    private var loading: BarLoading? {
+        guard let name = model.current, loadsPlates(name), !model.draft.pair else { return nil }
+        return BarLoading(bar: bar, model: model, name: name, weightUnit: model.liftUnit, weight: { typed }, change: put)
     }
 
     var body: some View {
-        let last = model.lastWeights
-        SheetCard(title: "Weight", confirmTitle: logAfter ? "Log set" : "Done", onCancel: { dismiss() }, onConfirm: save) {
+        let last = model.lastWeights, loading = loading
+        SheetCard(title: "Weight", padUp: true, onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Weight", text: $text, start: NumberField.weightText(model.displayWeight(model.draft.weight)),
-                            size: 56, fill: fill, onSubmit: save)
-                    .focused($focused)
+                NumberField(label: "Weight", entry: entry.wrappedValue, active: !bar.typing, size: 56)
                 WeightSwitches(unit: model.liftUnit, pair: model.currentSupportsEach ? model.draft.pair : nil,
                                switchUnit: switchUnit) {
                     withAnimation(Theme.quick) { model.togglePair() }
@@ -2937,56 +2831,49 @@ struct WeightEntrySheet: View {
             .padding(.vertical, 6)
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
-            .onTapGesture { focused = true }
+            .onTapGesture { retype() }
             // One weight alone is the one already in the field.
             if last.count > 1 {
                 LastWeights(weights: last, typed: typed) { weight in
-                    fill = NumberField.Fill(text: jsNumber(weight), count: (fill?.count ?? 0) + 1)
-                    focused = true
+                    if bar.typing { bar.typeWeight() }
+                    put(weight)
                 }
                 // In all and in each hand have their own last weights.
                 .transition(Theme.unfold)
             }
-            if let name = model.current, loadsPlates(name), !model.draft.pair {
-                BarLoader(name: name, weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1),
-                          backToWeight: { focused = true })
+            if let loading {
+                BarLoader(loading: loading, fit: plates(beside: last.count > 1))
             }
-            if showsPills {
-                HStack(spacing: Theme.group) {
-                    if showsMax {
-                        MaxButton(selected: model.draft.weight == .max) {
-                            withAnimation(Theme.quick) { model.setMax() }
-                            dismiss()
-                        }
-                    }
-                    if showsBandButton {
-                        // Once the card is away: it would turn into the Band card on its way down.
-                        BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
-                            dismiss { withAnimation(Theme.quick) { model.setUsesBand(true) } }
-                        }
-                    }
+            if showsBandButton {
+                // Once the card is away: it would turn into the Band card on its way down.
+                BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                    dismiss { withAnimation(Theme.quick) { model.setUsesBand(true) } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        } pad: {
+            NumberPad(entry: entry, max: showsMax ? NumberPad.MaxKey(selected: model.draft.weight == .max) {
+                withAnimation(Theme.quick) { model.setMax() }
+                dismiss()
+            } : nil, plates: loading, confirm: .init(title: logAfter ? "Log set" : "Done", action: save))
         }
-        .onChange(of: text) { waiting = nil }
-        .opensKeypad($focused)
-        .ridesKeyboard()
+    }
+
+    /// The number is tapped: the keys are its own again, and the next one replaces it.
+    private func retype() {
+        bar.typeWeight()
+        entry.wrappedValue.select()
     }
 
     /// The weight as it was turns into the other unit; a number typed here stays as typed.
     private func switchUnit() {
-        let before = NumberField.weightText(model.displayWeight(model.draft.weight))
+        if entry.wrappedValue.text == start { edited = nil }
         withAnimation(Theme.quick) { model.toggleLiftUnit() }
-        guard text == before else { return }
-        let now = NumberField.weightText(model.displayWeight(model.draft.weight))
-        waiting = now
-        fill = NumberField.Fill(text: now, count: (fill?.count ?? 0) + 1)
     }
 
     private func save() {
         // 0 means bodyweight, only for an exercise that can be done that way.
-        if let weight = NumberField.typedWeight(text), weight != nil || model.bodyweightOK {
+        if let weight = NumberField.typedWeight(entry.wrappedValue.text), weight != nil || model.bodyweightOK {
             withAnimation(Theme.quick) { if weight != model.displayWeight(model.draft.weight) { model.draft.weight = model.logWeight(weight) } }
         }
 
@@ -3095,15 +2982,16 @@ private struct LastWeights: View {
 struct RepsEntrySheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    @State private var edited: NumberEntry?
+
+    private var entry: Binding<NumberEntry> {
+        Binding(get: { edited ?? NumberEntry(model.draft.failure ? "" : model.draft.countText) }, set: { edited = $0 })
+    }
 
     var body: some View {
-        SheetCard(title: "Reps", onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Reps", text: $text, start: model.draft.failure ? "" : model.draft.countText,
-                            decimal: false, size: 56, onSubmit: save)
-                    .focused($focused)
+                NumberField(label: "Reps", entry: entry.wrappedValue, size: 56)
                 Text("reps")
                     .font(.title3.weight(.semibold))
                     .fixedSize()
@@ -3112,7 +3000,7 @@ struct RepsEntrySheet: View {
             .padding(.vertical, 6)
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
-            .onTapGesture { focused = true }
+            .onTapGesture { entry.wrappedValue.select() }
             HStack {
                 // Taken to failure without counting: logged as "failure" in place of the reps.
                 FailureButton(selected: model.draft.failure) {
@@ -3121,13 +3009,13 @@ struct RepsEntrySheet: View {
                 }
                 Spacer(minLength: 0)
             }
+        } pad: {
+            NumberPad(entry: entry, mark: nil, confirm: .init(title: "Done", action: save))
         }
-        .opensKeypad($focused)
-        .ridesKeyboard()
     }
 
     private func save() {
-        if let reps = NumberField.typedReps(text) {
+        if let reps = NumberField.typedReps(entry.wrappedValue.text) {
             withAnimation(Theme.quick) {
                 model.draft.failure = false
                 model.draft.count = reps
@@ -3244,8 +3132,7 @@ struct SetEdit: Identifiable {
 }
 
 /// Fix a set already logged: type the weight and reps, or delete it (asked first). The sets after it stay as
-/// they are. A short card right on top of the keypad: the numbers, then Max and Delete set under them, nearest
-/// the keys.
+/// they are. A short card: the numbers, then Max and Delete set under them, nearest the keys of its number pad.
 struct SetEditSheet: View {
     let index: Int
     let original: SetInput
@@ -3271,12 +3158,15 @@ struct SetEditSheet: View {
     var onSwitch: (() -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
-    @Environment(\.horizontalSizeClass) private var hSize
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.cardShort) private var short
-    @State private var weight = ""
-    @State private var reps = ""
+    @Environment(\.cardScreen) private var screen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Nil until something is typed: the set as it was.
+    @State private var weightEdited: NumberEntry?
+    @State private var repsEdited: NumberEntry?
+    @State private var bar = LoadedBar()
     @State private var confirmingDelete = false
     @State private var noteText = ""
     @State private var rpeValue: Double?
@@ -3290,9 +3180,19 @@ struct SetEditSheet: View {
     @State private var flipFailure = false
     /// Warm-up was tapped: save, then move the set to the other side.
     @State private var switching = false
-    @FocusState private var field: Field?
+    /// The box the pad types into. Nil: no pad, for the band or while the note is written on the system's keyboard.
+    @State private var field: Field? = .weight
+    @FocusState private var noting: Bool
 
-    private enum Field { case weight, reps, note }
+    private enum Field { case weight, reps }
+
+    private var weight: Binding<NumberEntry> {
+        Binding(get: { weightEdited ?? NumberEntry(NumberField.weightText(original.weight)) }, set: { weightEdited = $0 })
+    }
+    private var reps: Binding<NumberEntry> {
+        let start = original.failure ? "" : original.measure.map { jsNumber($0.value) } ?? original.countText
+        return Binding(get: { repsEdited ?? NumberEntry(start) }, set: { repsEdited = $0 })
+    }
 
     private var originalBand: Band? {
         if case let .band(band)? = original.weight { return band }
@@ -3300,38 +3200,45 @@ struct SetEditSheet: View {
     }
     private var withBand: Bool { bandPicked ?? (originalBand != nil) }
 
+    private var loading: BarLoading? {
+        guard let platesFor, !withBand, !original.pair else { return nil }
+        return BarLoading(bar: bar, model: model, name: platesFor, weightUnit: displayUnit ?? model.prefs.units, weight: {
+            let text = weight.wrappedValue.text
+            if let typed = NumberField.typedWeight(text) { return typed?.value }
+            return text.isEmpty ? nil : original.weight?.value
+        }, change: { weight.wrappedValue.put(jsNumber($0)) })
+    }
+
+    /// The largest drawing of the plates that leaves the card and its pad on the screen.
+    private var platesFit: BarLoader.Fit {
+        if short { return .row }
+        return .most(beside: 255 + (onNote != nil ? 58 : 0) + (onRPE != nil ? 56 : 0), screen: screen, large: typeSize > .xLarge)
+    }
+
     var body: some View {
-        SheetCard(title: "\(kind) \(index + 1)", onCancel: { dismiss() }, onConfirm: save) {
+        let loading = loading
+        SheetCard(title: "\(kind) \(index + 1)", padUp: field != nil, onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
                 if !withBand {
                     box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
-                        NumberField(label: "Weight", text: $weight, start: NumberField.weightText(original.weight),
-                                    onSubmit: { field = .reps })
-                            .focused($field, equals: .weight)
+                        NumberField(label: "Weight", entry: weight.wrappedValue, active: field == .weight && !bar.typing)
                     }
                     .transition(Theme.grow(.leading))
                 }
                 // A plank's seconds or a carry's distance are fixed as what they are.
                 box(label: original.measure?.unit ?? "reps", focus: .reps) {
-                    NumberField(label: original.measure?.unit ?? "Reps", text: $reps,
-                                start: original.failure ? "" : original.measure.map { jsNumber($0.value) } ?? original.countText,
-                                decimal: original.measure != nil, onSubmit: save)
-                        .focused($field, equals: .reps)
+                    NumberField(label: original.measure?.unit ?? "Reps", entry: reps.wrappedValue, active: field == .reps)
                 }
             }
-            // On a short screen there is no room for the band above the keypad: it is back once the keypad is away.
-            if withBand, !(short && field != nil) {
+            // On a short screen there is no room for the band above the pad: it is back once the pad is away.
+            if withBand, !(short && (field != nil || noting)) {
                 BandPicker(color: $bandColor, thickness: $bandThickness, compact: true)
                     .transition(Theme.unfold)
             }
             // On a short screen the loader is one row, and gives its place to the RPE row when that is on: the
-            // pills under it have to stay above the keypad.
-            if let platesFor, !withBand, !original.pair, !(short && onRPE != nil) {
-                BarLoader(name: platesFor, weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
-                          weightUnit: displayUnit ?? model.prefs.units,
-                          // With the RPE row too, the open Duo's keypad leaves room for shorter plates.
-                          fit: short ? .row : hSize == .regular && onRPE != nil ? .short : .full,
-                          backToWeight: { field = .weight })
+            // pills under it have to stay above the pad.
+            if let loading, !(short && onRPE != nil) {
+                BarLoader(loading: loading, fit: platesFit)
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)
@@ -3340,7 +3247,7 @@ struct SetEditSheet: View {
                 TextField("Note for this set", text: $noteText, axis: .vertical)
                     .font(.body)
                     .lineLimit(1...3)
-                    .focused($field, equals: .note)
+                    .focused($noting)
                     .submitLabel(.done)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -3352,10 +3259,14 @@ struct SetEditSheet: View {
                     pills(deleteWord: true)
                     pills(deleteWord: false)
                 }
-                // One row above the keypad: larger, Failure and Warm-up ended in dots on a small iPhone, or came out
+                // One row above the pad: larger, Failure and Warm-up ended in dots on a small iPhone, or came out
                 // smaller than Max beside them.
                 .dynamicTypeSize(...DynamicTypeSize.large)
             }
+        } pad: {
+            // Kept as it was while it goes away.
+            NumberPad(entry: field == .reps ? reps : weight, mark: field == .reps && original.measure == nil ? nil : .point,
+                      plates: field == .reps ? nil : loading, confirm: .init(title: "Done", action: save))
         }
         .cardCover(isPresented: $confirmingDelete) {
             ConfirmCard(title: "Delete \(kind.lowercased()) \(index + 1)?",
@@ -3370,11 +3281,19 @@ struct SetEditSheet: View {
             rpeValue = rpe
             bandColor = originalBand?.color
             bandThickness = originalBand?.thickness
-            // A band is picked, not typed: no keypad until the reps are tapped.
-            if originalBand == nil { field = .weight }
+            // A band is picked, not typed: no pad until the reps are tapped.
+            if originalBand != nil { field = nil }
         }
-        // Opens the keypad as it appears: rises on it, like the weight and reps cards.
-        .ridesKeyboard(originalBand == nil)
+        // The note is written on the system's keyboard, which takes the pad's place. A tap on it may have come before the
+        // pad was gone; the two are never up together.
+        .onChange(of: noting) { _, now in if now { showPad(nil) } }
+        // A plate or a bar's own weight belongs to the weight.
+        .onChange(of: bar.building || bar.typing) { _, now in if now { showPad(.weight) } }
+    }
+
+    private func showPad(_ next: Field?) {
+        if next == nil { bar.typeWeight() } else { noting = false }
+        withAnimation(CardMotion.pad) { field = next }
     }
 
     private var kind: String { isWarmup ? "Warm-up" : "Set" }
@@ -3386,7 +3305,7 @@ struct SetEditSheet: View {
                 BandButton(title: "Band", selected: withBand, hint: "Switches between a band and a weight") {
                     let on = !withBand
                     withAnimation(Theme.snappy) { bandPicked = on }
-                    field = on ? nil : .weight
+                    showPad(on ? nil : .weight)
                 }
             } else if allowsMax || original.weight == .max {
                 MaxButton(selected: original.weight == .max) {
@@ -3434,7 +3353,11 @@ struct SetEditSheet: View {
         .background(Theme.tile, in: Theme.squircleSmall)
         .modifier(TypingRing(on: field == focus))
         .contentShape(Theme.squircleSmall)
-        .onTapGesture { field = focus }
+        .onTapGesture {
+            bar.typeWeight()
+            if focus == .weight { weight.wrappedValue.select() } else { reps.wrappedValue.select() }
+            showPad(focus)
+        }
     }
 
     private func save() {
@@ -3446,12 +3369,12 @@ struct SetEditSheet: View {
                 set.weight = .band(band)
                 set.pair = false
             }
-        } else if let w = NumberField.typedWeight(weight), w != nil || allowsBodyweight {
+        } else if let w = NumberField.typedWeight(weight.wrappedValue.text), w != nil || allowsBodyweight {
             set.weight = w
         }
         if let measure = original.measure {
-            if let n = NumberField.typedAmount(reps) { set.measure = measure.with(n) }
-        } else if let r = NumberField.typedReps(reps) {
+            if let n = NumberField.typedAmount(reps.wrappedValue.text) { set.measure = measure.with(n) }
+        } else if let r = NumberField.typedReps(reps.wrappedValue.text) {
             set.count = r
             set.failure = false
         }
@@ -3513,20 +3436,14 @@ struct TextNoteSheet: View {
     @FocusState private var focused: Bool
     /// The weight picked here, as shown.
     @State private var picked: Double?
-    /// The weight is being typed, in a field under the pills.
+    /// The weight has a field of its own under the pills.
     @State private var typing = false
-    @State private var typed = ""
-    /// What the field opened with.
-    @State private var typedFrom = ""
-    @FocusState private var typesWeight: Bool
+    @State private var typed = NumberEntry()
+    /// The number pad is up for it, in place of the system's keyboard.
+    @State private var padUp = false
 
     var body: some View {
-        SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            dismiss { [text, picked] in
-                if text != initial { onSave(text) }
-                if let nextTime, picked != nextTime.picked { onPick(picked) }
-            }
-        }) {
+        SheetCard(title: "Note", padUp: padUp, onCancel: { dismiss() }, onConfirm: save) {
             // The name on its own line: an exercise name is too long for the title between the two buttons.
             Text(title)
                 .font(.title3.bold())
@@ -3541,13 +3458,30 @@ struct TextNoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
             if let nextTime { weights(nextTime) }
+        } pad: {
+            NumberPad(entry: $typed, confirm: .init(title: "Done", action: save))
         }
+        .onChange(of: focused) { _, now in if now, padUp { withAnimation(CardMotion.pad) { padUp = false } } }
         .onAppear {
             text = initial
             picked = nextTime?.picked
         }
         .opensKeypad($focused)
         .ridesKeyboard()
+    }
+
+    private func save() {
+        dismiss { [text, picked] in
+            if text != initial { onSave(text) }
+            if let nextTime, picked != nextTime.picked { onPick(picked) }
+        }
+    }
+
+    /// The number pad for the weight, as the keyboard leaves.
+    private func typeOnPad() {
+        focused = false
+        typed.select()
+        withAnimation(CardMotion.pad) { padUp = true }
     }
 
     /// "Next time": today's weight and two steps on, one tap each, or any other typed. The lit one, tapped, is taken back.
@@ -3584,17 +3518,15 @@ struct TextNoteSheet: View {
             }
             if typing {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    NumberField(label: "Weight next time", text: $typed, start: typedFrom, size: 34)
-                        .focused($typesWeight)
+                    NumberField(label: "Weight next time", entry: typed, active: padUp, size: 34)
                     Text(next.unit).font(.title3.weight(.semibold)).fixedSize()
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
                 .background(Theme.tile, in: Theme.squircleSmall)
                 .contentShape(Theme.squircleSmall)
-                .onTapGesture { typesWeight = true }
-                .onAppear { typesWeight = true }
-                .onChange(of: typed) { _, now in
+                .onTapGesture { typeOnPad() }
+                .onChange(of: typed.text) { _, now in
                     // Emptied, or 0: no weight picked.
                     picked = NumberField.typedWeight(now)?.flatMap(\.value)
                 }
@@ -3607,16 +3539,56 @@ struct TextNoteSheet: View {
     private func pick(_ weight: Double?) {
         withAnimation(Theme.quick) {
             picked = weight
-            guard typing else { return }
             typing = false
-            focused = true
         }
+        guard padUp else { return }
+        withAnimation(CardMotion.pad) { padUp = false }
+        focused = true
     }
 
     private func typeWeight() {
-        typed = ""
-        typedFrom = picked.map(jsNumber) ?? ""
-        withAnimation(Theme.quick) { typing = true }
+        typed = NumberEntry(picked.map(jsNumber) ?? "")
+        withAnimation(CardMotion.pad) { typing = true }
+        typeOnPad()
+    }
+}
+
+/// "Couldn't do it": why, in one tap or in your own words, or not at all.
+private struct NotDoneCard: View {
+    let name: String
+    let initial: String
+    let onSave: (String) -> Void
+    @CloseCard private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        SheetCard(title: "Couldn\u{2019}t do it", onCancel: { dismiss() }, onConfirm: {
+            dismiss { [text] in onSave(text) }
+        }) {
+            Text(properName(name))
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TextField("Why, if you like", text: $text, axis: .vertical)
+                .font(.body)
+                .lineLimit(2...5)
+                .focused($focused)
+                .padding(16)
+                .background(Theme.tile, in: Theme.squircle)
+            PillFlow(spacing: 8) {
+                ForEach(NotDone.reasons, id: \.self) { reason in
+                    let on = text == reason
+                    Button { withAnimation(Theme.quick) { text = on ? "" : reason } } label: { Text(reason) }
+                        .buttonStyle(MaxCapsuleStyle(selected: on))
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .onAppear { text = initial }
+        .opensKeypad($focused)
+        .ridesKeyboard()
     }
 }
 

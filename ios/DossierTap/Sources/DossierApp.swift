@@ -66,6 +66,7 @@ struct DossierApp: App {
                 RestNotifications.appOpened(model)
                 PlaceFinder.shared.look(model)
                 NoteInbox.takeIn(model)
+                Task { await HealthSync.shared.refreshRecorded() }
             }
         }
     }
