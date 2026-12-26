@@ -62,24 +62,56 @@ final class ChartLineTests: XCTestCase {
         XCTAssertEqual(recordMarks([point(1, nil, 8), point(2, nil, 11), point(3, nil, 11)]), [false, true, false])
     }
 
-    func testCirclesShrinkAndNeverTouch() {
-        XCTAssertEqual(recordRadius(days: 30), 4)
-        XCTAssertEqual(recordRadius(days: 182), 4)
-        XCTAssertEqual(recordRadius(days: 365), 2.83, accuracy: 0.01)
-        XCTAssertEqual(recordRadius(days: 1500), 2.25)
-        XCTAssertEqual(recordRadii([(100, 10), (50, 20), (0, 30)], most: 4), [4, 4, 4], "far apart, all full size")
-        // From a record every point to one every ten, the latest first.
+    func testEveryWorkoutHasADotAndNoneTouch() {
+        XCTAssertEqual(dotRadius(days: 30), 4)
+        XCTAssertEqual(dotRadius(days: 182), 4)
+        XCTAssertEqual(dotRadius(days: 365), 2.83, accuracy: 0.01)
+        XCTAssertEqual(dotRadius(days: 1500), 2.25)
+        for days in stride(from: 10.0, through: 4000, by: 10) {
+            XCTAssertGreaterThan(dotRadius(days: days) * 2, chartLineWidth(days: days) * 1.5, "the line hides them")
+        }
+        XCTAssertEqual(dotRadii([(100, 10), (50, 20), (0, 30)], most: 4), [4, 4, 4], "far apart, all full size")
+        XCTAssertEqual(dotRadii([(50, 20), (50, 20)], most: 4), [4, 4], "one over the other is one dot")
+        XCTAssertEqual(dotRadii([], most: 4), [])
+        // Level, on a slope, and jumping up and down; the latest first.
         for step in stride(from: 1.0, through: 10, by: 0.5) {
-            let spots = (0..<40).map { (x: 400 - Double($0) * step, y: Double($0) * 0.3) }
-            let radii = recordRadii(spots, most: 4)
-            XCTAssertEqual(radii[0], 4, "the latest keeps its size")
-            for i in spots.indices where radii[i] > 0 {
-                for j in 0..<i where radii[j] > 0 {
-                    let apart = hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y)
-                    XCTAssertLessThan(radii[i] + radii[j], apart, "circles \(i) and \(j), \(step) apart")
+            for rise in [0.0, 0.3, 40] {
+                let spots = (0..<40).map { (x: 400 - Double($0) * step, y: Double($0 % 2) * rise) }
+                let radii = dotRadii(spots, most: 4)
+                for i in spots.indices {
+                    XCTAssertGreaterThan(radii[i], 0, "workout \(i) has no dot")
+                    for j in 0..<i {
+                        let apart = hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y)
+                        XCTAssertLessThan(radii[i] + radii[j], apart, "dots \(i) and \(j), \(step) apart")
+                    }
                 }
             }
         }
+    }
+
+    /// Held on a day, swiped up to the closest zoom and back down, a few points at a time.
+    func testSwipeZoomKeepsTheDayInPlace() {
+        let start = local(2023, 1, 1), end = local(2026, 12, 20)
+        let bounds = start...end
+        func length(_ w: ClosedRange<Date>) -> Double { w.upperBound.timeIntervalSince(w.lowerBound) }
+        for day in [start, local(2024, 5, 1), end] {
+            var window = bounds
+            func place() -> Double { day.timeIntervalSince(window.lowerBound) / length(window) }
+            let held = place()
+            for _ in 0..<200 {
+                let next = zoomedWindow(window, to: swipedSpan(length(window), by: -3), at: place(), within: bounds)
+                XCTAssertLessThanOrEqual(length(next), length(window) + 1)
+                window = next
+                XCTAssertEqual(place(), held, accuracy: 0.001)
+            }
+            XCTAssertEqual(length(window), closestZoom, accuracy: 1)
+            for _ in 0..<200 {
+                window = zoomedWindow(window, to: swipedSpan(length(window), by: 3), at: place(), within: bounds)
+                XCTAssertTrue((-0.001...1.001).contains(place()))
+            }
+            XCTAssertEqual(length(window), length(bounds), accuracy: 1)
+        }
+        XCTAssertEqual(swipedSpan(100, by: -55), 50, accuracy: 0.001)
     }
 
     private func point(_ day: Int, _ weight: Weight?, _ count: Double, assisted: Bool = false) -> ProgressPoint {

@@ -449,8 +449,10 @@ extension LaunchTour {
         shot("chart point tapped")
         let zoomOut = app.buttons["Zoom out"]
         mark("morph chart hold zoom")
-        point(c.midX, c.midY).press(forDuration: 2.4); pause(1)
-        if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("holding the chart does not zoom in", "thumb chart hold") }
+        point(c.midX, c.midY).press(forDuration: 0.8); pause(0.5)
+        if zoomOut.exists { broken("holding the chart zooms without a swipe", "thumb chart hold still"); zoomOut.tap(); pause(1) }
+        point(c.midX, c.midY).press(forDuration: 0.8, thenDragTo: point(c.midX, c.midY - 110)); pause(1)
+        if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("holding the chart and swiping up does not zoom in", "thumb chart hold") }
         mark("scroll chart pinch")
         chart.pinch(withScale: 2.5, velocity: 2); pause(1)
         if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("a pinch does not zoom in", "thumb chart pinch") }

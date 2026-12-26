@@ -443,15 +443,15 @@ extension LaunchTour {
             mark("scroll back to top"); top.tap(); pause(settle)
             if exact("Back to top", wait: 0.3) != nil { broken("Back to top is still there at the top", "back to top") }
         } else { broken("no Back to top far down the chart page", "back to top") }
-        // Hold still to zoom at both ends, then out again in three taps or fewer.
+        // Hold, then swipe up to zoom at both ends, then out again in three taps or fewer.
         let g = chart.frame
         for (side, x) in [("middle", g.midX), ("left end", g.minX + 4), ("right end", g.maxX - 4)] {
             mark("morph chart zoom \(side)")
-            point(x, g.midY).press(forDuration: 2.6)
+            point(x, g.midY).press(forDuration: 0.8, thenDragTo: point(x, g.midY - 110))
             pause(1.2)
             shot("zoom \(side)")
             empty("zoom \(side)")
-            guard exact("Zoom out", wait: 1) != nil else { broken("holding the chart (\(side)) did not zoom in", "zoom \(side)"); continue }
+            guard exact("Zoom out", wait: 1) != nil else { broken("holding the chart (\(side)) and swiping up did not zoom in", "zoom \(side)"); continue }
             var taps = 0
             while let out = exact("Zoom out", wait: 0.5), taps < 4 { mark("morph chart zoom out \(side)"); out.tap(); taps += 1; pause(1.4) }
             if exact("Zoom out", wait: 0.3) != nil { broken("still zoomed in after \(taps) taps", "zoom out \(side)") }
