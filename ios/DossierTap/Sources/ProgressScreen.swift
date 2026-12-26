@@ -30,11 +30,11 @@ enum ProgressFilter: Hashable {
     }
 
     func matches(_ item: ExerciseProgress, _ layout: ProgressOrganization) -> Bool {
-        let groups = layout.groups(for: item)
+        let groups = layout.muscles(for: item)
         switch self {
         case .upper: return !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"])
         case .lower: return groups.contains("Legs")
-        case let .group(g): return groups.contains(g)
+        case let .group(g): return layout.groups(for: item).contains(g)
         case let .part(p): return groups.contains("Arms") && bodyPart(item.name) == p
         case let .gear(e): return equipment(item.name) == e
         }
@@ -95,11 +95,11 @@ private struct PinReorder: DropDelegate {
     }
 }
 
-/// See `slidesOver`.
+/// See `slidesOver`. Under its group, an exercise taken to another folds away.
 private struct SearchedRow: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if on { content.slidesOver(fill: Theme.tile) } else { content }
+        if on { content.slidesOver(fill: Theme.tile) } else { content.transition(Theme.unfold) }
     }
 }
 
@@ -107,16 +107,6 @@ private struct SearchedRow: ViewModifier {
 private struct CombineTarget: Identifiable {
     let name: String
     var id: String { name }
-}
-
-/// A row held under the finger: still (its actions open) or, once it has moved, dragged toward the pin button.
-private struct RowHold {
-    let item: ExerciseProgress
-    let start: CGPoint
-    var point: CGPoint
-    var dragging = false
-    /// The finger has carried the row upward: the dotted drop box is open at the top of the list.
-    var rising = false
 }
 
 private struct GoalTarget: View {
@@ -137,6 +127,7 @@ private struct GroupReset: Identifiable { let id: String }
     var panel: ProgressPanel?
     var resetGroup: GroupReset?
     var combine: CombineTarget?
+    var naming: GroupNaming?
     var calculator = false
     /// The class list opened from a class chip in Filters (every Solid Core class, say).
     var classGroup: ClassGroup?
@@ -161,6 +152,7 @@ private struct ProgressCards: ViewModifier {
     let all: [ExerciseProgress]
     let model: AppModel
     let motion: Animation?
+    let named: (GroupNaming, String) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -168,7 +160,9 @@ private struct ProgressCards: ViewModifier {
                 ClassListCard(group: group)
             }
             .cardCover(item: $up.resetGroup) { reset in
-                ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups. Your pins and workout log stay intact.",
+                ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups."
+                                + (reset.id == "all groups" && !model.prefs.organization.custom.isEmpty ? " The groups you made are removed." : "")
+                                + " Your pins and workout log stay intact.",
                             confirmTitle: "Reset", confirm: {
                     withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
                     up.resetGroup = nil
@@ -181,16 +175,14 @@ private struct ProgressCards: ViewModifier {
                 GroupSheet(name: target.name)
                     .environmentObject(model)
             }
+            .cardCover(item: $up.naming) { naming in
+                GroupNameCard(naming: naming) { named(naming, $0) }
+            }
             .cardCover(item: $up.panel, tall: true, swipeAnywhere: false) { route in
                 ProgressOrganizer(route: route, all: all)
                     .environmentObject(model)
             }
     }
-}
-
-/// Where the pin button stands. Not observed: see `ProgressScreen.pinSpot`.
-private final class PinSpot {
-    var frame: CGRect = .zero
 }
 
 struct ProgressScreen: View {
@@ -219,13 +211,8 @@ struct ProgressScreen: View {
     @State private var menuKey: String?
     /// The muscle group whose actions are open under its header (opened by holding the header).
     @State private var groupMenu: String?
-    @State private var hold: RowHold?
-    /// The pin button at the top right, in the "progress" space: where a dragged exercise is dropped. Looked up as the
-    /// finger moves, never observed: the button slides aside for the folded search, and kept as state, each frame of that
-    /// had the whole page worked out again.
-    @State private var pinSpot = PinSpot()
-    /// The dotted box that opens at the top of the list while a row is dragged upward, in the "progress" space.
-    @State private var dropFrame: CGRect = .zero
+    /// The exercise held or dragged. The page itself never reads it: see `ProgressDrag`.
+    @State private var drag = ProgressDrag()
     /// The pinned tile being dragged to a new place among the pins.
     @State private var draggingPin: String?
     @FocusState private var searching: Bool
@@ -245,18 +232,6 @@ struct ProgressScreen: View {
 
     private var hasFilters: Bool { !filters.isEmpty }
     private var motion: Animation? { reduceMotion ? nil : Theme.snappy }
-    /// A dragged exercise is over the pin button (with some slack around it: the finger hides the button).
-    private var overButton: Bool {
-        guard let hold, hold.dragging else { return false }
-        return pinSpot.frame.insetBy(dx: -22, dy: -22).contains(hold.point)
-    }
-    /// A dragged exercise is in the dotted box, or anywhere above its bottom edge (the box is the whole top).
-    private var overBox: Bool {
-        guard let hold, hold.dragging, hold.rising, dropFrame != .zero, !overButton else { return false }
-        return hold.point.y <= dropFrame.maxY + 14
-    }
-    /// Letting go here pins (or unpins) the dragged exercise.
-    private var overPin: Bool { overButton || overBox }
 
     var body: some View {
         let all = model.progressExercises
@@ -292,7 +267,8 @@ struct ProgressScreen: View {
         .onChange(of: splits ? firstShown(all, items) : nil, initial: true) { _, key in firstKey = key }
         // On the page as a whole, not on the list inside the navigation stack: there, the first pin taken in the Pin
         // exercises card changed the list under it, and the card was taken down in one frame and rose again.
-        .modifier(ProgressCards(up: up, all: all, model: model, motion: motion))
+        .modifier(ProgressCards(up: up, all: all, model: model, motion: motion,
+                                named: { named($0, $1) }))
     }
 
     /// The chart to open with: the first exercise the list shows (a pin, or the top of the group that starts open).
@@ -326,7 +302,7 @@ struct ProgressScreen: View {
         for item in items {
             for group in layout.groups(for: item) { groups[group, default: []].append(item) }
         }
-        return ProgressOrganization.groups.compactMap { name in
+        return layout.allGroups.compactMap { name in
             guard let lifts = groups[name] else { return nil }
             let sorted = lifts.stableSorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
             let split = currentAndOlder(sorted, in: items)
@@ -410,8 +386,12 @@ struct ProgressScreen: View {
                                     }
                                 }
                             } else {
-                                ForEach(groups) { group in
-                                    groupView(group, first: groups.first?.id)
+                                // One stack: a group that comes or goes unfolds in it, where the page's own rows are held
+                                // still for the search.
+                                VStack(spacing: 9) {
+                                    ForEach(groups) { group in
+                                        groupView(group, first: groups.first?.id)
+                                    }
                                 }
                             }
                         }
@@ -427,7 +407,7 @@ struct ProgressScreen: View {
             .scrollingEndsSearch($searching)
             .scrollIndicators(.hidden)
             .softBottom(splits, ended: listEnds)
-            .overlay(alignment: .top) { dropBox }
+            .overlay(alignment: .top) { PinDropBox(drag: drag, pins: layout.pins) }
             .pageBar(margin: listMargin, half: splits) { compact in
                 PageBar(title: "Progress", compact: compact,
                         openSearch: all.isEmpty ? nil : openSearch,
@@ -444,26 +424,31 @@ struct ProgressScreen: View {
                     }
                     .buttonStyle(.fluid)
                     .accessibilityLabel("1RM calculator")
-                    if !all.isEmpty { pinButton }
+                    if !all.isEmpty {
+                        ProgressPinButton(drag: drag, pins: layout.pins) {
+                            searching = false
+                            up.panel = .pins
+                        }
+                    }
                 } search: {
                     if !all.isEmpty { searchBar }
                 }
             }
         }
+        .dragPage(drag)
+        .overlay(alignment: .bottom) { GroupTray(drag: drag) }
+        .overlay(alignment: .bottom) { GroupUndoBar(drag: drag, undo: { undoGroups($0) }) }
         .coordinateSpace(name: "progress")
-        .overlay(alignment: .topLeading) { dragChip }
+        .overlay(alignment: .topLeading) { DragChip(drag: drag) }
         .padding(.horizontal, listMargin)
         .padding(.top, 10)
         .background(Theme.background)
         .animation(motion, value: filters)
         .animation(motion, value: query)
         .animation(motion, value: splits ? selection ?? firstKey : nil)
-        .animation(reduceMotion ? nil : Theme.spring, value: overPin)
-        .animation(reduceMotion ? nil : Theme.spring, value: hold?.rising ?? false)
         .sensoryFeedback(.selection, trigger: filters)
-        .sensoryFeedback(.impact(weight: .medium), trigger: overPin)
         .staysPutBehindCards()
-        .onDisappear { hold = nil }
+        .onDisappear { _ = drag.end() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -482,132 +467,91 @@ struct ProgressScreen: View {
         SearchRow(query: $query, searching: $searching, menu: filterMenu, count: filters.count, splits: splits)
     }
 
-    /// Top right. A tap opens the list of exercises to pin. While an exercise is being dragged it is a place to drop
-    /// it too, dashed like the box at the top of the list: it is in reach however far the list is scrolled. It keeps
-    /// its size: the box has the words, and with them here as well the title was cut to "Progr…".
-    private var pinButton: some View {
-        let dragged = hold.flatMap { $0.dragging ? $0.item : nil }
-        let unpin = dragged.map { layout.pins.contains($0.key) } ?? false
-        return Button {
-            searching = false
-            up.panel = .pins
-        } label: {
-            Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
-                .contentTransition(.symbolEffect(.replace))
-                .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 46, minHeight: 46)
-                .modifier(ChipStyle(active: overButton))
-                .animation(Theme.quick, value: overButton)
-                .overlay {
-                    if dragged != nil && !overButton {
-                        Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                            .transition(Theme.uncover(.leading))
-                    }
-                }
-        }
-        .buttonStyle(.fluid)
-        .scaleEffect(overButton && !reduceMotion ? 1.2 : 1)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { pinSpot.frame = $0 }
-        .accessibilityLabel("Pin exercises")
-    }
-
-    /// Opens at the top of the list once a held exercise is carried upward: drop it in to pin it. It sits over the
-    /// list (not in it), so nothing under the finger shifts while it opens.
-    @ViewBuilder
-    private var dropBox: some View {
-        if let hold, hold.dragging, hold.rising {
-            let unpin = layout.pins.contains(hold.item.key)
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-            HStack(spacing: 8) {
-                Image(systemName: unpin ? "pin.slash.fill" : "pin.fill")
-                    .contentTransition(.symbolEffect(.replace))
-                Text(overBox ? (unpin ? "Release to unpin" : "Release to pin") : (unpin ? "Drop to unpin" : "Drop to pin"))
-                    .rolls(overBox, alignment: .center)
-            }
-            .font(.headline)
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .background(Theme.text.opacity(overBox ? 0.14 : 0.04), in: shape)
-            .overlay {
-                shape.strokeBorder(Theme.text, style: StrokeStyle(lineWidth: overBox ? 2.5 : 1.5,
-                                                                  dash: overBox ? [] : [7, 6]))
-            }
-            .scaleEffect(overBox && !reduceMotion ? 1.03 : 1)
-            .padding(.bottom, 10)
-            .background(Theme.background)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { dropFrame = $0 }
-            .onDisappear { dropFrame = .zero }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .transition(Theme.grow(.top))
-        }
-    }
-
-    /// The held exercise's name, riding just above the finger.
-    @ViewBuilder
-    private var dragChip: some View {
-        GeometryReader { page in
-            if let hold, hold.dragging {
-                Text(hold.item.name)
-                    .font(.subheadline.bold()).lineLimit(3).minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.onText)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: Theme.tap)
-                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.tap / 2, style: .continuous))
-                    .frame(maxWidth: 260)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-                    .scaleEffect(overPin && !reduceMotion ? 0.86 : 1)
-                    .position(x: hold.point.x, y: hold.point.y - 48)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    // Out of the finger's place, and back into it.
-                    .transition(Theme.grow(UnitPoint(x: hold.point.x / max(1, page.size.width),
-                                                     y: hold.point.y / max(1, page.size.height))))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func beginHold(_ item: ExerciseProgress, at point: CGPoint) {
+    private func beginHold(_ item: ExerciseProgress, in group: String?, at point: CGPoint) {
         searching = false
         Haptics.row()
         withAnimation(motion) {
-            hold = RowHold(item: item, start: point, point: point)
+            drag.hold(item, in: group, at: point)
             menuKey = item.key
         }
     }
 
     private func moveHold(to point: CGPoint) {
-        guard var current = hold else { return }
-        current.point = point
-        if !current.dragging, hypot(point.x - current.start.x, point.y - current.start.y) > 12 {
-            // It moved: this is a drag to the pin button, so the actions fold away.
-            current.dragging = true
+        if drag.leaves(at: point), let item = drag.item {
+            // It moved: this is a drag, so the actions fold away and the places to let go come up.
+            let groups = layout, source = drag.source
             withAnimation(motion) {
-                hold = current
+                drag.lift(to: groups.allGroups.filter { groups.canMove(item, from: source, to: $0) })
+                drag.change = nil
                 menuKey = nil
             }
-        } else {
-            if current.dragging {
-                // Carried upward: the drop box opens. Back down near where it started: it closes again.
-                let rise = current.start.y - point.y
-                if !current.rising, rise > 28 { current.rising = true }
-                else if current.rising, rise < 8 { current.rising = false }
-            }
-            hold = current
         }
+        drag.move(to: point)
     }
 
     private func endHold(cancelled: Bool) {
-        guard let current = hold else { return }
-        let drop = !cancelled && overPin
+        var named: GroupNaming?
         withAnimation(motion) {
-            hold = nil
-            if drop { model.organizeProgress { $0.togglePin(current.item.key) } }
+            guard let drop = drag.end(), !cancelled, let target = drop.target else { return }
+            switch target {
+            case .pinButton, .pinBox:
+                model.organizeProgress { $0.togglePin(drop.item.key) }
+                Haptics.success()
+            case .group(let name):
+                move(drop.item, from: drop.source, to: name)
+            case .newGroup:
+                named = GroupNaming(kind: .new(drop.item, from: drop.source))
+            }
         }
-        if drop { Haptics.success() }
+        // The card comes up with its own movement, not the page's.
+        if let named { up.naming = named }
+    }
+
+    /// Called in an animated change.
+    private func move(_ item: ExerciseProgress, from source: String?, to group: String) {
+        changeGroups(icon: "folder") { layout in
+            layout.move(item, from: source, to: group).map { "\(item.name) moved to \($0)" }
+        }
+    }
+
+    /// Changes the groups, with Undo. `change` says what it did, or nil for nothing.
+    private func changeGroups(icon: String, _ change: (inout ProgressOrganization) -> String?) {
+        let before = layout
+        var next = before
+        guard let text = change(&next), next != before else { return }
+        // The group that is open stays open when another becomes the first of the list.
+        if expanded == nil { expanded = sections(model.progressExercises).first?.id }
+        model.organizeProgress { $0 = next }
+        // The filter of a group that is gone has no chip left to turn it off.
+        filters = filters.filter { if case .group(let name) = $0 { next.allGroups.contains(name) } else { true } }
+        drag.change = GroupChange(text: text, icon: icon, before: before)
+        Haptics.success()
+    }
+
+    private func undoGroups(_ change: GroupChange) {
+        withAnimation(motion) {
+            model.organizeProgress { $0.restoreGroups(of: change.before) }
+            drag.change = nil
+        }
+        Haptics.row()
+    }
+
+    /// A name was given in the card, which has closed.
+    private func named(_ naming: GroupNaming, _ name: String) {
+        withAnimation(motion) {
+            switch naming.kind {
+            case .new(let item, let source):
+                move(item, from: source, to: name)
+            case .rename(let old):
+                let wasOpen = expanded == old, olderOut = olderOpen.contains(old)
+                changeGroups(icon: "pencil") { layout in
+                    guard let new = layout.renameGroup(old, to: name) else { return nil }
+                    if wasOpen { expanded = new }
+                    if olderOut { olderOpen.insert(new) }
+                    return "\(old) is now \(new)"
+                }
+            }
+        }
     }
 
     /// Every goal with how it is going, the next one due first and those reached last. A tap opens the exercise.
@@ -657,7 +601,8 @@ struct ProgressScreen: View {
             }
             .frame(minHeight: 30)
             if pinned.isEmpty {
-                Text("Hold an exercise and drag it up to pin it.")
+                Text("Hold an exercise and drag it up to pin it, or onto a group to move it there.")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(Theme.unfold)
@@ -753,6 +698,7 @@ struct ProgressScreen: View {
                         Text(group.id).font(.body.weight(.semibold))
                         Spacer()
                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                            .contentTransition(.numericText())
                         Image(systemName: "chevron.down")
                             .font(.footnote.bold()).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -770,7 +716,9 @@ struct ProgressScreen: View {
                 .accessibilityValue("\(group.items.count), \(open ? "expanded" : "collapsed")")
                 .accessibilityAction(named: "Add exercises") { up.panel = .group(group.id) }
                 .accessibilityAction(named: "Edit pins") { up.panel = .pins }
-                .accessibilityAction(named: "Reset \(group.id)") { up.resetGroup = GroupReset(id: group.id) }
+                .accessibilityAction(named: layout.isCustom(group.id) ? "Delete group" : "Reset \(group.id)") {
+                    if layout.isCustom(group.id) { deleteGroup(group.id) } else { up.resetGroup = GroupReset(id: group.id) }
+                }
             } actions: { button in
                 groupActions(group.id, from: button)
             }
@@ -779,7 +727,7 @@ struct ProgressScreen: View {
                 // what made the drop-downs stutter.
                 VStack(spacing: 0) {
                     Divider().padding(.leading, 16)
-                    exerciseRows(group.items, lazy: false)
+                    exerciseRows(group.items, in: group.id, lazy: false)
                     if !group.older.isEmpty { olderRows(group) }
                 }
                 .transition(Theme.unfold)
@@ -787,6 +735,8 @@ struct ProgressScreen: View {
         }
         .background(Theme.tile, in: Theme.squircleSmall)
         .unfolds(in: Theme.squircleSmall)
+        .dropsInto(group.id, drag)
+        .transition(Theme.unfold)
     }
 
     /// The exercises of a group not done in the last months, behind one row that says when the last of them was.
@@ -803,6 +753,7 @@ struct ProgressScreen: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("\(group.older.count) older").font(.body.weight(.semibold))
+                        .contentTransition(.numericText())
                     Spacer(minLength: 8)
                     if let since {
                         Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
@@ -823,7 +774,7 @@ struct ProgressScreen: View {
                 if open {
                     VStack(spacing: 0) {
                         Divider().padding(.leading, 16)
-                        exerciseRows(group.older, lazy: false)
+                        exerciseRows(group.older, in: group.id, lazy: false)
                     }
                     .transition(Theme.unfold)
                 }
@@ -839,11 +790,11 @@ struct ProgressScreen: View {
     }
 
     @ViewBuilder
-    private func exerciseRows(_ items: [ExerciseProgress], lazy: Bool = true, searched: Bool = false) -> some View {
+    private func exerciseRows(_ items: [ExerciseProgress], in group: String? = nil, lazy: Bool = true, searched: Bool = false) -> some View {
         if lazy {
             LazyVStack(spacing: 0) { exerciseRowList(items, searched: searched) }
         } else {
-            VStack(spacing: 0) { exerciseRowList(items) }
+            VStack(spacing: 0) { exerciseRowList(items, in: group) }
         }
     }
 
@@ -863,8 +814,8 @@ struct ProgressScreen: View {
         .clipShape(Theme.squircleSmall)
     }
 
-    /// `searched`: the rows a search narrows as it is typed.
-    private func exerciseRowList(_ items: [ExerciseProgress], searched: Bool = false) -> some View {
+    /// `group`: the one they are listed under. `searched`: the rows a search narrows as it is typed.
+    private func exerciseRowList(_ items: [ExerciseProgress], in group: String? = nil, searched: Bool = false) -> some View {
             ForEach(items, id: \.key) { item in
                 let open = menuKey == item.key
                 let pinned = layout.pins.contains(item.key)
@@ -873,14 +824,17 @@ struct ProgressScreen: View {
                     ActionsRow(isOpen: open, button: Theme.tap / 2) {
                         HStack(spacing: 0) {
                             exerciseLink(item) { row(item) }
-                                // Hold still: the actions open under the row. Hold, then move: drag it to the pin.
+                                // Hold still: the actions open under the row. Hold, then move: drag it to the pin or a group.
                                 .gesture(HoldToDrag(coordinateSpace: .named("progress"),
-                                                    began: { beginHold(item, at: $0) },
+                                                    began: { beginHold(item, in: group, at: $0) },
                                                     changed: { moveHold(to: $0) },
                                                     ended: { endHold(cancelled: $0) }))
                                 .accessibilityAction(named: "Combine") { up.combine = CombineTarget(name: item.name) }
                                 .accessibilityAction(named: pinned ? "Unpin" : "Pin") {
                                     model.organizeProgress { $0.togglePin(item.key) }
+                                }
+                                .accessibilityAction(named: "Move to a new group") {
+                                    up.naming = GroupNaming(kind: .new(item, from: group))
                                 }
                             Button {
                                 searching = false
@@ -898,10 +852,7 @@ struct ProgressScreen: View {
                         rowActions(item, pinned: pinned, from: button)
                     }
                 }
-                .background(open || hold?.item.key == item.key || isShown(item) ? Theme.text.opacity(0.08) : .clear)
-                // The actions travel with their row when another row's close above it.
-                .geometryGroup()
-                .opacity(hold?.item.key == item.key && hold?.dragging == true ? 0.45 : 1)
+                .draggedRow(item.key, lit: open || isShown(item), drag)
                 .modifier(SearchedRow(on: searched))
             }
     }
@@ -920,11 +871,21 @@ struct ProgressScreen: View {
                 up.panel = .pins
             }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
-            Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
-                withAnimation(motion) { groupMenu = nil }
-                up.resetGroup = GroupReset(id: group)
+            if layout.isCustom(group) {
+                Button("Rename", systemImage: "pencil") {
+                    withAnimation(motion) { groupMenu = nil }
+                    up.naming = GroupNaming(kind: .rename(group))
+                }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+                Button("Delete group", systemImage: "trash") { deleteGroup(group) }
+                    .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
+            } else {
+                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                    withAnimation(motion) { groupMenu = nil }
+                    up.resetGroup = GroupReset(id: group)
+                }
+                .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             }
-            .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             Button("Reset all groups", systemImage: "arrow.counterclockwise") {
                 withAnimation(motion) { groupMenu = nil }
                 up.resetGroup = GroupReset(id: "all groups")
@@ -934,6 +895,17 @@ struct ProgressScreen: View {
         .buttonStyle(GlassCapsuleStyle(height: 40))
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
+    }
+
+    /// A group the user made. Its exercises go back to the groups they had, so there is nothing to ask first.
+    private func deleteGroup(_ group: String) {
+        withAnimation(motion) {
+            groupMenu = nil
+            changeGroups(icon: "trash") { layout in
+                layout.deleteGroup(group)
+                return "\(group) deleted"
+            }
+        }
     }
 
     /// What a hold (or the dots) opens, right under the row: no sheet, no trip to the bottom of the exercise. They come
@@ -1209,7 +1181,7 @@ private struct ProgressOrganizer: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
-                ForEach(Array(ProgressOrganization.groups.enumerated()), id: \.element) { i, group in
+                ForEach(Array(layout.allGroups.enumerated()), id: \.element) { i, group in
                     if i > 0 { Divider().padding(.leading, 18) }
                     let on = draft.contains(group)
                     Button {
@@ -1389,8 +1361,9 @@ private struct FilterChips: View {
 
     static func options(_ all: [ExerciseProgress], _ layout: ProgressOrganization)
         -> (muscles: [ProgressFilter], gear: [ProgressFilter]) {
-        let groups = Set(all.flatMap { layout.groups(for: $0) })
-        var muscles = ProgressOrganization.groups.filter(groups.contains).map { ProgressFilter.group($0) }
+        let listed = Set(all.flatMap { layout.groups(for: $0) })
+        let groups = Set(all.flatMap { layout.muscles(for: $0) })
+        var muscles = layout.allGroups.filter(listed.contains).map { ProgressFilter.group($0) }
         if !groups.isDisjoint(with: ["Chest", "Back", "Shoulders", "Arms"]) { muscles.insert(.upper, at: 0) }
         if groups.contains("Legs") { muscles.insert(.lower, at: 0) }
         for part in [BodyPart.biceps, .triceps, .forearms] {
