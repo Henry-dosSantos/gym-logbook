@@ -100,4 +100,26 @@ final class PlatesTests: XCTestCase {
             }
         }
     }
+
+    // MARK: The bar of an exercise
+
+    func testAnotherBar() {
+        XCTAssertEqual(Plates.load(115, unit: "lb", bar: 25).plates, [45])
+        XCTAssertEqual(Plates.change(to: 135, after: [115], unit: "lb", bar: 25)?.on, [10])
+        XCTAssertTrue(Plates.load(20, unit: "lb", bar: 25).underBar)
+    }
+
+    func testABarIsKeptForItsExercise() {
+        let set = settingBar(defaultSettings, "EZ bar curls", 25, unit: "lb")
+        XCTAssertEqual(barWeight(set, "ez bar curls", unit: "lb"), 25)
+        XCTAssertEqual(barWeight(set, "EZ bar curls", unit: "kg"), 11.34)
+        XCTAssertEqual(barWeight(set, "Bench", unit: "lb"), 45)
+        XCTAssertEqual(settingBar(set, "EZ bar curls", 45, unit: "lb"), defaultSettings, "the usual bar leaves nothing behind")
+    }
+
+    func testOlympicBarsAreTheSameInBothUnits() {
+        XCTAssertEqual(BarWeight(weight: 35, unit: "lb").weight(in: "kg"), 15)
+        XCTAssertEqual(BarWeight(weight: 15, unit: "kg").weight(in: "lb"), 35)
+        XCTAssertEqual(barWeight(defaultSettings, "Bench", unit: "kg"), 20)
+    }
 }

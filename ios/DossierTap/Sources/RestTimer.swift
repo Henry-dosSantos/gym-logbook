@@ -67,8 +67,9 @@ extension AppModel {
               warmupMode || !currentDone || workoutNextName == nil,
               let next = barWeight(displaySet(draft)) else { return nil }
         let done = currentWarmups + (warmupMode ? [] : currentSets)
-        return Plates.change(to: next, after: done.compactMap { barWeight(displaySet($0)) }, unit: liftUnit)
-            ?? Plates.change(to: next, after: [next], unit: liftUnit)
+        let bar = DossierCore.barWeight(settings, current, unit: liftUnit)
+        return Plates.change(to: next, after: done.compactMap { barWeight(displaySet($0)) }, unit: liftUnit, bar: bar)
+            ?? Plates.change(to: next, after: [next], unit: liftUnit, bar: bar)
     }
 
     /// What a set loads on one bar. Nil for bodyweight, Max and a pair.

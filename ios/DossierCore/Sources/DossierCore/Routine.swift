@@ -34,11 +34,14 @@ private struct Done {
 /// Someone who goes back and forth between versions of a day (Push A, Push B) gets the version whose turn it is, and
 /// two in a row are counted within that version (`versions`).
 ///
+/// An exercise left out and done in the next workout instead (`Guest`) counts as done here, and not as done there.
+///
 /// Nil when the day was never done. An empty list when all it ever had was planks or carries (see `measuredLastTime`).
 /// `unavailable` (exercise keys) are what the place has no equipment for; the gym has everything.
 func routine(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int, place: Place = .gym,
              unavailable: Set<String> = []) -> Routine? {
-    doc.cache.earlier(before, .routine(day: dayKey, place: place, unavailable: unavailable, aliasIndex(settings.aliases))) {
+    doc.cache.earlier(before, .routine(day: dayKey, place: place, unavailable: unavailable, aliasIndex(settings.aliases),
+                                        guests: settings.guests ?? [])) {
         workedOutRoutine(doc, settings, dayKey: dayKey, before: before, place: place, unavailable: unavailable)
     }
 }
@@ -50,7 +53,7 @@ private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, 
     var measured: [String: Bool] = [:]
     func done(_ entry: Entry) -> Done {
         var out = Done()
-        for line in countingLines(entry) {
+        for line in ownLines(entry, settings) {
             guard let name = line.name else { continue }
             let key = exerciseKey(name, aliases)
             if out.names[key] != nil || (place != .gym && unavailable.contains(key)) { continue }
@@ -66,7 +69,25 @@ private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, 
     guard !all.isEmpty else { return nil }
     /// The newest workouts that have anything to list, newest first. Two years of a day done weekly is plenty.
     func newest(_ entries: [Entry]) -> [Done] {
-        entries.reversed().map(done).filter { !$0.order.isEmpty }
+        var out: [Done] = []
+        for entry in entries {
+            var workout = done(entry)
+            guard !workout.order.isEmpty else { continue }
+            // What it left and was done elsewhere, where it stood the time before.
+            for name in doneElsewhere(doc, settings, entry, before: before) {
+                let key = exerciseKey(name, aliases)
+                guard workout.names[key] == nil, place == .gym || !unavailable.contains(key) else { continue }
+                let earlier = out.last?.order ?? []
+                var at = workout.order.count
+                if let i = earlier.firstIndex(of: key) {
+                    at = earlier[..<i].reversed().lazy.compactMap { workout.order.firstIndex(of: $0) }.first.map { $0 + 1 } ?? 0
+                }
+                workout.order.insert(key, at: at)
+                workout.names[key] = name
+            }
+            out.append(workout)
+        }
+        return out.reversed()
     }
 
     var past = newest(latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && !$0.counting.isEmpty && $0.tags.place == place })

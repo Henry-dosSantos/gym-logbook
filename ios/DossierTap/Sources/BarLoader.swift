@@ -7,6 +7,7 @@ import DossierCore
 /// A lb / kg switch picks the plates: a weight that kg plates can't hit exactly loads the closest one under it and
 /// says how far off it is. Colored plates in the Colored look, white and gray in Plain.
 struct BarLoader: View {
+    let name: String
     /// The weight typed, in `weightUnit`. Nil (nothing typed, bodyweight, Max) shows the empty bar.
     let weight: Double?
     let weightUnit: String
@@ -14,6 +15,8 @@ struct BarLoader: View {
     /// closed, an iPhone SE) the full drawing made the card taller than the room above the keypad: it was squeezed
     /// while it rose, its plates jumped as it landed, and the rest of the card ended up behind the keypad.
     var fit = Fit.full
+    /// Gives the keypad back to the weight after a bar was typed.
+    let backToWeight: () -> Void
 
     enum Fit {
         /// Title and switch, the drawing, then the sum and the conversion.
@@ -34,7 +37,15 @@ struct BarLoader: View {
     /// The width the plates are centered in.
     @State private var room: CGFloat = 0
 
+    /// The bars to pick from are open.
+    @State private var picking = false
+    /// Another bar is being typed, in the last of them.
+    @State private var typing = false
+    @State private var typedBar = ""
+    @FocusState private var barFocused: Bool
+
     private var plateUnit: String { unit ?? weightUnit }
+    private var bar: Double { barWeight(model.settings, name, unit: plateUnit) }
 
     /// The typed weight in the plates' unit.
     private var target: Double? {
@@ -42,7 +53,7 @@ struct BarLoader: View {
         return plateUnit == weightUnit ? weight : weight * (plateUnit == "kg" ? 0.45359237 : 1 / 0.45359237)
     }
 
-    private var load: PlateLoad { Plates.load(target ?? Plates.bar(plateUnit), unit: plateUnit) }
+    private var load: PlateLoad { Plates.load(target ?? bar, unit: plateUnit, bar: bar) }
 
     var body: some View {
         Group {
@@ -60,9 +71,13 @@ struct BarLoader: View {
             HStack {
                 Text("Each side")
                     .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
+                barButton("\(Self.short(bar)) \(plateUnit) bar")
                 UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
             }
+            if picking { bars.transition(Theme.unfold) }
             // The open Duo's card is wide: the sum goes beside the plates, which keeps the card above the keypad. Under
             // the plates in a card on one half of the phone, and for a bar too long to show whole beside it.
             if hSize == .regular && !typeSize.isAccessibilitySize {
@@ -72,18 +87,111 @@ struct BarLoader: View {
                         words(centered: false).frame(width: 230, alignment: .leading)
                     }
                     .frame(minWidth: 520)
-                    VStack(alignment: .leading, spacing: 10) { drawing; words(centered: true) }
+                    VStack(alignment: .leading, spacing: 10) { drawing; underneath }
                 }
             } else {
                 drawing
-                words(centered: true)
+                underneath
             }
         }
     }
 
+    /// The bars take the room of these words and some of the plates', so the card stays clear of the keypad.
+    @ViewBuilder private var underneath: some View {
+        if !picking { words(centered: true).transition(Theme.unfold) }
+    }
+
+    // MARK: The bar
+
+    /// "45 lb bar", which opens the ones to pick from.
+    private func barButton(_ words: String) -> some View {
+        Button {
+            if picking { closeBars() } else { withAnimation(Theme.spring) { picking = true } }
+        } label: {
+            HStack(spacing: 5) {
+                Text(words).monospacedDigit().rolls(words, alignment: .center)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                    .rotationEffect(.degrees(picking ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.semibold))
+            .fontDesign(.rounded)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(minHeight: Theme.tap)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
+        .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .animation(Theme.quick, value: words)
+        .accessibilityLabel("\(Self.short(bar)) \(plateUnit) bar")
+        .accessibilityHint("Picks another bar for this exercise")
+        .accessibilityIdentifier("bar.pick")
+    }
+
+    /// The usual bars, and one to type. By place: in the other unit their numbers roll over.
+    private var bars: some View {
+        let all = Plates.bars(plateUnit), usual = all.contains(bar)
+        return HStack(spacing: 8) {
+            ForEach(Array(all.enumerated()), id: \.offset) { _, weight in
+                let on = weight == bar && !typing
+                Button {
+                    model.setBar(name, weight, unit: plateUnit)
+                    closeBars()
+                } label: {
+                    Text(jsNumber(weight)).monospacedDigit().rolls(jsNumber(weight), alignment: .center)
+                        .modifier(BarPill(on: on))
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel("\(jsNumber(weight)) \(plateUnit) bar")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            ZStack {
+                if typing {
+                    NumberField(label: "Bar weight", text: $typedBar, start: Self.short(bar), size: 19)
+                        .focused($barFocused)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                        .background(Theme.tile, in: Capsule())
+                        .onAppear { barFocused = true }
+                        .transition(Theme.sweep)
+                } else {
+                    Button { withAnimation(Theme.quick) { typedBar = ""; typing = true } } label: {
+                        Group {
+                            if usual { Image(systemName: "keyboard") } else { Text(Self.short(bar)).monospacedDigit() }
+                        }
+                        .modifier(BarPill(on: !usual))
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(usual ? "Another bar" : "\(Self.short(bar)) \(plateUnit) bar, type another")
+                    .transition(Theme.sweep)
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .animation(Theme.quick, value: bar)
+        .onChange(of: typedBar) { _, now in
+            // From 5 on: the first digit of 25 is no bar.
+            guard typing, let typed = NumberField.typedWeight(now)??.value, (5...200).contains(typed), typed != bar else { return }
+            model.setBar(name, typed, unit: plateUnit)
+        }
+        .onChange(of: barFocused) { _, now in
+            if !now, typing { withAnimation(Theme.quick) { typing = false } }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Bars")
+    }
+
+    private func closeBars() {
+        if typing { backToWeight() }
+        withAnimation(Theme.spring) { picking = false; typing = false }
+    }
+
     private var drawing: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? 0.6 : 1.2,
+            BarDrawing(plates: shown, colored: model.prefs.weekColors, height: fit == .short ? (picking ? 0.36 : 0.6) : (picking ? 0.9 : 1.2),
                        thickness: fit == .short ? 1 : 1.2, holdsNumbers: !load.plates.isEmpty)
                 .padding(.vertical, 2)
                 // In the middle; a bar too long for the card starts at its left edge and scrolls.
@@ -135,7 +243,26 @@ struct BarLoader: View {
         }
         .frame(maxWidth: .infinity)
         .hidden()
-        .overlay { rowParts }
+        .overlay {
+            // No room for both: the bars take the place of the plates until one is picked.
+            ZStack {
+                if picking {
+                    HStack(spacing: 8) {
+                        bars
+                        Button(action: closeBars) {
+                            Image(systemName: "chevron.up").font(.body.weight(.bold))
+                                .frame(width: Theme.tap, height: Theme.tap)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Close")
+                    }
+                    .transition(Theme.sweep)
+                } else {
+                    rowParts.transition(Theme.sweep)
+                }
+            }
+        }
     }
 
     private var rowParts: some View {
@@ -148,7 +275,10 @@ struct BarLoader: View {
             .accessibilityElement()
             .accessibilityLabel("Each side: \(sum). \(status)")
             VStack(alignment: .trailing, spacing: 2) {
-                UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
+                HStack(spacing: 6) {
+                    barButton("\(Self.short(bar)) \(plateUnit)")
+                    UnitSwitch(unit: Binding(get: { plateUnit }, set: { unit = $0 }))
+                }
                 if let light {
                     Text(light)
                         .font(.caption2.weight(.semibold))
@@ -177,7 +307,7 @@ struct BarLoader: View {
     /// "245 lb = 111.13 kg", then how far under the typed weight the closest load is ("110 kg = 242.51 lb, 1.1 kg light").
     private var status: String {
         let u = plateUnit
-        if load.underBar { return "Lighter than the \(jsNumber(load.bar)) \(u) bar" }
+        if load.underBar { return "Lighter than the \(Self.short(load.bar)) \(u) bar" }
         let other = u == "kg" ? "lb" : "kg"
         let converted = load.loaded * (other == "kg" ? 0.45359237 : 1 / 0.45359237)
         let both = "\(Self.short(load.loaded)) \(u) = \(Self.short(converted)) \(other)"
@@ -218,6 +348,23 @@ struct BarLoader: View {
 
     /// Its own curve: a heavier spring reads as a plate sliding on. A fade under Reduce Motion (`Theme.motion`).
     static let slide = Animation.spring(duration: 0.45, bounce: 0.24)
+}
+
+/// One of the bars to pick from.
+private struct BarPill: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold))
+            .fontDesign(.rounded)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            .contentShape(Capsule())
+            .picked(on, in: Capsule())
+    }
 }
 
 /// The plates for the set coming next, on the rest timer: small, or larger with what comes off and goes on.

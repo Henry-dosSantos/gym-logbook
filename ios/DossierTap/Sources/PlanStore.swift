@@ -42,8 +42,7 @@ final class PlanStore: ObservableObject {
         locked = store?.isLocked("plans") == true
         guard !locked, let found = store?.loadJSON("plans", as: [PlannedWorkout].self) else { return }
         if let saved = found.value {
-            let today = DayDate(Date())
-            for p in saved where p.date >= today || p.isRest { plans[p.date] = p }
+            for p in saved where Self.counts(p) { plans[p.date] = p }
         }
         if case .unreadable(let kept) = found { StorageProblem.unreadable("Your planned workouts", kept: kept != nil) }
     }
@@ -62,11 +61,16 @@ final class PlanStore: ObservableObject {
         try save(next)
     }
 
-    /// The plans of a backup in place of these, less the days that have passed since (as `read` does).
+    /// A plan whose day went by without its workout goes to the next day of it (`plansFollowingSchedule`), also when the app
+    /// was closed over that day. After two weeks it is an old one. Rest days stay for History.
+    private static func counts(_ plan: PlannedWorkout) -> Bool {
+        plan.isRest || plan.date >= DayDate(Date()).adding(days: -14)
+    }
+
+    /// The plans of a backup in place of these, less the old ones (as `read` does).
     func putBack(_ saved: [PlannedWorkout]) throws {
-        let today = DayDate(Date())
         var next: [DayDate: PlannedWorkout] = [:]
-        for p in saved where p.date >= today || p.isRest { next[p.date] = p }
+        for p in saved where Self.counts(p) { next[p.date] = p }
         try replace(next)
     }
 

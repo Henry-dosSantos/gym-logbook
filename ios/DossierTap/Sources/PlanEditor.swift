@@ -1571,6 +1571,11 @@ struct PlanEditor: View {
         let usual = model.supersets(in: plan).map { $0.map { plan.exercises[$0].name } }
         let own = names(draft)
         if start.plan.supersets != nil || Set(usual) != Set(own) { plan.supersets = own }
+        // Still there for once, while it is the same workout.
+        if let carried = start.plan.carried ?? start.saved?.carried, key(ofDay: name) == key(ofDay: start.plan.dayName) {
+            let kept = carried.filter { plan.exercise($0.name, model.settings.aliases) != nil }
+            plan.carried = kept.isEmpty ? nil : kept
+        }
         return plan
     }
 
@@ -1727,7 +1732,8 @@ private struct PlanNumberCard: View {
             .contentShape(Theme.squircleSmall)
             .onTapGesture { focused = true }
             if weight, loadsPlates(name), !set.pair {
-                BarLoader(weight: typed, weightUnit: unit, fit: short ? .row : .full)
+                BarLoader(name: name, weight: typed, weightUnit: unit, fit: short ? .row : .full,
+                          backToWeight: { focused = true })
             }
             if showsMax || weight && useBand != nil {
                 HStack(spacing: Theme.group) {

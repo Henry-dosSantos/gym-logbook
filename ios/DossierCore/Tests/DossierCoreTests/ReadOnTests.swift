@@ -101,7 +101,7 @@ final class ReadOnTests: XCTestCase {
                 XCTAssertEqual(routine(a, settings, dayKey: day, before: count, place: place),
                                routine(b, settings, dayKey: day, before: count, place: place), step)
             }
-            XCTAssertEqual(typicalSessionSize(a, now, dayKey: day), typicalSessionSize(b, now, dayKey: day), step)
+            XCTAssertEqual(typicalSessionSize(a, settings, now, dayKey: day), typicalSessionSize(b, settings, now, dayKey: day), step)
         }
         XCTAssertEqual(recordStars(a, settings), recordStars(b, settings), step)
         XCTAssertEqual(customPlaces(a), customPlaces(b), step)

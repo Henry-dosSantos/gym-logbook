@@ -815,7 +815,7 @@ struct WorkoutView: View {
                          onNote: { model.setSetNote(at: edit.index, $0) },
                          rpe: model.currentExercise?.rpe(edit.index),
                          onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
-                         showsPlates: loadsPlates(model.current),
+                         platesFor: loadsPlates(model.current) ? model.current : nil,
                          offersBand: model.current.map { offersBand(model.settings, $0) } ?? false,
                          onSwitch: {
                 guard let name = model.current, let entry = model.currentEntry else { return }
@@ -2947,8 +2947,9 @@ struct WeightEntrySheet: View {
                 // In all and in each hand have their own last weights.
                 .transition(Theme.unfold)
             }
-            if loadsPlates(model.current), !model.draft.pair {
-                BarLoader(weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1))
+            if let name = model.current, loadsPlates(name), !model.draft.pair {
+                BarLoader(name: name, weight: typed, weightUnit: model.liftUnit, fit: plates(beside: last.count > 1),
+                          backToWeight: { focused = true })
             }
             if showsPills {
                 HStack(spacing: Theme.group) {
@@ -3261,8 +3262,8 @@ struct SetEditSheet: View {
     var onRPE: ((Double?) -> Void)? = nil
     /// The set is a warm-up (title and Delete say so, and the Warm-up pill shows selected).
     var isWarmup = false
-    /// Shows the bar loader for the weight being typed (barbell lifts).
-    var showsPlates = false
+    /// The exercise, for the bar loader of the weight being typed (barbell lifts); nil for none.
+    var platesFor: String? = nil
     /// The exercise can be done with a band: a pill in Max's place turns the weight into one.
     var offersBand = false
     /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
@@ -3325,11 +3326,12 @@ struct SetEditSheet: View {
             }
             // On a short screen the loader is one row, and gives its place to the RPE row when that is on: the
             // pills under it have to stay above the keypad.
-            if showsPlates, !withBand, !original.pair, !(short && onRPE != nil) {
-                BarLoader(weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
+            if let platesFor, !withBand, !original.pair, !(short && onRPE != nil) {
+                BarLoader(name: platesFor, weight: NumberField.typedWeight(weight).flatMap { $0?.value } ?? original.weight?.value,
                           weightUnit: displayUnit ?? model.prefs.units,
                           // With the RPE row too, the open Duo's keypad leaves room for shorter plates.
-                          fit: short ? .row : hSize == .regular && onRPE != nil ? .short : .full)
+                          fit: short ? .row : hSize == .regular && onRPE != nil ? .short : .full,
+                          backToWeight: { field = .weight })
             }
             if onRPE != nil {
                 RPEStrip(selection: $rpeValue)

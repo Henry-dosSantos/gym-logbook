@@ -22,7 +22,7 @@ struct SummarySheet: View {
             GeometryReader { geo in
                 if let recap {
                     SummaryContent(recap: recap, size: geo.size, fold: Fold.of(geo), animate: celebrate && !reduceMotion,
-                                   started: started, onNote: { writing = true }) { exercise in
+                                   started: started, onNote: { writing = true }, onCarry: carry) { exercise in
                         if let entry = model.currentEntry {
                             remove = FinishedExercise(entry: entry, name: exercise)
                         }
@@ -116,6 +116,19 @@ struct SummarySheet: View {
         }
     }
 
+    /// What was left goes on the next workout, or off it again. The button answers first, as `write` does.
+    private func carry() {
+        guard var next = recap, let left = next.left else { return }
+        let on = !left.added
+        next.left?.added = on
+        withAnimation(Theme.spring) { recap = next } completion: {
+            // Tapped again meanwhile: only the last tap counts.
+            guard recap?.left?.added == on else { return }
+            model.carry(left, on)
+        }
+        AccessibilityNotification.Announcement(on ? "Added to \(left.dayName)" : "Taken off \(left.dayName)").post()
+    }
+
     /// The card says it at once and the log follows: saved first, the whole log was worked out again before anything
     /// moved, and the card stood there for a while without the note.
     private func write(_ text: String) {
@@ -193,6 +206,8 @@ private struct Recap {
     let awards: [Award]
     let steps: [Step]
     let metrics: [Metric]
+    /// What the workout didn't get to, for the next one.
+    var left: AppModel.LeftOver?
 
     @MainActor
     init(model: AppModel, goals: [ReachedGoal]) {
@@ -201,6 +216,7 @@ private struct Recap {
         title = today.day ?? "Workout"
         date = Format.spokenDate(Format.date(today.date))
         note = model.note
+        left = model.leftOver()
         let bests = newBests(model.doc, model.settings, model.now)
         let entry = model.currentEntry
         let steps = model.loggedSteps.map { step in
@@ -319,6 +335,7 @@ private struct SummaryContent: View {
     let animate: Bool
     let started: Bool
     let onNote: () -> Void
+    let onCarry: () -> Void
     let onDelete: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
@@ -489,6 +506,7 @@ private struct SummaryContent: View {
                 overview(density, stacked: density == .spacious && short)
             }
             if !recap.steps.isEmpty { breakdown(density, width: width) }
+            if let left = recap.left { leftRow(left, density).transition(Theme.unfold) }
         }
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -721,6 +739,39 @@ private struct SummaryContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .modifier(Arrival(ready: ready, delay: 0.24))
+    }
+
+    /// What the workout didn't get to, and one tap to do it in the next one, that once. Tapped again it is off it.
+    private func leftRow(_ left: AppModel.LeftOver, _ density: Density) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: density.dense ? 0 : 2) {
+                Text("Not done").font(density.detail.weight(.medium)).foregroundStyle(Theme.mid)
+                Text(left.names).font(density.name).fixedSize(horizontal: false, vertical: true)
+                let words = "\(left.added ? "On" : "Add to") \(left.dayName), \(Format.comingDay(left.day))"
+                Text(words).font(density.detail.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    .rolls(words, past: Theme.lines)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onCarry) {
+                // As wide as the longer word, so nothing beside it moves.
+                Text("Added").hidden()
+                    .overlay { Text(left.added ? "Added" : "Add").fixedSize().rolls(left.added, alignment: .center) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: Theme.tap)
+                    .picked(!left.added, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(left.added ? "Take off \(left.dayName)" : "Add to \(left.dayName)")
+            .accessibilityIdentifier("summary.carry")
+        }
+        .padding(.horizontal, density.inset)
+        .padding(.vertical, density.dense ? 6 : 12)
+        .background(Theme.tile, in: Theme.squircle)
+        .modifier(Arrival(ready: ready, delay: 0.34))
     }
 
     /// The name, then the sets as Today's pills: a personal best in orange, what a set gained under its pill.

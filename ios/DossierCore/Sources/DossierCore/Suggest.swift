@@ -254,7 +254,7 @@ private func emptyLineGhost(_ doc: Doc, _ cur: Entry, _ line: Line, _ settings: 
     guard let ref else { return nil }
     let done = doneToday(cur, line, settings.aliases)
     let latest = spellingIndex(doc, cur.index, settings.aliases).latest
-    for l in countingLines(ref) {
+    for l in ownLines(ref, settings) {
         let key = exerciseKey(l.name!, settings.aliases)
         let spelling = latest[key] ?? l.name!
         if !excluded(done, key, spelling) { return Ghost(text: spelling, kind: .name, space: false) }

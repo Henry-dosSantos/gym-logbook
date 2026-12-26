@@ -1224,7 +1224,12 @@ final class AppModel: ObservableObject {
         keepPicks(settingNextPick(settings, name, weight.map { scale(for: name).stored($0) }, in: entry, now))
     }
 
-    /// Settings in which only picks changed: History and the charts stay as they are.
+    /// The bar `name` is done with, for the plates of its sets.
+    func setBar(_ name: String, _ weight: Double, unit: String) {
+        keepPicks(settingBar(settings, name, weight, unit: unit))
+    }
+
+    /// Settings in which only picks, guests or a bar changed: History and the charts stay as they are.
     private func keepPicks(_ new: Settings) {
         guard new != settings else { return }
         onlyRangeChanges = true
@@ -1630,7 +1635,10 @@ final class AppModel: ObservableObject {
             }
             return PlannedExercise(name: name, sets: sets)
         }
-        return changed ? PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets) : nil
+        guard changed else { return nil }
+        var plan = PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets)
+        plan.carried = plans.plan(on: sessionDate)?.carried?.filter { plan.exercise($0.name, settings.aliases) != nil }
+        return plan
     }
 
     /// Everything in today's workout was taken back: it goes from the log, and Today is as it was before Start, with the
@@ -2429,8 +2437,8 @@ final class AppModel: ObservableObject {
         if !active, day == todayDate { setPrefs { $0.finished = "\(day.month)/\(day.day)" } }
         apply(moved.text)
         guard doc.entries.indices.contains(moved.entry) else { return nil }
-        keepPicks(movingPicks(settings, from: (day: old, session: session),
-                              to: (day: day, session: doc.entries[moved.entry].session)))
+        let from = (day: old, session: session), to = (day: day, session: doc.entries[moved.entry].session)
+        keepPicks(movingGuests(movingPicks(settings, from: from, to: to), from: from, to: to))
         // Today's went to another day: the one before it was over long ago.
         if !active, todayEntry(doc, now) != nil, prefs.finished != today.date { setPrefs { $0.finished = today.date } }
         refreshAll()
@@ -3327,8 +3335,15 @@ final class AppModel: ObservableObject {
         if oldKey != newKey {
             var s = settings
             if let rule = s.exercises[oldKey] {
-                if s.exercises[newKey] == nil { s.exercises[newKey] = rule }
+                if s.exercises[newKey] == nil { s.exercises[newKey] = rule } else if s.exercises[newKey]?.bar == nil { s.exercises[newKey]?.bar = rule.bar }
                 s.exercises[oldKey] = nil
+            }
+            s.guests = s.guests?.map { guest in
+                var guest = guest
+                if key(guest.carried.name) == oldKey { guest.carried.name = name }
+                return guest
+            }
+            if s != settings {
                 settings = s
                 persist("settings", s)
             }
@@ -3366,7 +3381,16 @@ final class AppModel: ObservableObject {
             let aliases = settings.aliases
             updatePlans { plan in
                 guard let i = plan.exercises.firstIndex(where: { exerciseKey($0.name, aliases) == oldKey }) else { return }
-                if plan.exercise(name, aliases) != nil { plan.exercises.remove(at: i) } else { plan.exercises[i].name = name }
+                let merged = plan.exercise(name, aliases) != nil
+                if merged { plan.exercises.remove(at: i) } else { plan.exercises[i].name = name }
+                plan.carried = plan.carried?.compactMap { carried in
+                    let k = exerciseKey(carried.name, aliases)
+                    // One of the two is the day's own.
+                    if merged, k == oldKey || k == newKey { return nil }
+                    var carried = carried
+                    if k == oldKey { carried.name = name }
+                    return carried
+                }
             }
             stagedOrder = stagedOrder.map { $0 == oldKey ? newKey : $0 }
             stagedPins = stagedPins.map { $0 == oldKey ? newKey : $0 }
@@ -3472,6 +3496,16 @@ final class AppModel: ObservableObject {
         cachedSteps = joined.steps
         cachedSupersets = joined.groups
         return joined.steps
+    }
+
+    /// The lifts on today's list with no set logged. Not one brought along from another workout: it goes back there.
+    var skippedLifts: [String] {
+        let swaps = swapsToday, plan = todayPlan
+        let listed = Set((plan?.exercises.map(\.name) ?? todayList).map { key(swaps[key($0)] ?? $0) })
+        return workoutSteps.filter {
+            $0.sets == 0 && cardioSpec($0.name) == nil && listed.contains(key($0.name))
+                && plan?.carried($0.name, settings.aliases) == nil
+        }.map(\.name)
     }
 
     func targetCount(_ name: String) -> Int {
@@ -4030,7 +4064,7 @@ final class AppModel: ObservableObject {
             let k = key(other)
             guard k != primaryKey else { continue }
             if let rule = s.exercises[k] {
-                if s.exercises[primaryKey] == nil { s.exercises[primaryKey] = rule }
+                if s.exercises[primaryKey] == nil { s.exercises[primaryKey] = rule } else if s.exercises[primaryKey]?.bar == nil { s.exercises[primaryKey]?.bar = rule.bar }
                 s.exercises[k] = nil
             }
             goals.move(from: k, to: primaryKey)
@@ -4378,6 +4412,7 @@ final class AppModel: ObservableObject {
         text = new
         let before = doc
         doc = parseDoc(new)  // the one parse of a tap
+        noteGuests()
         refreshPlans(from: before)
         refreshAll()
         if today.started {
@@ -4385,6 +4420,12 @@ final class AppModel: ObservableObject {
             else { saveOrder(sessionOrder(workoutSteps, automatic: prefs.automaticOrder)) }
         }
         if save { scheduleSave() }
+    }
+
+    /// A lift left in another workout and put on today's plan is logged: this day must not learn it (`Guest`).
+    private func noteGuests() {
+        guard let carried = plans.plan(on: sessionDate)?.carried, let entry = todayEntry(doc, now) else { return }
+        keepPicks(markingGuests(settings, carried, in: entry, now))
     }
 
     /// Everything derived from the log, each value once: today, the day flags, the day choices, up next, and the

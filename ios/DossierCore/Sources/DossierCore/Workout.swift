@@ -418,8 +418,8 @@ func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[Str
 }
 
 /// The exercises of a session that count towards what its day usually holds: not the timed and measured ones.
-private func suggestable(_ entry: Entry) -> [Line] {
-    countingLines(entry).filter { line in
+private func suggestable(_ entry: Entry, _ settings: Settings) -> [Line] {
+    ownLines(entry, settings).filter { line in
         guard let sets = line.sets, !sets.isEmpty else { return true }
         return !sets.allSatisfy { $0.measure != nil }
     }
@@ -614,7 +614,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
         let recent = entries.suffix(12)
         for e in recent {
             var here = Set<String>()
-            for l in countingLines(e) {
+            for l in ownLines(e, settings) {
                 let k = exerciseKey(l.name!, aliases)
                 count[k, default: 0] += 1
                 if here.insert(k).inserted { sessions[k, default: 0] += 1 }
@@ -623,7 +623,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
         }
         func regular(_ k: String) -> Bool { fromThisDay && sessions[k, default: 0] >= min(2, recent.count) }
         if reference, let ref = entries.last {
-            for l in countingLines(ref) {
+            for l in ownLines(ref, settings) {
                 offer(l.name!, fromThisDay: fromThisDay, regular: regular(exerciseKey(l.name!, aliases)))
             }
         }
@@ -660,10 +660,11 @@ func latestWorkouts(_ doc: Doc, _ before: Int, _ limit: Int, where test: (Entry)
 /// How many exercises a session of this day type usually has: the middle value of its last five sessions before
 /// today (never fewer than 3, never more than 8). 4 when the day was never done. Home plans this many exercises, not
 /// every exercise that was ever done on the day.
-public func typicalSessionSize(_ doc: Doc, _ now: Date, dayKey: String, calendar: Calendar = .log) -> Int {
+public func typicalSessionSize(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String,
+                               calendar: Calendar = .log) -> Int {
     let before = beforeIndex(doc, now, calendar)
-    let sizes = latestWorkouts(doc, before, 5) { $0.dayKey == dayKey && !suggestable($0).isEmpty }
-        .map { suggestable($0).count }.sorted()
+    let sizes = latestWorkouts(doc, before, 5) { $0.dayKey == dayKey && !suggestable($0, settings).isEmpty }
+        .map { suggestable($0, settings).count }.sorted()
     guard !sizes.isEmpty else { return 4 }
     return min(8, max(3, sizes[sizes.count / 2]))
 }
@@ -678,15 +679,15 @@ public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let before = beforeIndex(doc, now, calendar)
     let sessions = latestWorkouts(doc, before, 12) { $0.dayKey == dayKey && !$0.counting.isEmpty }
-    if !sessions.isEmpty, sessions.allSatisfy({ suggestable($0).isEmpty }) { return [] }
-    let size = typicalSessionSize(doc, now, dayKey: dayKey, calendar: calendar)
+    if !sessions.isEmpty, sessions.allSatisfy({ suggestable($0, settings).isEmpty }) { return [] }
+    let size = typicalSessionSize(doc, settings, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
                          limit: 50, skipDone: false, calendar: calendar)
     let aliases = settings.aliases
     var count: [String: Int] = [:]
     for e in latestWorkouts(doc, before, 12, where: { $0.dayKey == dayKey }) {
         var seen = Set<String>()
-        for l in countingLines(e) {
+        for l in ownLines(e, settings) {
             let k = exerciseKey(l.name!, aliases)
             if seen.insert(k).inserted { count[k, default: 0] += 1 }
         }

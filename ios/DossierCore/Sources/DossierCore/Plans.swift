@@ -125,6 +125,8 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     public var supersets: [[String]]?
     /// The day of the past workout it repeats ("Do it again"). Optional, so older plans load.
     public var repeats: DayDate?
+    /// The exercises on it that were left in another workout: here this once. Optional, so older plans load.
+    public var carried: [Carried]?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {

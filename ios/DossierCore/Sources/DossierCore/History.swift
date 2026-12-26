@@ -125,7 +125,7 @@ final class DocCache: @unchecked Sendable {
     /// on: whoever asks about the same workouts in the same words gets the answer worked out before.
     enum Question: Hashable {
         case reference(key: String, place: Place, AliasIndex)
-        case routine(day: String, place: Place, unavailable: Set<String>, AliasIndex)
+        case routine(day: String, place: Place, unavailable: Set<String>, AliasIndex, guests: [Guest])
         case weights(key: String, AliasIndex)
         case dayStats
         case ownPlaces

@@ -165,6 +165,13 @@ extension AppModel {
 }
 
 extension Format {
+    /// "tomorrow", "Monday", "Jan 9" from a week on.
+    static func comingDay(_ day: DayDate) -> String {
+        let today = DayDate(Date())
+        if day == today.adding(days: 1) { return "tomorrow" }
+        return day < today.adding(days: 7) ? day.date().formatted(.dateTime.weekday(.wide)) : shortDay(day, now: today)
+    }
+
     /// "Dec 13", and "Dec 13, 2024" in another year.
     static func shortDay(_ day: DayDate, now: DayDate) -> String {
         let style = Date.FormatStyle.dateTime.month(.abbreviated).day()

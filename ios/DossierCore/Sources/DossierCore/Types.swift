@@ -275,6 +275,8 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var rangeChange: RangeChange?
     /// The weight picked for the next time it is done. Optional, so older settings load.
     public var nextPick: NextPick?
+    /// The bar it is done with, when that is not an Olympic one. Optional, so older settings load.
+    public var bar: BarWeight?
 
     public init(target: Double? = nil, increment: Double? = nil, repLow: Int? = nil, repHigh: Int? = nil, each: Bool? = nil) {
         self.target = target
@@ -284,7 +286,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil && nextPick == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil && nextPick == nil && bar == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }
@@ -300,6 +302,8 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Keyed by exercise key.
     public var exercises: [String: ExerciseSetting]
     public var defaults: ExerciseSetting?
+    /// The exercises done in a workout they don't belong to (`Guest`). Optional, so older settings load.
+    public var guests: [Guest]?
 
     public init(aliases: [[String]], exercises: [String: ExerciseSetting] = [:], defaults: ExerciseSetting? = nil) {
         self.aliases = aliases

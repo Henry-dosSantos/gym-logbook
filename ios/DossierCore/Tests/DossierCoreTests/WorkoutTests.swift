@@ -980,9 +980,9 @@ final class TypicalSessionSizeTests: XCTestCase {
     // The test log's Push days have 3 and 4 exercises; Pull has 2.
     func testSizeIsMiddleOfRecentSessionsWithAFloorOfThree() {
         let doc = parseDoc(log)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "push"), 4)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "pull"), 3)
-        XCTAssertEqual(typicalSessionSize(doc, now, dayKey: "never done"), 4)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "push"), 4)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "pull"), 3)
+        XCTAssertEqual(typicalSessionSize(doc, s, now, dayKey: "never done"), 4)
     }
 
     func testLimitStopsHomeFromListingEveryExerciseEverDone() {
@@ -994,7 +994,7 @@ final class TypicalSessionSizeTests: XCTestCase {
         }
         text += "\n" + log
         let doc = parseDoc(text)
-        let size = typicalSessionSize(doc, now, dayKey: "push")
+        let size = typicalSessionSize(doc, s, now, dayKey: "push")
         XCTAssertEqual(size, 4)
         let plan = usualExercises(doc, s, now, dayKey: "push")
         XCTAssertEqual(plan, ["Bench", "Incline db", "Tricep pushdowns", "Db lat raises"])

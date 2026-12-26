@@ -357,8 +357,12 @@ struct HomeView: View {
 
     private func trainingPlan(_ choice: DayChoice?) -> PlannedWorkout {
         let items = choice.map { model.plan(for: $0) } ?? []
-        return PlannedWorkout(date: model.todayDate, dayName: choice?.name ?? "",
-                              exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
+        var plan = PlannedWorkout(date: model.todayDate, dayName: choice?.name ?? "",
+                                  exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
+        if let saved = model.plans.plan(on: model.todayDate), normalizeDay(saved.dayName).key == choice?.key {
+            plan.carried = saved.carried
+        }
+        return plan
     }
 
     private var trainingChoices: [DayChoice] { model.offeredDays }
@@ -934,6 +938,15 @@ struct HomeView: View {
                                         Text(verbatim: planCount(exercise.name, exercise.sets, byRow: byRow, shared: unit != nil))
                                             .font(.subheadline).foregroundStyle(Theme.mid)
                                             .fixedSize()
+                                    }
+                                    // Here this once, brought along from the workout it was left in.
+                                    if let from = plan.carried(exercise.name, model.settings.aliases) {
+                                        Text("From \(from.dayName), \(Format.shortDay(from.from, now: model.todayDate))")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(Theme.finished)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.top, 2)
                                     }
                                     if let last = latest[model.key(exercise.name)] {
                                         Text("Last best \(last)")

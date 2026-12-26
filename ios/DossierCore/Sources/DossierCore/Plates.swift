@@ -59,6 +59,9 @@ public enum Plates {
     /// A men's Olympic bar: 45 lb or 20 kg.
     public static func bar(_ unit: String) -> Double { unit == "kg" ? 20 : 45 }
 
+    /// The bars offered, heaviest first: the men's and women's Olympic bars, then the usual EZ and T bars.
+    public static func bars(_ unit: String) -> [Double] { unit == "kg" ? [20, 15, 10, 7.5] : [45, 35, 25, 15] }
+
     /// The fewest plates per side, heaviest first, that load `total` (in `unit`) or the closest weight under it.
     /// Unlimited plates of each size. Works in thousandths so 2.5 and 1.25 never drift.
     public static func load(_ total: Double, unit: String, bar: Double? = nil, plates: [Double]? = nil) -> PlateLoad {
@@ -84,22 +87,22 @@ public enum Plates {
     /// loaded the way `load` does; every one after it changes as few plates as it can: from 185 lb to 205 lb a 10 goes
     /// on, rather than the 25 off and a 35 on. Weights the plates don't make are passed
     /// over. Nil with nothing to go by, or when the plates don't make `next`.
-    public static func change(to next: Double, after done: [Double], unit: String) -> PlateChange? {
+    public static func change(to next: Double, after done: [Double], unit: String, bar: Double? = nil) -> PlateChange? {
         func exact(_ total: Double) -> Bool {
-            let load = load(total, unit: unit)
+            let load = load(total, unit: unit, bar: bar)
             return load.target > 0 && !load.underBar && load.short == 0
         }
         guard exact(next) else { return nil }
         var side: [Double]?
         for total in done where exact(total) {
-            side = side.map { moved($0, to: total, unit: unit) } ?? load(total, unit: unit).plates
+            side = side.map { moved($0, to: total, unit: unit, bar: bar) } ?? load(total, unit: unit, bar: bar).plates
         }
-        return side.map { PlateChange(from: $0, to: moved($0, to: next, unit: unit)) }
+        return side.map { PlateChange(from: $0, to: moved($0, to: next, unit: unit, bar: bar)) }
     }
 
     /// The side for `total` with the fewest plates changed from `side`. Equal: the fewest plates on the bar.
-    private static func moved(_ side: [Double], to total: Double, unit: String) -> [Double] {
-        let bar = bar(unit), plain = load(total, unit: unit).plates
+    private static func moved(_ side: [Double], to total: Double, unit: String, bar own: Double?) -> [Double] {
+        let bar = own ?? bar(unit), plain = load(total, unit: unit, bar: bar).plates
         // Nobody loads this many: no need to try every way of taking some off.
         guard side.count <= 16, plain.count <= 16 else { return plain }
         var best = (plates: plain, moves: Int.max)
@@ -113,7 +116,7 @@ public enum Plates {
             }
             let rest = total - 2 * kept.reduce(0, +)
             guard rest > bar - 0.001 else { return }
-            let add = load(max(bar, rest), unit: unit)
+            let add = load(max(bar, rest), unit: unit, bar: bar)
             guard add.short == 0 else { return }
             let plates = (kept + add.plates).sorted(by: >)
             let moves = side.count - kept.count + add.plates.count
@@ -122,4 +125,39 @@ public enum Plates {
         leave(0, [])
         return best.plates
     }
+}
+
+/// The bar picked for an exercise, in the unit it was picked in.
+public struct BarWeight: Codable, Equatable, Hashable, Sendable {
+    public var weight: Double
+    public var unit: String
+
+    public init(weight: Double, unit: String) {
+        self.weight = weight
+        self.unit = unit
+    }
+
+    /// What it weighs in `other`. The Olympic bars are made in both: a 45 lb bar is a 20 kg one.
+    public func weight(in other: String) -> Double {
+        guard other != unit else { return weight }
+        for (lb, kg) in [(45.0, 20.0), (35.0, 15.0)] where weight == (unit == "kg" ? kg : lb) {
+            return unit == "kg" ? lb : kg
+        }
+        return ((unit == "kg" ? weight / 0.45359237 : weight * 0.45359237) * 100).rounded() / 100
+    }
+}
+
+/// What the bar of `name` weighs in `unit`: the one picked for it, else an Olympic bar.
+public func barWeight(_ settings: Settings, _ name: String, unit: String) -> Double {
+    settings.exercises[exerciseKey(name, settings.aliases)]?.bar?.weight(in: unit) ?? Plates.bar(unit)
+}
+
+/// `settings` with a bar picked for `name`. The Olympic bar is the usual one: nothing is kept for it.
+public func settingBar(_ settings: Settings, _ name: String, _ weight: Double, unit: String) -> Settings {
+    var out = settings
+    let key = exerciseKey(name, settings.aliases)
+    var rule = out.exercises[key] ?? ExerciseSetting()
+    rule.bar = weight == Plates.bar(unit) ? nil : BarWeight(weight: weight, unit: unit)
+    out.exercises[key] = rule.isEmpty ? nil : rule
+    return out
 }
