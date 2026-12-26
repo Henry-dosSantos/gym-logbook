@@ -195,7 +195,7 @@ enum SetTable {
     }
 }
 
-/// The rows alone, for a screen that draws its own header (the workout's "Sets" with Undo).
+/// The rows alone, for a screen that draws its own header (the workout's sets).
 struct SetRows: View {
     @Namespace private var marks
     let sets: [SetInput]
@@ -214,7 +214,7 @@ struct SetRows: View {
     var showsOneRM = false
     /// What each set gained on the same set last time (same order as `sets`), under its reps; empty for none.
     var gains: [SetGain?] = []
-    /// Buttons at the end of the last row (Undo while logging). They move down to each new set. Every row keeps their
+    /// A button at the end of the last row (a note while logging). It moves down to each new set. Every row keeps its
     /// room free, so the reps stay in one column.
     var newest: AnyView? = nil
 
