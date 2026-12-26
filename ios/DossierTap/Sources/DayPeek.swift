@@ -854,6 +854,12 @@ struct PeekRow: View {
     let done: Bool
     let roomy: Bool
 
+    /// The sets, or what stands in their place ("Not done").
+    private var spokenLines: [String] {
+        if row.lines.isEmpty { return row.count.map { [$0] } ?? [] }
+        return row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -902,8 +908,7 @@ struct PeekRow: View {
         }
         .padding(.top, roomy ? 10 : 6).padding(.bottom, roomy ? 12 : 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([row.name] + (row.lines.isEmpty ? row.count.map { [$0] } ?? [] : [])
-            + row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long } + row.texts)
+        .accessibilityLabel(([row.name] + spokenLines + row.texts)
             .joined(separator: ", "))
     }
 }

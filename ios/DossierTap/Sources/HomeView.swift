@@ -1854,7 +1854,7 @@ struct HomeView: View {
             if steps.isEmpty {
                 Divider()
                 // Only a note was written, or what couldn't be done.
-                Text(model.note ?? model.currentEntry.flatMap { entry in
+                Text(model.note ?? model.currentEntry.flatMap { (entry: Int) -> String? in
                     let missed = model.notDone(on: entry).map { properName($0.name) }
                     return missed.isEmpty ? nil : "Not done: " + missed.joined(separator: ", ")
                 } ?? "Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
