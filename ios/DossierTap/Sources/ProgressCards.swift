@@ -21,29 +21,23 @@ struct GoalStanding {
     private let counts: Bool
 
     /// `points`: the exercise's sessions the goal goes by (`ChartData.sessions(for:)`), not yet on its measure.
-    init(_ goal: Goal, points: [ProgressPoint], assisted: Bool, now: Date) {
+    init(_ goal: Goal, points: [ProgressPoint], now: Date) {
         let measured = pacePoints(points, goal)
         status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
         latest = measured.last
-        let load = measured.last?.load ?? 0
-        let since = Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
-        let base = measured.first(where: { $0.date >= since })?.load ?? measured.first?.load ?? load
-        let span = goal.load(assisted: assisted) - base
-        let share = assisted ? 1 : goal.share
-        let recent = measured.filter { $0.date >= since }
-        sessions = (recent.isEmpty ? measured : recent).map { GoalSteps.Moment(date: $0.date, value: $0.load * share) }
-        target = goal.load(assisted: assisted) * share
+        (sessions, target) = goalMoments(goal, points, now: now, calendar: .current)
         day = goal.date
         reachedOn = goal.reachedOn
         today = now
         counts = goal.repsOf != nil
-        progress = status == .reached ? 1 : span > 0 ? min(1, max(0, (load - base) / span)) : 0
+        let base = sessions.first?.value ?? 0, span = target - base
+        progress = status == .reached ? 1 : span > 0 ? min(1, max(0, ((sessions.last?.value ?? base) - base) / span)) : 0
     }
 
     /// The bar's stops in the unit shown.
     func steps(scale: WeightScale, units: String) -> GoalSteps {
         func shown(_ value: Double) -> Double { counts ? value : scale.shown(value) }
-        return GoalSteps(sessions: sessions.map { .init(date: $0.date, value: shown($0.value)) }, goal: shown(target),
+        return GoalSteps(sessions: sessions.map { .init(date: $0.date, value: shown($0.value), estimated: $0.estimated) }, goal: shown(target),
                          by: day, reached: status == .reached, reachedOn: reachedOn, today: today,
                          units: counts ? GoalSteps.reps : units)
     }

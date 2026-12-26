@@ -8,9 +8,12 @@ public struct GoalSteps: Equatable, Sendable {
     public struct Moment: Equatable, Sendable {
         public let date: Date
         public let value: Double
-        public init(date: Date, value: Double) {
+        /// Worked out from a set of other reps, so no weight that was on the bar.
+        public let estimated: Bool
+        public init(date: Date, value: Double, estimated: Bool = false) {
             self.date = date
             self.value = value
+            self.estimated = estimated
         }
     }
 
@@ -50,14 +53,15 @@ public struct GoalSteps: Equatable, Sendable {
         let end = calendar.startOfDay(for: day)
         let latest = sessions.last
         // Weaker than at the first of them: the lift stands at the start of the bar, so that is the start.
-        let start = min(sessions.first?.value ?? 0, latest?.value ?? 0)
+        let opening = [sessions.first, latest].compactMap { $0 }.min { $0.value < $1.value }
+        let start = opening?.value ?? 0
         from = start
         // An estimate a hair under the goal must not read as the goal.
-        let now = latest.map { $0.value < goal ? min(Self.tidy($0.value, units), goal - Self.unit(units)) : Self.tidy($0.value, units) }
+        let now = latest.map { $0.value < goal ? min(Self.tidy($0, units), goal - Self.unit(units)) : Self.tidy($0, units) }
         self.now = now
         /// The first session at a weight, as the labels say it.
         func firstDone(_ weight: Double) -> Date? {
-            sessions.first { max($0.value, Self.tidy($0.value, units)) >= weight - 0.001 }?.date
+            sessions.first { max($0.value, Self.tidy($0, units)) >= weight - 0.001 }?.date
         }
         guard let latest, let now, goal > start else {
             self.start = nil
@@ -66,7 +70,7 @@ public struct GoalSteps: Equatable, Sendable {
             stops = [Stop(weight: goal, date: reached ? reachedOn ?? firstDone(goal) : end, done: reached)]
             return
         }
-        let first = Self.tidy(start, units)
+        let first = opening.map { Self.tidy($0, units) } ?? start
         self.start = first
         let weeks = end.timeIntervalSince(today) / (7 * 86400)
         perWeek = !reached && weeks >= 0 && latest.value < goal ? (goal - latest.value) / max(1, weeks) : nil
@@ -120,9 +124,25 @@ public struct GoalSteps: Equatable, Sendable {
 
     /// A weight that was loaded stays as it is (187.5, 101.25); one worked out from an estimate is a whole pound or half
     /// a kilo.
-    private static func tidy(_ value: Double, _ units: String) -> Double {
-        let quarter = (value * 4).rounded() / 4
-        if abs(value - quarter) < 0.011 { return quarter }
+    private static func tidy(_ session: Moment, _ units: String) -> Double {
+        let value = session.value, quarter = (value * 4).rounded() / 4
+        if !session.estimated, abs(value - quarter) < 0.011 { return quarter }
         return (value / unit(units)).rounded() * unit(units)
     }
+}
+
+/// What a goal's bar goes by, in the log's units: the sessions of the last three months (all of them when none is that
+/// new) and the goal, both at the goal's own reps. A session counts for what `pacePoints` says it is worth there, not
+/// for the weight of its set: 290 for 4 stands at 316 on the way to 320 for 1.
+public func goalMoments(_ goal: Goal, _ points: [ProgressPoint], now: Date,
+                        calendar: Calendar = .log) -> (sessions: [GoalSteps.Moment], target: Double) {
+    let assisted = points.last?.assisted == true
+    let share = assisted ? 1 : goal.share
+    let all = pacePoints(points, goal).map {
+        GoalSteps.Moment(date: $0.date, value: $0.oneRm * share,
+                         estimated: !assisted && goal.repsOf == nil && $0.best.count != Double(goal.reps))
+    }
+    let since = calendar.date(byAdding: .month, value: -3, to: now) ?? now
+    let recent = all.filter { $0.date >= since }
+    return (recent.isEmpty ? all : recent, goal.repsOf != nil ? Double(goal.reps) : assisted ? 0 - goal.weight : goal.weight)
 }
