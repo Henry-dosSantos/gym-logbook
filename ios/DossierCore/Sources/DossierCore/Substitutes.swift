@@ -25,8 +25,13 @@ public func substitutes(_ doc: Doc, _ settings: Settings, for name: String, amon
     var seen = skipped
     seen.insert(own)
     let same = names.filter { bodyPart($0) == part && seen.insert(exerciseKey($0, settings.aliases)).inserted }
-    let ranked = same.enumerated().map { (at: $0.offset, name: $0.element, shared: movementWords($0.element).intersection(words).count) }
-        .sorted { $0.shared != $1.shared ? $0.shared > $1.shared : $0.at < $1.at }
+    typealias Ranked = (at: Int, name: String, shared: Int)
+    let counted: [Ranked] = same.enumerated().map { at, name -> Ranked in
+        (at: at, name: name, shared: movementWords(name).intersection(words).count)
+    }
+    let ranked: [Ranked] = counted.sorted { (a: Ranked, b: Ranked) -> Bool in
+        a.shared != b.shared ? a.shared > b.shared : a.at < b.at
+    }
     var out: [Substitute] = []
     for item in ranked where out.count < limit {
         let sessions = sessionsOf(doc, exerciseKey(item.name, settings.aliases), doc.entries.count, settings.aliases, true)
