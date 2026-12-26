@@ -10,20 +10,20 @@ extension LaunchTour {
         shot("places")
         addPlace("iron temple downtown")
         shot("own place added")
-        expect("Rename Iron Temple Downtown")
+        expectRow("Iron Temple Downtown")
         // Two letters over the limit: the field stops, says so, and what it shows is what is saved.
         addPlace("iron temple strength club east x")
         shot("longest name")
-        expect("Rename Iron Temple Strength Club East")
+        expectRow("Iron Temple Strength Club East")
         addPlace("work")
-        step("morph place removed", ["Remove Work"])
+        option("Work", "Remove", as: "morph place removed")
         if exact("Put Work back", wait: 1) != nil { broken("a place never used is still offered", "work") }
-        step("morph place with workouts removed", ["Remove Home"])
+        option("Home", "Remove", as: "morph place with workouts removed")
         shot("home removed")
         expect("Put Home back")
         step("morph place put back", ["Put Home back"])
         shot("home put back")
-        if step("rename place card", ["Rename Home"]) {
+        if option("Home", "Rename", as: "rename place card") {
             shot("rename card")
             retypePlace("apartment")
             step("morph name taken", ["Rename"])
@@ -31,7 +31,7 @@ extension LaunchTour {
             retypePlace("garage gym")
             if let go = exact("Rename") { tapMarked("morph place renamed", go) }
             shot("renamed")
-            expect("Rename Garage Gym")
+            expectRow("Garage Gym")
         }
         back("Places")
 
@@ -64,6 +64,27 @@ extension LaunchTour {
             }
         }
         recover("progress")
+    }
+
+    /// A place's row: its name, with "Not set" after it while places switch by themselves.
+    private func placeRow(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label BEGINSWITH[c] %@", name, name + ", ")).firstMatch
+    }
+
+    private func expectRow(_ name: String) {
+        if !placeRow(name).waitForExistence(timeout: 2) { broken("no row for \(name)", name) }
+    }
+
+    /// Holds a place's row and picks from the menu that opens.
+    @discardableResult
+    private func option(_ name: String, _ action: String, as mark: String) -> Bool {
+        let row = placeRow(name)
+        guard row.waitForExistence(timeout: 3) else { broken("no row for \(name)", name); return false }
+        row.press(forDuration: 0.7); pause(1)
+        shot("\(name) options")
+        guard let pick = exact(action) else { broken("no \(action) for \(name)", name); return false }
+        tapMarked(mark, pick)
+        return true
     }
 
     private func expect(_ label: String) {

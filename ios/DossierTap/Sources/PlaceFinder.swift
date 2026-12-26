@@ -108,6 +108,12 @@ import UIKit
         saved.spots[new.key] = spot
     }
 
+    /// Nothing is kept about where `place` is.
+    func forget(_ place: Place) {
+        guard saved.spots[place.key] != nil else { return }
+        saved.spots[place.key] = nil
+    }
+
     // MARK: Opening the app
 
     /// Puts Today on the place the phone is at. Never during a workout, and never over a place picked by hand that day.
@@ -188,125 +194,41 @@ private extension PlaceSpot {
 
 // MARK: - Settings > Places
 
-/// "Switch by itself", and where each place is.
+/// "Switch by itself", and what happens with the location. Where each place is, is on its own row (`PlacesList`).
 struct PlaceSwitchCard: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var moving: Place?
-    /// The place whose button was tapped last: what went wrong is said there.
-    @State private var asked: Place?
     private var finder: PlaceFinder { .shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Theme.group) {
-                icon("location")
-                SettingToggle("Switch by itself", "Where you are never leaves this iPhone.",
+                Image(systemName: "location")
+                    .font(.body.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                SettingToggle("Switch by itself", "Picks your place when you open Dossier before a workout.",
                               isOn: Binding(get: { finder.isOn }, set: { on in
                                   withAnimation(Theme.spring) { finder.turn(on) }
                               }))
             }
-            if finder.isOn {
+            if finder.isOn, finder.isDenied {
                 VStack(alignment: .leading, spacing: 0) {
-                    if finder.isDenied {
-                        Divider()
-                        denied
-                    } else {
-                        ForEach(model.places) { place in
-                            Divider()
-                            row(place)
-                        }
-                        Divider()
-                        SettingBlurb("Tap \u{201C}I\u{2019}m here now\u{201D} once at each place. Dossier then looks where you are when you open it before a workout. A place you pick yourself stays for the day.")
-                            .padding(.vertical, 12)
-                    }
+                    Divider()
+                    denied
                 }
                 .transition(Theme.unfold)
             }
+            Divider()
+            // True as written: see the top of this file, and `look`. Change it with what is done here.
+            PrivacyNote("Dossier looks where you are only when you open it before a workout or tap \u{201C}I\u{2019}m here now\u{201D}. It never saves where you go, never tracks you and never sends your location to anyone. The spots you save stay on this iPhone, out of every backup. A workout only gets the place\u{2019}s name, like Home.")
+                .padding(.vertical, 12)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .unfolds(in: Theme.squircle)
-        .animation(Theme.spring, value: finder.trouble)
         .animation(Theme.spring, value: finder.isDenied)
-        .cardCover(item: $moving) { place in
-            ClosesCard { dismiss in
-                ConfirmCard(title: "Move \(place.title) to where you are now?", confirmTitle: "I\u{2019}m here now",
-                            confirm: { dismiss { save(place) } }, cancel: { dismiss() })
-            }
-        }
-    }
-
-    private func icon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.body.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .frame(width: 28)
-            .accessibilityHidden(true)
-    }
-
-    private func save(_ place: Place) { Task { await finder.set(place) } }
-
-    private func row(_ place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // A long name, or large text, takes the line for itself.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.group) {
-                    icon(place.symbol)
-                    name(place).fixedSize()
-                    Spacer(minLength: 8)
-                    button(place)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: Theme.group) {
-                        icon(place.symbol)
-                        name(place)
-                    }
-                    button(place)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if finder.isSet(place), let twin = finder.twin(of: place, in: model.places) {
-                Text("\(twin.title) is saved at the same spot, so Dossier can\u{2019}t tell the two apart.")
-                    .font(.footnote.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(Theme.unfold)
-            }
-            if asked == place, let trouble = finder.trouble, trouble != .denied {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(trouble == .rough
-                         ? "Precise Location is off for Dossier, and the rough one covers miles. Turn it on in the iPhone\u{2019}s Settings."
-                         : "The iPhone couldn\u{2019}t say where you are. Try again, outside or near a window.")
-                        .font(.footnote.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if trouble == .rough { settingsButton }
-                }
-                .transition(Theme.unfold)
-            }
-        }
-        .padding(.vertical, 10)
-    }
-
-    private func name(_ place: Place) -> some View {
-        let state = finder.finding == place ? "Finding you" : finder.isSet(place) ? "Set" : "Not set"
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(place.title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            Text(state).font(.footnote).foregroundStyle(Theme.mid).rolls(state)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func button(_ place: Place) -> some View {
-        let isSet = finder.isSet(place)
-        return Button(isSet ? "Change" : "I\u{2019}m here now") {
-            asked = place
-            if isSet { moving = place } else { save(place) }
-        }
-        .buttonStyle(.glassCapsule)
-        .fixedSize()
-        .disabled(finder.finding != nil)
-        .accessibilityLabel(isSet ? "Change where \(place.title) is" : "I\u{2019}m at \(place.title) now")
     }
 
     private var denied: some View {
@@ -314,12 +236,15 @@ struct PlaceSwitchCard: View {
             Text("Dossier may not see where you are. Allow Location while using the app in the iPhone\u{2019}s Settings.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-            settingsButton
+            PhoneSettingsButton()
         }
         .padding(.vertical, 12)
     }
+}
 
-    private var settingsButton: some View {
+/// Opens Dossier's page in the iPhone's own Settings.
+struct PhoneSettingsButton: View {
+    var body: some View {
         Button("Open iPhone Settings") {
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
         }

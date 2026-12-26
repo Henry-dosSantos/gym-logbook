@@ -104,7 +104,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
-        let places = matches("training places custom locations where gym home apartment add rename remove")
+        let places = matches("training places custom locations where gym home apartment add rename remove location private privacy")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak")
@@ -114,7 +114,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio")
+        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
@@ -1347,6 +1347,9 @@ extension SettingsScreen {
                         .transition(Theme.unfold)
                 }
             }
+            Divider()
+            // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
+            PrivacyNote("Dossier has no servers and no accounts, so nothing here is ever sent to us or anyone else. What it reads from your Watch is only offered to you. If you tap Add, it is saved in your log on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves it out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
@@ -1691,11 +1694,7 @@ struct WarmupDuration: View {
     }
 
     private var label: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label("Warm-up rest", systemImage: "clock").font(.body.weight(.semibold))
-            // How to type it, always there: as a line under the box, it came while typing, behind the keyboard.
-            SettingBlurb("90 or 1:30. 0 is Off.")
-        }
+        Label("Warm-up rest", systemImage: "clock").font(.body.weight(.semibold))
     }
 
     private func shown(_ seconds: Int) -> String { seconds == 0 ? "Off" : RestFormat.clock(seconds) }
