@@ -37,6 +37,9 @@ struct WorkoutEditor: View {
     @State private var opened = Date()
     /// Where the workout is once it was moved to another day here.
     @State private var place: WorkoutEditTarget?
+    /// The day just tapped: the card shows it at once, and the log follows when the card stands still (`settle`).
+    @State private var going: DayDate?
+    @State private var settling: Task<Void, Never>?
     /// What goes by its date outside the log, put back by X with it.
     @State private var marks: AppModel.WorkoutMarks?
     /// The day or the place is being picked, under its button.
@@ -45,6 +48,7 @@ struct WorkoutEditor: View {
     private enum Choosing { case day, place }
 
     private var at: WorkoutEditTarget { place ?? target }
+    private var day: DayDate { going ?? at.date }
 
     @State private var discarding = false
     /// The card swiped open to show Delete: "ex-<key>" or "bout-<n>".
@@ -137,6 +141,7 @@ struct WorkoutEditor: View {
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button("Save changes", systemImage: "checkmark") {
+                    if !deleting { settle() }
                     // History turns to the new day under the card.
                     if !deleting, at.date != target.date { moved(at) }
                     dismiss()
@@ -235,13 +240,14 @@ struct WorkoutEditor: View {
 
     private var hasEdits: Bool {
         guard let original else { return false }
-        return model.text != original || (renaming && nameDraft != (workout?.dayName ?? ""))
+        return model.text != original || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
     }
 
     /// X: puts the log back as it was when the screen opened, and closes without keeping a half-typed name.
     private func discard() {
         renaming = false
         nameFocused = false
+        stay()
         if let original {
             withAnimation(animation) {
                 model.revertLog(to: original, since: opened, marks: place == nil ? nil : marks)
@@ -297,7 +303,13 @@ struct WorkoutEditor: View {
             whenAndWhere.padding(.top, 6)
         }
         // Closed with the field still open: keep what was typed.
-        .onDisappear { if renaming { commitName(nameDraft) } }
+        .onDisappear {
+            if renaming { commitName(nameDraft) }
+            if !deleting { settle() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if !deleting { settle() }
+        }
     }
 
     /// The day and the place, each a button that unfolds its choices under the two.
@@ -316,7 +328,7 @@ struct WorkoutEditor: View {
                 if let spot { choice(.place, spot.title, spot.symbol).accessibilityHint("Changes where it was done") }
             }
             if choosing == .day, let latest {
-                WeekChoice(day: at.date, original: target.date, latest: latest, today: model.todayDate,
+                WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
                            logged: Set(model.history.filter { $0.entry != at.entry }.map(\.date)), pick: move)
                     .transition(Theme.unfold)
             } else if choosing == .place, let spot {
@@ -341,7 +353,7 @@ struct WorkoutEditor: View {
 
     private var dayText: String {
         let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
-        return at.date.date().formatted(at.date.year == model.todayDate.year ? style : style.year())
+        return day.date().formatted(day.year == model.todayDate.year ? style : style.year())
     }
 
     private func choice(_ which: Choosing, _ text: String, _ symbol: String) -> some View {
@@ -359,13 +371,35 @@ struct WorkoutEditor: View {
         .accessibilityLabel(text)
     }
 
-    /// Everything in the workout goes to `day` with it. The card stays on it.
-    private func move(to day: DayDate) {
-        guard !deleting, day != at.date else { return }
-        withAnimation(animation) {
-            guard let entry = model.moveWorkout(entry: at.entry, to: day) else { return }
-            place = WorkoutEditTarget(entry: entry, date: day)
+    /// Everything in the workout goes to `new` with it. The card moves first: the log and the pages behind it follow once
+    /// it stands still, worked out meanwhile beside the main thread. The card stays on the workout.
+    private func move(to new: DayDate) {
+        guard !deleting, new != day else { return }
+        settling?.cancel()
+        withAnimation(animation) { going = new }
+        settling = Task {
+            async let still: Void? = try? Task.sleep(for: .milliseconds(450))
+            if new != at.date { await model.readyMove(entry: at.entry, to: new) }
+            _ = await still
+            guard !Task.isCancelled else { return }
+            settle()
         }
+    }
+
+    /// Writes the day tapped last into the log. Also before anything that needs it there: saving, leaving the app.
+    private func settle() {
+        guard let new = going else { return }
+        settling?.cancel()
+        if new != at.date, let entry = model.moveWorkout(entry: at.entry, to: new) {
+            place = WorkoutEditTarget(entry: entry, date: new)
+        }
+        going = nil
+    }
+
+    /// The day tapped last is not to be written.
+    private func stay() {
+        settling?.cancel()
+        going = nil
     }
 
     /// Writes the new name on this workout only, and puts the field away.
@@ -471,6 +505,7 @@ struct WorkoutEditor: View {
             guard !deleting else { return }
             // A name still being typed goes with it, or it would land on the next workout.
             deleting = true
+            stay()
             // Which workout it is, read now: the log is changed only when the card is gone.
             let date = model.dateLine(entry: at.entry)
             let last = at

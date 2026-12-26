@@ -1465,7 +1465,5 @@ public func sameBeforeLastWorkout(_ a: Doc, _ b: Doc) -> Bool {
           x.from == y.from, x.text == y.text else { return false }
     // Read on from the same workouts: nothing before the last one was changed.
     if a.entries.count > 1, a.entries[a.entries.count - 2] === b.entries[b.entries.count - 2] { return true }
-    let from = a.text.utf16.index(a.text.startIndex, offsetBy: x.from)
-    let until = b.text.utf16.index(b.text.startIndex, offsetBy: y.from)
-    return a.text[..<from] == b.text[..<until]
+    return x.byte == y.byte && sharedBytes(a.text, b.text) >= x.byte
 }

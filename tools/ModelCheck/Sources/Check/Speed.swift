@@ -9,6 +9,20 @@ import Foundation
         let t = ContinuousClock().measure(body), ms = Double(t.components.seconds) * 1000 + Double(t.components.attoseconds) / 1e15
         best[what] = min(best[what] ?? .infinity, ms)
     }
+    /// The slowest counts, not the quickest: each time is another workout.
+    func time(_ what: String, after before: () -> Void, _ body: () -> Void) {
+        before()
+        let t = ContinuousClock().measure(body), ms = Double(t.components.seconds) * 1000 + Double(t.components.attoseconds) / 1e15
+        best[what] = max(best[what] ?? 0, ms)
+    }
+    func wait(_ body: @escaping @MainActor () async -> Void) {
+        var done = false
+        Task { @MainActor in
+            await body()
+            done = true
+        }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.002)) }
+    }
     var opened: AppModel!
     time("opening the app") { opened = AppModel() }
     let m = opened!
@@ -75,7 +89,18 @@ import Foundation
     time("back early") { m.backEarly(on: home.adding(days: 1)) }
     time("a past day's sets") { for ex in past.exercises { _ = m.recordIndex(entry: past.entry, ex.name); _ = m.warmups(entry: past.entry, ex.name) } }
     time("a class done last") { _ = m.lastBout("Treadmill Walk") }
-    time("a moved workout") { _ = m.moveWorkout(entry: past.entry, to: past.date.adding(days: 1)) }
+    // As the card does it: the tap is answered first, the log is worked out beside it and then taken in.
+    for back in [3, 8, 30, 200, 330] where back < m.history.count {
+        let old = m.history[m.history.count - back], day = old.date.adding(days: back % 2 == 0 ? 1 : -1)
+        let sets = m.history.reduce(0) { $0 + $1.exercises.reduce(0) { $0 + $1.sets.count } }
+        time("a moved workout, worked out ahead", after: { wait { await m.readyMove(entry: old.entry, to: day) } }) {
+            _ = m.moveWorkout(entry: old.entry, to: day)
+        }
+        guard m.history.reduce(0, { $0 + $1.exercises.reduce(0) { $0 + $1.sets.count } }) == sets,
+              m.history.contains(where: { $0.date == day && $0.exercises == old.exercises }) else { fail("a moved workout lost something") }
+    }
+    let still = m.history[m.history.count - 40]
+    time("a moved workout, at once") { _ = m.moveWorkout(entry: still.entry, to: still.date.adding(days: 1)) }
     return best
 }
 

@@ -13,19 +13,30 @@ public func moveWorkout(_ text: String, entry index: Int, to date: DayDate, _ no
     // "8/12 push at 11 pm": what else the date line says stays on it.
     let rest = entry.dateLine.rest ?? ""
 
-    let without = deleteWorkout(text, entry: index)
-    let others = parseDoc(without)
-    let days = entryDays(others, now, calendar: calendar)
+    // The log is read once: every other workout stays as it is, and only this one's lines change place. A date without a
+    // year is read from the workout after it, so the dates are those without this one.
+    let others = doc.entries.filter { $0 !== entry }
+    var later = DayDate(now, calendar: calendar)
+    var days: [DayDate] = []
+    for other in others.reversed() {
+        let year = other.year ?? ((other.month, other.day) > (later.month, later.day) ? later.year - 1 : later.year)
+        later = DayDate(year: year, month: other.month, day: other.day)
+        days.append(later)
+    }
+    days.reverse()
     let same = days.indices.filter { days[$0] == date }
-    let session = same.isEmpty ? 1 : (same.map { others.entries[$0].session }.max() ?? 0) + 1
+    let session = same.isEmpty ? 1 : (same.map { others[$0].session }.max() ?? 0) + 1
     let block = date.logText + (rest.isEmpty ? "" : " " + rest) + (session > 1 ? " #\(session)" : "") + body
 
     let next = same.last.map { $0 + 1 } ?? days.firstIndex(where: { $0 > date }) ?? days.count
-    if others.entries.indices.contains(next) {
-        let at = others.entries[next].dateLine.from
-        return (splice(without, at, at, block + "\n\n"), next)
+    let from = entry.dateLine.from, to = min((entry.lines.last ?? entry.dateLine).to + 1, text.jsLength)
+    if others.indices.contains(next) {
+        let at = others[next].dateLine.from
+        // One change to the text, from the first of the two places to the last.
+        return (at < from ? splice(text, at, to, block + "\n\n" + text.jsSlice(at, from))
+                    : splice(text, from, at, text.jsSlice(to, at) + block + "\n\n"), next)
     }
-    let kept = without.jsTrimEnd()
+    let kept = splice(text, from, to, "").jsTrimEnd()
     return ((kept.isEmpty ? "" : kept + "\n\n") + block + "\n", days.count)
 }
 

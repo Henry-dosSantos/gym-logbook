@@ -2485,11 +2485,44 @@ final class AppModel: ObservableObject {
         return entry == currentEntry ? nil : sessionDate.adding(days: -1)
     }
 
+    /// A move worked out ahead (`readyMove`), and the log it is right for.
+    private var readied: (from: String, entry: Int, day: DayDate, moved: (text: String, entry: Int))?
+
+    /// Works out beside the main thread what `moveWorkout` needs, so the move itself takes next to nothing: the new log
+    /// read, and what the app shows from it. Changes nothing.
+    func readyMove(entry: Int, to day: DayDate) async {
+        let text = self.text, settings = self.settings, now = self.now
+        let current = self.current, place = self.place, unavailable = self.unavailable
+        let dayKey = today.started ? nil : choices.first?.key
+        let listed = workoutSteps.map(\.name), split = splitDays, effort = todayEffort, units = prefs.logUnit
+        let moved = await Task.detached(priority: .userInitiated) { () -> (text: String, entry: Int)? in
+            guard let moved = DossierCore.moveWorkout(text, entry: entry, to: day, now) else { return nil }
+            // Kept with the log that was read: asked again, each is there.
+            let doc = parseDoc(moved.text)
+            _ = recordStars(doc, settings)
+            _ = workoutDays(doc, settings, now)
+            _ = inferSchedule(doc, settings, now)
+            _ = dayChoices(doc, split: split)
+            let next = upNext(doc, settings, now, current: current, dayKey: dayKey, place: place, unavailable: unavailable)
+            for name in Set(listed + next + [current].compactMap { $0 }) {
+                _ = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units)
+                _ = targetSets(doc, settings, name, now, effort: effort, place: place)
+                _ = lastTime(doc, settings, name, now, place: place)
+                _ = prefill(doc, settings, name, today: [], now, place: place, units: units)
+            }
+            return moved
+        }.value
+        guard !Task.isCancelled, let moved, self.text == text else { return }
+        readied = (text, entry, day, moved)
+    }
+
     /// Takes a workout to another day with everything in it. Returns its new place in the log.
     func moveWorkout(entry: Int, to day: DayDate) -> Int? {
         guard logProblem == nil, let latest = latestDay(entry: entry), day <= latest,
-              let old = workout(entry: entry)?.date, old != day, doc.entries.indices.contains(entry),
-              let moved = DossierCore.moveWorkout(text, entry: entry, to: day, now) else { return nil }
+              let old = workout(entry: entry)?.date, old != day, doc.entries.indices.contains(entry) else { return nil }
+        let ready = readied.flatMap { $0.entry == entry && $0.day == day && $0.from == text ? $0.moved : nil }
+        readied = nil
+        guard let moved = ready ?? DossierCore.moveWorkout(text, entry: entry, to: day, now) else { return nil }
         let session = doc.entries[entry].session
         let active = sessionActive
         // Moved to today it is a finished workout, never one under way.
@@ -2497,10 +2530,12 @@ final class AppModel: ObservableObject {
         apply(moved.text)
         guard doc.entries.indices.contains(moved.entry) else { return nil }
         let from = (day: old, session: session), to = (day: day, session: doc.entries[moved.entry].session)
+        let kept = settings, finished = prefs.finished
         keepPicks(movingGuests(movingPicks(settings, from: from, to: to), from: from, to: to))
         // Today's went to another day: the one before it was over long ago.
         if !active, todayEntry(doc, now) != nil, prefs.finished != today.date { setPrefs { $0.finished = today.date } }
-        refreshAll()
+        // `apply` has worked everything out: again only when more than the log changed.
+        if settings != kept || prefs.finished != finished { refreshAll() }
         refill()
         return moved.entry
     }
@@ -4357,6 +4392,10 @@ final class AppModel: ObservableObject {
                                    replacement: new, reason: reason, now: now)
         saveTask?.cancel()
         undoOrigin = nil
+        // Numbers on the tiles that weren't logged belong to the log that goes. Kept, a warm-up on screen brought its
+        // old working weight back over the one the restored log suggests.
+        (warmupMode, warmupEditing, workingDraft, filled) = (false, nil, nil, nil)
+        editedDrafts.removeAll()
         apply(new, save: false)
         undoOrigin = nil
         pickCurrent()

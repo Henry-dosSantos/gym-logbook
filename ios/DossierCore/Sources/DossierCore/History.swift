@@ -329,13 +329,17 @@ final class DocCache: @unchecked Sendable {
         let base = exercises[i].spellings.keys.filter { $0 < before }.max()
         var from = base ?? 0
         var out = base.map { exercises[i].spellings[$0]! } ?? SpellingIndex(known: [], latest: [:], order: [])
-        if from < before - 1 {
-            out = spelled(doc.entries[from..<(before - 1)], after: out, index)
-            from = before - 1
+        // And one every 128 workouts, for a change in an old one.
+        while from < before - 1 {
+            let to = min((from / 128 + 1) * 128, before - 1)
+            out = spelled(doc.entries[from..<to], after: out, index)
+            from = to
             exercises[i].spellings[from] = out
         }
         out = spelled(doc.entries[from..<before], after: out, index)
-        if exercises[i].spellings.count > 8 { exercises[i].spellings = [:] }
+        if exercises[i].spellings.keys.lazy.filter({ $0 % 128 != 0 }).count > 8 {
+            exercises[i].spellings = exercises[i].spellings.filter { $0.key % 128 == 0 }
+        }
         exercises[i].spellings[before] = out
         return out
     }

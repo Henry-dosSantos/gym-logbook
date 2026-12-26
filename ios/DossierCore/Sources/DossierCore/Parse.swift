@@ -470,7 +470,7 @@ private func isSame(_ a: String, _ b: String) -> Bool {
 }
 
 /// How many bytes two texts start with that are the same.
-private func sharedBytes(_ a: String, _ b: String) -> Int {
+func sharedBytes(_ a: String, _ b: String) -> Int {
     var a = a, b = b
     return a.withUTF8 { a in
         b.withUTF8 { b in

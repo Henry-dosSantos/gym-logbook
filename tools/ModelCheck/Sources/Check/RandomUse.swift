@@ -137,7 +137,7 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<64, using: &random) {
+        switch Int.random(in: 0..<67, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
@@ -150,8 +150,10 @@ import Foundation
         case 21...25:
             guard let step = pick(m.workoutSteps) else { return ("nothing", 0...0) }
             if chance(2) { m.pickFromWatch(step.name) } else { m.select(step.name) }
+            guard m.closestLift != nil else { return ("select", 0...0) }
             m.useClosest()
-            return ("select", 0...0)
+            m.logDraft()
+            return ("log the closest", 1...1)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
         case 27:
             guard lifting, !m.currentAssisted else { return ("nothing", 0...0) }
@@ -225,6 +227,21 @@ import Foundation
         case 60:
             if let merge { m.unmerge(merge); self.merge = nil } else { merge = m.mergeDayName(pick(days)!, into: pick(days)!) }
             return ("merge days", 0...0)
+        case 61...63:
+            guard !m.doc.entries.isEmpty else { return ("nothing", 0...0) }
+            let day = m.todayDate.adding(days: -Int.random(in: 0...30, using: &random))
+            if chance(3) {
+                // The log changes while the move is worked out: what was worked out is no longer right.
+                var ready = false
+                Task { @MainActor in
+                    await m.readyMove(entry: entry, to: day)
+                    ready = true
+                }
+                if chance(3), let old { m.editSet(entry: entry, old, at: 0, to: anySet()) }
+                while !ready { RunLoop.main.run(until: Date().addingTimeInterval(0.002)) }
+            }
+            _ = m.moveWorkout(entry: entry, to: day)
+            return ("move workout", 0...0)
         default:
             if let copy = pick(m.snapshots), chance(4) { try! m.restore(copy); return ("restore", nil) }
             m.setUnits(m.prefs.units == "kg" ? "lb" : "kg")

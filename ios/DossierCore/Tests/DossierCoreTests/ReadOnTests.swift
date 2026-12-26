@@ -153,7 +153,7 @@ final class ReadOnTests: XCTestCase {
         let name = exercises.randomElement(using: &random)!
         // Mostly one of the last workouts.
         let entry = count == 0 ? 0 : max(0, count - 1 - (Bool.random(using: &random) ? 0 : Int.random(in: 0..<min(count, 12), using: &random)))
-        switch Int.random(in: 0..<22, using: &random) {
+        switch Int.random(in: 0..<23, using: &random) {
         case 0...5: return ("log", logSet(text, name, anySet(), settings, now))
         case 6: return ("undo", undoSet(text, name, settings, now))
         case 7: return ("warm-up", logWarmup(text, name, anySet(), settings, now))
@@ -172,6 +172,9 @@ final class ReadOnTests: XCTestCase {
             let date = DayDate(now).adding(days: -Int.random(in: 0...20, using: &random))
             return ("past day", insertWorkout(text, on: date, dayName: "Push", [PlannedExercise(name: name, sets: [anySet()])], now))
         case 19: return ("effort", setEffort(text, Effort.allCases.randomElement(using: &random)!, now))
+        case 20:
+            let date = DayDate(now).adding(days: -Int.random(in: 0...20, using: &random))
+            return ("move", moveWorkout(text, entry: entry, to: date, now)?.text ?? text)
         default:
             // Anything at all, anywhere near the end.
             var units = Array(text.unicodeScalars)
@@ -206,6 +209,51 @@ final class ReadOnTests: XCTestCase {
                 if testRun!.failureCount > 0 { return print("LOG\n" + text) }
             }
         }
+    }
+
+    /// A workout anywhere in a long log is taken to another day: the text is what taking it out and writing it in again
+    /// gives, and everything worked out before the change that is kept still holds.
+    func testAWorkoutMovedAnywhereInALongLog() {
+        for seed in 1...4 {
+            random = SplitMix(seed: UInt64(seed + 50))
+            let now = local(2026, 12, 25, 18), settings = defaultSettings
+            var text = startingLog(300, years: seed % 2 == 0)
+            for step in 0..<12 {
+                let doc = parseDoc(text), entry = Int.random(in: 0..<doc.entries.count, using: &random)
+                compareAnswers(doc, readDoc(text), now, settings, "seed \(seed), before step \(step)")
+                let day = entryDays(doc, now)[entry]
+                let to = min(DayDate(now), day.adding(days: Int.random(in: 1...40, using: &random) * (Bool.random(using: &random) ? 1 : -1)))
+                let moved = moveWorkout(text, entry: entry, to: to, now), plain = movedInTwoSteps(text, entry, to, now)
+                XCTAssertEqual(moved?.text, plain?.text, "seed \(seed), step \(step), \(entry) to \(to)")
+                XCTAssertEqual(moved?.entry, plain?.entry)
+                guard let moved else { continue }
+                XCTAssertEqual(moved.text.filter { !$0.isWhitespace }.count - text.filter { !$0.isWhitespace }.count,
+                               parseDoc(moved.text).entries[moved.entry].dateLine.text.filter { !$0.isWhitespace }.count
+                                   - doc.entries[entry].dateLine.text.filter { !$0.isWhitespace }.count, "nothing else is lost")
+                text = moved.text
+                compareReading(parseDoc(text), readDoc(text), "seed \(seed), step \(step)")
+                compareAnswers(parseDoc(text), readDoc(text), now, settings, "seed \(seed), step \(step)")
+                if testRun!.failureCount > 0 { return }
+            }
+        }
+    }
+
+    /// The plain way: out of the log, the rest read again, and in where it belongs.
+    private func movedInTwoSteps(_ text: String, _ index: Int, _ date: DayDate, _ now: Date) -> (text: String, entry: Int)? {
+        let doc = readDoc(text), entry = doc.entries[index]
+        guard entryDays(doc, now)[index] != date else { return nil }
+        let last = entry.lines.last(where: { $0.kind != .blank }) ?? entry.dateLine
+        let body = text.jsSlice(entry.dateLine.to, max(entry.dateLine.to, last.to))
+        let without = deleteWorkout(text, entry: index), others = readDoc(without), days = entryDays(others, now)
+        let same = days.indices.filter { days[$0] == date }
+        let session = same.isEmpty ? 1 : same.map { others.entries[$0].session }.max()! + 1
+        let block = date.logText + (entry.dateLine.rest.map { $0.isEmpty ? "" : " " + $0 } ?? "") + (session > 1 ? " #\(session)" : "") + body
+        let next = same.last.map { $0 + 1 } ?? days.firstIndex { $0 > date } ?? days.count
+        if next < days.count {
+            let at = others.entries[next].dateLine.from
+            return (without.jsSlice(0, at) + block + "\n\n" + without.jsSlice(at), next)
+        }
+        return (without.jsTrimEnd() + "\n\n" + block + "\n", days.count)
     }
 
     /// The records so far are kept at every 128th workout: a change just before one, or just after, counts from there on.
