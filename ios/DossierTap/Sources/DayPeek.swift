@@ -392,8 +392,9 @@ extension PeekDay.Row {
 
 // MARK: - The week in the page
 
-/// This week as seven tiles. A tap on one shows its workout.
+/// The week as seven tiles. A tap on one shows its workout, a sideways swipe turns to another week.
 struct WeekStrip: View {
+    /// This week. The others come from the model.
     let days: [WeekDay]
     let today: String?
     let tight: Bool
@@ -404,6 +405,7 @@ struct WeekStrip: View {
     @Environment(AppRoute.self) private var route
     @Environment(DayPeek.self) private var peek
     @State private var place = Place()
+    @State private var slide = WeekSlide()
 
     /// Where the week is on the page. A class: scrolling must not redraw the week.
     private final class Place {
@@ -417,15 +419,46 @@ struct WeekStrip: View {
     }
 
     var body: some View {
-        WeekTiles(days: days, today: today, tight: tight, big: big, rising: nil) { index in
-            guard !days.isEmpty, place.frame.width > 0 else { return }
-            // Scrolled up until hardly anything is left above the week (the largest text sizes): straight to History.
-            guard place.frame.minY > 190 else {
-                route.openDay(days[index].date)
-                return
+        let shown = self.shown
+        VStack(alignment: .leading, spacing: 0) {
+            if slide.week != 0 {
+                WeekBar(slide: slide, days: shown, today: model.todayDate)
+                    .padding(.bottom, 10)
+                    .transition(Theme.unfold)
             }
-            peek.tap(index, in: week, model)
+            tiles
         }
+        .onAppear { getReady() }
+        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big, roof: roof)) { _, _ in getReady() }
+        .onReceive(model.objectWillChange) { _ in peek.getReady() }
+        .onChange(of: route.tab) { _, tab in
+            if tab == .today { return peek.getReady() }
+            // This week again by the time Today comes back, changed once it is out of sight.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(0.7))
+                if route.tab != .today { slide.reset() }
+            }
+        }
+        .onChange(of: model.todayDate) { _, _ in slide.reset() }
+    }
+
+    /// The days of the week showing.
+    private var shown: [WeekDay] { slide.week == 0 ? days : model.weekStrip(slide.week) }
+
+    private var tiles: some View {
+        WeekPages(slide: slide) { page in
+            WeekTiles(days: page == 0 ? days : model.weekStrip(page), today: today, tight: tight, big: big, rising: nil) { index in
+                let shown = self.shown
+                guard shown.indices.contains(index), place.frame.width > 0 else { return }
+                // Scrolled up until hardly anything is left above the week (the largest text sizes): straight to History.
+                guard place.frame.minY > 190 else {
+                    route.openDay(shown[index].date)
+                    return
+                }
+                peek.tap(index, in: week, model)
+            }
+        }
+        .swipesWeeks(slide) { model.weeksToShow }
         .onGeometryChange(for: Spot.self) { geo in
             let frame = geo.frame(in: .named(DayPeek.space))
             return Spot(frame: frame, floor: geo.bounds(of: .scrollView).map { frame.minY + $0.maxY })
@@ -436,19 +469,16 @@ struct WeekStrip: View {
             // How much room a box has goes by where the week stands.
             if peek.week == nil { peek.getReady() }
         }
-        .onAppear { getReady() }
-        .onChange(of: Shown(days: days, today: today, plan: plan, tight: tight, big: big, roof: roof)) { _, _ in getReady() }
-        .onReceive(model.objectWillChange) { _ in peek.getReady() }
-        .onChange(of: route.tab) { _, tab in if tab == .today { peek.getReady() } }
     }
 
     private var week: DayPeek.Week {
-        DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
+        DayPeek.Week(days: shown, today: today, tight: tight, big: big, plan: plan, roof: roof,
                      frame: place.frame, floor: place.floor)
     }
 
     /// Has the days laid out before one is tapped, as this strip now shows them.
     private func getReady() {
+        let days = shown
         peek.upcoming = { [route, model, place, days, today, tight, big, plan, roof] in
             guard route.tab == .today, !days.isEmpty, place.frame.width > 0, place.frame.minY > 190 else { return nil }
             return (DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
