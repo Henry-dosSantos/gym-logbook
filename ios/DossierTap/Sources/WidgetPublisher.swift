@@ -60,7 +60,7 @@ final class WidgetPublisher {
         if wait { writer.sync(execute: write) } else { writer.async(execute: write) }
     }
 
-    /// The coming days for the watch face (`WatchPlan.days`).
+    /// The coming days for the watch face (`WatchPlan.days`). A day of a trip is "Away" there as in the widgets.
     var comingDays: [String: String]? {
         guard let days = lastWritten?.unopened else { return nil }
         let calendar = Calendar.current

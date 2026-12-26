@@ -242,7 +242,9 @@ extension AppModel {
                              exercises: today.exercises.filter { !$0.sets.isEmpty }.count, tomorrow: tomorrowName,
                              sets: today.setCount > 0 ? today.setCount : nil, days: days)
         }
-        if todayRest { return WatchPlan(kind: .rest, date: date, tomorrow: tomorrowName, days: days) }
+        if todayRest {
+            return WatchPlan(kind: .rest, date: date, name: tripToday == nil ? "" : WatchPlan.away, tomorrow: tomorrowName, days: days)
+        }
         guard let day = selectedChoice else { return nil }
         let items = plan(for: day)
         // Logged once it is over, on the iPhone: neither starts a workout.
@@ -256,7 +258,8 @@ extension AppModel {
 
     private var tomorrowName: String? {
         let day = todayDate.adding(days: 1)
-        return (plans.plan(on: day)?.dayName ?? suggestedDayTypes(through: day)[day]).map { isRestDay($0) ? "Rest day" : $0 }
+        if plans.plan(on: day)?.isAway == true { return WatchPlan.away }
+        return (plans.plan(on: day)?.dayName ?? suggestedDayTypes(through: day)[day]).map { isRestDay($0) ? WatchPlan.restDay : $0 }
     }
 
     /// Start on the watch, as Start on Today does. Only the workout the watch was showing: the day may have moved on, or

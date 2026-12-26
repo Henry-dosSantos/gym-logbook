@@ -131,7 +131,7 @@ struct LineFace: View {
             }
         case .set: Text("\(glance.title) \(glance.number == nil ? "" : glance.label)")
         case .done: Text("\(glance.title) completed")
-        case .off: Text("Rest day")
+        case .off: Text(glance.title)
         case .workout: Text("Today: \(glance.title)")
         case .unknown: Text("Dossier")
         }

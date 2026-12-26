@@ -118,13 +118,13 @@ private extension WatchPlan {
 
     func off(_ date: Date, next: String? = nil) -> WatchGlance {
         let next = next ?? tomorrow
-        return WatchGlance(date: date, kind: .off, label: "Today", title: "Rest day", detail: next.map { "Tomorrow: \($0)" } ?? "")
+        return WatchGlance(date: date, kind: .off, label: "Today", title: restTitle, detail: next.map { "Tomorrow: \($0)" } ?? "")
     }
 
     /// A later day, with nothing logged before it.
     func ahead(_ date: Date, calendar: Calendar) -> WatchGlance {
         guard let name = days?[WatchPlan.dayKey(date, calendar: calendar)] else { return .unknown(date) }
-        guard name == WatchPlan.restDay else {
+        guard name == WatchPlan.restDay || name == WatchPlan.away else {
             return WatchGlance(date: date, kind: .workout, label: "Today", title: name, detail: "Tap to open")
         }
         // Not `tomorrow`: that is the day after the one the plan is for.

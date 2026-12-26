@@ -28,6 +28,15 @@ final class WatchGlanceTests: XCTestCase {
         XCTAssertEqual(WatchGlance.timeline(nil, made: .distantPast, now: at(25)).map(\.kind), [.unknown])
     }
 
+    func testTimeAway() {
+        let plan = WatchPlan(kind: .rest, date: "2026-12-25", name: WatchPlan.away, tomorrow: WatchPlan.away,
+                             days: ["2026-12-26": "Away", "2026-12-27": "Pull"])
+        let line = WatchGlance.timeline(.idle(plan), made: at(25), now: at(25, 18))
+        XCTAssertEqual(line.map(\.kind), [.off, .off, .workout, .unknown])
+        XCTAssertEqual(line.map(\.title), ["Away", "Away", "Pull", "Your workout"])
+        XCTAssertEqual(line[1].detail, "Tomorrow: Pull")
+    }
+
     func testTheDaysAhead() {
         let plan = WatchPlan(kind: .done, date: "2026-12-25", name: "Push", exercises: 4, tomorrow: "Rest day", sets: 9,
                              days: ["2026-12-26": "Rest day", "2026-12-27": "Pull"])

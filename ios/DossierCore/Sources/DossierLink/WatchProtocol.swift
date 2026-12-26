@@ -123,24 +123,29 @@ public struct WatchPlan: Codable, Equatable, Sendable {
     /// The day it is for, as `WatchPlan.dayKey` writes it: a watch that has not heard from the phone since yesterday
     /// must not offer yesterday's workout.
     public var date: String
-    /// "Push"; empty on a rest day.
+    /// "Push"; empty on a rest day, `away` on a day of a trip.
     public var name: String
     /// How many exercises the workout has.
     public var exercises: Int
     /// The first exercise, and its first set in short ("205 × 5"); nil without one.
     public var first: String?
     public var firstSet: String?
-    /// Tomorrow's workout, or "Rest day". Only on a rest day or once today's is done; nil when nothing is planned.
+    /// Tomorrow's workout, "Rest day" or "Away". Only on a rest day or once today's is done; nil when nothing is planned.
     public var tomorrow: String?
     /// The workout's exercises in one short line, for the watch face.
     public var names: String?
     /// The sets done, once today's workout is; `exercises` counts what was done then.
     public var sets: Int?
-    /// The coming days by `dayKey`, each with the workout it holds when nothing is logged before it, or `restDay`. The
+    /// The coming days by `dayKey`, each with the workout it holds when nothing is logged before it, `restDay` or `away`. The
     /// watch face goes by it on days the iPhone app is not opened.
     public var days: [String: String]?
 
     public static let restDay = "Rest day"
+    /// A day of a trip: a rest day under another name.
+    public static let away = "Away"
+
+    /// What a rest day is called: "Rest day" or "Away".
+    public var restTitle: String { name.isEmpty ? Self.restDay : name }
 
     public init(kind: Kind, date: String, name: String = "", exercises: Int = 0, first: String? = nil,
                 firstSet: String? = nil, tomorrow: String? = nil, names: String? = nil, sets: Int? = nil,

@@ -906,7 +906,7 @@ private struct DayScreen: View {
         .background(.black)
     }
 
-    private var title: String { plan.kind == .rest ? "Rest day" : plan.name }
+    private var title: String { plan.kind == .rest ? plan.restTitle : plan.name }
 
     /// Right under the name.
     private var under: String? {
