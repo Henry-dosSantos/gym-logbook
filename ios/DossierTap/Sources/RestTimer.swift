@@ -1,4 +1,5 @@
 import DossierCore
+import DossierLink
 import SwiftUI
 
 enum RestFormat {
@@ -86,20 +87,31 @@ struct RestRing: View {
     var track: Color = Theme.tile
     /// Stands still at this much left: the card is closing.
     var held: Double? = nil
-    /// How far the ring was from its new place when the rest last changed (\u{2212}15, +15, Skip), and when that was.
+    /// Where a finger has turned the ring's end to, in rounds from the top.
+    var turn: Double? = nil
+    /// A white knob at the ring's end, to turn it by.
+    var knob = false
+    /// The last seconds: nearly twice as thick, about the same line.
+    var grown = false
+    /// How far the ring was from its new place when the rest last changed (\u{2212}15, +15, a turn, Skip), and when that
+    /// was.
     @State private var glide: (gap: Double, start: Date)?
+    /// How grown the ring was when `grown` last changed (0 to 1), and when that was.
+    @State private var swell: (from: Double, start: Date)?
 
     private struct Rest: Equatable {
         let end: Date?
         let total: TimeInterval
+        let turn: Double?
 
         func fraction(at date: Date) -> Double {
+            if let turn { return turn }
             guard let end, total > 0 else { return 0 }
             return max(0, min(1, end.timeIntervalSince(date) / total))
         }
     }
 
-    private var rest: Rest { Rest(end: model.restEnds, total: model.restTotal) }
+    private var rest: Rest { Rest(end: model.restEnds, total: model.restTotal, turn: turn) }
     private static let glideTime = 0.35
 
     var body: some View {
@@ -113,9 +125,18 @@ struct RestRing: View {
         // The ring is placed by the clock on every frame, so a changed rest used to put it somewhere else in one
         // frame. It runs from where it was to where it belongs instead.
         .onChange(of: rest) { old, new in
-            guard !reduceMotion, old.end != nil else { return }
+            // Under the finger it is where the finger is.
+            guard !reduceMotion, old.end != nil, new.turn == nil else { return }
+            let now = Date(), place = new.fraction(at: now)
+            var gap = old.fraction(at: now) + self.gap(at: now) - place
+            // Turned more than once round, then full: only the last part of the way back.
+            if place >= 1, gap > 1 { gap -= gap.rounded(.down) }
+            glide = (gap, now)
+        }
+        .onChange(of: grown) { old, _ in
+            guard !reduceMotion else { return }
             let now = Date()
-            glide = (old.fraction(at: now) + gap(at: now) - new.fraction(at: now), now)
+            swell = (swelled(at: now, to: old), now)
         }
     }
 
@@ -126,8 +147,18 @@ struct RestRing: View {
         return glide.gap * left * left * left
     }
 
+    /// 0: its usual width; 1: grown.
+    private func swelled(at date: Date, to grown: Bool) -> Double {
+        let end: Double = grown ? 1 : 0
+        guard let swell, !reduceMotion else { return end }
+        let left = 1 - min(1, max(0, date.timeIntervalSince(swell.start) / Self.glideTime))
+        return end + (swell.from - end) * left * left * left
+    }
+
     private func ring(at date: Date) -> some View {
-        let fraction = held ?? max(0, min(1, rest.fraction(at: date) + gap(at: date)))
+        let place = held ?? max(0, rest.fraction(at: date) + gap(at: date))
+        let fraction = min(1, place)
+        let lineWidth = self.lineWidth * (1 + 0.85 * swelled(at: date, to: grown))
         return ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
@@ -136,6 +167,16 @@ struct RestRing: View {
                 .rotationEffect(.degrees(-90))
                 // Moved by the clock alone; a tap's own animation on top would make it lag behind.
                 .animation(nil, value: fraction)
+            if knob {
+                Circle()
+                    .fill(.white)
+                    .overlay { Circle().strokeBorder(.black.opacity(0.12), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                    .frame(width: self.lineWidth * 2.2, height: self.lineWidth * 2.2)
+                    .offset(y: -size / 2)
+                    .rotationEffect(.degrees(360 * place))
+                    .animation(nil, value: place)
+            }
         }
         .frame(width: size, height: size)
     }
@@ -274,8 +315,105 @@ struct RestOverText: View {
     }
 }
 
-/// The big timer: the ring is the content. Under it the set coming next, then -15 / +15 as small glass capsules
-/// and Skip on its own row, so a missed -15 or +15 never ends the rest. No primary button here.
+/// The ring with the time in it, which a finger can turn. How far it is turned lives here, so a turn draws nothing else;
+/// the rest itself changes when the finger lets go.
+private struct TurningRing: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let size: CGFloat
+    let clockSize: CGFloat
+    /// Skip: the card is closing.
+    let held: (fraction: Double, seconds: Int)?
+    @State private var turn: RestTurn?
+    /// Where the finger was last, in rounds from the top.
+    @State private var finger = 0.0
+
+    private static let growth: CGFloat = 1.4
+    private var lineWidth: CGFloat { 14 * size / 240 }
+
+    var body: some View {
+        let seconds = turn?.seconds ?? held?.seconds ?? model.restRemaining
+        // Skipped from the Watch, the empty ring is not the end of a rest.
+        let closing = seconds <= restHeadsUp && (model.restEnds != nil || model.restOverSince != nil || held != nil)
+        RestRing(size: size, lineWidth: lineWidth, held: held?.fraction, turn: turn?.rounds, knob: true, grown: closing)
+            // Over the ring, so the largest text sizes don't push it wider.
+            .overlay {
+                // The last ten seconds stand alone: "10", not "0:10". Written large and shown smaller until then, so it
+                // is sharp when it has grown.
+                Text(closing ? "\(max(0, seconds))" : RestFormat.clock(seconds))
+                    .font(Theme.number(clockSize * size / 240 * Self.growth))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .foregroundStyle(closing ? Theme.restOver : Theme.text)
+                    .fixedSize()
+                    .scaleEffect(closing ? 1 : 1 / Self.growth)
+                    .animation(reduceMotion ? nil : Theme.spring, value: seconds)
+            }
+            .contentShape(RingBand(width: 56))
+            // At the first touch, before the page or the card can take it: only the ring itself, not what is inside it.
+            .gesture(HoldToDrag(minimumDuration: 0, coordinateSpace: .named("restRing"),
+                                began: take, changed: move, ended: letGo))
+            .coordinateSpace(name: "restRing")
+            .sensoryFeedback(.selection, trigger: turn?.seconds) { _, new in new != nil }
+            // The rest ended under the finger (skipped from the Watch).
+            .onChange(of: model.restEnds == nil) { _, over in if over { turn = nil } }
+            .onDisappear {
+                model.endRestTurn(at: nil)
+                turn = nil
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rest")
+            .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
+            .accessibilityAdjustableAction { way in
+                switch way {
+                case .increment: model.addRest(15)
+                case .decrement: model.addRest(-15)
+                @unknown default: break
+                }
+            }
+            // The knob and the grown stroke extend outside the ring's frame.
+            .padding(max(12, lineWidth * 1.1 + 3))
+    }
+
+    /// The point's place round the ring, from the top; nil near the middle, where a small move is a big turn.
+    private func place(_ point: CGPoint) -> Double? {
+        let x = point.x - size / 2, y = point.y - size / 2
+        guard x * x + y * y > 24 * 24 else { return nil }
+        return atan2(x, -y) / (2 * .pi)
+    }
+
+    private func take(_ point: CGPoint) {
+        guard held == nil, let at = place(point), let left = model.beginRestTurn() else { return }
+        finger = at
+        turn = RestTurn(left: left, lap: model.restTotal)
+    }
+
+    private func move(_ point: CGPoint) {
+        guard var turned = turn, let at = place(point) else { return }
+        turned.turn(by: at - finger)
+        finger = at
+        turn = turned
+    }
+
+    private func letGo(cancelled: Bool) {
+        guard let turned = turn else { return }
+        withAnimation(reduceMotion ? nil : Theme.spring) { model.endRestTurn(at: cancelled ? nil : turned.seconds) }
+        turn = nil
+    }
+}
+
+/// The ring's own line, wide enough for a thumb.
+private struct RingBand: Shape {
+    let width: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(ellipseIn: rect).strokedPath(StrokeStyle(lineWidth: width))
+    }
+}
+
+/// The big timer: the ring is the content, and turning its end changes the rest. Under it the set coming next, then
+/// -15 / +15 as small glass capsules and Skip on its own row, so a missed -15 or +15 never ends the rest. No primary
+/// button here.
 struct RestTimerSheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
@@ -313,18 +451,7 @@ struct RestTimerSheet: View {
         let layout = horizontal ? AnyLayout(HStackLayout(spacing: Theme.section))
                                 : AnyLayout(VStackLayout(spacing: Theme.section))
         return layout {
-            ZStack {
-                RestRing(size: ring, lineWidth: 14 * ring / 240, held: held?.fraction)
-                Text(RestFormat.clock(held?.seconds ?? model.restRemaining))
-                    .font(Theme.number(clockSize * ring / 240))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Rest")
-            .accessibilityValue("\(RestFormat.spoken(model.restRemaining)) left")
-            // The stroke extends by half its width outside the ring's frame.
-            .padding(12)
+            TurningRing(size: ring, clockSize: clockSize, held: held)
 
             VStack(spacing: Theme.section) {
                 RestNext()
@@ -370,7 +497,7 @@ struct RestTimerSheet: View {
         }
     }
 
-    /// After −15 or +15: this rest every time, for this exercise alone. Nothing is kept without the tap.
+    /// After −15, +15 or a turn: this rest every time, for this exercise alone. Nothing is kept without the tap.
     private func keep(_ name: String, _ time: String, spoken: String) -> some View {
         HStack(spacing: Theme.group) {
             ViewThatFits(in: .horizontal) {

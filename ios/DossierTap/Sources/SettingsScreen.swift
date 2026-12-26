@@ -1088,6 +1088,10 @@ extension SettingsScreen {
                             model.setRestNotify(on)
                         }
                     ))
+                    SettingToggle("Tap at ten seconds", "One light tap ten seconds before the rest ends, on your iPhone with Dossier on screen and on your Apple Watch.", isOn: Binding(
+                        get: { model.prefs.restHeadsUp },
+                        set: { model.setRestHeadsUp($0) }
+                    ))
                     SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
                         get: { speakWhenRestEnds },
                         set: { on in

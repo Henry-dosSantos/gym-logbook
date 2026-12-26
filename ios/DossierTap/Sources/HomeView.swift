@@ -1553,15 +1553,18 @@ struct HomeView: View {
     /// Strength sets logged today, and the day's target: the plan's (or the usual) set count for each exercise,
     /// never below what was logged. Cardio is left out.
     private var setTotals: (done: Int, target: Int) {
-        model.workoutSteps.filter { cardioSpec($0.name) == nil }.reduce((0, 0)) { sum, step in
+        // Nothing is left to do of one that couldn't be done.
+        let missed = model.notDoneToday
+        return model.workoutSteps.filter { cardioSpec($0.name) == nil && missed[model.key($0.name)] == nil }.reduce((0, 0)) { sum, step in
             (sum.0 + step.sets, sum.1 + max(step.sets, model.targetCount(step.name)))
         }
     }
 
     /// In workout order, the exercises not yet at their target.
     private var remainingSteps: [LeftStep] {
-        model.workoutSteps
-            .filter { cardioSpec($0.name) == nil }
+        let missed = model.notDoneToday
+        return model.workoutSteps
+            .filter { cardioSpec($0.name) == nil && missed[model.key($0.name)] == nil }
             .map { LeftStep(name: $0.name, logged: $0.sets, target: model.targetCount($0.name)) }
             .filter { $0.left > 0 }
     }
@@ -1850,8 +1853,11 @@ struct HomeView: View {
             }
             if steps.isEmpty {
                 Divider()
-                // Only a note was written.
-                Text(model.note ?? "Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
+                // Only a note was written, or what couldn't be done.
+                Text(model.note ?? model.currentEntry.flatMap { (entry: Int) -> String? in
+                    let missed = model.notDone(on: entry).map { properName($0.name) }
+                    return missed.isEmpty ? nil : "Not done: " + missed.joined(separator: ", ")
+                } ?? "Nothing logged").font(.body).foregroundStyle(Theme.mid).frame(minHeight: 46)
             }
             if shown < total {
                 Button { openCompleted() } label: {
@@ -2050,6 +2056,8 @@ struct WorkoutList: View {
     var onSwitch: ((String) -> Void)? = nil
     /// Logs these sets of it, the ones its card shows as still to do.
     var onLogAll: ((String, [SetInput]) -> Void)? = nil
+    /// Asks why it couldn't be done; false: it can be after all.
+    var onNotDone: ((String, Bool) -> Void)? = nil
     /// The supersets as a drop leaves them, told as the card starts to glide; nil once the drop is saved.
     var onRegroup: (([[String]]?) -> Void)? = nil
     /// The cards being deleted.
@@ -2098,6 +2106,7 @@ struct WorkoutList: View {
         let bouts = model.todayCardio
         let current = model.current.map(model.key)
         let plan = todayPlan
+        let missed = model.notDoneToday
         let keys = steps.map { model.key($0.name) }
         let groups = model.supersets.map { $0.map(model.key) }
         let leaving = lifted.map { leaves($0, keys, drawnGroups ?? groups) } ?? false
@@ -2121,7 +2130,8 @@ struct WorkoutList: View {
                     let card = Button {
                         if !consumedPress { choose(step.name) }
                     } label: {
-                        row(step.name, selected: selected, joined: joined, logged: logged, planned: planned, cardio: cardio)
+                        row(step.name, selected: selected, joined: joined, logged: logged,
+                            planned: missed[key] == nil ? planned : [], cardio: cardio, notDone: missed[key])
                             .overlay {
                                 // Gains and loses its width in place, as in the plan (`PlanEditor`).
                                 Theme.squircleSmall
@@ -2312,7 +2322,16 @@ struct WorkoutList: View {
     private func options(_ card: CardHold.Card) -> [MenuOption] {
         var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
-        if let onLogAll {
+        let missed = model.notDoneToday[card.id] != nil
+        if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {
+            options.insert(MenuOption(title: missed ? "Edit reason" : "Couldn\u{2019}t do it", systemImage: "square.and.pencil") {
+                onNotDone(card.name, true)
+            }, at: 0)
+            if missed {
+                options.insert(MenuOption(title: "Do it after all", systemImage: "arrow.uturn.backward") { onNotDone(card.name, false) }, at: 0)
+            }
+        }
+        if let onLogAll, !missed {
             let left = model.setsToLogAll(card.name, planned: todayPlan.first { model.key($0.name) == card.id }?.sets ?? [])
             if !left.isEmpty {
                 let begun = model.today.exercises.contains { $0.key == card.id && !$0.sets.isEmpty }
@@ -2506,7 +2525,7 @@ struct WorkoutList: View {
     }
 
     private func row(_ name: String, selected: Bool, joined: Bool, logged: [SetInput], planned: [SetInput],
-                     cardio: [CardioEntry]) -> some View {
+                     cardio: [CardioEntry], notDone: String? = nil) -> some View {
         let count = model.targetCount(name)
         // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
         let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
@@ -2542,6 +2561,9 @@ struct WorkoutList: View {
                     if selected {
                         Text("Now").font(.subheadline.bold())
                             .transition(Theme.grow(.trailing))
+                    } else if notDone != nil {
+                        Text("Not done").foregroundStyle(Theme.mid).fixedSize()
+                            .transition(Theme.grow(.trailing))
                     } else if done {
                         Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
                             .transition(Theme.grow(.trailing))
@@ -2573,6 +2595,13 @@ struct WorkoutList: View {
                                 .transition(Theme.unfold)
                         }
                     }
+                } else if let notDone {
+                    // The reason, or that there is none to read: "Not done" stands beside the name, or "Now" does.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "note.text").accessibilityHidden(true)
+                        Text(notDone.isEmpty ? "Couldn\u{2019}t do it" : notDone).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .transition(Theme.unfold)
                 } else if cardioSpec(name) == nil {
                     Text("No sets logged")
                         .transition(Theme.sweep)

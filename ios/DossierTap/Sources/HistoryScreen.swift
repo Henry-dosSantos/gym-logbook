@@ -1006,6 +1006,9 @@ struct HistoryScreen: View {
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
                 cardioRow(bout.name, detail: bout.summary)
             }
+            ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
+                exerciseRow(PeekDay.Row(notDone: missed, id: 0), done: true)
+            }
             if let note = PeekDay.note(workout.entry, model) {
                 exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: true)
                     .accessibilityElement(children: .combine)

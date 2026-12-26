@@ -164,6 +164,8 @@ public final class Line {
     public internal(set) var flags: [LintCode] = []
     /// Set only for a cardio line. Nil on every older line.
     public internal(set) var cardio: CardioEntry?
+    /// Set only on a note line that says an exercise couldn't be done.
+    public internal(set) var notDone: NotDone?
     /// Answers asked of every line of the log many times per tap, worked out once when it is read
     /// (`isWarmupLine`, `countsForHistory`, `isUsable`).
     fileprivate(set) var warmup = false

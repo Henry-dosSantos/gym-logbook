@@ -220,6 +220,15 @@ struct WatchRoot: View {
             if Date().timeIntervalSince(end) < 3 { link.tapRestOver() }
             restOver += 1
         }
+        .task(id: state.headsUp == true ? state.restEnd : nil) {
+            // Its last ten seconds, on time or not at all, as above. A rest that begins with less has none.
+            guard state.headsUp == true, let end = state.restEnd else { return }
+            let start = end.addingTimeInterval(-Double(restHeadsUp))
+            guard start.timeIntervalSinceNow > 0 else { return }
+            try? await Task.sleep(for: .seconds(start.timeIntervalSinceNow))
+            guard !Task.isCancelled, Date().timeIntervalSince(start) < 1.5 else { return }
+            link.tapRestEnding()
+        }
     }
 
     /// The pages to draw: the last one with what is true now, unless it is about to make way for another.
@@ -326,29 +335,43 @@ private struct RestScreen: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
+                // The last ten seconds: larger, alone, in a thicker ring.
+                let closing = Int(left.rounded(.up)) <= restHeadsUp
                 GeometryReader { room in
                     // The ring is as big as the space allows and the time is sized from it, so the digits always sit
                     // inside the ring (at a fixed 40 pt they ran over its stroke on every watch).
-                    let width: CGFloat = 7
-                    let diameter = max(40, min(room.size.width, room.size.height) - width)
+                    let usual: CGFloat = 7
+                    let diameter = max(40, min(room.size.width, room.size.height) - usual)
+                    // It grows inward: outward there is no room.
+                    let width: CGFloat = closing ? 11 : usual
                     ZStack {
-                        Circle().stroke(buttonGray, lineWidth: width)
-                        Circle()
-                            .trim(from: 0, to: fraction)
-                            .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 0.5), value: fraction)
+                        Group {
+                            Circle().stroke(buttonGray, lineWidth: width)
+                            Circle()
+                                .trim(from: 0, to: fraction)
+                                .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .animation(.linear(duration: 0.5), value: fraction)
+                        }
+                        .padding((width - usual) / 2)
+                        .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                         // The 40 mm watch's ring has room for the time and the set, not for which set it is.
                         let roomy = diameter >= 84
+                        // Written at its largest and shown smaller until the last seconds, in the same place.
+                        let small: CGFloat = next == nil ? 0.32 : 0.28, large: CGFloat = 0.4
                         VStack(spacing: 0) {
-                            Text(clock(left))
-                                .font(.system(size: diameter * (next == nil ? 0.32 : 0.28), weight: .heavy, design: .rounded))
+                            Text(closing ? "\(Int(left.rounded(.up)))" : clock(left))
+                                .font(.system(size: diameter * large, weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
                                 .contentTransition(.numericText(countsDown: true))
                                 .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
                                 .minimumScaleFactor(0.5)
                                 .lineLimit(1)
+                                .frame(width: diameter * 0.74 * large / small)
+                                .scaleEffect(closing ? 1 : small / large)
+                                .frame(width: diameter * 0.74, height: diameter * small * 1.2)
+                                .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                             if let next {
                                 if let set = next.set {
                                     Text(set)
