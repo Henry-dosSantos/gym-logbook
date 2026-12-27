@@ -1962,7 +1962,11 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !onRow, columns || !sets.isEmpty { HStack {
                     // Beside the logging side it needs to say whose sets these are.
-                    if columns { Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6) }
+                    if columns {
+                        Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6)
+                    } else {
+                        lastSession
+                    }
                     Spacer(minLength: 0)
                     // A note on the exercise itself (sets get theirs from tapping the set).
                     if !sets.isEmpty {
@@ -2013,6 +2017,29 @@ struct WorkoutView: View {
             .geometryGroup()
             .transition(Theme.unfold)
         }
+    }
+
+    /// Beside the note button: the sets of last time, which "+90 lb" on a row is measured against.
+    private var lastSession: some View {
+        let last = model.last
+        let title = last.map { "Last time \u{00B7} \(Format.date($0.date))" } ?? "First time"
+        let sets = last?.sets.map(model.displaySet) ?? []
+        // A set never breaks over two lines, only between sets.
+        let short = sets.map { Format.short($0).replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: ", ")
+        let top = Text(title).foregroundStyle(Theme.mid)
+        let words = title + short
+        // One text, as `rolls` wants it.
+        return (short.isEmpty ? top : Text("\(top)\n\(Text(short).fontWeight(.semibold))"))
+            .font(.subheadline)
+            .monospacedDigit()
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .rolls(words, past: Theme.lines)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(last.map {
+                (["Last time, " + Format.spokenDate(Format.date($0.date))]
+                    + sets.map { Format.set($0, units: model.liftUnit) }).joined(separator: ", ")
+            } ?? title)
     }
 
     /// On the newest set's row: a note on the exercise (a set gets its own from tapping it).
