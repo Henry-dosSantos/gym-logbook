@@ -423,7 +423,10 @@ extension LaunchTour {
                 // On a busy Mac iOS asks this late, over the keyboard.
                 allowNotifications()
                 keys("picker new name", "zz")
-                step("exercise added", ["Add zz", "Add exercise", "Add"])
+                // Ticks it; the button at the bottom adds what is ticked.
+                step("exercise ticked", ["Add zz", "Add"])
+                shot("exercise ticked")
+                step("exercise added", ["Add 1 exercise"])
                 shot("exercise added")
             }
             recover("picker")
@@ -865,7 +868,10 @@ extension LaunchTour {
             step("morph cardio catalog", ["Catalog"])
             if let f = field("Search") { f.tap(); pause(1.2); keys("cardio search", "walk") }
             let walk = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Indoor Walk'")).firstMatch
-            if walk.waitForExistence(timeout: 2) { tapMarked("cardio added", walk) }
+            if walk.waitForExistence(timeout: 2) {
+                tapMarked("cardio ticked", walk)
+                step("cardio added", ["Add 1 exercise"])
+            }
             else { log("NOT FOUND Indoor Walk"); dump("cardio search") }
             recover("picker")
         }
@@ -891,7 +897,10 @@ extension LaunchTour {
         workoutTop()
         if step("exercise picker again", ["Add exercise"], scroll: true) {
             let rows = app.buttons.matching(NSPredicate(format: "NOT (identifier BEGINSWITH 'workoutRow.') AND (label BEGINSWITH 'Chest Supported' OR label BEGINSWITH 'Hammer Curls' OR label BEGINSWITH 'Single Arm' OR label BEGINSWITH 'Face Pulls' OR label BEGINSWITH 'Weighted Chin Ups')"))
-            if let row = reachable(rows).first { tapMarked("close picker by a pick", row) }
+            if let row = reachable(rows).first {
+                tapMarked("ticked without a search", row)
+                step("close picker by a pick", ["Add 1 exercise"])
+            }
             else { log("NOT FOUND a name in the picker"); dump("picker again") }
             recover("picker again")
             shot("picked without a search")

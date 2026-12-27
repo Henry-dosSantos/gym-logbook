@@ -155,6 +155,14 @@ import Foundation
             m.useClosest()
             m.logDraft()
             return ("log the closest", 1...1)
+        case 67, 68:
+            guard m.sessionActive else { return ("nothing", 0...0) }
+            let some = (0..<3).compactMap { _ in pick(names) } + ["Zz " + pick(["Alpha", "Beta", "Gamma", "Delta"])!]
+            m.addToToday(some)
+            if let step = pick(m.workoutSteps) { m.select(step.name) }
+            let listed = Set(m.workoutSteps.map { m.key($0.name) })
+            if let gone = some.first(where: { !listed.contains(m.key($0)) }) { fail("\(gone) was added and is not on the list: \(m.workoutSteps.map(\.name)), added \(m.prefs.added) in \(m.prefs.addedDate), now \(m.sessionID), started \(m.today.started)") }
+            return ("add several", 0...0)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
         case 67, 68:
             guard let n = pick(m.workoutSteps)?.name ?? pick(names), cardioSpec(n) == nil else { return ("nothing", 0...0) }
