@@ -27,7 +27,8 @@ struct FilterDrawer<Chips: View, Summary: View>: UIViewControllerRepresentable {
         let key = AnyHashable([shows, AnyHashable(size)])
         if drawer.shows != key {
             drawer.shows = key
-            drawer.fill(chips: AnyView(chips.dynamicTypeSize(size).tint(Theme.text)),
+            // A chip changes colour in here: a page of its own asks for the full rate itself (FullRate.swift).
+            drawer.fill(chips: AnyView(chips.dynamicTypeSize(size).tint(Theme.text).background { KeepsFullRate() }),
                         // Keeps its last words while it goes.
                         summary: sums ? AnyView(summary.dynamicTypeSize(size).tint(Theme.text)) : nil)
         }
