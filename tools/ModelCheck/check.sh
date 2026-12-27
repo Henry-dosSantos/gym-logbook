@@ -27,6 +27,9 @@ run speed "" speed "$work/2.txt" "$work/16.txt"
 echo "== Several exercises added at once"
 run adding "$work/1.txt" adding
 
+echo "== Planks from Log cardio"
+run holds "$work/1.txt" holds
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

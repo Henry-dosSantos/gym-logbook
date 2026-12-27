@@ -407,7 +407,7 @@ final class DocCache: @unchecked Sendable {
         }
         if keep == entries.count, old.dates.count == keep, old.shared == keep { return }
         var new = keep > 0 ? old : Calendared()
-        for i in stride(from: new.entries.count - 1, through: keep, by: -1) where !new.entries[i].counting.isEmpty {
+        for i in stride(from: new.entries.count - 1, through: keep, by: -1) where new.entries[i].trains {
             func drop<Key, Item>(_ key: Key, _ from: inout [Key: [Item]]) {
                 from[key]!.removeLast()
                 if from[key]!.isEmpty { from[key] = nil }
@@ -417,7 +417,7 @@ final class DocCache: @unchecked Sendable {
         }
         new.dates.removeSubrange(keep...)
         new.dates += fresh.reversed()
-        for i in keep..<entries.count where !entries[i].counting.isEmpty {
+        for i in keep..<entries.count where entries[i].trains {
             new.byDate[new.dates[i], default: []].append(i)
             if let key = entries[i].dayKey { new.byKey[key, default: []].append(new.dates[i]) }
         }

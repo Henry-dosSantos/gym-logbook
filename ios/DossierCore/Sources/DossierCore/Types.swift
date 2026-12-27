@@ -208,12 +208,18 @@ public final class Entry {
     private(set) var counting: [Line] = []
     private(set) var tags = DayTags()
     private(set) var trio: String?
+    /// It moves the schedule on, and its exercises are what its day usually holds. Not one with only cardio, nor a
+    /// cardio day or class with nothing but holds in it (a plank from Log cardio).
+    private(set) var trains = false
 
     /// The last step of reading an entry, after its lines: nothing in it changes any more.
     func settle() {
         counting = lines.filter(\.counts)
         tags = readTags(self)
         trio = readTrio(self)
+        trains = !counting.isEmpty && !(isActivityDay(dayRaw) && counting.allSatisfy { line in
+            line.sets.map { !$0.isEmpty && $0.allSatisfy { $0.seconds != nil } } ?? false
+        })
     }
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".

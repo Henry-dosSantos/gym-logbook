@@ -240,6 +240,9 @@ import Foundation
             m.logPastWorkout(on: m.todayDate.adding(days: -Int.random(in: 1...20, using: &random)), dayName: pick(days)!,
                              [PlannedExercise(name: pick(names) ?? "Bench", sets: [anySet(), anySet()])])
             return ("past workout", 2...2)
+        case 58 where chance(2):
+            m.logHold("Plank", [SetInput(weight: nil, measure: .seconds(60)), SetInput(weight: nil, measure: .seconds(45))])
+            return ("hold", 2...2)
         case 58:
             m.logCardio(CardioEntry(activity: .walk, place: .outdoor, minutes: 30))
             return ("cardio", 0...0)
