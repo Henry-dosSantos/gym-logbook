@@ -1267,7 +1267,8 @@ private struct SearchRow: View {
             Button {
                 searching.wrappedValue = false
                 if !isOpen { countBefore = count }
-                withAnimation(Theme.motion(MenuMotion.calm)) { menu.open = menu.open == nil ? true : nil }
+                // Not in an animated change: the page takes its new place at once, and `FilterDrawer` moves it there.
+                menu.open = menu.open == nil ? true : nil
             } label: {
                 let on = isOpen ? countBefore : count
                 let filters = count > 0 ? "Filters \(count)" : "Filters"
@@ -1290,6 +1291,7 @@ private struct SearchRow: View {
                     .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12).frame(minHeight: 46)
                 .modifier(ChipStyle(active: count > 0 && !isOpen))
+                .animation(Theme.motion(MenuMotion.calm), value: isOpen)
             }
             .buttonStyle(.fluid)
             .fixedSize(horizontal: true, vertical: false)
@@ -1301,8 +1303,7 @@ private struct SearchRow: View {
 }
 
 /// The filter chips (opened from Filters) or, closed, what they are set to. At the top of the list, so they
-/// scroll away under the bar with it. Both come down from under the search with the list, as one piece. Closed
-/// it takes no room; what opens brings the list's gap after it along.
+/// scroll away under the bar with it. What opens brings the list's gap after it along.
 private struct FilterArea: View {
     let all: [ExerciseProgress]
     let layout: ProgressOrganization
@@ -1312,55 +1313,60 @@ private struct FilterArea: View {
     @PageModel private var model: AppModel
 
     var body: some View {
-        let isOpen = menu.open != nil
-        VStack(alignment: .leading, spacing: 0) {
-            // Kept: made on the tap, its chips held up the first frames.
-            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true, calm: true) {
-                VStack(alignment: .leading, spacing: 8) {
-                    FilterChips(all: all, layout: layout, selection: $filters)
-                    ClassChips(groups: model.classGroups, open: openClass)
-                }
-                .padding(.bottom, 14)
-                .menuDrawer()
+        // Found here, with the page: `FilterOpening` alone is worked out again on a tap on Filters.
+        FilterOpening(menu: menu, options: FilterOptions(all, layout), classes: model.classGroups, filters: $filters,
+                      openClass: openClass)
+            // What every exercise is done with, found off the main thread.
+            .task(id: all.count) {
+                let names = all.map(\.name)
+                Task.detached(priority: .utility) { for name in names { _ = equipment(name) } }
             }
-            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true, calm: true) {
-                HStack {
-                    Text(summary)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(4).minimumScaleFactor(0.8)
-                    Spacer()
-                    Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
-                        .font(.subheadline.bold()).frame(minHeight: Theme.tap)
-                }
-                .padding(.bottom, 9)
-                .menuDrawer()
-            }
-        }
-        // What every exercise is done with, found before the first tap on Filters asks for it, and off the main thread.
-        .task(id: all.count) {
-            let names = all.map(\.name)
-            Task.detached(priority: .utility) { for name in names { _ = equipment(name) } }
-        }
-    }
-
-    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
-    private var summary: String {
-        let order = FilterChips.options(all, layout)
-        let muscles = order.muscles.filter(filters.contains).map(\.title)
-        let gear = order.gear.filter(filters.contains).map(\.title)
-        return [muscles, gear].filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
     }
 }
 
-/// The filter chips, in place under the search. Pick as many as you like; each tap filters the list at once.
-private struct FilterChips: View {
-    let all: [ExerciseProgress]
-    let layout: ProgressOrganization
-    @Binding var selection: Set<ProgressFilter>
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private struct FilterOpening: View {
+    let menu: MenuState<Bool>
+    let options: FilterOptions
+    let classes: [ClassGroup]
+    @Binding var filters: Set<ProgressFilter>
+    let openClass: (ClassGroup) -> Void
 
-    static func options(_ all: [ExerciseProgress], _ layout: ProgressOrganization)
-        -> (muscles: [ProgressFilter], gear: [ProgressFilter]) {
+    private struct Shown: Hashable {
+        let options: FilterOptions
+        let picked: Set<ProgressFilter>
+        let classes: [String]
+    }
+
+    var body: some View {
+        FilterDrawer(isOpen: menu.open != nil, sums: !filters.isEmpty,
+                     shows: Shown(options: options, picked: filters,
+                                  classes: classes.map { "\($0.id) \($0.title) \($0.items.count)" })) {
+            VStack(alignment: .leading, spacing: 10) {
+                FilterChips(options: options, selection: $filters)
+                ClassChips(groups: classes, wraps: true, open: openClass)
+            }
+            .padding(.bottom, 10)
+        } summary: {
+            HStack {
+                Text(options.summary(filters))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(4).minimumScaleFactor(0.8)
+                Spacer()
+                Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
+                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.bottom, 9)
+        }
+    }
+}
+
+/// The two kinds of filter there is something to show for.
+private struct FilterOptions: Hashable {
+    let muscles: [ProgressFilter]
+    let gear: [ProgressFilter]
+
+    init(_ all: [ExerciseProgress], _ layout: ProgressOrganization) {
         let listed = Set(all.flatMap { layout.groups(for: $0) })
         let groups = Set(all.flatMap { layout.muscles(for: $0) })
         var muscles = layout.allGroups.filter(listed.contains).map { ProgressFilter.group($0) }
@@ -1371,63 +1377,78 @@ private struct FilterChips: View {
             if all.contains(where: { filter.matches($0, layout) }) { muscles.append(filter) }
         }
         let equipmentSet = Set(all.compactMap { equipment($0.name) })
-        let gear = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
-        return (muscles, gear)
+        self.muscles = muscles
+        gear = Equipment.allCases.filter { equipmentSet.contains($0) }.map { ProgressFilter.gear($0) }
     }
+
+    /// "Chest, Back · Barbell": the muscle picks, then the equipment picks.
+    func summary(_ picked: Set<ProgressFilter>) -> String {
+        [muscles, gear].map { $0.filter(picked.contains).map(\.title) }
+            .filter { !$0.isEmpty }.map { $0.joined(separator: ", ") }.joined(separator: " · ")
+    }
+}
+
+/// The filter chips, in place under the search: all of them at once, in as many lines as they need, with a small gap
+/// between muscles and equipment (Henry, 2026-12-26: no scrolling). Pick as many as you like; each tap filters the list
+/// at once. A pick only changes the chip's color: with a checkmark it grew, and the chips after it changed lines.
+private struct FilterChips: View {
+    let options: FilterOptions
+    @Binding var selection: Set<ProgressFilter>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let options = Self.options(all, layout)
-        VStack(alignment: .leading, spacing: 8) {
-            row(options.muscles, clear: true)
-            row(options.gear, clear: false)
+        VStack(alignment: .leading, spacing: 10) {
+            if !options.muscles.isEmpty { chips(options.muscles, clear: options.gear.isEmpty) }
+            if !options.gear.isEmpty { chips(options.gear, clear: true) }
         }
     }
 
-    @ViewBuilder
-    private func row(_ options: [ProgressFilter], clear: Bool) -> some View {
-        if !options.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    if clear && !selection.isEmpty {
-                        Button {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) { selection = [] }
-                        } label: {
-                            Label("Clear", systemImage: "xmark")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(minHeight: Theme.tap)
-                                .modifier(ChipStyle(active: false))
-                        }
-                        .buttonStyle(.fluid)
-                        .transition(Theme.grow())
+    private func chips(_ options: [ProgressFilter], clear: Bool) -> some View {
+        PillFlow(spacing: 6, rowSpacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let active = selection.contains(option)
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) {
+                        if active { selection.remove(option) } else { selection.insert(option) }
                     }
-                    ForEach(options, id: \.self) { option in
-                        let active = selection.contains(option)
-                        Button {
-                            withAnimation(reduceMotion ? nil : Theme.snappy) {
-                                if active { selection.remove(option) } else { selection.insert(option) }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                if active {
-                                    Image(systemName: "checkmark").font(.caption.bold())
-                                        .transition(Theme.grow())
-                                }
-                                Text(option.title)
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14).frame(minHeight: Theme.tap)
-                            .modifier(ChipStyle(active: active))
-                        }
-                        .buttonStyle(.fluid)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                    }
+                } label: {
+                    Text(option.title).filterChip(active)
                 }
-                .padding(.vertical, 3)
+                .buttonStyle(.fluid)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .reservesHorizontalDrag()
+            if clear {
+                // Its place is always kept, last, so that the first pick moves nothing.
+                let on = !selection.isEmpty
+                Button {
+                    withAnimation(reduceMotion ? nil : Theme.snappy) { selection = [] }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "xmark").font(.caption.bold())
+                        Text("Clear")
+                    }
+                    .filterChip(false)
+                }
+                .buttonStyle(.fluid)
+                .grown(on)
+                .animation(reduceMotion ? nil : Theme.snappy, value: on)
+                .disabled(!on)
+                .accessibilityHidden(!on)
+            }
         }
+    }
+}
+
+extension View {
+    /// A chip 36 points high that answers a touch on 44: lines of them lie against each other.
+    func filterChip(_ active: Bool) -> some View {
+        font(.subheadline.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .padding(.horizontal, 12).frame(minHeight: 36)
+            .modifier(ChipStyle(active: active))
+            .animation(Theme.motion(Theme.snappy), value: active)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
     }
 }
 
