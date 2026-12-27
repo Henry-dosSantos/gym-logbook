@@ -214,10 +214,10 @@ struct SetupFlow: View {
         case .tour:
             SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
-                    SetupOption(true, "Show me around", symbol: "hand.tap",
-                                detail: "Try a workout, your history and a chart on a sample log. About two minutes."),
-                    SetupOption(false, "Skip the tour", symbol: "forward",
-                                detail: "It's in Settings any time, under How Dossier works."),
+                    SetupOption(true, "Start the tutorial", symbol: "hand.tap",
+                                detail: "Practice on sample workouts, not your own. Nothing you do in the tutorial is saved to your log. About two minutes."),
+                    SetupOption(false, "Skip the tutorial", symbol: "forward",
+                                detail: "It's in Settings any time, under Help and tips."),
                 ], suggested: true, selection: $tour)
                 Text(startsWith)
                     .font(.subheadline.weight(.medium))

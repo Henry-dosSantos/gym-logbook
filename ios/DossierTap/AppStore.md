@@ -120,7 +120,7 @@ No iPad set: 1.0 is iPhone only. iPhone Duo pictures (1398 x 2034 outer, 2007 x 
 ## Notes for the reviewer
 
 Dossier needs no account. On first launch, tap Continue through the short setup (you can keep the suggested
-choices). The guided tour can be skipped at any time. Then tap Start on Today, pick an exercise and tap Log set.
+choices). The tutorial can be skipped at any time. Then tap Start on Today, pick an exercise and tap Log set.
 The rest timer starts. History and Progress fill in as sets are logged.
 
 Apple Health is optional and off by default. Settings > Apple Health > Save workouts to Health writes each finished

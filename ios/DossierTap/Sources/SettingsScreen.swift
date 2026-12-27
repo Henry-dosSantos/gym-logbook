@@ -353,7 +353,7 @@ extension SettingsScreen {
             rowDivider()
             destination("Backups", "icloud", blurb: "Put everything back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
             rowDivider()
-            destination("Help and tips", "questionmark.circle", blurb: "The tour, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
+            destination("Help and tips", "questionmark.circle", blurb: "The tutorial, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
             rowDivider()
             destination("Feedback", "bubble.left", blurb: "Report a problem, get help, or read the privacy policy.") { feedbackCard }
         }
@@ -570,8 +570,8 @@ extension SettingsScreen {
     fileprivate var tutorialRow: some View {
         VStack(spacing: Theme.group) {
             Button { Walkthrough.shared.begin(model) } label: {
-                SettingsRowLabel(title: "How Dossier works", systemImage: "play.circle",
-                                 detail: "A tour of the real app on a sample log. Yours stays as it is.")
+                SettingsRowLabel(title: "Tutorial", systemImage: "play.circle",
+                                 detail: "Learn the app on sample workouts. Your own log stays as it is.")
                     .padding(16)
                     .background(Theme.tile, in: Theme.squircle)
             }

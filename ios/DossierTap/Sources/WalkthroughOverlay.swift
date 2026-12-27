@@ -240,7 +240,7 @@ private struct CoachBubble: View {
                 Button("Skip") { Walkthrough.shared.end() }
                     .buttonStyle(GlassCapsuleStyle())
                     .fixedSize()
-                    .accessibilityHint("Ends the tour")
+                    .accessibilityHint("Ends the tutorial")
                     .accessibilityIdentifier("coach.skip")
                 if offersNext {
                     Button("Next") { Walkthrough.shared.next() }
@@ -268,6 +268,10 @@ private struct CoachBubble: View {
                 .frame(minWidth: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
+                // On every step: the workouts behind it look like a real log.
+                Text("Tutorial \u{00B7} sample workouts")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.mid)
                 Text(step.title)
                     .font(.headline)
                     .fontDesign(.rounded)
@@ -298,7 +302,7 @@ private struct CoachProgress: View {
         .frame(height: 5)
         .frame(maxWidth: .infinity)
         .accessibilityElement()
-        .accessibilityLabel("Tour progress")
+        .accessibilityLabel("Tutorial progress")
         .accessibilityValue("\(Int((value * 100).rounded())) percent")
     }
 }
@@ -342,8 +346,8 @@ private struct CoachCard: View {
         VStack(alignment: .leading, spacing: Theme.section) {
             switch card {
             case .welcome:
-                words("Take a look around",
-                      "Do a workout, look back at it and watch a lift climb, right in the app. It takes about two minutes.\n\nIt runs on a made-up history. Nothing you do here touches your own log.")
+                words("This is a tutorial",
+                      "Do a practice workout, look back at it and watch a lift climb, right in the app. It takes about two minutes.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Do you take classes too?").font(.headline)
                     // Side by side, each name broke in the middle of a word at the largest text sizes.
@@ -380,7 +384,7 @@ private struct CoachCard: View {
                 }
                 words("I need your feedback",
                       "Don't like something? Need another button or a new feature? Does an animation look terrible? Whatever it is, \(tour.shakeIsOff ? "turn on Shake to report in Settings, under Feedback, then " : "")shake your \(Device.name) right on that screen and tell me.\n\nThe report shows me the screen and what you were doing. You see all of it before you send it.")
-                Text("Your own log is just as you left it. To take this tour again, open Settings, then Help and tips.")
+                Text("Your own log is just as you left it. To do this tutorial again, open Settings, then Help and tips.")
                     .font(.footnote)
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
@@ -391,7 +395,7 @@ private struct CoachCard: View {
 
     @ViewBuilder private var buttons: some View {
         switch card {
-        case .welcome: action("Start", id: "coach.start", skip: true) { tour.start() }
+        case .welcome: action("Start tutorial", id: "coach.start", skip: true) { tour.start() }
         case .watch: action("Next", id: "coach.watch.next", skip: false) { tour.closeCard() }
         case .done: action("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
         }

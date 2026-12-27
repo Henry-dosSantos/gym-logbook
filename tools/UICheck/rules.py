@@ -138,6 +138,19 @@ for path in sorted(root.rglob("*.swift")):
             found.append(f"{path.name}:{i}: reads `{m[1]}` inside its own change, which stops the app: work it out on the "
                          "line before")
 
+# Today's check stands out past the week's last day, and a ScrollView cuts at its own edge (Henry's Saturday, 2026-12-26).
+for i, l in enumerate((root / "HomeView.swift").read_text(encoding="utf-8").splitlines(), 1):
+    if re.match(r"\s*completedWorkout\(", l):
+        after = "\n".join((root / "HomeView.swift").read_text(encoding="utf-8").splitlines()[i:i + 4])
+        if ".padding(.horizontal, screen.margin)" not in after:
+            found.append(f"HomeView.swift:{i}: the page's margin goes inside its ScrollView, or Saturday's check is cut off")
+
+# Henry, 2026-12-26: the guided walkthrough is called a tutorial wherever it is named.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b[^"\\]*"', l):
+            found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

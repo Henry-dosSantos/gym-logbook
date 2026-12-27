@@ -120,13 +120,15 @@ struct HomeView: View {
                         GeometryReader { room in
                             ScrollView {
                                 completedWorkout(tight: tight, page: room.size.height)
+                                    // Inside: a ScrollView cuts at its own edge, and today's check stands out past
+                                    // the week's when today is the last day in it.
+                                    .padding(.horizontal, screen.margin)
                             }
                             .scrollBounceBehavior(.always)
                             .returnToTop(on: .today)
-                            .clearsClock(margin: screen.margin)
+                            .clearsClock()
                         }
-                        .frame(maxWidth: 640)
-                        .padding(.horizontal, screen.margin)
+                        .frame(maxWidth: 640 + 2 * screen.margin)
                         .frame(maxWidth: .infinity)
                     }
                 }
