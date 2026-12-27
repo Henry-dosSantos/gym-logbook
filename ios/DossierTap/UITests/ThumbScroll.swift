@@ -414,18 +414,18 @@ extension LaunchTour {
         }
     }
 
-    /// An exercise's chart and the period slider under it: both follow a finger, and a scroll can start on either.
+    /// An exercise's chart and the strip under it: both follow a finger, and a scroll can start on either.
     private func thumbsOnChart() {
         tab("progress")
         guard open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
         let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
-        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         guard chart.waitForExistence(timeout: 5), period.waitForExistence(timeout: 3) else {
             dump("exercise chart")
             return broken("no chart", "thumb chart")
         }
         shot("chart")
-        for (name, thing) in [("chart", chart), ("period slider", period)] {
+        for (name, thing) in [("chart", chart), ("strip", period)] {
             let chosen = period.value as? String ?? ""
             scrolls(name, tab: nil, spot: { down in
                 let height = self.app.frame.height
@@ -436,7 +436,7 @@ extension LaunchTour {
                 return down ? CGPoint(x: self.app.frame.midX, y: height * 0.4) : nil
             }, place: { thing.frame.minY }, opened: { 0 })
             let now = period.value as? String ?? ""
-            if now != chosen { broken("scrolling from the \(name) changed the period \(chosen) to \(now)", "thumb \(name)") }
+            if now != chosen { broken("scrolling from the \(name) changed the time shown from \(chosen) to \(now)", "thumb \(name)") }
         }
         // Across, both still follow the finger. A tap and a rested finger work too, and two fingers zoom.
         app.swipeDown(velocity: .fast); pause(1)
@@ -456,14 +456,16 @@ extension LaunchTour {
         mark("scroll chart pinch")
         chart.pinch(withScale: 2.5, velocity: 2); pause(1)
         if zoomOut.exists { zoomOut.tap(); pause(1) } else { broken("a pinch does not zoom in", "thumb chart pinch") }
+        app.buttons["All"].firstMatch.tap(); pause(1)
         let chosen = period.value as? String ?? "", p = period.frame
-        mark("drag period slider")
-        across(from: CGPoint(x: p.minX + p.width * 0.75, y: p.minY + 34), by: -p.width * 0.45, seconds: 0.5)
+        mark("drag strip")
+        // Its left end pulled in, then a tap on what is left out.
+        across(from: CGPoint(x: p.minX + 6, y: p.midY), by: p.width * 0.6, seconds: 0.5)
         let slid = period.value as? String ?? ""
-        point(p.maxX - 18, p.minY + 34).tap(); pause(1)
+        point(p.minX + 20, p.midY).tap(); pause(1)
         let tapped = period.value as? String ?? ""
-        log("THUMB period \(chosen), slid \(slid), tapped \(tapped)")
-        if slid == chosen || tapped == slid { broken("the period slider", "thumb period slider") }
+        log("THUMB time shown \(chosen), slid \(slid), tapped \(tapped)")
+        if slid == chosen || tapped == slid { broken("the strip under the chart", "thumb strip") }
         shot("chart period")
         closeCard("exercise chart")
         recover("chart")

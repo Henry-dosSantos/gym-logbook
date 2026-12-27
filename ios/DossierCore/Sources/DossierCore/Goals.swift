@@ -106,9 +106,12 @@ public struct ProgressPoint: Equatable, Sendable {
     /// An assisted exercise (`isAssisted`): `best` is the set with the least help and `oneRm` is that help below
     /// zero, so higher still means better and a trend up is still progress.
     public let assisted: Bool
+    /// It stands on the chart at its estimated max instead of its heaviest weight (Settings, Graph line).
+    public let atEstimate: Bool
 
     public init(date: Date, oneRm: Double, best: SetInput, setsText: String, dayLabel: String,
-                sets: [SetInput] = [], place: Place = .gym, assisted: Bool = false) {
+                sets: [SetInput] = [], place: Place = .gym, assisted: Bool = false, atEstimate: Bool = false) {
+        self.atEstimate = atEstimate
         self.assisted = assisted
         self.sets = sets
         self.place = place
@@ -126,6 +129,8 @@ public struct ProgressPoint: Equatable, Sendable {
     /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
     public var load: Double {
         if let time = best.seconds { return time }
+        // As it is written beside the chart: to the pound.
+        if atEstimate { return oneRm.rounded() }
         if assisted { return 0 - (best.weight?.value ?? 0) }
         if let weight = best.weight?.value, weight > 0 { return weight }
         return best.count
@@ -228,30 +233,42 @@ private func leastAssisted(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)
 
 /// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions at the gym when
 /// there are any (so a light day never looks like a step back), else every session. With `place`, the same rule
-/// within that place's sessions only: full-effort ones there if any, else all of them.
+/// within that place's sessions only: full-effort ones there if any, else all of them. With `everywhere`, within the
+/// sessions of every place together.
 public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    points(doc, settings, key, now, place: place, calendar: calendar, max: false)
+                           place: Place? = nil, everywhere: Bool = false, calendar: Calendar = .log) -> [ProgressPoint] {
+    points(doc, settings, key, now, place: place, everywhere: everywhere, calendar: calendar, max: false)
 }
 
 /// The sessions of `progressPoints` for a chart, each at its heaviest set: at the weight of its best estimate, a day of
 /// 405 for 2 and 365 for 6 dipped to 365. Those done with the whole stack are in it too: a session with a Max set stands
 /// for its Max set with the most reps, whatever else it had, since nothing on that machine is heavier. Goals and trends
-/// keep to `progressPoints`.
+/// keep to `progressPoints`. Without `place`, a chart is of every place (Henry, 2026-12-27).
 public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                          place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    points(doc, settings, key, now, place: place, calendar: calendar, max: true)
+                          place: Place? = nil, everywhere: Bool = true, calendar: Calendar = .log) -> [ProgressPoint] {
+    points(doc, settings, key, now, place: place, everywhere: everywhere, calendar: calendar, max: true)
 }
 
-private func points(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, place: Place?, calendar: Calendar,
-                    max: Bool) -> [ProgressPoint] {
+private func points(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, place: Place?, everywhere: Bool,
+                    calendar: Calendar, max: Bool) -> [ProgressPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard let last = sessions.last else { return [] }
-    return kept(.points(max: max, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
+    return kept(.points(max: max, everywhere: everywhere, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
         // A band has no weight: such an exercise is charted by its reps (`repsPoints`).
         if hasBands(place == nil ? sessions : sessions.filter { tagsOf($0.entry).place == place }) { return [] }
-        return progressPoints(doc, settings, key, sessions, dates, place: place, calendar, max: max)
+        return progressPoints(doc, settings, key, sessions, dates, place: place, everywhere: everywhere, calendar, max: max)
     }
+}
+
+/// The line of a chart that shows estimated maxes: `weighed` (`progressPoints`) at their estimates, and of `charted` the
+/// days done with the whole stack, which has none.
+public func estimatedLine(charted: [ProgressPoint], weighed: [ProgressPoint]) -> [ProgressPoint] {
+    let full = charted.filter(\.isMax), days = Set(full.map(\.date))
+    let estimates = weighed.filter { !days.contains($0.date) }.map {
+        ProgressPoint(date: $0.date, oneRm: $0.oneRm, best: $0.best, setsText: $0.setsText, dayLabel: $0.dayLabel, sets: $0.sets,
+                      place: $0.place, assisted: $0.assisted, atEstimate: true)
+    }
+    return byDate(full + estimates, \.date)
 }
 
 /// Where a chart draws the sessions done with the whole stack ("Max"): above every weight, higher with more reps.
@@ -294,7 +311,7 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
 private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ sessions: [Session], _ dates: [Date],
-                            place: Place? = nil, _ calendar: Calendar, max: Bool) -> [ProgressPoint] {
+                            place: Place? = nil, everywhere: Bool, _ calendar: Calendar, max: Bool) -> [ProgressPoint] {
     let assisted = isAssisted(key), label = dayFormatter(calendar)
     var all: [(point: ProgressPoint, full: Bool)] =
         rows(.points(max: max, assisted: assisted), doc, settings, key, sessions.map(\.entry.index), dates, calendar) { i, date in
@@ -308,7 +325,7 @@ private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ s
                     tags.effort == .full)
         }
     if let place { all = all.filter { $0.point.place == place } }
-    let plain = all.filter { $0.full && $0.point.place == place ?? .gym }
+    let plain = all.filter { $0.full && (place == nil && everywhere || $0.point.place == place ?? .gym) }
     return byDate((plain.isEmpty ? all : plain).map(\.point), \.date)
 }
 
@@ -466,7 +483,7 @@ public func goalSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ goal
                          calendar: Calendar = .log) -> [ProgressPoint] {
     switch goal.repsOf {
     case nil: return progressPoints(doc, settings, key, now, calendar: calendar)
-    case .max: return chartedPoints(doc, settings, key, now, calendar: calendar)
+    case .max: return chartedPoints(doc, settings, key, now, everywhere: false, calendar: calendar)
     case .bodyweight: return repsPoints(doc, settings, key, now, calendar: calendar).map(\.charted)
     case .time: return timedSessions(doc, settings, key, now, calendar)
     }
@@ -636,6 +653,37 @@ public func recordMarks(_ points: [ProgressPoint]) -> [Bool] {
     }
 }
 
+/// For each of `points` (as charted, oldest first), whether it was an easier day, which the chart's line passes by (Henry's
+/// pick "Steady", 2026-12-27): more than 10% lighter, or with that much more help, than a day in the 4 weeks before it and
+/// one in the 4 weeks after it. Weeks of lighter days are no easier days: the line goes down with them. The newest day has
+/// nothing after it yet, so the first lighter one waits as easier until the next shows which it was. A line of estimates
+/// goes through every day.
+public func easierDays(_ points: [ProgressPoint]) -> [Bool] {
+    if points.contains(where: \.atEstimate) { return points.map { _ in false } }
+    // A little over 4 weeks: the clocks may change in between.
+    let near: TimeInterval = 28 * 86400 + 7200
+    // The whole stack stands over every weight.
+    func load(_ i: Int) -> Double { points[i].isMax ? .infinity : points[i].load }
+    // A hair over 10%, or a weight shown in kg, rounded, could fall on the other side.
+    func lighter(_ i: Int, _ than: Double) -> Bool {
+        than == .infinity ? load(i) < than : load(i) < than - abs(than) * 0.102
+    }
+    return points.indices.map { i in
+        var before: Double?, after: Double?
+        for j in points.indices[..<i].reversed() {
+            guard points[i].date.timeIntervalSince(points[j].date) <= near else { break }
+            before = max(before ?? load(j), load(j))
+        }
+        guard let before, lighter(i, before) else { return false }
+        guard i < points.count - 1 else { return lighter(i, load(i - 1)) }
+        for j in points.indices[(i + 1)...] {
+            guard points[j].date.timeIntervalSince(points[i].date) <= near else { break }
+            after = max(after ?? load(j), load(j))
+        }
+        return after.map { lighter(i, $0) } ?? false
+    }
+}
+
 /// How big a chart's dots are at most, in points, with `days` across it: 4 up to six months, under 3 for a year, 2.25 at
 /// the least.
 public func dotRadius(days: Double) -> Double {
@@ -671,6 +719,7 @@ public func dotRadii(_ spots: [(x: Double, y: Double)], most: Double) -> [Double
 public struct ExerciseProgress: Equatable, Sendable {
     public let key: String
     public let name: String
+    /// The last session on the chart's line (`easierDays` are not), at its heaviest set.
     public let latest: ProgressPoint?
     /// The heaviest weight of each of the last sessions, as on the chart, oldest first, those with the whole stack above
     /// the rest (`MaxScale`). Empty without either.
@@ -694,16 +743,21 @@ public struct ExerciseProgress: Equatable, Sendable {
     }
 }
 
-/// Every exercise with at least one session, most sessions first.
-public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
+/// Every exercise with at least one session, most sessions first. `estimated`: the charts show estimated maxes.
+public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date, estimated: Bool = false,
                          calendar: Calendar = .log) -> [ExerciseProgress] {
     exerciseList(doc, settings.aliases).map { ex in
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
         let last = sessions.last!
-        return kept(.progress(name: ex.name), doc, settings, ex.key, last: last.entry.index, now, calendar) { dates in
-            let points = hasBands(sessions) ? [] : progressPoints(doc, settings, ex.key, sessions, dates, calendar, max: true)
-            return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
-                                    spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last.sets),
+        return kept(.progress(name: ex.name, estimated: estimated), doc, settings, ex.key, last: last.entry.index, now, calendar) { dates in
+            let points = hasBands(sessions) ? [] : progressPoints(doc, settings, ex.key, sessions, dates, everywhere: true, calendar, max: true)
+            // As the chart's line: easier days are left out, or every day is at its estimate.
+            let estimates = estimated && !points.isEmpty && !isAssisted(ex.key)
+            let line = !estimates ? zip(points, easierDays(points)).filter { !$0.1 }.map(\.0)
+                : estimatedLine(charted: points, weighed: progressPoints(doc, settings, ex.key, sessions, dates, everywhere: true,
+                                                                         calendar, max: false))
+            return ExerciseProgress(key: ex.key, name: ex.name, latest: estimates ? points.last : line.last,
+                                    spark: sparkLoads(Array(line.suffix(12))), latestSets: setInputs(last.sets),
                                     lastDate: dates[last.entry.index], sessions: sessions.count)
         }
     }

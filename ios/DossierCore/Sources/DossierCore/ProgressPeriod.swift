@@ -1,6 +1,6 @@
 import Foundation
 
-// The periods the Progress chart can show, and where each sits on the period slider. Pure: no UIKit, no SwiftUI.
+// The periods the Progress chart can show, and the stretch of time it is zoomed into. Pure: no UIKit, no SwiftUI.
 
 public enum ProgressPeriod: String, CaseIterable, Hashable, Sendable {
     case oneWeek, twoWeeks, oneMonth, threeMonths, sixMonths, nineMonths, ytd, oneYear, twoYears, threeYears
@@ -95,7 +95,7 @@ public func periodStart(_ period: ProgressPeriod, now: Date, first: Date?, calen
     return min(first ?? now, now)
 }
 
-/// One stop of the period slider: the period and its position along the track, 0 at the left end, 1 at the right.
+/// One period to choose: the period and its place among them by length, 0 the shortest, 1 the longest.
 public struct PeriodStop: Equatable, Sendable {
     public let period: ProgressPeriod
     public let position: Double
@@ -246,6 +246,80 @@ public func zoomedWindow(_ base: ClosedRange<Date>, to span: TimeInterval, at fr
     if shown <= closestZoom + 1, span <= shown + 1 { return base }
     let start = base.lowerBound.addingTimeInterval(fraction * (shown - span))
     return placed(start, span, within: bounds)
+}
+
+/// The stretch two fingers show, pinching and sliding at once: `base` made `span` long, the day that was under the point
+/// between them at `from` (0 left, 1 right) now at `to`. Never closer than `closestZoom`; there it only slides. Kept inside
+/// `bounds`.
+public func heldWindow(_ base: ClosedRange<Date>, to span: TimeInterval, from: Double, at to: Double,
+                       within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let shown = base.upperBound.timeIntervalSince(base.lowerBound)
+    let total = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
+    let span = min(total, max(min(shown, closestZoom), span))
+    return placed(base.lowerBound.addingTimeInterval(from * shown - to * span), span, within: bounds)
+}
+
+/// The strip under the chart, `width` points wide and `bounds` long, and the window on it. The window is never narrower than
+/// a finger needs (Henry, 2026-12-27), however short the stretch shown: it is `least` points wider than that stretch at the
+/// closest, and as wide as the strip when all of it is shown. In between it is in proportion, so an end or the middle stays
+/// under the finger all the way, and the stretch shown is always inside the window drawn.
+public struct StripScale: Equatable, Sendable {
+    public static let least = 56.0
+
+    public let bounds: ClosedRange<Date>
+    public let width: Double
+
+    public init(bounds: ClosedRange<Date>, width: Double) {
+        self.bounds = bounds
+        self.width = max(1, width)
+    }
+
+    private var least: Double { min(Self.least, width / 2) }
+    private var length: TimeInterval { max(1, bounds.upperBound.timeIntervalSince(bounds.lowerBound)) }
+
+    /// How long a finger's way of `points` across the strip is.
+    public func time(_ points: Double) -> TimeInterval { points / (width - least) * length }
+
+    /// Where the window's ends are for the stretch shown.
+    public func edges(_ window: ClosedRange<Date>) -> (left: Double, right: Double) {
+        func place(_ date: Date) -> Double {
+            min(1, max(0, date.timeIntervalSince(bounds.lowerBound) / length)) * (width - least)
+        }
+        return (place(window.lowerBound), least + place(window.upperBound))
+    }
+
+    /// What a finger that comes down `x` points across holds, with the window showing `window`. An end is held from well
+    /// outside it, and the middle keeps 44 points in the narrowest window. All of the strip in the window has nowhere to
+    /// move to: each half pulls its own end.
+    public func grip(at x: Double, _ window: ClosedRange<Date>) -> StripGrip {
+        let (left, right) = edges(window)
+        if left < 2, right > width - 2 { return x < width / 2 ? .start : .end }
+        let inside = min(22, max(6, (right - left - 44) / 2))
+        if x > left - 28, x < left + inside { return .start }
+        if x < right + 28, x > right - inside { return .end }
+        return .middle
+    }
+}
+
+/// What a finger on the strip holds: an end of the window (zooms) or its middle (moves it).
+public enum StripGrip: Sendable {
+    case start, middle, end
+}
+
+/// `base` after the finger holding it by `grip` went `time` across the strip.
+public func pulledWindow(_ base: ClosedRange<Date>, by grip: StripGrip, _ time: TimeInterval,
+                         within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let base = base.clamped(to: bounds)
+    switch grip {
+    case .middle:
+        return slidWindow(base, by: -time / max(1, base.upperBound.timeIntervalSince(base.lowerBound)), within: bounds)
+    case .start:
+        let most = max(bounds.lowerBound, base.upperBound.addingTimeInterval(-closestZoom))
+        return max(bounds.lowerBound, min(most, base.lowerBound.addingTimeInterval(time)))...base.upperBound
+    case .end:
+        let least = min(bounds.upperBound, base.lowerBound.addingTimeInterval(closestZoom))
+        return base.lowerBound...min(bounds.upperBound, max(least, base.upperBound.addingTimeInterval(time)))
+    }
 }
 
 /// How long a stretch of `span` is after the finger zooming it went `dy` points down (up: negative): twice as long every

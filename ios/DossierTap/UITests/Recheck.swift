@@ -410,16 +410,21 @@ extension LaunchTour {
         }
         guard open("exercise chart", ["Bench"], scroll: true) else { return }
         let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
-        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+        let strip = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         guard chart.waitForExistence(timeout: 3) else { broken("no chart", "exercise chart"); return }
-        // Every period, by its stop.
-        if period.exists {
-            let f = period.frame
-            for (i, x) in stride(from: f.minX + 16, through: f.maxX - 16, by: max(20, (f.width - 32) / 6)).enumerated() {
-                mark("morph period \(i)"); point(x, f.minY + 34).tap(); pause(1.6)
-                shot("chart \((period.value as? String ?? "?"))")
-            }
-        } else { broken("no period slider", "periods") }
+        // Every period, by its button, then the strip's window moved by its middle.
+        for period in ["1M", "3M", "6M", "1Y", "All", "3M"] {
+            guard let pill = exact(period, wait: 0.5) else { continue }
+            mark("morph period \(period)"); pill.tap(); pause(1.6)
+            shot("chart \(period)")
+        }
+        if strip.exists {
+            let f = strip.frame, was = strip.value as? String
+            drag("drag strip window", from: point(f.maxX - 34, f.midY), to: point(f.midX, f.midY), velocity: 300)
+            shot("strip moved")
+            if strip.value as? String == was { broken("the strip's window did not move", "strip") }
+            exact("All", wait: 0.5)?.tap(); pause(1.2)
+        } else { broken("no strip under the chart", "strip") }
         func empty(_ step: String) {
             if texts("No sets in this period").exists { broken("the chart says No sets in this period", step) }
         }
@@ -462,11 +467,11 @@ extension LaunchTour {
         shot("pinched chart")
         if exact("Zoom out", wait: 0.5) == nil { broken("pinching out did not zoom in", "pinch") }
         while let out = exact("Zoom out", wait: 0.5) { out.tap(); pause(1); if !out.exists { break } }
-        // Places: the filter pops out, and All with one place shows only that place's time.
+        // Places: all are on. One turned off leaves the others' time, then it is on again.
         if let places = find(["Places shown"], wait: 1) {
             tapMarked("morph places open", places)
             shot("places")
-            if let home = exact("Home", wait: 1) { tapMarked("morph place added", home) }
+            if let home = exact("Home", wait: 1) { tapMarked("morph place off", home); shot("chart without home"); tapMarked("morph place on", home) }
             tapMarked("morph places close", places)
             shot("chart with home")
         } else { log("skipped places: one place only") }

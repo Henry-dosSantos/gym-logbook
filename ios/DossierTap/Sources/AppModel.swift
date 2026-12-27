@@ -85,6 +85,8 @@ struct Prefs: Codable, Equatable {
     var renamedActivities: [String: String] = [:]
     /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
     var showOneRM = false
+    /// The charts of weights draw each day's estimated max. Off: its heaviest set, easier days left out (Henry, 2026-12-27).
+    var chartsEstimate = false
     var rpeOn: Bool { showRPE }
     var oneRMOn: Bool { showOneRM }
 
@@ -276,6 +278,7 @@ struct Prefs: Codable, Equatable {
         dayList = (try? c.decodeIfPresent(DayList.self, forKey: .dayList)) ?? nil
         renamedActivities = (try? c.decodeIfPresent([String: String].self, forKey: .renamedActivities)) ?? [:]
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
+        chartsEstimate = try c.decodeIfPresent(Bool.self, forKey: .chartsEstimate) ?? false
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         starterSplit = (try? c.decodeIfPresent(SplitPreset.self, forKey: .starterSplit)) ?? nil
@@ -338,7 +341,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
+        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, dayMerges, hiddenDays, dayList, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, added, addedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
@@ -351,7 +354,7 @@ struct Prefs: Codable, Equatable {
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
             case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
-            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM: return true
+            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
@@ -556,13 +559,13 @@ final class AppModel: ObservableObject {
     var progressExercises: [ExerciseProgress] {
         let day = todayDate
         if let progressCache, progressCache.day == day { return progressCache.items }
-        let items = Self.progressItems(doc, settings, now)
+        let items = Self.progressItems(doc, settings, now, estimated: prefs.chartsEstimate)
         progressCache = (day, items)
         return items
     }
 
-    private nonisolated static func progressItems(_ doc: Doc, _ settings: Settings, _ now: Date) -> [ExerciseProgress] {
-        var items = progressList(doc, settings, now)
+    private nonisolated static func progressItems(_ doc: Doc, _ settings: Settings, _ now: Date, estimated: Bool) -> [ExerciseProgress] {
+        var items = progressList(doc, settings, now, estimated: estimated)
         // Warm-up-only exercises have history to browse, but no statistical series.
         for (key, name) in warmupOnlyExercises(doc, settings, except: Set(items.map(\.key))) {
             items.append(ExerciseProgress(key: key, name: properName(name), latest: nil, spark: []))
@@ -584,20 +587,20 @@ final class AppModel: ObservableObject {
     }
 
     private func warm() async {
-        let doc = self.doc, settings = self.settings, now = self.now, day = todayDate
+        let doc = self.doc, settings = self.settings, now = self.now, day = todayDate, estimated = prefs.chartsEstimate
         let first = Array(Set(goals.goals.keys).union(prefs.organization.pins)).filter { chartCache[$0] == nil }
         let needsHistory = historyCache?.day != day, needsProgress = progressCache?.day != day
         let made = await Task.detached(priority: .utility) {
             // Read once from the whole log after opening the app: the first exercise shown asks for them.
             _ = recordStars(doc, settings)
             return (history: needsHistory ? workoutDays(doc, settings, now) : [],
-                    progress: needsProgress ? Self.progressItems(doc, settings, now) : [],
+                    progress: needsProgress ? Self.progressItems(doc, settings, now, estimated: estimated) : [],
                     charts: first.map { ($0, Self.chartData(doc, settings, $0, now)) })
         }.value
         // The log moved on meanwhile: its own turn is coming.
         guard !Task.isCancelled, self.doc.sameLog(as: doc), self.settings == settings, todayDate == day else { return }
         if needsHistory, historyCache?.day != day { keepHistory(made.history, day) }
-        if needsProgress, progressCache?.day != day { progressCache = (day, made.progress) }
+        if needsProgress, progressCache?.day != day, estimated == prefs.chartsEstimate { progressCache = (day, made.progress) }
         for (key, data) in made.charts where chartCache[key] == nil { chartCache[key] = data }
     }
 
@@ -928,8 +931,10 @@ final class AppModel: ObservableObject {
     struct ChartData {
         /// What the chart draws: sessions with the whole stack ("Max") stand above the weights.
         let points: [ProgressPoint]
-        /// The sessions with a weight, for goals and the 1RM.
+        /// The sessions with a weight, for the 1RM.
         let weighed: [ProgressPoint]
+        /// What goals go by: the gym's sessions when there are any (see `goalSessions`), as the two above.
+        let goalLine: (points: [ProgressPoint], weighed: [ProgressPoint])
         let reps: [RepsPoint]
         /// The longest set of each session, for an exercise counted by time.
         let times: [ProgressPoint]
@@ -948,8 +953,8 @@ final class AppModel: ObservableObject {
         func sessions(for goal: Goal) -> [ProgressPoint] {
             guard fits(goal) else { return [] }
             switch goal.repsOf {
-            case nil: return weighed
-            case .max: return points
+            case nil: return goalLine.weighed
+            case .max: return goalLine.points
             case .bodyweight: return reps.map(\.charted)
             case .time: return times
             }
@@ -965,7 +970,9 @@ final class AppModel: ObservableObject {
 
     private nonisolated static func chartData(_ doc: Doc, _ settings: Settings, _ key: String, _ date: Date) -> ChartData {
         ChartData(points: chartedPoints(doc, settings, key, date),
-                  weighed: progressPoints(doc, settings, key, date),
+                  weighed: progressPoints(doc, settings, key, date, everywhere: true),
+                  goalLine: (points: chartedPoints(doc, settings, key, date, everywhere: false),
+                             weighed: progressPoints(doc, settings, key, date)),
                   reps: repsPoints(doc, settings, key, date),
                   times: timePoints(doc, settings, key, date),
                   history: exerciseHistory(doc, settings, key, date),
@@ -1976,6 +1983,13 @@ final class AppModel: ObservableObject {
 
     func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
     func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
+    func setChartsEstimate(_ on: Bool) {
+        guard on != prefs.chartsEstimate else { return }
+        // The small lines on Progress too.
+        progressCache = nil
+        setPrefs { $0.chartsEstimate = on }
+        warmSoon()
+    }
 
     func setExtraTraining(_ sessions: [ExtraTraining]) {
         let efforts = planEfforts()

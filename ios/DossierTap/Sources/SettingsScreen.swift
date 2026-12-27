@@ -116,6 +116,7 @@ struct SettingsScreen: View {
         let backups = matches("workout data backups iCloud earlier versions restore")
         let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
+        let graph = matches("training progress graph line chart steady estimated max 1rm")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup", explain: "Your workout days, rest days and other training.", rows: true) {
@@ -136,6 +137,7 @@ struct SettingsScreen: View {
         if timer { restCard }
         if progression { progressionCard }
         if matches("training rep ranges reps progression every exercise") { repRangesCard }
+        if graph { graphCard }
         if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
@@ -143,7 +145,7 @@ struct SettingsScreen: View {
         if matches("how dossier works tutorial tour walkthrough setup again") { tutorialRow }
         if beginner { beginnerCard }
         if matches("send feedback shake reports idea bug problem privacy policy support help contact") { feedbackCard }
-        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
+        if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || graph || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
             Text("No matching settings").foregroundStyle(Theme.mid)
         }
     }
@@ -328,7 +330,7 @@ extension SettingsScreen {
             destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
                         value: "\(model.places.count)") { PlacesList() }
             rowDivider()
-            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; advancedCard }
+            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; graphCard; advancedCard }
             rowDivider()
             destination("Rep ranges", "arrow.up.and.down.text.horizontal", blurb: "How many reps to aim for on each exercise.", scrollBar: true) { RepRangeList() }
             rowDivider()
@@ -633,6 +635,17 @@ extension SettingsScreen {
                                         set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
         }
     }
+
+    /// What the graphs of weights draw. Steady from the start (Henry, 2026-12-27).
+    fileprivate var graphCard: some View {
+        SettingsCard(title: "Graph line", explain: Self.graphExplain) {
+            ChoiceBar(options: [("Steady", "steady"), ("Estimated max", "estimate")],
+                      selection: Binding(get: { model.prefs.chartsEstimate ? "estimate" : "steady" },
+                                         set: { model.setChartsEstimate($0 == "estimate") }))
+        }
+    }
+
+    private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."
 
     private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
