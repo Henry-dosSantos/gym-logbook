@@ -2076,6 +2076,7 @@ struct WorkoutList: View {
     /// Holding a card offers these and Delete.
     var onRename: ((String) -> Void)? = nil
     var onSwitch: ((String) -> Void)? = nil
+    var onRest: ((String) -> Void)? = nil
     /// Logs these sets of it, the ones its card shows as still to do.
     var onLogAll: ((String, [SetInput]) -> Void)? = nil
     /// Asks why it couldn't be done; false: it can be after all.
@@ -2349,6 +2350,11 @@ struct WorkoutList: View {
             options.append(MenuOption(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
                 withAnimation(reduceMotion ? nil : Theme.snappy) { model.setUsesTime(card.name, !timed) }
             })
+            if let onRest, model.prefs.restTimer {
+                options.append(MenuOption(title: "Rest \(RestFormat.clock(model.workingRest(card.name)))", systemImage: "hourglass") {
+                    onRest(card.name)
+                })
+            }
         }
         let missed = model.notDoneToday[card.id] != nil
         if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {

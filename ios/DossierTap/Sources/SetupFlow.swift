@@ -272,7 +272,7 @@ struct SetupFlow: View {
     private var startsWith: String {
         let prefs = model.prefs
         let rest = prefs.restTimer
-            ? "Rest is \(prefs.restSeconds / 60):\(String(format: "%02d", prefs.restSeconds % 60)) between sets."
+            ? "Rest is \(prefs.restSeconds / 60):\(String(format: "%02d", prefs.restSeconds % 60)) between sets, \(ExerciseRest.mainExtra) seconds more for main lifts."
             : "The rest timer is off."
         let extras = prefs.showRPE == prefs.showOneRM
             ? "RPE and 1RM are \(prefs.showRPE ? "on" : "off")."

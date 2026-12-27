@@ -93,6 +93,7 @@ final class NameFacts<Fact>: @unchecked Sendable {
 private let knownParts = NameFacts<BodyPart>()
 private let knownEquipment = NameFacts<Equipment?>()
 private let knownAssisted = NameFacts<Bool>()
+private let knownMain = NameFacts<Bool>()
 
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
 public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBodyPart) }
@@ -150,6 +151,28 @@ public func offersMax(_ name: String) -> Bool {
     case .machine, .cable, nil: return true
     case .barbell, .dumbbell, .bodyweight: return false
     }
+}
+
+/// A main lift works several joints at once (a squat, a press, a row, a pull-up) and takes more out of you than a curl, a
+/// raise or a machine for one muscle. Judged by the name; one that says neither counts as a smaller lift.
+public func isMainLift(_ name: String) -> Bool { knownMain.fact(name, findMainLift) }
+
+private func findMainLift(_ name: String) -> Bool {
+    let n = padded(name)
+    func has(_ words: [String]) -> Bool { words.contains { n.contains(" " + $0) } }
+    if n == " incline db " || n == " close grip incline db " { return true }
+    // A squat held for time is no heavy set.
+    if namesTime(name) { return false }
+    // First what a smaller lift is called, since many share a word with a main one: "Bench curl", "French press".
+    if has(["curl", "raise", "fly", "flies", "ext ", "extension", "kickback", "pushdown", "push down", "pressdown", "press down",
+            "french press", "skull", "pullover", "straight arm", "stiff arm", "face pull", "rear delt", "shrug", "calf",
+            "calves", "toe press", "wrist", "abduct", "adduct", "crunch", "sit up", "situp", "pallof", "svend", "plank",
+            "rotation", "twist", "jump"]) { return false }
+    if has(["tricep"]) { return has(["dip", "bench"]) }
+    return has(["squat", "deadlift", "rdl", "sldl", "romanian", "good morning", "lunge", "step up", "hip thrust", "glute bridge",
+                "bench", "press ", "presses", "ohp", "military", "push up", "pushup", "dip ", "dips", "row ", "rows ",
+                "pull up", "pullup", "chin up", "chinup", "chins ", "pulldown", "pull down", "muscle up", "rack pull",
+                "block pull", "high pull", "clean", "snatch", "jerk", "thruster"])
 }
 
 /// Assisted pull-ups, dips and the like: the weight is the help the machine (or band) gives, so less of it is

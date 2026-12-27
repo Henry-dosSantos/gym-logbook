@@ -143,9 +143,9 @@ struct Prefs: Codable, Equatable {
     var restTimer = true
     var lockScreen: WorkoutVisibility = .workout
     var island: WorkoutVisibility = .workout
-    /// 1:30 unless Settings says otherwise. A saved value is kept.
+    /// 1:30 unless Settings says otherwise. A saved value is kept. A main lift rests longer (`ExerciseRest.usual`).
     var restSeconds = 90
-    /// The rest after a set of one exercise (by key) where Keep was tapped on the rest card.
+    /// The rest after a set of one exercise (by key) that was given its own.
     var exerciseRests: [String: Int] = [:]
     /// A notification when the rest ends (with the rest timer on). On by default: it is how the phone buzzes with
     /// the screen off.
@@ -2695,8 +2695,17 @@ final class AppModel: ObservableObject {
     /// A finger has the ring's end: the rest neither counts down on screen nor runs out under it.
     private var restTurning = false
 
-    /// The rest after a working set of `name`: its own, or the one from Settings.
-    func workingRest(_ name: String) -> Int { prefs.exerciseRests[key(name)] ?? prefs.restSeconds }
+    /// The rest after a working set of `name`: its own, or the usual one.
+    func workingRest(_ name: String) -> Int { prefs.exerciseRests[key(name)] ?? usualRest(name) }
+
+    /// The rest from Settings, longer for a main lift. Asked by its key, so names grouped as one exercise agree.
+    func usualRest(_ name: String) -> Int { ExerciseRest.usual(key(name), base: prefs.restSeconds) }
+
+    /// Every rest after a set of `name` is this long from now on. One under way stays as it is.
+    func setRest(_ name: String, _ seconds: Int) {
+        let kept = ExerciseRest.keeping(seconds, for: key(name), in: prefs.exerciseRests, usual: usualRest(name))
+        if kept != prefs.exerciseRests { setPrefs { $0.exerciseRests = kept } }
+    }
 
     /// After −15, +15 or a turn of the ring: the exercise and the length this rest got, to keep for it. Nil once it is kept, and for a
     /// warm-up's rest.
@@ -2709,8 +2718,7 @@ final class AppModel: ObservableObject {
     /// Keep: every rest after a set of that exercise is this long from now on, until another one is kept.
     func keepRest() {
         guard let offer = restOffer else { return }
-        let k = key(offer.name)
-        setPrefs { $0.exerciseRests = ExerciseRest.keeping(offer.seconds, for: k, in: $0.exerciseRests, usual: $0.restSeconds) }
+        setRest(offer.name, offer.seconds)
     }
 
     func startRest(source: RestSource = .working, after name: String? = nil, warmup: Int = 0) {
