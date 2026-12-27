@@ -30,7 +30,8 @@ RULES = [
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
     ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
-     "is only for Reduce Motion, which Theme.transition sees to",
+     "is only for Reduce Motion, which Theme.transition sees to. Two exceptions, not transitions: Dark and Light "
+     "(AppearanceFade) and the choices in Settings (choicesFade)",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
@@ -39,6 +40,19 @@ RULES = [
      r"\bmodel\.(setPlace|chooseEffort)\((?!entry)",
      {"HomeView.swift": 2, "WorkoutView.swift": 1, "PlaceFinder.swift": 1}),  # in MenuPick.pick; no menu in PlaceFinder
 ]
+
+# Dark/Light and the choices in Settings do fade: Henry's pick on 2026-12-26, over the rule above. No circle that opens,
+# no pill that slides.
+def body(name, start, end):
+    text = (root / name).read_text(encoding="utf-8")
+    at = text.find(start)
+    return text[at:text.find(end, at)] if at >= 0 else ""
+
+if not body("Theme.swift", "enum AppearanceFade", "\n}\n") or "GiveWay" in body("Theme.swift", "enum AppearanceFade", "\n}\n"):
+    found.append("Theme.swift: Dark and Light fade into each other, as Apple's own Settings does: no circle that opens")
+for name, start in (("Controls.swift", "struct SettingsCard<"), ("SettingsScreen.swift", "struct QuickTile<")):
+    if ".environment(\\.choicesFade, true)" not in body(name, start, "\n}\n"):
+        found.append(f"{name}: the choices in Settings fade: {start[7:-1]} needs .environment(\\.choicesFade, true)")
 
 # Views on the pages of Today, History, Progress and Settings. Those pages stay alive behind the Workout tab.
 PAGES = ["HomeView", "DayPeek", "HistoryScreen", "HistorySearch", "ProgressScreen", "SettingsScreen"]

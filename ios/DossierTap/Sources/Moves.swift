@@ -3,7 +3,8 @@ import UIKit
 
 // How things come and go. Henry, 2026-12-23: nothing in the app fades in or out. Things move, grow or take each other's
 // place in one continuous motion, as Apple's own do. Under Reduce Motion each of these is a short cross-fade instead,
-// and nowhere else: tools/UICheck/rules.py fails CI on an opacity transition.
+// and nowhere else: tools/UICheck/rules.py fails CI on an opacity transition. Two exceptions (Henry, 2026-12-26): Dark and
+// Light fade into each other (`AppearanceFade`), and so do the choices in Settings (`choicesFade`).
 //
 //   a button, badge or tick              .transition(Theme.grow(.trailing))
 //   rows under a title, a row in a list  .transition(Theme.unfold)
@@ -141,6 +142,9 @@ private struct Picked<S: Shape>: ViewModifier {
     let fill: Color
     let ink: Color
     let start: UnitPoint
+    @Environment(\.choicesFade) private var choicesFade
+
+    private var fades: Bool { choicesFade || Theme.reduceMotion }
 
     func body(content: Content) -> some View {
         content
@@ -150,8 +154,8 @@ private struct Picked<S: Shape>: ViewModifier {
                 content
                     .foregroundStyle(ink)
                     .background(fill, in: shape)
-                    .clipShape(Spread(part: on || Theme.reduceMotion ? 1 : 0, start: start))
-                    .opacity(on || !Theme.reduceMotion ? 1 : 0)
+                    .clipShape(Spread(part: on || fades ? 1 : 0, start: start))
+                    .opacity(on || !fades ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
