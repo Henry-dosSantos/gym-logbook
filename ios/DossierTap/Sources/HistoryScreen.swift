@@ -612,10 +612,10 @@ struct HistoryScreen: View {
                     // Over the ring, which goes around today when it is the day picked.
                     if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
                         let color = model.dayColorsShown?.color(done.dayName ?? "") ?? .plainDay
-                        // Off the number, and inside the row: the days are cut off at the last one.
+                        // Off the number, inside the row, and inside the calendar's edge on a Saturday on a small iPhone.
                         let edge = min(cellSize, 36) / 2
                         DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
-                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 5,
+                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 1,
                                       y: (CGFloat(i / 7) + 0.5) * rowHeight + min(edge - 3, rowHeight / 2 - 9))
                             .allowsHitTesting(false)
                             .transition(Theme.grow())
@@ -662,6 +662,9 @@ struct HistoryScreen: View {
         let color = model.dayColorsShown?.color(name ?? "")
         let fill = color ?? .plainDay
         let size = min(cellSize, 36)
+        let line = color?.readable(on: Theme.tile) ?? Theme.mid
+        // Today with a workout wears its color as a ring, and its own circle draws in to make room.
+        let ringed = isToday && (mark == .done || mark == .coming)
         return Button {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
@@ -671,16 +674,24 @@ struct HistoryScreen: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
-                .frame(maxWidth: size)
+                .frame(maxWidth: ringed ? size - 11 : size)
+                .scaleEffect(ringed ? 0.91 : 1)
                 .frame(height: size)
                 .background {
                     // Today stays today; its check once logged is drawn over the ring (`grid`).
                     if isToday {
-                        Circle().fill(Theme.text)
+                        ZStack {
+                            if ringed {
+                                Circle().strokeBorder(mark == .done ? fill : line, lineWidth: 3.5)
+                                    .transition(Theme.grow())
+                            }
+                            Circle().fill(Theme.text).padding(ringed ? 4.5 : 0)
+                        }
+                        .frame(width: size, height: size)
                     } else if mark == .done || mark == .coming {
                         // A little smaller than the ring, which stays clear around it.
                         DayMark(shape: Circle(), done: mark == .done, fill: fill,
-                                line: color?.readable(on: Theme.tile) ?? Theme.mid, behind: Theme.tile)
+                                line: line, behind: Theme.tile)
                             .frame(width: size - 2, height: size - 2)
                             .transition(Theme.grow())
                     }
