@@ -1665,6 +1665,9 @@ struct ExerciseDetail: View {
     /// The places the filter shows as on.
     private var shownPlaces: Set<Place> { placeFilter ?? [defaultPlace] }
 
+    /// The longest set of each session, while the exercise is counted by time. They take the chart over.
+    private var times: [ProgressPoint] { model.chart(for: key).times }
+
     /// The sessions charted: every picked place's, oldest first, or the default line.
     private var points: [ProgressPoint] { picked(basePoints, \.points) }
     /// Those with a weight.
@@ -1681,7 +1684,7 @@ struct ExerciseDetail: View {
 
     /// Where All starts: the first session the filter shows, never the log's first workout or another place's, or the
     /// line began after months of empty chart (Henry, build 29).
-    private var chartFirst: Date? { series.first?.date ?? points.first?.date ?? (points.isEmpty ? reps.first?.date : nil) ?? firstDate }
+    private var chartFirst: Date? { times.first?.date ?? series.first?.date ?? points.first?.date ?? (points.isEmpty ? reps.first?.date : nil) ?? firstDate }
 
     /// The line the chart draws: its unit and its places.
     private var chartLine: String { units + places.filter(shownPlaces.contains).map(\.title).joined(separator: ",") }
@@ -1853,7 +1856,7 @@ struct ExerciseDetail: View {
     }
 
     /// A turned iPhone: the chart on the left, the goal and sessions beside it (`sideLayout`).
-    private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty }
+    private var sideBySide: Bool { scrolls && screen.short && !points.isEmpty && times.isEmpty }
 
     private func explorer(_ layout: ChartLayout, height: CGFloat) -> some View {
         TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
@@ -1983,8 +1986,14 @@ struct ExerciseDetail: View {
                 // Two sessions side by side where both fit (the open Duo upright).
                 let columns = width >= 620 && !typeSize.isAccessibilitySize ? 2 : 1
                 return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
-                    if points.isEmpty { topRow }
-                    if !points.isEmpty {
+                    if points.isEmpty, times.isEmpty { topRow }
+                    if !times.isEmpty {
+                        // Counted by time: the longest set of each session. Goals are weights and reps, so none here.
+                        TrendExplorer(name: name, units: "sec", line: "time", series: times, goal: nil, assisted: false,
+                                      first: chartFirst, now: now, height: chartHeight(available),
+                                      period: $period, focus: $focus, open: revealWorkout, order: orderText, note: dayNote)
+                        recentTile(columns: columns)
+                    } else if !points.isEmpty {
                         TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
                                       first: chartFirst, now: now,
                                       height: chartHeight(available), period: $period, focus: $focus,
@@ -3223,12 +3232,14 @@ private struct TrendExplorer: View {
         case let .weight(value): return amount(value).map { "\($0) more since" }
         case let .help(value): return amount(value).map { "\($0) less help since" }
         case let .reps(value): return "\(SetInput(weight: nil, count: value).repsPhrase) more since"
+        case let .time(value): return "\(SetMeasure.seconds(value).phrase) more since"
         }
     }
 
     /// "Heaviest yet" for a day that went further than every one before (`recordMarks`).
     private func recordText(_ point: ProgressPoint, _ records: [Bool]) -> String? {
         guard let i = series.lastIndex(where: { $0.date == point.date }), records[i] else { return nil }
+        if point.best.seconds != nil { return "Longest yet" }
         if point.assisted { return "Least help yet" }
         let counted = point.best.weight == nil || point.isMax && series[..<i].contains(where: \.isMax)
         return counted ? "Most reps yet" : "Heaviest yet"

@@ -56,13 +56,15 @@ public struct WatchState: Codable, Equatable, Sendable {
     /// The workout's name, and its lifts in order, to pick another one from. Nil from an older iPhone app.
     public var day: String?
     public var exercises: [WatchExercise]?
+    /// `reps` is a time: "sec" ("45") or "min" ("2:30"). Nil for reps, and from an older iPhone app.
+    public var timeUnit: String?
 
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
                 movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
                 held: Bool = false, plan: WatchPlan? = nil, headsUp: Bool? = nil, day: String? = nil,
-                exercises: [WatchExercise]? = nil) {
+                exercises: [WatchExercise]? = nil, timeUnit: String? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -88,6 +90,7 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.headsUp = headsUp
         self.day = day
         self.exercises = exercises
+        self.timeUnit = timeUnit
     }
 
     public static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",

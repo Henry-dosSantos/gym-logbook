@@ -58,7 +58,7 @@ public func recentWeights(_ doc: Doc, _ settings: Settings, _ name: String, pair
 /// (`pair`), without warm-ups and sets to failure, and at a machine only what was done at `place`, as in
 /// `recentWeights`. Max and bodyweight have no weight to look for.
 public func bestReps(_ doc: Doc, _ settings: Settings, _ name: String, at set: SetInput, place: Place = .gym) -> SetInput? {
-    guard let weight = set.weight?.value, weight > 0 else { return nil }
+    guard set.measure == nil, let weight = set.weight?.value, weight > 0 else { return nil }
     var best: SetInput?
     for session in sessionsHere(doc, settings, name, place) {
         for done in counted(session.sets.compactMap(SetInput.init))

@@ -66,7 +66,7 @@ public func movingPicks(_ settings: Settings, from old: (day: DayDate, session: 
 private func activePick(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, place: Place,
                         calendar: Calendar) -> (weight: Double, session: Session)? {
     let key = exerciseKey(name, settings.aliases)
-    guard let pick = settings.exercises[key]?.nextPick, !usesBand(settings, name) else { return nil }
+    guard let pick = settings.exercises[key]?.nextPick, !usesBand(settings, name), !usesTime(doc, settings, name) else { return nil }
     let free = isFreeWeight(key)
     let earlier = sessionsOf(doc, key, beforeIndex(doc, now, calendar), settings.aliases, true)
     guard let last = earlier.last(where: { free || tagsOf($0.entry).place == place }),
@@ -140,7 +140,7 @@ public struct Raise: Equatable, Sendable {
 /// Nil when the first set's weight was not raised, on an easier day, and when the weight was picked by hand.
 public func firstSetRaise(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, effort: Effort = .full,
                           place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> Raise? {
-    guard effort == .full, pickedWeight(doc, settings, name, now, place: place, calendar: calendar) == nil else { return nil }
+    guard effort == .full, !usesTime(doc, settings, name), pickedWeight(doc, settings, name, now, place: place, calendar: calendar) == nil else { return nil }
     let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
     guard history.count >= 2, let last = history.last, let set = last.sets.first,
           let before = history[history.count - 2].sets.first else { return nil }

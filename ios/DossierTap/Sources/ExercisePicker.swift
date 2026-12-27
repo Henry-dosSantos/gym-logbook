@@ -46,6 +46,8 @@ struct ExercisePicker: View {
     @State private var position = ScrollPosition()
     @FocusState private var searching: Bool
     @State private var typed = TypedName()
+    /// Time or Reps tapped for the new exercise being typed; nil goes by its name.
+    @State private var newTimed: Bool?
     @State private var swaps = SwapList()
     @State private var dayList = UsualList()
     /// Add beside the field: 1 once it is out.
@@ -163,6 +165,9 @@ struct ExercisePicker: View {
             searchField
             let usual = self.usual
             VStack(alignment: .leading, spacing: 8) {
+                if let countedName {
+                    countChoice(countedName).slidesOver(gap: 8)
+                }
                 if let day, !usual.isEmpty {
                     inlineTitle("Usually on \(day)")
                     ForEach(usual, id: \.name) { item in
@@ -216,6 +221,11 @@ struct ExercisePicker: View {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
                     if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
+                    }
+                    if let countedName {
+                        countChoice(countedName)
                             .padding(.horizontal, Theme.margin)
                             .slidesOver(gap: Theme.section)
                     }
@@ -442,11 +452,52 @@ struct ExercisePicker: View {
                 .allowsHitTesting(adds)
                 .accessibilityHidden(!adds)
         }
+        .onChange(of: search.isEmpty) { _, empty in if empty { newTimed = nil } }
         .onChange(of: adds) { _, out in addGlide.go(folded: out, atOnce: reduceMotion) }
     }
 
     private func add() {
-        if canAddTypedName { chooseTyped(cleanExerciseName(search)) }
+        guard canAddTypedName else { return }
+        // Only what differs from its name is kept.
+        if let new = countedName, let newTimed, newTimed != namesTime(new) { model.setUsesTime(new, newTimed) }
+        chooseTyped(cleanExerciseName(search))
+    }
+
+    /// The new name being typed, when it is a lift, so it can be counted by reps or time.
+    private var countedName: String? { newName.flatMap { cardioSpec($0) == nil && canAddTypedName ? $0 : nil } }
+
+    /// Under the name of a new exercise: what its sets count. Goes by the name ("Plank" counts time) until one is tapped.
+    private func countChoice(_ name: String) -> some View {
+        let timed = newTimed ?? namesTime(name)
+        return HStack(spacing: 8) {
+            Text("Count").font(.headline).fixedSize()
+            Spacer(minLength: 0)
+            countButton("Reps", false, on: !timed)
+            countButton("Time", true, on: timed)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .background(Theme.tile, in: Theme.squircleSmall)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("What \(name) counts")
+    }
+
+    private func countButton(_ title: String, _ value: Bool, on: Bool) -> some View {
+        Button {
+            withAnimation(Theme.snappy) { newTimed = value }
+        } label: {
+            Text(title)
+                .font(.headline)
+                .fontDesign(.rounded)
+                .frame(minWidth: 84, minHeight: Theme.tap)
+                .contentShape(Capsule())
+                .picked(on, in: Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Return on the keyboard: the top match in the list on screen when there is one ("ben" picks Bench Press),
@@ -758,6 +809,12 @@ struct ExercisePicker: View {
         options.append(.init(title: hidden ? "Show in list" : "Hide from list", systemImage: hidden ? "eye" : "eye.slash") {
             withAnimation(Theme.spring) { model.setHidden(name, !hidden) }
         })
+        if cardioSpec(name) == nil {
+            let timed = model.usesTime(name)
+            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+                withAnimation(Theme.spring) { model.setUsesTime(name, !timed) }
+            })
+        }
         if model.place != .gym {
             let gone = unavailable(name)
             options.append(.init(title: gone ? "Available here" : "Not available here",

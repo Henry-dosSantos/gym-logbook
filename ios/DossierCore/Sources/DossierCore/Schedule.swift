@@ -621,6 +621,7 @@ public struct ProgressionHint: Equatable, Sendable {
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
                             place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
+    if usesTime(doc, settings, name) { return nil }
     let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
     guard let (sets, day) = history.last else { return nil }
     let key = exerciseKey(name, settings.aliases)
@@ -685,6 +686,11 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
+    if usesTime(doc, settings, name) {
+        let sessions = referenceSessions(doc, exerciseKey(name, settings.aliases), beforeIndex(doc, now, calendar),
+                                         settings.aliases, place: place)
+        return timedSets(doc, settings, name, sessions, effort: effort, units: units)?.map { bandFitted($0, doc, settings, name) }
+    }
     let usual = usualSets(doc, settings, name, now, effort: effort, place: place, units: units, calendar: calendar)
     return pickedSets(doc, settings, name, now, usual: usual, effort: effort, place: place, units: units,
                       calendar: calendar) ?? usual
@@ -722,6 +728,7 @@ public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, t
                              calendar: Calendar = .log) -> SetInput? {
     guard let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units,
                                         calendar: calendar), today.count < predicted.count else { return nil }
+    if usesTime(doc, settings, name) { return nextTimedSet(predicted, today: today) }
     let next = predicted[today.count]
     guard let previous = today.last,
           let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last, !last.isEmpty else { return next }

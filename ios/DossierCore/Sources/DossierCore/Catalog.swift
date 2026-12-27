@@ -157,6 +157,8 @@ public func bodyweightPossible(_ doc: Doc, _ settings: Settings, _ name: String)
     if bodyweightWords.contains(where: { n.contains(" " + $0) || squeezed.contains($0.replacingOccurrences(of: " ", with: "")) }) {
         return true
     }
+    // For a time a weight is an extra: battle ropes, a stretch.
+    if usesTime(doc, settings, name) { return true }
     return sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
-        .contains { session in session.sets.contains { $0.reps != nil && $0.weight == nil } }
+        .contains { session in session.sets.contains { ($0.reps != nil || $0.measure != nil) && $0.weight == nil } }
 }

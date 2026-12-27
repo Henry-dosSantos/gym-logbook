@@ -215,41 +215,40 @@ final class ImportEverythingTests: XCTestCase {
         XCTAssertEqual(mergeLogs(merged, log, now), merged)
     }
 
-    /// An imported plank and carry are not borrowed for another day, where they read "8 reps". On their own day they stay.
-    /// A suggestion is a number of reps, so a plank or a carry is on no suggested list: it came out as "8 reps".
-    func testTimedExercisesAreNotSuggested() {
+    /// A suggestion is a number of reps or a time, so a carry is on no suggested list: it came out as "8 reps".
+    func testCarriesAreNotSuggestedAndPlanksAre() {
         let log = "11/15/26\nPull\nRow-135-8/135-8/\n\n11/18/26\nPull\nRow-135-8/135-8/\n\n"
             + "11/21/26\nCore and carries\nPlank-60s/25-150s/\nFarmers Walk-70-40m/\nLat Pulldown-100-10/\n"
         let doc = parseDoc(log)
         let day = DayDate(year: 2026, month: 12, day: 1)
-        XCTAssertEqual(upNext(doc, defaultSettings, now, dayKey: "pull"), ["Row", "Lat Pulldown"])
-        XCTAssertEqual(upNext(doc, defaultSettings, now, dayKey: "core and carries").first, "Lat Pulldown")
-        XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Core and carries", now, starter: nil, kept: []), ["Lat Pulldown"])
+        XCTAssertEqual(upNext(doc, defaultSettings, now, dayKey: "pull"), ["Row", "Lat Pulldown", "Plank"])
+        XCTAssertEqual(upNext(doc, defaultSettings, now, dayKey: "core and carries").first, "Plank")
+        XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Core and carries", now, starter: nil, kept: []), ["Plank", "Lat Pulldown"])
         XCTAssertEqual(suggestedWorkout(doc, defaultSettings, dayName: "Core and carries", on: day, now).exercises.map(\.name),
-                       ["Lat Pulldown"])
+                       ["Plank", "Lat Pulldown"])
         // Done for reps the last time: an exercise like any other again.
-        let reps = parseDoc(log + "\n11/22/26\nCore and carries\nPlank-15/\n")
-        XCTAssertTrue(upNext(reps, defaultSettings, now, dayKey: "pull").contains("Plank"))
+        let reps = parseDoc(log + "\n11/22/26\nCore and carries\nFarmers Walk-70-15/\n")
+        XCTAssertTrue(upNext(reps, defaultSettings, now, dayKey: "core and carries").contains("Farmers Walk"))
         XCTAssertEqual(dayTemplate(reps, defaultSettings, day: "Core and carries", now, starter: nil, kept: []),
-                       ["Plank", "Lat Pulldown"], "skipped once, it stays")
+                       ["Plank", "Farmers Walk", "Lat Pulldown"], "skipped once, they stay")
     }
 
-    /// Today, History and Start read these three: they must agree when the last Pull was planks alone.
-    func testAPlankOnlySessionDoesNotHideTheLiftsBeforeIt() {
-        let doc = parseDoc("11/15/26\nPull\nRow-135-8/135-8/\nPull ups-10/\n\n11/18/26\nPull\nPlank-60s/60s/\n")
+    /// Today, History and Start read these three: they must agree when the last Pull was carries alone.
+    func testACarryOnlySessionDoesNotHideTheLiftsBeforeIt() {
+        let doc = parseDoc("11/15/26\nPull\nRow-135-8/135-8/\nPull ups-10/\n\n11/18/26\nPull\nSuitcase walk-40m/40m/\n")
         let day = DayDate(year: 2026, month: 12, day: 1)
         XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Pull", now, starter: nil, kept: []), ["Row", "Pull ups"])
         XCTAssertEqual(suggestedWorkout(doc, defaultSettings, dayName: "Pull", on: day, now).exercises.map(\.name), ["Row", "Pull Ups"])
         XCTAssertEqual(Set(usualExercises(doc, defaultSettings, now, dayKey: "pull")), ["Row", "Pull ups"])
     }
 
-    func testADayOfPlanksAloneSuggestsNothingFromOtherDays() {
+    func testADayOfCarriesAloneSuggestsNothingFromOtherDays() {
         let doc = parseDoc("11/15/26\nPush\nBench-135-8/\n\n11/18/26\nPush\nBench-135-8/\n\n"
-            + "11/21/26\nPlanks\nPlank-60s/60s/\nSide Plank-30s/\n")
+            + "11/21/26\nCarries\nFarmers Walk-70-40m/40m/\nSled push-90-20m/\n")
         let day = DayDate(year: 2026, month: 12, day: 1)
-        XCTAssertEqual(usualExercises(doc, defaultSettings, now, dayKey: "planks"), [])
-        XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Planks", now, starter: nil, kept: []), [])
-        XCTAssertEqual(suggestedWorkout(doc, defaultSettings, dayName: "Planks", on: day, now).exercises, [])
+        XCTAssertEqual(usualExercises(doc, defaultSettings, now, dayKey: "carries"), [])
+        XCTAssertEqual(dayTemplate(doc, defaultSettings, day: "Carries", now, starter: nil, kept: []), [])
+        XCTAssertEqual(suggestedWorkout(doc, defaultSettings, dayName: "Carries", on: day, now).exercises, [])
         XCTAssertEqual(usualExercises(doc, defaultSettings, now, dayKey: "push"), ["Bench"])
     }
 }

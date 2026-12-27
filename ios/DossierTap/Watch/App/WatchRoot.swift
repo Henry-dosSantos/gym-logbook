@@ -547,7 +547,7 @@ private struct BothScreen: View {
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
                 stepperRow(value: state.failure ? "F" : state.reps, unit: state.repsUnit,
-                           size: row, what: "reps", down: .repsDown, up: .repsUp)
+                           size: row, what: state.timeUnit == nil ? "reps" : "time", down: .repsDown, up: .repsUp)
                 LogButton(state: state, logging: logging, height: logHeight, width: geo.size.width, send: send)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -569,7 +569,7 @@ private struct BothScreen: View {
                             down: WatchCommand, up: WatchCommand) -> some View {
         HStack(spacing: 4) {
             RoundButton(symbol: "minus", size: size) { send(down) }
-                .accessibilityLabel(what == "weight" ? "Less weight" : "Fewer reps")
+                .accessibilityLabel(what == "reps" ? "Fewer reps" : "Less \(what)")
             VStack(spacing: 0) {
                 Text(value)
                     // With a unit under it, the number leaves that line its height: the row never grows past `size`.
@@ -592,7 +592,7 @@ private struct BothScreen: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
             RoundButton(symbol: "plus", size: size) { send(up) }
-                .accessibilityLabel(what == "weight" ? "More weight" : "More reps")
+                .accessibilityLabel("More \(what)")
         }
         .frame(height: size)
     }
@@ -639,9 +639,9 @@ private struct OneScreen: View {
                 .accessibilityElement(children: .contain)
                 HStack(spacing: 6) {
                     WideButton(symbol: "minus", height: buttons) { send(editingReps ? .repsDown : .weightDown) }
-                        .accessibilityLabel(editingReps ? "Fewer reps" : "Less weight")
+                        .accessibilityLabel(editingReps ? (state.timeUnit == nil ? "Fewer reps" : "Less time") : "Less weight")
                     WideButton(symbol: "plus", height: buttons) { send(editingReps ? .repsUp : .weightUp) }
-                        .accessibilityLabel(editingReps ? "More reps" : "More weight")
+                        .accessibilityLabel(editingReps ? (state.timeUnit == nil ? "More reps" : "More time") : "More weight")
                 }
                 LogButton(state: state, logging: logging, height: logHeight, width: geo.size.width, send: send)
             }

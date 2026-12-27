@@ -111,6 +111,8 @@ struct WorkoutView: View {
     /// Where a hold-and-drag on the weight or reps started.
     @State private var weightDragStart: Double = 0
     @State private var repsDragStart: Double = 8
+    /// The time the tile had when it was held; nil for reps.
+    @State private var timeDragStart: SetMeasure?
     /// Which way the name last moved, so the slide comes from that side.
     @State private var way = PageWay()
     /// The rep range steppers are open under "Set N · to beat".
@@ -1619,7 +1621,7 @@ struct WorkoutView: View {
     private var lastTime: some View {
         VStack(alignment: .leading, spacing: 0) {
             lastRow.modifier(KeepsHeight(on: steadyPage))
-            if rangeOpen, !model.warmupMode, let name = model.current {
+            if rangeOpen, !model.warmupMode, let name = model.current, model.draft.measure == nil {
                 AnyView(rangeCard(name))
                     .modifier(RangeFold(place: rangePlace, gap: rangeGap))
                     .transition(Theme.unfold)
@@ -1688,7 +1690,7 @@ struct WorkoutView: View {
                 .buttonStyle(.fluid)
                 .transition(Theme.sweep)
                 .accessibilityLabel("Undo delete warm-up")
-            } else if !model.warmupMode, let name = model.current {
+            } else if !model.warmupMode, let name = model.current, model.draft.measure == nil {
                 // The rep range, changed right here: tap to open its steppers under this row.
                 let range = model.repRange(name)
                 Button {
@@ -1711,7 +1713,7 @@ struct WorkoutView: View {
                 .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
                 .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
             }
-            if model.prefs.oneRMOn && !model.warmupMode && !model.currentAssisted {
+            if model.prefs.oneRMOn && !model.warmupMode && !model.currentAssisted && model.draft.measure == nil {
                 // The estimate for the set on the tiles, moving with every change to the weight or reps.
                 // Tap it for the calculator, filled in with this set.
                 let set = model.displaySet(model.draft)
@@ -1898,19 +1900,26 @@ struct WorkoutView: View {
                 platesAction: loadsPlates(model.current) && !model.draft.pair && !model.showsBand ? { cover = .wheel(.weight) } : nil,
                 band: model.draftBand
             )
+            let time = model.draft.measure
             ValueTile(
-                label: "reps",
-                value: model.draft.failure ? "Fail" : model.draft.countText,
-                numeric: model.draft.failure ? 0 : model.draft.count,
+                label: time?.face.unit ?? "reps",
+                value: model.draft.failure ? "Fail" : time?.face.value ?? model.draft.countText,
+                numeric: model.draft.failure ? 0 : time?.value ?? model.draft.count,
                 labelAction: nil,
                 tap: { cover = .wheel(.reps) },
                 minus: { withAnimation(Theme.quick) { model.repsDown() } },
                 plus: { withAnimation(Theme.quick) { model.repsUp() } },
-                noun: "reps",
+                noun: time?.noun ?? "reps",
                 spoken: model.draft.repsPhrase,
-                tapHint: "Type the reps, or choose Failure",
-                dragBegin: { repsDragStart = max(model.draft.count, 1); return true },
-                dragApply: { steps in withAnimation(Theme.quick) { model.dragReps(from: repsDragStart, steps: steps) } },
+                tapHint: time == nil ? "Type the reps, choose Failure, or count time" : "Type the \(time?.noun ?? "time"), or count reps",
+                dragBegin: {
+                    repsDragStart = max(model.draft.count, 1)
+                    timeDragStart = model.draft.measure
+                    return true
+                },
+                dragApply: { steps in
+                    withAnimation(Theme.quick) { model.dragReps(from: repsDragStart, measure: timeDragStart, steps: steps) }
+                },
                 tint: model.warmupMode ? Theme.warmup.opacity(0.16) : nil
             )
         }
@@ -2957,11 +2966,11 @@ struct WeightSwitches: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            pill(unit, action: switchUnit)
+            SwitchPill(words: unit, action: switchUnit)
                 .accessibilityLabel("Switch between pounds and kilograms")
                 .accessibilityValue(unit)
             if let pair {
-                pill(pair ? "Each" : "Total", action: switchPair)
+                SwitchPill(words: pair ? "Each" : "Total", action: switchPair)
                     .accessibilityLabel(pair ? "Each" : "Total")
                     .accessibilityHint("Switches between the total weight and the weight in each hand")
             }
@@ -2970,8 +2979,14 @@ struct WeightSwitches: View {
         .fixedSize()
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
+}
 
-    private func pill(_ words: String, action: @escaping () -> Void) -> some View {
+/// A word with two arrows: a tap turns it into the other one.
+private struct SwitchPill: View {
+    let words: String
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(words).rolls(words, alignment: .center)
@@ -2986,6 +3001,20 @@ struct WeightSwitches: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.press)
+    }
+}
+
+/// Beside the number on a Reps or Time card: what the exercise is counted by. It acts at once and holds for the exercise.
+struct CountSwitch: View {
+    let timed: Bool
+    let action: () -> Void
+
+    var body: some View {
+        SwitchPill(words: timed ? "Time" : "Reps", action: action)
+            .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityLabel(timed ? "Counts time" : "Counts reps")
+            .accessibilityHint(timed ? "Switches this exercise to reps" : "Switches this exercise to time")
     }
 }
 
@@ -3018,44 +3047,67 @@ private struct LastWeights: View {
     }
 }
 
-/// Type the reps on the number pad, the same way as the weight.
+/// Type the reps or the time on the number pad, the same way as the weight, and pick which of them the exercise counts.
 struct RepsEntrySheet: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var edited: NumberEntry?
 
     private var entry: Binding<NumberEntry> {
-        Binding(get: { edited ?? NumberEntry(model.draft.failure ? "" : model.draft.countText) }, set: { edited = $0 })
+        Binding(get: { edited ?? NumberEntry(model.draft.failure ? "" : measure?.face.value ?? model.draft.countText) }, set: { edited = $0 })
     }
 
+    private var measure: SetMeasure? { model.draft.measure }
+    /// What stands behind the number: a time typed with a colon is in minutes.
+    private var unit: String { measure.map { $0.unit(typed: entry.wrappedValue.text) } ?? "reps" }
+
     var body: some View {
-        SheetCard(title: "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: measure?.noun.capitalized ?? "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: save) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: "Reps", entry: entry.wrappedValue, size: 56)
-                Text("reps")
-                    .font(.title3.weight(.semibold))
-                    .fixedSize()
+                NumberField(label: measure?.noun.capitalized ?? "Reps", entry: entry.wrappedValue, size: 56)
+                if measure != nil {
+                    Text(unit)
+                        .font(.title3.weight(.semibold))
+                        .rolls(unit)
+                        .fixedSize()
+                        .transition(Theme.grow(.trailing))
+                }
+                // A distance, from a plan that repeats a carry, stays one.
+                if let name = model.current, measure == nil || model.draft.seconds != nil {
+                    CountSwitch(timed: measure != nil) {
+                        withAnimation(Theme.snappy) {
+                            // A number typed for the one is not one for the other.
+                            edited = nil
+                            model.setUsesTime(name, measure == nil)
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
             .onTapGesture { entry.wrappedValue.select() }
-            HStack {
-                // Taken to failure without counting: logged as "failure" in place of the reps.
-                FailureButton(selected: model.draft.failure) {
-                    withAnimation(Theme.quick) { model.toggleFailure() }
-                    dismiss()
+            if measure == nil {
+                HStack {
+                    // Taken to failure without counting: logged as "failure" in place of the reps.
+                    FailureButton(selected: model.draft.failure) {
+                        withAnimation(Theme.quick) { model.toggleFailure() }
+                        dismiss()
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .transition(Theme.unfold)
             }
         } pad: {
-            NumberPad(entry: entry, mark: nil, confirm: .init(title: "Done", action: save))
+            NumberPad(entry: entry, mark: measure?.mark, confirm: .init(title: "Done", action: save))
         }
     }
 
     private func save() {
-        if let reps = NumberField.typedReps(entry.wrappedValue.text) {
+        if let measure {
+            if let typed = measure.typed(entry.wrappedValue.text) { withAnimation(Theme.quick) { model.draft.measure = typed } }
+        } else if let reps = NumberField.typedReps(entry.wrappedValue.text) {
             withAnimation(Theme.quick) {
                 model.draft.failure = false
                 model.draft.count = reps
@@ -3218,6 +3270,8 @@ struct SetEditSheet: View {
     @State private var bandThickness: BandThickness?
     /// Failure was tapped: the set is to failure, or (when it already was) back to the typed count.
     @State private var flipFailure = false
+    /// Counted by time in place of reps, or the other way round. Only this set.
+    @State private var flipped = false
     /// Warm-up was tapped: save, then move the set to the other side.
     @State private var switching = false
     /// The box the pad types into. Nil: no pad, for the band or while the note is written on the system's keyboard.
@@ -3230,9 +3284,14 @@ struct SetEditSheet: View {
         Binding(get: { weightEdited ?? NumberEntry(NumberField.weightText(original.weight)) }, set: { weightEdited = $0 })
     }
     private var reps: Binding<NumberEntry> {
-        let start = original.failure ? "" : original.measure.map { jsNumber($0.value) } ?? original.countText
+        let start = flipped || original.failure ? "" : original.measure?.face.value ?? original.countText
         return Binding(get: { repsEdited ?? NumberEntry(start) }, set: { repsEdited = $0 })
     }
+
+    /// What the set counts now: its time or distance, nil for reps. Turned over by the switch in its box.
+    private var measured: SetMeasure? { flipped ? (original.measure == nil ? .seconds(0) : nil) : original.measure }
+    /// "reps", "sec", "min" or "m", as the number reads.
+    private var countLabel: String { measured.map { $0.unit(typed: reps.wrappedValue.text) } ?? "reps" }
 
     private var originalBand: Band? {
         if case let .band(band)? = original.weight { return band }
@@ -3265,9 +3324,15 @@ struct SetEditSheet: View {
                     }
                     .transition(Theme.grow(.leading))
                 }
-                // A plank's seconds or a carry's distance are fixed as what they are.
-                box(label: original.measure?.unit ?? "reps", focus: .reps) {
-                    NumberField(label: original.measure?.unit ?? "Reps", entry: reps.wrappedValue, active: field == .reps)
+                // A carry's distance stays one.
+                box(label: countLabel, focus: .reps, turn: original.measure != nil && original.seconds == nil ? nil : {
+                    withAnimation(Theme.snappy) {
+                        repsEdited = nil
+                        flipped.toggle()
+                    }
+                    showPad(.reps)
+                }) {
+                    NumberField(label: measured?.noun.capitalized ?? "Reps", entry: reps.wrappedValue, active: field == .reps)
                 }
             }
             // On a short screen there is no room for the band above the pad: it is back once the pad is away.
@@ -3305,7 +3370,7 @@ struct SetEditSheet: View {
             }
         } pad: {
             // Kept as it was while it goes away.
-            NumberPad(entry: field == .reps ? reps : weight, mark: field == .reps && original.measure == nil ? nil : .point,
+            NumberPad(entry: field == .reps ? reps : weight, mark: field == .reps ? measured?.mark : .point,
                       plates: field == .reps ? nil : loading, confirm: .init(title: "Done", action: save))
         }
         .cardCover(isPresented: $confirmingDelete) {
@@ -3353,9 +3418,12 @@ struct SetEditSheet: View {
                     save()
                 }
             }
-            FailureButton(selected: original.failure) {
-                flipFailure = true
-                save()
+            if measured == nil {
+                FailureButton(selected: original.failure) {
+                    flipFailure = true
+                    save()
+                }
+                .transition(Theme.grow())
             }
             if onSwitch != nil {
                 WarmupButton(selected: isWarmup) {
@@ -3379,12 +3447,30 @@ struct SetEditSheet: View {
     }
 
     /// A tile with a small label over the number; tapping anywhere in it focuses the number.
-    private func box(label: String, focus: Field, @ViewBuilder _ content: () -> some View) -> some View {
+    /// `turn`: the label is a button that counts the set by time, or by reps again.
+    private func box(label: String, focus: Field, turn: (() -> Void)? = nil, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(label)
+            let words = Text(label)
                 .font(.footnote.weight(.bold))
                 .textCase(.uppercase)
-                .accessibilityHidden(true)
+            if let turn {
+                Button(action: turn) {
+                    HStack(spacing: 4) {
+                        words.rolls(label, alignment: .center)
+                        Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
+                    }
+                    .padding(.leading, 12)
+                    // The whole height a finger needs, without making this box taller than the one beside it.
+                    .padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .padding(.vertical, -14)
+                .accessibilityLabel(measured == nil ? "Counts reps" : "Counts time")
+                .accessibilityHint(measured == nil ? "Counts this set by time" : "Counts this set by reps")
+            } else {
+                words.accessibilityHidden(true)
+            }
             content()
         }
         .padding(.horizontal, 16)
@@ -3412,8 +3498,11 @@ struct SetEditSheet: View {
         } else if let w = NumberField.typedWeight(weight.wrappedValue.text), w != nil || allowsBodyweight {
             set.weight = w
         }
-        if let measure = original.measure {
-            if let n = NumberField.typedAmount(reps.wrappedValue.text) { set.measure = measure.with(n) }
+        if let measured {
+            // Turned over and left empty: the set stays as it was.
+            if let typed = measured.typed(reps.wrappedValue.text) {
+                set = SetInput(weight: set.weight, pair: set.pair, measure: typed)
+            }
         } else if let r = NumberField.typedReps(reps.wrappedValue.text) {
             set.count = r
             set.failure = false

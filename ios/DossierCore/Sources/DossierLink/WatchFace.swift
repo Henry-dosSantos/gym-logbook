@@ -134,12 +134,13 @@ private extension WatchPlan {
 }
 
 public extension WatchState {
-    var repsUnit: String { failure ? "failure" : (reps == "1" ? "rep" : "reps") }
+    /// "sec" or "min" for a set done for a time.
+    var repsUnit: String { failure ? "failure" : timeUnit ?? (reps == "1" ? "rep" : "reps") }
 
     /// The set being built as the phone's pills write it: "205 × 5", "60s × 10" for a pair, "12 reps" for bodyweight.
     var shortSet: String {
         guard !needsWeight, weight != "BW" else { return failure ? "Failure" : "\(reps) \(repsUnit)" }
-        return "\(weight)\(unit.hasSuffix(" each") ? "s" : "") \u{00D7} \(failure ? "F" : reps)"
+        return "\(weight)\(unit.hasSuffix(" each") ? "s" : "") \u{00D7} \(failure ? "F" : timeUnit.map { "\(reps) \($0)" } ?? reps)"
     }
 
     /// Changes with what is worth waking the watch for: another set, a rest, another day. Not with each step of the

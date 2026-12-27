@@ -39,7 +39,7 @@ private struct Done {
 ///
 /// An exercise left out and done in the next workout instead (`Guest`) counts as done here, and not as done there.
 ///
-/// Nil when the day was never done. An empty list when all it ever had was planks or carries (see `measuredLastTime`).
+/// Nil when the day was never done. An empty list when all it ever had was carries (see `measuredLastTime`).
 /// `unavailable` (exercise keys) are what the place has no equipment for; the gym has everything.
 func routine(_ doc: Doc, _ settings: Settings, dayKey: String, before: Int, place: Place = .gym,
              unavailable: Set<String> = []) -> Routine? {

@@ -66,7 +66,7 @@ final class PhoneSearch {
     nonisolated private static func words(_ fact: ExerciseFact, _ scale: WeightScale, _ unit: String) -> String {
         func text(_ set: SetInput) -> String {
             let set = scale.set(set)
-            return Format.weight(set, units: unit).map { "\($0) \u{00D7} \(set.countText)" } ?? set.repsPhrase
+            return Format.weight(set, units: unit).map { "\($0) \u{00D7} \(set.repsText)" } ?? set.repsPhrase
         }
         let day = fact.lastDate?.dayAndYear
         let last = fact.last.map { "Last \(text($0))" + (day.map { ", \($0)" } ?? "") } ?? day.map { "Last done \($0)" }

@@ -1725,12 +1725,14 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" or "3 × 60 sec" in the plan's outline when every planned set has the same reps or time, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
-        let reps = planned.first.map(\.count)
-        let same = planned.count == step.target && reps.map { r in r > 0 && planned.allSatisfy { $0.count == r && !$0.failure } } == true
-        return Text(same ? "\(step.target) \u{00D7} \(jsNumber(reps ?? 0))" : Format.setCount(step.target))
+        let first = planned.first
+        let same = planned.count == step.target && first.map { one in
+            (one.count > 0 || one.measure != nil) && planned.allSatisfy { $0.count == one.count && $0.measure == one.measure && !$0.failure }
+        } == true
+        return Text(same ? "\(step.target) \u{00D7} \(first?.repsText ?? "")" : Format.setCount(step.target))
             .font(.subheadline.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
@@ -2342,6 +2344,12 @@ struct WorkoutList: View {
     private func options(_ card: CardHold.Card) -> [MenuOption] {
         var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
+        if cardioSpec(card.name) == nil {
+            let timed = model.usesTime(card.name)
+            options.append(MenuOption(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+                withAnimation(reduceMotion ? nil : Theme.snappy) { model.setUsesTime(card.name, !timed) }
+            })
+        }
         let missed = model.notDoneToday[card.id] != nil
         if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {
             options.insert(MenuOption(title: missed ? "Edit reason" : "Couldn\u{2019}t do it", systemImage: "square.and.pencil") {

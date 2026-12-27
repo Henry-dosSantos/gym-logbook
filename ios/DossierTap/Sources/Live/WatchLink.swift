@@ -216,7 +216,7 @@ extension AppModel {
             // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
             weight: needsWeight ? "\u{2013}" : shown.weight.bandColor ?? Format.weight(shown.weight),
             unit: unit,
-            reps: draft.countText,
+            reps: draft.measure?.face.value ?? draft.countText,
             failure: draft.failure,
             restEnd: prefs.restTimer ? end : nil,
             restTotal: end == nil ? 0 : restTotal,
@@ -233,7 +233,8 @@ extension AppModel {
             undo: prefs.restTimer && end != nil ? lastLogged?.id : nil,
             headsUp: prefs.restHeadsUp,
             day: today.day ?? "Workout",
-            exercises: watchExercises)
+            exercises: watchExercises,
+            timeUnit: draft.measure?.face.unit)
     }
 
     /// Today's lifts as the workout lists them. Not cardio, which the watch can't log.
