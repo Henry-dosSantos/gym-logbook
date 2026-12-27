@@ -159,4 +159,141 @@ final class ChartLineTests: XCTestCase {
         XCTAssertEqual(gainSince(stack[1], in: stack), .reps(2))
         XCTAssertNil(gainSince(stack[2], in: stack), "a weight is never more than the whole stack")
     }
+
+    // MARK: Steady and estimated max
+
+    private func days(_ list: [(Date, Double)], assisted: Bool = false) -> [ProgressPoint] {
+        list.map { ProgressPoint(date: $0.0, oneRm: 0, best: SetInput(weight: .number($0.1), count: 8), setsText: "", dayLabel: "",
+                                 assisted: assisted) }
+    }
+
+    func testALighterDayBetweenHeavyOnesIsAnEasierDay() {
+        // Chin ups: 90 and 90 between 135s, two light days in a row too.
+        let line = days([(local(2025, 7, 10), 135), (local(2025, 7, 24), 90), (local(2025, 7, 30), 90), (local(2025, 8, 5), 140),
+                         (local(2025, 8, 12), 90), (local(2025, 8, 19), 145)])
+        XCTAssertEqual(easierDays(line), [false, true, true, false, true, false])
+        // 10% under is no easier day, a pound more is; the same in kg to the tenth.
+        XCTAssertEqual(easierDays(days([(local(2025, 7, 1), 200), (local(2025, 7, 8), 180), (local(2025, 7, 15), 200)])), [false, false, false])
+        XCTAssertEqual(easierDays(days([(local(2025, 7, 1), 200), (local(2025, 7, 8), 179), (local(2025, 7, 15), 200)])), [false, true, false])
+        XCTAssertEqual(easierDays(days([(local(2025, 7, 1), 90.7), (local(2025, 7, 8), 81.6), (local(2025, 7, 15), 90.7)])), [false, false, false])
+        XCTAssertEqual(easierDays([]), [])
+        XCTAssertEqual(easierDays(Array(line.prefix(1))), [false])
+    }
+
+    func testARealStepBackStaysOnTheLine() {
+        // Lighter for weeks: nothing heavy follows within 4 weeks.
+        let back = days([(local(2025, 7, 1), 200), (local(2025, 7, 8), 150), (local(2025, 7, 15), 155), (local(2025, 8, 20), 200)])
+        XCTAssertEqual(easierDays(back), [false, false, false, false])
+        // After a break the first light day has nothing near it to be easier than.
+        XCTAssertEqual(easierDays(days([(local(2025, 3, 1), 200), (local(2025, 7, 8), 150), (local(2025, 7, 15), 200)])), [false, false, false])
+    }
+
+    func testTheNewestLighterDayWaits() {
+        let line = days([(local(2025, 7, 1), 200), (local(2025, 7, 8), 150)])
+        XCTAssertEqual(easierDays(line), [false, true])
+        // The second in a row is a step back, not another easier day.
+        XCTAssertEqual(easierDays(line + days([(local(2025, 7, 15), 150)])), [false, false, false])
+        XCTAssertEqual(easierDays(line + days([(local(2025, 7, 15), 205)])), [false, true, false])
+    }
+
+    func testEasierDaysInHelpAndMax() {
+        // More help is easier.
+        let help = days([(local(2025, 7, 1), 50), (local(2025, 7, 8), 70), (local(2025, 7, 15), 45)], assisted: true)
+        XCTAssertEqual(easierDays(help), [false, true, false])
+        let stack = [point(1, .max, 8), point(8, .number(200), 8), point(15, .max, 6)]
+        XCTAssertEqual(easierDays(stack), [false, true, false])
+    }
+
+    func testTheEstimatedLineGoesThroughEveryDay() {
+        let doc = parseDoc("""
+        11/1/26
+        Legs
+        RDLs-365-5/
+
+        11/8/26
+        Legs
+        RDLs-225-5/
+
+        11/15/26
+        Legs
+        RDLs-405-1/355-8/
+
+        11/22/26
+        Legs
+        RDLs-Max-6/
+
+        """)
+        let charted = chartedPoints(doc, s, "rdls", now), weighed = progressPoints(doc, s, "rdls", now, everywhere: true)
+        let line = estimatedLine(charted: charted, weighed: weighed)
+        XCTAssertEqual(line.map(\.atEstimate), [true, true, true, false])
+        XCTAssertEqual(line[2].best, SetInput(weight: .number(355), reps: 8), "the set the estimate is from")
+        XCTAssertEqual(line[2].load, estimate1RM(355, 8)!.rounded())
+        XCTAssertTrue(line[3].isMax)
+        XCTAssertEqual(easierDays(line), [false, false, false, false])
+        XCTAssertEqual(easierDays(charted), [false, true, false, false])
+        XCTAssertEqual(gainSince(line[0], in: Array(line.prefix(3))), .weight(line[2].load - line[0].load))
+        // The small line on Progress is the same one, and each choice keeps its own.
+        XCTAssertEqual(progressList(doc, s, now)[0].spark.count, 3)
+        let row = progressList(doc, s, now, estimated: true)[0]
+        XCTAssertEqual(row.spark.count, 4)
+        XCTAssertEqual(Array(row.spark.prefix(3)), line.prefix(3).map(\.load))
+        XCTAssertEqual(row.latest, charted.last)
+        XCTAssertEqual(progressList(doc, s, now)[0].spark.count, 3)
+    }
+
+    // MARK: The strip
+
+    func testTheStripsWindowIsAlwaysBigEnoughAndStaysUnderTheFinger() {
+        let bounds = local(2022, 9, 1)...local(2026, 12, 20)
+        for width in [300.0, 343, 700] {
+            let strip = StripScale(bounds: bounds, width: width)
+            let all = strip.edges(bounds)
+            XCTAssertEqual(all.left, 0, accuracy: 0.001); XCTAssertEqual(all.right, width, accuracy: 0.001)
+            for (from, to) in [(local(2026, 12, 10), local(2026, 12, 20)), (local(2024, 1, 1), local(2024, 1, 11)),
+                               (local(2022, 9, 1), local(2022, 9, 11)), (local(2023, 1, 1), local(2025, 1, 1))] {
+                let window = from...to, (left, right) = strip.edges(window)
+                XCTAssertGreaterThanOrEqual(right - left, StripScale.least)
+                XCTAssertGreaterThanOrEqual(left, 0); XCTAssertLessThanOrEqual(right, width + 0.001)
+                // The stretch shown is inside it.
+                let length = bounds.upperBound.timeIntervalSince(bounds.lowerBound)
+                XCTAssertLessThanOrEqual(left, from.timeIntervalSince(bounds.lowerBound) / length * width + 0.001)
+                XCTAssertGreaterThanOrEqual(right, to.timeIntervalSince(bounds.lowerBound) / length * width - 0.001)
+                // What is held stays under the finger: 20 points across are 20 points on the strip.
+                for grip in [StripGrip.start, .middle, .end] {
+                    for way in [-20.0, 20] {
+                        let next = pulledWindow(window, by: grip, strip.time(way), within: bounds), now = strip.edges(next)
+                        let free = grip == .start ? next.lowerBound > bounds.lowerBound && next.upperBound.timeIntervalSince(next.lowerBound) > closestZoom + 1
+                            : grip == .end ? next.upperBound < bounds.upperBound && next.upperBound.timeIntervalSince(next.lowerBound) > closestZoom + 1
+                            : next.lowerBound > bounds.lowerBound && next.upperBound < bounds.upperBound
+                        guard free else { continue }
+                        if grip != .end { XCTAssertEqual(now.left - left, way, accuracy: 0.01) }
+                        if grip != .start { XCTAssertEqual(now.right - right, way, accuracy: 0.01) }
+                    }
+                }
+                // 44 points of middle, and an end can be taken from outside.
+                let middle = stride(from: left, through: right, by: 0.5).filter { strip.grip(at: $0, window) == .middle }
+                XCTAssertGreaterThanOrEqual(Double(middle.count) / 2, 43.5)
+                XCTAssertEqual(strip.grip(at: left - 20, window), .start)
+                XCTAssertEqual(strip.grip(at: right + 20, window), .end)
+            }
+            XCTAssertEqual(strip.grip(at: 5, bounds), .start)
+            XCTAssertEqual(strip.grip(at: width - 5, bounds), .end)
+            XCTAssertEqual(strip.grip(at: width * 0.6, bounds), .end)
+        }
+    }
+
+    func testTwoFingersPinchAndSlideAtOnce() {
+        let bounds = local(2022, 9, 1)...local(2026, 12, 20), base = local(2025, 1, 1)...local(2025, 7, 1)
+        let length = base.upperBound.timeIntervalSince(base.lowerBound)
+        let next = heldWindow(base, to: length / 2, from: 0.25, at: 0.75, within: bounds)
+        let day = base.lowerBound.addingTimeInterval(length * 0.25)
+        XCTAssertEqual(next.upperBound.timeIntervalSince(next.lowerBound), length / 2, accuracy: 1)
+        XCTAssertEqual(day.timeIntervalSince(next.lowerBound) / (length / 2), 0.75, accuracy: 0.001)
+        // Past what the period shows, and no further than what was logged.
+        XCTAssertEqual(heldWindow(base, to: length, from: 0, at: 40, within: bounds).lowerBound, bounds.lowerBound)
+        XCTAssertEqual(heldWindow(base, to: length, from: 0, at: -40, within: bounds).upperBound, bounds.upperBound)
+        // At the closest it only slides.
+        let close = local(2025, 1, 1)...local(2025, 1, 1).addingTimeInterval(closestZoom)
+        XCTAssertEqual(heldWindow(close, to: 3600, from: 0.5, at: 0.5, within: bounds), close)
+    }
 }

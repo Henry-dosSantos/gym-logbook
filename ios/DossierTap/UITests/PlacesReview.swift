@@ -67,8 +67,8 @@ extension LaunchTour {
         if step("exercise chart", ["Bench", "Weighted Chin Ups", "Squats"], scroll: true) {
             if step("morph places filter", ["Places shown"], scroll: true) {
                 shot("places filter")
-                if let garage = exact("Garage Gym") { tapMarked("morph garage shown", garage) }
-                shot("garage shown")
+                if let garage = exact("Garage Gym") { tapMarked("morph garage off", garage) }
+                shot("garage off")
                 step("morph places filter closes", ["Places shown"])
             }
         }

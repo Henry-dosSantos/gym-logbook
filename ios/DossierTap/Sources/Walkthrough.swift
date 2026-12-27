@@ -529,6 +529,7 @@ struct CoachStep: Identifiable, Equatable {
         p.restHeadsUp = own.restHeadsUp
         p.showRPE = own.showRPE
         p.showOneRM = own.showOneRM
+        p.chartsEstimate = own.chartsEstimate
         p.powerlifter = own.powerlifter
         p.speedUnit = own.speedUnit
         p.showSummary = own.showSummary
@@ -1047,12 +1048,12 @@ struct CoachStep: Identifiable, Equatable {
                       done: { _, _ in shared.signals.contains(.slidChart) },
                       perform: { _ in }),
             CoachStep(id: "zoom", target: .marks([.readout, .plot]), touches: .plot, title: "Zoom in",
-                      text: "Spread two fingers apart, or hold until you feel a tap, then swipe up. Two fingers side to side move you along.",
+                      text: "Spread two fingers apart, or hold until you feel a tap, then swipe up. Slide both fingers to move along.",
                       gesture: .pinch, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.zoomedChart) },
                       perform: { _ in }),
-            CoachStep(id: "period", target: .marks([.plot, .period]), touches: .period, title: "Slide to go further back",
-                      text: "See one week, or your whole log.",
+            CoachStep(id: "period", target: .marks([.plot, .period]), touches: .period, title: "Go further back",
+                      text: "Drag the strip to move through time and pull its ends to zoom, or tap a period.",
                       gesture: .slide, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.changedPeriod) },
                       perform: { _ in }),

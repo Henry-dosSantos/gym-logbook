@@ -676,10 +676,10 @@ extension LaunchTour {
         } else { log("NOT FOUND a row to carry to the pins") }
         guard step("exercise chart", ["Chest Supported Underhand", "Bench", "Squats", "RDLs"], scroll: true) else { return }
         shot("chart")
-        // The period thumb glides to a finger that lands away from it.
-        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+        // The strip's window glides to a finger that lands away from it.
+        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         if period.exists {
-            let f = period.frame, y = f.minY + min(34, f.height / 2)
+            let f = period.frame, y = f.midY
             drag("drag period from afar", from: point(f.minX + 24, y), to: point(f.minX + 90, y), velocity: 200)
             shot("period dragged")
         }
