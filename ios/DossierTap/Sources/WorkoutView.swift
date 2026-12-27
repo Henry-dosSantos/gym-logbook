@@ -76,6 +76,7 @@ struct WorkoutView: View {
     }
     /// The place button and its choices: read only by the two of them (see `MenuState`).
     @State private var placeState = MenuState<Bool>()
+    @State private var placePick = MenuPick<Place>()
     /// How far the page is scrolled, as far as the top bar cares. Read only inside a `Follows`.
     @State private var bar = BarPlace()
     private var barCompact: Bool { bar.down && bar.on == model.current }
@@ -182,8 +183,12 @@ struct WorkoutView: View {
         // Before the app saves on its way out: a delete never waits for longer than the app is on screen.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             leavingCards.finish()
+            placePick.finish()
         }
-        .onDisappear { leavingCards.finish() }
+        .onDisappear {
+            leavingCards.finish()
+            placePick.finish()
+        }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
         // One Undo at a time: the latest.
@@ -792,11 +797,11 @@ struct WorkoutView: View {
 
     /// Where this workout is, as an icon beside its name. Tapping it brings the places
     /// out under the top bar; picking one retags the whole workout, never one exercise.
-    private var placeMenu: some View { PlaceButton(model: model, state: placeState) }
+    private var placeMenu: some View { PlaceButton(model: model, state: placeState, pick: placePick) }
 
     /// The places. Over the left half when half open as a book, clear of the crease.
     private var placeDrop: some View {
-        PlaceChoices(model: model, state: placeState, shift: bookFold.map { $0.crease / 2 - $0.center } ?? 0,
+        PlaceChoices(model: model, state: placeState, pick: placePick, shift: bookFold.map { $0.crease / 2 - $0.center } ?? 0,
                      width: bookFold?.crease)
     }
 
@@ -906,6 +911,7 @@ struct WorkoutView: View {
     /// No "are you sure": finishing is never final, Continue workout on Today goes straight back in.
     private func finish() {
         leavingCards.finish()
+        placePick.finish()
         if model.finish() { onFinish() }
     }
 
@@ -3679,13 +3685,14 @@ private struct EditNameCard: View {
 private struct PlaceButton: View {
     @ObservedObject var model: AppModel
     let state: MenuState<Bool>
+    let pick: MenuPick<Place>
 
     var body: some View {
-        let isOpen = state.open != nil
+        let isOpen = state.open != nil, shown = pick.value ?? model.place
         Button {
             state.open = state.open == nil ? true : nil
         } label: {
-            SymbolWheel(symbols: model.places.map(\.symbol), index: model.places.firstIndex(of: model.place) ?? 0,
+            SymbolWheel(symbols: model.places.map(\.symbol), index: model.places.firstIndex(of: shown) ?? 0,
                         size: 22)
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
@@ -3693,13 +3700,13 @@ private struct PlaceButton: View {
                 // The icon alone, so the ring stays clear of the name beside it.
                 .coachMark(.place, radius: 16)
                 .spreads(isOpen, off: .clear)
-                .animation(MenuMotion.button(isOpen), value: isOpen)
+                .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
-        .accessibilityLabel("Place, \(model.place.title)")
+        .accessibilityLabel("Place, \(shown.title)")
         .accessibilityHint("Shows the places to pick from for this whole workout")
     }
 }
@@ -4217,11 +4224,13 @@ private struct Follows<Content: View>: View {
 private struct PlaceChoices: View {
     @ObservedObject var model: AppModel
     let state: MenuState<Bool>
+    let pick: MenuPick<Place>
     let shift: CGFloat
     /// The room beside the crease; nil: all of it.
     let width: CGFloat?
 
     var body: some View {
+        let shown = pick.value ?? model.place
         ZStack(alignment: .top) {
             if state.open != nil {
                 Color.black.opacity(0.001)
@@ -4229,13 +4238,17 @@ private struct PlaceChoices: View {
                     .onTapGesture { state.open = nil }
                     .transition(.identity)
             }
-            StateMenu(state: state, key: true) {
+            StateMenu(state: state, key: true, calm: true) {
                 PillFlow(spacing: 8, centered: true) {
                     ForEach(model.places, id: \.self) { place in
-                        let on = place == model.place
+                        let on = place == shown
                         Button {
-                            if !on { withAnimation(Theme.spring) { model.setPlace(place) } }
-                            CalmFrame.run { state.open = nil }
+                            if !on {
+                                pick.pick(place) {
+                                    if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } }
+                                }
+                            }
+                            state.open = nil
                         } label: {
                             Label(place.title, systemImage: place.symbol)
                                 .font(.subheadline.weight(.semibold))
@@ -4257,7 +4270,7 @@ private struct PlaceChoices: View {
                 .offset(x: shift)
             }
         }
-        .sensoryFeedback(.selection, trigger: model.place)
+        .sensoryFeedback(.selection, trigger: shown)
     }
 }
 

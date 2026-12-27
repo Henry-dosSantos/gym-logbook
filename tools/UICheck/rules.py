@@ -34,6 +34,10 @@ RULES = [
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
+     "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
+     r"\bmodel\.(setPlace|chooseEffort)\((?!entry)",
+     {"HomeView.swift": 2, "WorkoutView.swift": 1, "PlaceFinder.swift": 1}),  # in MenuPick.pick; no menu in PlaceFinder
 ]
 
 # Views on the pages of Today, History, Progress and Settings. Those pages stay alive behind the Workout tab.

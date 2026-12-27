@@ -1267,7 +1267,7 @@ private struct SearchRow: View {
             Button {
                 searching.wrappedValue = false
                 if !isOpen { countBefore = count }
-                withAnimation(Theme.motion(MenuMotion.drawer)) { menu.open = menu.open == nil ? true : nil }
+                withAnimation(Theme.motion(MenuMotion.calm)) { menu.open = menu.open == nil ? true : nil }
             } label: {
                 let on = isOpen ? countBefore : count
                 let filters = count > 0 ? "Filters \(count)" : "Filters"
@@ -1315,7 +1315,7 @@ private struct FilterArea: View {
         let isOpen = menu.open != nil
         VStack(alignment: .leading, spacing: 0) {
             // Kept: made on the tap, its chips held up the first frames.
-            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true, drawer: true) {
+            GrowingMenu(isOpen: isOpen, makesRoom: true, kept: true, calm: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     FilterChips(all: all, layout: layout, selection: $filters)
                     ClassChips(groups: model.classGroups, open: openClass)
@@ -1323,7 +1323,7 @@ private struct FilterArea: View {
                 .padding(.bottom, 14)
                 .menuDrawer()
             }
-            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true, drawer: true) {
+            GrowingMenu(isOpen: !isOpen && !filters.isEmpty, makesRoom: true, calm: true) {
                 HStack {
                     Text(summary)
                         .font(.subheadline.weight(.semibold))
@@ -1519,13 +1519,13 @@ private struct PlaceFilter: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
-                .animation(MenuMotion.button(on), value: on)
+                .animation(MenuMotion.button(on, calm: true), value: on)
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
         // Behind the icon, so they come out from under it.
         .background(alignment: .topTrailing) {
-            StateMenu(state: menu, key: true) {
+            StateMenu(state: menu, key: true, calm: true) {
                 VStack(alignment: .trailing, spacing: step - Theme.tap) {
                     ForEach(Array(places.enumerated()), id: \.element) { index, place in
                         chip(place)

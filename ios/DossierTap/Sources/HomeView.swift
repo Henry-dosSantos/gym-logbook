@@ -21,6 +21,8 @@ struct HomeView: View {
     /// The Today control whose choices are out (the workout name, the place or the effort), one at a time. Read only
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
+    @State private var placePick = MenuPick<Place>()
+    @State private var effortPick = MenuPick<Effort>()
     @State private var remembered = PreparationMemory()
     @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
@@ -193,6 +195,9 @@ struct HomeView: View {
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
         .onChange(of: route.tab) { _, _ in menus.open = nil }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            finishPicks()
+        }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: Binding(get: { editingList && !trainAnyway }, set: { editingList = $0 }), tall: true) {
@@ -272,6 +277,12 @@ struct HomeView: View {
         if menus.open != nil { menus.open = nil }
     }
 
+    /// A place or effort just picked, on the page now.
+    private func finishPicks() {
+        placePick.finish()
+        effortPick.finish()
+    }
+
     /// The name list is back in the name: the next time it opens, it opens fresh. Done as it closed, its rows changed
     /// under it on the way.
     private func nameMenuClosed() {
@@ -280,7 +291,7 @@ struct HomeView: View {
         undo = nil
     }
 
-    /// A choice picked in a menu: the page takes it on, then the menu goes back into its button. Both begun in one
+    /// A name picked in the list: the page takes it on, then the list goes back into the name. Both begun in one
     /// step, the menu's first frames went into laying out the new plan.
     private func pick(_ change: () -> Void) {
         change()
@@ -292,10 +303,13 @@ struct HomeView: View {
         let places = model.places
         return PopOutControl(name: "Place", options: places.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
+        }, selection: model.place, picked: placePick, menus: menus, control: .place, toggle: { toggle(.place) },
            face: { place in AnyView(SymbolWheel(symbols: places.map(\.symbol),
                                                 index: places.firstIndex(of: place) ?? 0)) }) { place in
-            pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
+            placePick.pick(place) {
+                if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } }
+            }
+            closeControls()
         }
     }
 
@@ -303,9 +317,12 @@ struct HomeView: View {
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.effort, menus: menus, control: .effort, toggle: { toggle(.effort) },
+        }, selection: model.effort, picked: effortPick, menus: menus, control: .effort, toggle: { toggle(.effort) },
            face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
-            pick { if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } } }
+            effortPick.pick(effort) {
+                if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } }
+            }
+            closeControls()
         }
     }
 
@@ -1105,7 +1122,10 @@ struct HomeView: View {
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
-                model.route.toWorkout(.start(choice.name)) { withAnimation(Theme.spring) { model.start(choice.name) } }
+                model.route.toWorkout(.start(choice.name)) {
+                    finishPicks()
+                    withAnimation(Theme.spring) { model.start(choice.name) }
+                }
             }
         } label: {
             OpeningLabel(words: words, symbol: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
@@ -2913,6 +2933,7 @@ private struct PopOutControl<Value: Hashable>: View {
     let name: String
     let options: [PopOutOption<Value>]
     let selection: Value
+    let picked: MenuPick<Value>
     let menus: MenuState<HomeControl>
     let control: HomeControl
     let toggle: () -> Void
@@ -2924,10 +2945,11 @@ private struct PopOutControl<Value: Hashable>: View {
     let choose: (Value) -> Void
 
     private let step: CGFloat = 50
+    private var shown: Value { picked.value ?? selection }
 
     var body: some View {
         let isOpen = menus.open == control
-        let current = options.first { $0.value == selection } ?? options[0]
+        let current = options.first { $0.value == shown } ?? options[0]
         Button(action: toggle) {
             Group {
                 if let face { face(current.value) }
@@ -2936,7 +2958,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(isOpen, off: Theme.tile)
-                .animation(MenuMotion.button(isOpen), value: isOpen)
+                .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .contentShape([.interaction, .accessibility], Circle())
         }
         .buttonStyle(.fluid)
@@ -2944,7 +2966,7 @@ private struct PopOutControl<Value: Hashable>: View {
         .accessibilityHint("Shows the choices")
         // Behind the icon, so they come out from under it.
         .background(alignment: .topTrailing) {
-            StateMenu(state: menus, key: control) {
+            StateMenu(state: menus, key: control, calm: true) {
                 VStack(alignment: .trailing, spacing: step - Theme.tap) {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                         mini(option)
@@ -2959,7 +2981,7 @@ private struct PopOutControl<Value: Hashable>: View {
     }
 
     private func mini(_ option: PopOutOption<Value>) -> some View {
-        let selected = option.value == selection
+        let selected = option.value == shown
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
                 NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }

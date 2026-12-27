@@ -15,15 +15,19 @@ enum MenuMotion {
     /// It has an end: a spring is still a point or two away when it says it is done.
     static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.18)
 
-    /// A menu that comes down with the page (`menuDrawer`), opening and closing, and its button. In 0.26 s with a bounce
-    /// the page went up to 31 pt from one frame to the next: every frame came on time and it still looked choppy. One
-    /// spring for both ways, so turned round half way it slows down and comes back.
-    static let drawer = Animation.smooth(duration: 0.4)
+    /// For a menu that has far to go: one that comes down with the page (`menuDrawer`), and choices that travel from a
+    /// round button (Place, Effort). In 0.26 s with a bounce the page went up to 31 pt from one frame to the next: every
+    /// frame came on time and it still looked choppy. One spring for both ways, so turned round half way it slows down
+    /// and comes back.
+    static let calm = Animation.smooth(duration: 0.4)
+    /// By then what goes back on `calm` is out of sight in its button.
+    static let calmTime: TimeInterval = 0.42
 
     /// The fill of a menu's own button (`spreads`). It leaves at full speed: slowing down at the end, the last of it
     /// stood as a dot on the icon.
-    static func button(_ isOpen: Bool) -> Animation? {
-        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: 0.18))
+    /// `calm`: it waits for choices that come back on that curve.
+    static func button(_ isOpen: Bool, calm: Bool = false) -> Animation? {
+        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: calm ? 0.3 : 0.18))
     }
 
     /// What is drawn over a page or a tile: one step lighter than the tile.
@@ -43,6 +47,31 @@ enum MenuMotion {
     @ObservationIgnored var scrolled: CGFloat = 0
 }
 
+/// What was just picked in a menu. Its button and its rows show it at once, and the page takes it on when the menu is back
+/// in its button. Done at the tap, working out the page again held the menu still before it moved.
+@MainActor @Observable final class MenuPick<Value: Equatable> {
+    /// Nil once the page has it. Read only by the menu and its button, as `MenuState` is.
+    private(set) var value: Value?
+    @ObservationIgnored private var change: (() -> Void)?
+    @ObservationIgnored private var turn = 0
+
+    func pick(_ new: Value, _ change: @escaping () -> Void) {
+        turn += 1
+        let this = turn
+        self.change = change
+        withAnimation(Theme.spring) { value = new }
+        DispatchQueue.main.asyncAfter(deadline: .now() + MenuMotion.calmTime) { if self.turn == this { self.finish() } }
+    }
+
+    /// Now, if it still waits: the workout starts or ends, or the app is about to leave the screen.
+    func finish() {
+        guard let now = change else { return }
+        change = nil
+        now()
+        value = nil
+    }
+}
+
 extension EnvironmentValues {
     /// Inside a menu: open, or on its way there. False: in its button, or on its way back.
     @Entry var menuGrown = true
@@ -58,8 +87,8 @@ struct GrowingMenu<Content: View>: View {
     var makesRoom = false
     /// Stays built while it is closed, out of sight: for a menu whose rows take longer than a frame to make.
     var kept = false
-    /// Its content is a `menuDrawer`, which has a slower movement of its own.
-    var drawer = false
+    /// Moves on `MenuMotion.calm`.
+    var calm = false
     var onClosed: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
@@ -103,16 +132,16 @@ struct GrowingMenu<Content: View>: View {
 
     private func grow() {
         turn += 1
-        withAnimation(reduceMotion ? Theme.fade : drawer ? MenuMotion.drawer : MenuMotion.open) { grown = true }
+        withAnimation(reduceMotion ? Theme.fade : calm ? MenuMotion.calm : MenuMotion.open) { grown = true }
     }
 
     private func shrink() {
         guard built else { return }
         turn += 1
         let this = turn
-        // A spring says it is done a point or two early: a drawer waits until it has come to rest.
-        withAnimation(reduceMotion ? Theme.fade : drawer ? MenuMotion.drawer : MenuMotion.close,
-                      completionCriteria: drawer ? .removed : .logicallyComplete) {
+        // A spring says it is done a point or two early: a calm one waits until it has come to rest.
+        withAnimation(reduceMotion ? Theme.fade : calm ? MenuMotion.calm : MenuMotion.close,
+                      completionCriteria: calm ? .removed : .logicallyComplete) {
             grown = false
         } completion: {
             guard turn == this else { return }
@@ -126,11 +155,12 @@ struct GrowingMenu<Content: View>: View {
 struct StateMenu<Key: Hashable, Content: View>: View {
     let state: MenuState<Key>
     let key: Key
+    var calm = false
     var onClosed: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        GrowingMenu(isOpen: state.open == key, onClosed: onClosed, content: content)
+        GrowingMenu(isOpen: state.open == key, calm: calm, onClosed: onClosed, content: content)
     }
 }
 
@@ -462,7 +492,7 @@ extension View {
         modifier(MenuTravel(from: from, space: space, grows: grows))
     }
 
-    /// For a `GrowingMenu` that makes room and is a `drawer`.
+    /// For a `GrowingMenu` that makes room and is `calm`.
     func menuDrawer() -> some View { modifier(MenuDrawer()) }
 
     /// One of two labels in the same place, seen while `on`.
