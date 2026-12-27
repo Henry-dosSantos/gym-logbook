@@ -199,35 +199,37 @@ struct PlaceSwitchCard: View {
     private var finder: PlaceFinder { .shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Theme.group) {
-                Image(systemName: "location")
-                    .font(.body.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .frame(width: 28)
-                    .accessibilityHidden(true)
-                SettingToggle("Switch by itself", "Picks your place when you open Dossier before a workout.",
-                              isOn: Binding(get: { finder.isOn }, set: { on in
-                                  withAnimation(Theme.spring) { finder.turn(on) }
-                              }))
-            }
-            if finder.isOn, finder.isDenied {
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider()
-                    denied
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsCard(rows: true) {
+                HStack(spacing: Theme.group) {
+                    Image(systemName: "location")
+                        .font(.body.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .frame(width: 28)
+                        .accessibilityHidden(true)
+                    SettingSwitch("Switch by itself", isOn: Binding(get: { finder.isOn }, set: { on in
+                        withAnimation(Theme.spring) { finder.turn(on) }
+                    }))
                 }
-                .transition(Theme.unfold)
+                if finder.isOn, finder.isDenied {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Divider()
+                        denied
+                    }
+                    .transition(Theme.unfold)
+                }
             }
-            Divider()
-            // True as written: see the top of this file, and `look`. Change it with what is done here.
-            PrivacyNote("Dossier looks where you are only when you open it before a workout or tap \u{201C}I\u{2019}m here now\u{201D}. It never saves where you go, never tracks you and never sends your location to anyone. The spots you save stay on this iPhone, out of every backup. A workout only gets the place\u{2019}s name, like Home.")
-                .padding(.vertical, 12)
+            VStack(alignment: .leading, spacing: 8) {
+                SettingBlurb("Picks your place when you open Dossier before a workout.")
+                if finder.isOn, !finder.isDenied {
+                    SettingBlurb("Tap \u{201C}I\u{2019}m here now\u{201D} once at each place.").transition(Theme.unfold)
+                }
+                // True as written: see the top of this file, and `look`. Change it with what is done here.
+                PrivacyNote("Dossier looks where you are only when you open it before a workout or tap \u{201C}I\u{2019}m here now\u{201D}. It never saves where you go, never tracks you and never sends your location to anyone. The spots you save stay on this iPhone, out of every backup. A workout only gets the place\u{2019}s name, like Home.")
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: Theme.squircle)
-        .unfolds(in: Theme.squircle)
         .animation(Theme.spring, value: finder.isDenied)
     }
 

@@ -42,14 +42,6 @@ struct PlacesList: View {
             + removed.map { Row(id: rowID($0), place: $0, listed: false) }
         VStack(alignment: .leading, spacing: 8) {
             PlaceSwitchCard().padding(.bottom, 12)
-            VStack(alignment: .leading, spacing: 4) {
-                SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
-                if savesSpots {
-                    SettingBlurb("Tap \u{201C}I\u{2019}m here now\u{201D} once at each place.").transition(Theme.unfold)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
             ForEach(rows) { row in
                 if let place = row.place {
                     placeRow(place, listed: row.listed).transition(Self.aside)
@@ -62,9 +54,11 @@ struct PlacesList: View {
             Button("Add a place", systemImage: "plus") { adding = true }
                 .buttonStyle(.primary)
                 .padding(.top, 8)
-            SettingBlurb("Pick a place with the button beside the workout's name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
-                .padding(.horizontal, 4)
+            SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
+            SettingBlurb("Pick a place with the button beside the workout's name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
+                .padding(.horizontal, 16)
         }
         .animation(Theme.spring, value: finder.trouble)
         .animation(Theme.spring, value: finder.isDenied)

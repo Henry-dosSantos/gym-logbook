@@ -118,12 +118,12 @@ struct SettingsScreen: View {
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
-            SettingsCard(title: "Workout setup") {
+            SettingsCard(title: "Workout setup", explain: "Your workout days, rest days and other training.", rows: true) {
                 destination("Schedule", "calendar", blurb: "Your workout days, rest days and other training.") { dayListCard; splitCard; scheduleCard; sportCard }
             }
         }
         if places {
-            SettingsCard(title: "Where you train") {
+            SettingsCard(title: "Where you train", explain: "The gym, home, or places you add.", rows: true) {
                 destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.") { PlacesList() }
             }
         }
@@ -305,6 +305,7 @@ private struct SettingsPage: View {
                 .frame(maxWidth: columnWidth)
                 .padding(.horizontal, margin)
                 .padding(.top, Theme.group)
+                .environment(\.settingsPage, name)
         }
         // iOS lifts a typed field just clear of the keyboard: this much more, so that the taller buttons beside it
         // (Warm-up rest) are clear of it too.
@@ -422,47 +423,37 @@ extension SettingsScreen {
         let orderTile = QuickTile(title: "Exercise order", blurb: Self.orderExplain) {
             orderChoice
         }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Theme.section) {
             if typeSize >= .xxLarge {
                 // One tile per line at large text sizes: half a small iPhone has no room for the time between − and +.
                 restTile
                 unitsTile
-                lookTile
-                orderTile
             } else {
-                // Both as tall as the taller one.
-                HStack(alignment: .top, spacing: 10) {
-                    restTile
-                    unitsTile
+                // Both tiles as tall as the taller one, however long the lines under them are.
+                Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow { restTile.tile; unitsTile.tile }
+                    GridRow { restTile.caption; unitsTile.caption }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                lookTile
-                orderTile
             }
-            VStack(spacing: 0) {
-                SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
-                    get: { model.prefs.restTimer },
-                    set: { on in
-                        if on { RestNotifications.requestPermission() }
-                        withAnimation(Theme.spring) { model.setRestTimer(on) }
-                    }))
-                Divider()
-                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                    get: { speakWhenRestEnds },
-                    set: { on in
-                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                        if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
-                    }))
-                Divider()
-                SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
-                                            set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-                Divider()
-                SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
-                                            set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-            .background(Theme.tile, in: Theme.squircle)
+            lookTile
+            orderTile
+            SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
+                get: { model.prefs.restTimer },
+                set: { on in
+                    if on { RestNotifications.requestPermission() }
+                    withAnimation(Theme.spring) { model.setRestTimer(on) }
+                }))
+            SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                get: { speakWhenRestEnds },
+                set: { on in
+                    withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                    if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
+                }))
+            SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
+                                        set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+            SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
+                                        set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
         }
     }
 }
@@ -488,21 +479,26 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// One of the four small tiles at the top of Settings: a short label over a control that changes in place.
+/// One of the four small tiles at the top of Settings: a short label over a control that changes in place, and under the
+/// tile what it does. Side by side, the tiles and the lines under them are laid out apart.
 private struct QuickTile<Content: View>: View {
     let title: String
     let blurb: String
     @ViewBuilder let content: Content
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            tile
+            caption
+        }
+    }
+
+    var tile: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                SettingBlurb(blurb)
-            }
+            Text(title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
             // Side by side, the two tiles' controls line up at the bottom.
             Spacer(minLength: 0)
             content.environment(\.choicesFade, true)
@@ -510,6 +506,12 @@ private struct QuickTile<Content: View>: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.tile, in: Theme.squircle)
+    }
+
+    var caption: some View {
+        SettingBlurb(blurb)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -553,35 +555,32 @@ extension SettingsScreen {
 
     /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.
     fileprivate var beginnerCard: some View {
-        SettingsCard(title: "Beginner tips",
-                     explain: "Short notes for brand new lifters.") {
+        SettingsSection(title: "Beginner tips") {
             SettingToggle("Tips button", "A lightbulb beside the workout name on Today that opens the lifting basics.", isOn: Binding(get: { model.prefs.beginnerTips },
                                                 set: { on in withAnimation(Theme.spring) { model.setBeginnerTips(on) } }))
-            Divider()
-            Button { beginnerTips = true } label: {
-                SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb",
-                                 detail: "Form, pain, plans, progress and recovery.")
+            SettingsCard(explain: "Short notes for brand new lifters: form, pain, plans, progress and recovery.", rows: true) {
+                Button { beginnerTips = true } label: {
+                    SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
         }
     }
 
     fileprivate var tutorialRow: some View {
-        VStack(spacing: Theme.group) {
-            Button { Walkthrough.shared.begin(model) } label: {
-                SettingsRowLabel(title: "Tutorial", systemImage: "play.circle",
-                                 detail: "Learn the app on sample workouts. Your own log stays as it is.")
-                    .padding(16)
-                    .background(Theme.tile, in: Theme.squircle)
+        VStack(alignment: .leading, spacing: Theme.section) {
+            SettingsCard(explain: "Learn the app on sample workouts. Your own log stays as it is.", rows: true) {
+                Button { Walkthrough.shared.begin(model) } label: {
+                    SettingsRowLabel(title: "Tutorial", systemImage: "play.circle")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(FluidButtonStyle())
-            Button { withAnimation(Theme.spring) { model.restartSetup() } } label: {
-                SettingsRowLabel(title: "Set up again", systemImage: "arrow.counterclockwise",
-                                 detail: "Walk through the first-run setup. Your log stays as it is.")
-                    .padding(16)
-                    .background(Theme.tile, in: Theme.squircle)
+            SettingsCard(explain: "Walk through the first-run setup. Your log stays as it is.", rows: true) {
+                Button { withAnimation(Theme.spring) { model.restartSetup() } } label: {
+                    SettingsRowLabel(title: "Set up again", systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(FluidButtonStyle())
         }
     }
 
@@ -590,26 +589,28 @@ extension SettingsScreen {
         let rule = globalRule(model.settings, units: model.prefs.logUnit)
         let increment = model.scale.shown(rule.increment)
         let units = model.prefs.units
-        SettingsCard(title: "Progression",
-                     explain: "Dossier suggests one more rep each time, up to the top of the range. After two sessions in a row at the top, add \(jsNumber(increment)) \(units) and aim for one rep under it.") {
-            SettledValue(value: defaultRepRange(model.settings).upperBound,
-                         save: { reps in withAnimation(Theme.quick) { model.setTopReps(reps) } }) { top in
-                StepperRow(title: "Reps to move up", blurb: "The top of the range, unless an exercise has its own.",
-                           value: "\(top.wrappedValue)",
-                           canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
-                           decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
-                    .animation(Theme.quick, value: top.wrappedValue)
+        SettingsSection(title: "Progression") {
+            SettingsCard(explain: "The top of the range, unless an exercise has its own. Dossier suggests one more rep each time until you get there.") {
+                SettledValue(value: defaultRepRange(model.settings).upperBound,
+                             save: { reps in withAnimation(Theme.quick) { model.setTopReps(reps) } }) { top in
+                    StepperRow(title: "Reps to move up",
+                               value: "\(top.wrappedValue)",
+                               canDecrease: { top.wrappedValue > 1 }, canIncrease: { top.wrappedValue < 30 },
+                               decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
+                        .animation(Theme.quick, value: top.wrappedValue)
+                }
             }
-            Divider()
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            SettledValue(value: increment,
-                         save: { weight in withAnimation(Theme.quick) { model.setWeightToAdd(model.scale.stored(weight)) } }) { added in
-                StepperRow(title: "Weight to add", blurb: "How much heavier the next weight is.",
-                           value: "\(jsNumber(added.wrappedValue)) \(units)",
-                           canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
-                           decrease: { added.wrappedValue = max(model.step, added.wrappedValue - model.step) },
-                           increase: { added.wrappedValue = min(50, added.wrappedValue + model.step) })
-                    .animation(Theme.quick, value: added.wrappedValue)
+            SettingsCard(explain: "How much heavier the next weight is. After two sessions in a row at the top of the range, add this and aim for one rep under the top.") {
+                SettledValue(value: increment,
+                             save: { weight in withAnimation(Theme.quick) { model.setWeightToAdd(model.scale.stored(weight)) } }) { added in
+                    StepperRow(title: "Weight to add",
+                               value: "\(jsNumber(added.wrappedValue)) \(units)",
+                               canDecrease: { added.wrappedValue > model.step }, canIncrease: { added.wrappedValue < 50 },
+                               decrease: { added.wrappedValue = max(model.step, added.wrappedValue - model.step) },
+                               increase: { added.wrappedValue = min(50, added.wrappedValue + model.step) })
+                        .animation(Theme.quick, value: added.wrappedValue)
+                }
             }
         }
     }
@@ -617,7 +618,7 @@ extension SettingsScreen {
     /// The two progression values as they are now, for the steppers' holds and drags.
     /// Every exercise's rep range, on its own page.
     fileprivate var repRangesCard: some View {
-        SettingsCard(title: "Rep ranges") {
+        SettingsCard(title: "Rep ranges", explain: "How many reps to aim for on each exercise.", rows: true) {
             destination("Rep ranges", "arrow.up.and.down.text.horizontal",
                         blurb: "How many reps to aim for on each exercise.", scrollBar: true) { RepRangeList() }
         }
@@ -625,10 +626,9 @@ extension SettingsScreen {
 
     /// RPE and 1RM: one switch each, both off by default. Off, nothing about them shows anywhere.
     fileprivate var advancedCard: some View {
-        SettingsCard(title: "RPE and 1RM", explain: "Two extra numbers for lifters who track them.") {
+        SettingsSection(title: "RPE and 1RM") {
             SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-            Divider()
             SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
                                         set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
         }
@@ -638,24 +638,24 @@ extension SettingsScreen {
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 
     fileprivate var unitsCard: some View {
-        SettingsCard(title: "Units",
-                     explain: "Shows every weight in the unit you pick, plans, history and goals included. Your original numbers stay saved.") {
-            ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
-                      selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
-            choiceTitle("Cardio speed", "The speed and pace shown for cardio.")
-            ChoiceBar(options: [("mph · min/mi", "mph"), ("km/h · min/km", "km/h")],
-                      selection: Binding(get: { model.speedUnit }, set: { model.setSpeedUnit($0) }))
+        SettingsSection(title: "Units") {
+            SettingsCard(explain: "Shows every weight in the unit you pick, plans, history and goals included. Your original numbers stay saved.") {
+                choiceTitle("Weight")
+                ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
+                          selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
+            }
+            SettingsCard(explain: "The speed and pace shown for cardio.") {
+                choiceTitle("Cardio speed")
+                ChoiceBar(options: [("mph · min/mi", "mph"), ("km/h · min/km", "km/h")],
+                          selection: Binding(get: { model.speedUnit }, set: { model.setSpeedUnit($0) }))
+            }
             PowerlifterOption()
         }
     }
 
-    /// A choice's name inside a card, with its blurb.
-    private func choiceTitle(_ title: String, _ blurb: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.body.weight(.semibold))
-            SettingBlurb(blurb)
-        }
-        .padding(.top, 4)
+    /// A choice's name inside a card.
+    private func choiceTitle(_ title: String) -> some View {
+        Text(title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
     }
 
     private var orderCard: some View {
@@ -684,15 +684,15 @@ extension SettingsScreen {
     }
 
     fileprivate var colorsCard: some View {
-        SettingsCard(title: "Workout colors",
-                     explain: "Color gives each workout its own color, in Today's week and on the History calendar. Plain leaves them all alike.") {
-            ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
-                      selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
-                                         set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
+        SettingsSection(title: "Workout colors") {
+            SettingsCard(explain: "Color gives each workout its own color, in Today's week and on the History calendar. Plain leaves them all alike.") {
+                ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
+                          selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
+                                             set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
+            }
             if model.prefs.weekColors {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Divider()
-                    choiceTitle("Palette", "Pick a set of colors, then tap a workout to change its own. Picking a color another workout has swaps the two.")
+                SettingsCard(explain: "Pick a set of colors, then tap a workout to change its own. Picking a color another workout has swaps the two.") {
+                    choiceTitle("Palette")
                     WorkoutColorPicker()
                 }
                 .transition(Theme.unfold)
@@ -701,16 +701,15 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsCard(title: "Today's workout",
-                     explain: "How Today lists your sets, in the plan before a workout and in the recap after it. Set by set gives each set its own line, and a long recap ends in \"+ more\" so the week still fits.") {
-            HStack(spacing: 12) {
-                finishedChoice(FinishedLayout.line, "Sets in a line")
-                finishedChoice(FinishedLayout.rows, "Set by set")
+        SettingsSection(title: "Today's workout") {
+            SettingsCard(explain: "How Today lists your sets, in the plan before a workout and in the recap after it. Set by set gives each set its own line, and a long recap ends in \"+ more\" so the week still fits.") {
+                HStack(spacing: 12) {
+                    finishedChoice(FinishedLayout.line, "Sets in a line")
+                    finishedChoice(FinishedLayout.rows, "Set by set")
+                }
             }
-            Divider()
             SettingToggle("Summary after Finish", "Shows your sets and any new bests when you tap Finish.", isOn: Binding(get: { model.prefs.showSummary },
                                                          set: { on in withAnimation(Theme.snappy) { model.setShowSummary(on) } }))
-            Divider()
             SettingToggle("Cooldown button", "A button after a workout or class for light cardio, stretching, bands or foam rolling.", isOn: Binding(get: { model.prefs.cooldownButton },
                                                     set: { on in withAnimation(Theme.snappy) { model.setCooldownButton(on) } }))
         }
@@ -720,7 +719,7 @@ extension SettingsScreen {
     fileprivate var sportCard: some View {
         let days = Set(model.prefs.sportDays)
         SettingsCard(title: "Other training",
-                     explain: "A sport or class you do besides lifting. On its days the suggested weights are easier.") {
+                     explain: "A sport or class you do besides lifting, and the weekdays you do it. On those days the suggested weights are easier: Maintain repeats your last weight, Light goes a little under it.") {
             TextField("Sport", text: Binding(
                 get: { model.prefs.sportName },
                 set: { model.setSportName($0) }
@@ -729,7 +728,7 @@ extension SettingsScreen {
             .textInputAutocapitalization(.words)
             .frame(minHeight: Theme.tap)
 
-            choiceTitle("Days", "The weekdays you do it.")
+            choiceTitle("Days")
             // Seven glass circles in a row: one container, so they render as one layer.
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
@@ -752,7 +751,7 @@ extension SettingsScreen {
                 }
             }
 
-            choiceTitle("On those days", "Maintain repeats your last weight. Light goes a little under it.")
+            choiceTitle("On those days")
             ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)],
                       selection: Binding(get: { model.prefs.sportEffort }, set: { model.setSportEffort($0) }))
         }
@@ -798,47 +797,52 @@ extension SettingsScreen {
     @ViewBuilder
     fileprivate var scheduleCard: some View {
         let schedule = model.schedule
-        SettingsCard(title: "Schedule",
-                     explain: "Rotation puts a rest day after a set number of workout days. Weekly gives every weekday its own workout or rest. A day you plan yourself always wins.") {
-            ChoiceBar(options: [("Rotation", Schedule.Mode.rotation), ("Weekly", Schedule.Mode.weekly)],
-                      selection: Binding(
-                        get: { schedule.mode },
-                        set: { mode in
-                            var next = schedule
-                            next.mode = mode
-                            // First time on Weekly: start from what each weekday usually was lately.
-                            if mode == .weekly, next.weekly.allSatisfy({ isRestDay($0) }) {
-                                next.weekly = weeklyGuess(model.doc, model.now)
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsCard(title: "Schedule",
+                         explain: "Rotation puts a rest day after a set number of workout days. Weekly gives every weekday its own workout or rest. A day you plan yourself always wins.",
+                         alwaysTitled: true) {
+                ChoiceBar(options: [("Rotation", Schedule.Mode.rotation), ("Weekly", Schedule.Mode.weekly)],
+                          selection: Binding(
+                            get: { schedule.mode },
+                            set: { mode in
+                                var next = schedule
+                                next.mode = mode
+                                // First time on Weekly: start from what each weekday usually was lately.
+                                if mode == .weekly, next.weekly.allSatisfy({ isRestDay($0) }) {
+                                    next.weekly = weeklyGuess(model.doc, model.now)
+                                }
+                                withAnimation(Theme.spring) { model.setSchedule(next) }
+                            }))
+                if schedule.mode == .rotation {
+                    // The app's big − / + (the stock stepper was too small to hit).
+                    let every = schedule.restEvery
+                    StepperRow(title: "Rest after every",
+                               value: "\(every) workout \(every == 1 ? "day" : "days")",
+                               canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
+                               decrease: { setRestEvery(model.schedule.restEvery - 1) },
+                               increase: { setRestEvery(model.schedule.restEvery + 1) })
+                        .transition(Theme.swap(.leading))
+                } else {
+                    let weekdays = Calendar.current.weekdaySymbols
+                    ForEach(0..<7, id: \.self) { i in
+                        HStack {
+                            Text(weekdays[i]).font(.body.weight(.semibold))
+                            Spacer(minLength: 8)
+                            WeekdayDayPicker(weekday: weekdays[i], current: schedule.weekly[i],
+                                             options: scheduleDayOptions(including: schedule.weekly[i])) { name in
+                                var next = model.schedule
+                                next.weekly[i] = name
+                                withAnimation(Theme.snappy) { model.setSchedule(next) }
                             }
-                            withAnimation(Theme.spring) { model.setSchedule(next) }
-                        }))
-            if schedule.mode == .rotation {
-                // The app's big − / + (the stock stepper was too small to hit).
-                let every = schedule.restEvery
-                StepperRow(title: "Rest after every", blurb: "How many workout days come before a rest day.",
-                           value: "\(every) workout \(every == 1 ? "day" : "days")",
-                           canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
-                           decrease: { setRestEvery(model.schedule.restEvery - 1) },
-                           increase: { setRestEvery(model.schedule.restEvery + 1) })
-                    .transition(Theme.swap(.leading))
-            } else {
-                let weekdays = Calendar.current.weekdaySymbols
-                ForEach(0..<7, id: \.self) { i in
-                    HStack {
-                        Text(weekdays[i]).font(.body.weight(.semibold))
-                        Spacer(minLength: 8)
-                        WeekdayDayPicker(weekday: weekdays[i], current: schedule.weekly[i],
-                                         options: scheduleDayOptions(including: schedule.weekly[i])) { name in
-                            var next = model.schedule
-                            next.weekly[i] = name
-                            withAnimation(Theme.snappy) { model.setSchedule(next) }
                         }
+                        .transition(Theme.swap(.trailing))
                     }
-                    .transition(Theme.swap(.trailing))
                 }
             }
             if schedule.guessed {
-                SettingBlurb("Guessed from your history until you change it.").transition(Theme.unfold)
+                SettingBlurb("Guessed from your history until you change it.")
+                    .padding(.horizontal, 16)
+                    .transition(Theme.unfold)
             }
         }
     }
@@ -1055,16 +1059,15 @@ extension SettingsScreen {
     }
 
     private var liveCard: some View {
-        SettingsCard(title: "Live Activity",
-                     explain: "Workout shows details even between timers. Timer only shows them during rest. Set both to Off to stop the Live Activity.") {
-            visibility("Lock Screen", "What the Lock Screen shows during a workout.", \.lockScreen)
-            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off.", \.island)
+        SettingsSection(title: "Live Activity") {
+            visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
+            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
         }
     }
 
     private func visibility(_ title: String, _ blurb: String, _ key: WritableKeyPath<Prefs, WorkoutVisibility>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            choiceTitle(title, blurb)
+        SettingsCard(explain: blurb) {
+            choiceTitle(title)
             ChoiceBar(options: [("Workout", WorkoutVisibility.workout), ("Timer only", .timer), ("Off", .off)],
                       selection: Binding(get: { model.prefs[keyPath: key] },
                                          set: { model.setVisibility(key, $0) }))
@@ -1072,9 +1075,8 @@ extension SettingsScreen {
     }
 
     fileprivate var restCard: some View {
-        SettingsCard(title: "Rest timer",
-                     explain: "Counts down after each working set, so you know when to go again.") {
-            SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
+        SettingsSection(title: "Rest timer") {
+            SettingToggle("Rest timer", "Starts by itself when you log a set, and counts down so you know when to go again.", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
                     if on { RestNotifications.requestPermission() }
@@ -1082,7 +1084,8 @@ extension SettingsScreen {
                 }
             ))
             if model.prefs.restTimer {
-                VStack(alignment: .leading, spacing: Theme.group) {
+                VStack(alignment: .leading, spacing: Theme.section) {
+                    restLengthCard
                     SettingToggle("Notify when rest ends", "A notification with your next set when you are out of the app or the screen is off.", isOn: Binding(
                         get: { model.prefs.restNotify },
                         set: { on in
@@ -1094,72 +1097,88 @@ extension SettingsScreen {
                         get: { model.prefs.restHeadsUp },
                         set: { model.setRestHeadsUp($0) }
                     ))
-                    SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                        get: { speakWhenRestEnds },
-                        set: { on in
-                            withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                            if on, model.restEnds != nil {
-                                RestSpeaker.shared.beginRest()
-                            } else if !on {
-                                RestSpeaker.shared.cancel()
-                            }
-                        }
-                    ))
-                    if speakWhenRestEnds {
-                        VStack(alignment: .leading, spacing: Theme.group) {
-                            // A labeled, outlined field with a pencil, so it reads as something to type in.
-                            VStack(alignment: .leading, spacing: 6) {
-                                choiceTitle("What it says first", "Then comes your next set. Tap the words to change them.")
-                                HStack(spacing: 10) {
-                                    TextField(RestSpeech.defaultOpening, text: $restPhrase)
-                                        .font(.body.weight(.semibold))
-                                        .textInputAutocapitalization(.sentences)
-                                        .submitLabel(.done)
-                                        .focused($phraseFocused)
-                                        .onSubmit(commitPhrase)
-                                        .onChange(of: phraseFocused) { _, focused in
-                                            if !focused { commitPhrase() }
-                                        }
-                                    Image(systemName: phraseFocused ? "checkmark" : "pencil")
-                                        .font(.body.weight(.semibold))
-                                        .contentTransition(.symbolEffect(.replace))
-                                        .accessibilityHidden(true)
-                                }
-                                // A one-line field: at the largest text sizes the phrase was cut with dots.
-                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: Theme.tap)
-                                .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                                        .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
-                                }
-                                .contentShape(Rectangle())
-                                .onTapGesture { phraseFocused = true }
-                                .animation(Theme.snappy, value: phraseFocused)
-                            }
-                            RestVoicePicker(commit: commitPhrase)
-                            Button("Test") {
-                                commitPhrase()
-                                RestSpeaker.shared.test()
-                            }
-                            .buttonStyle(GlassCapsuleStyle())
-                            .accessibilityHint("Speaks an example")
-                        }
-                        .transition(Theme.unfold)
-                    }
-                    Divider()
-                    SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
-                        StepperRow(title: "Rest between sets", blurb: "Main lifts, like squats, presses and rows, get \(ExerciseRest.mainExtra) seconds more.",
-                                   value: RestFormat.clock(rest.wrappedValue),
-                                   canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
-                                   canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
-                                   decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
-                            .animation(Theme.quick, value: rest.wrappedValue)
-                    }
-                    Divider()
-                    destination("Rest for each exercise", "hourglass", blurb: "Give any exercise its own rest.", scrollBar: true) { RestLengthList() }
+                    speechCard
                 }
+                .transition(Theme.unfold)
+            }
+        }
+    }
+
+    /// How long a rest is, for every exercise and for one.
+    private var restLengthCard: some View {
+        SettingsCard(explain: "Main lifts, like squats, presses and rows, get \(ExerciseRest.mainExtra) seconds more. Any exercise can have its own rest.", rows: true) {
+            SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
+                StepperRow(title: "Rest between sets",
+                           value: RestFormat.clock(rest.wrappedValue),
+                           canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
+                           canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
+                           decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
+                    .animation(Theme.quick, value: rest.wrappedValue)
+            }
+            .padding(.vertical, 12)
+            Divider()
+            destination("Rest for each exercise", "hourglass", blurb: "Give any exercise its own rest.", scrollBar: true) { RestLengthList() }
+        }
+    }
+
+    /// The spoken cue: its switch, and while it is on what it says and who says it.
+    private var speechCard: some View {
+        SettingsCard(explain: "When the timer ends, says a short phrase and then your next set out loud, while Dossier is on screen.", rows: true) {
+            SettingSwitch("Speak when rest ends", isOn: Binding(
+                get: { speakWhenRestEnds },
+                set: { on in
+                    withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                    if on, model.restEnds != nil {
+                        RestSpeaker.shared.beginRest()
+                    } else if !on {
+                        RestSpeaker.shared.cancel()
+                    }
+                }
+            ))
+            if speakWhenRestEnds {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    Divider()
+                    // A labeled, outlined field with a pencil, so it reads as something to type in.
+                    VStack(alignment: .leading, spacing: 6) {
+                        choiceTitle("What it says first")
+                        HStack(spacing: 10) {
+                            TextField(RestSpeech.defaultOpening, text: $restPhrase)
+                                .font(.body.weight(.semibold))
+                                .textInputAutocapitalization(.sentences)
+                                .submitLabel(.done)
+                                .focused($phraseFocused)
+                                .onSubmit(commitPhrase)
+                                .onChange(of: phraseFocused) { _, focused in
+                                    if !focused { commitPhrase() }
+                                }
+                            Image(systemName: phraseFocused ? "checkmark" : "pencil")
+                                .font(.body.weight(.semibold))
+                                .contentTransition(.symbolEffect(.replace))
+                                .accessibilityHidden(true)
+                        }
+                        // A one-line field: at the largest text sizes the phrase was cut with dots.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: Theme.tap)
+                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                                .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { phraseFocused = true }
+                        .animation(Theme.snappy, value: phraseFocused)
+                    }
+                    RestVoicePicker(commit: commitPhrase)
+                    Button("Test") {
+                        commitPhrase()
+                        RestSpeaker.shared.test()
+                    }
+                    .buttonStyle(GlassCapsuleStyle())
+                    .accessibilityHint("Speaks an example")
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 12)
                 .transition(Theme.unfold)
             }
         }
@@ -1181,137 +1200,143 @@ extension SettingsScreen {
     }
 
     fileprivate var feedbackCard: some View {
-        SettingsCard(title: "Feedback", explain: "Tell us what went wrong, or get help.") {
-            Button {
-                feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
-            } label: {
-                SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil",
-                                 detail: "Write what went wrong, or what you'd like to see.")
+        SettingsSection(title: "Feedback") {
+            SettingsCard(explain: "Write what went wrong, or what you'd like to see.", rows: true) {
+                Button {
+                    feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
+                } label: {
+                    SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
-            Divider()
             SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }
             ))
-            Divider()
-            NavigationLink {
-                FeedbackList()
-                    .environmentObject(model)
-            } label: {
-                SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left",
-                                 detail: "Copies of reports you sent. Open one to read it, share it, or delete it.")
+            SettingsCard(explain: "Copies of reports you sent. Open one to read it, share it, or delete it.", rows: true) {
+                NavigationLink {
+                    FeedbackList()
+                        .environmentObject(model)
+                } label: {
+                    SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
             // App Review Guideline 5.1.1(i): the privacy policy must be easy to reach inside the app.
-            Divider()
-            Link(destination: AppLinks.privacy) {
-                SettingsRowLabel(title: "Privacy policy", systemImage: "hand.raised",
-                                 detail: "What Dossier does with your data.")
+            SettingsCard(explain: "What Dossier does with your data.", rows: true) {
+                Link(destination: AppLinks.privacy) {
+                    SettingsRowLabel(title: "Privacy policy", systemImage: "hand.raised")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
-            Divider()
-            Link(destination: AppLinks.support) {
-                SettingsRowLabel(title: "Support", systemImage: "questionmark.circle",
-                                 detail: "Answers to common questions, and how to reach us.")
+            SettingsCard(explain: "Answers to common questions, and how to reach us.", rows: true) {
+                Link(destination: AppLinks.support) {
+                    SettingsRowLabel(title: "Support", systemImage: "questionmark.circle")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
         }
     }
 
     /// Five ways in and out of the log. Copy log and Copy for AI are gone: the share sheet behind each Export already
     /// has Copy.
     fileprivate var logCard: some View {
-        SettingsCard(title: "Your log",
-                     explain: "Your original log is stored on this phone.") {
-            Button { importing = true } label: {
-                SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down",
-                                 detail: "Add workouts from a file or a chatbot. You review them first.")
+        SettingsSection(title: "Your log") {
+            SettingsCard(explain: "Add workouts from a file or a chatbot. You review them first.", rows: true) {
+                Button { importing = true } label: {
+                    SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
-            Divider()
-            ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
-                SettingsRowLabel(title: "Export", systemImage: "square.and.arrow.up",
-                                 detail: "Save a plain text copy.")
+            SettingsCard(explain: "Save a plain text copy.", rows: true) {
+                ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
+                    SettingsRowLabel(title: "Export", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
-            Divider()
             // This one and the next are in their places from the start; they open once their files are written, a moment
             // after the page.
-            let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells",
-                                           detail: "One row for each set. Opens in Excel and Numbers.")
-            if let sheetURL {
-                ShareLink(item: sheetURL) { asSheet }.buttonStyle(.press)
-            } else {
-                asSheet
+            SettingsCard(explain: "One row for each set. Opens in Excel and Numbers.", rows: true) {
+                let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
+                if let sheetURL {
+                    ShareLink(item: sheetURL) { asSheet }.buttonStyle(.press)
+                } else {
+                    asSheet
+                }
             }
-            Divider()
-            let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles",
-                                         detail: "Share a readable training summary.")
-            if let exportURL {
-                ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
-            } else {
-                forAI
+            SettingsCard(explain: "Share a readable training summary.", rows: true) {
+                let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
+                if let exportURL {
+                    ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
+                } else {
+                    forAI
+                }
             }
-            Divider()
-            NavigationLink {
-                LogPages(text: model.text)
-            } label: {
-                SettingsRowLabel(title: "View log", systemImage: "text.alignleft",
-                                 detail: "Every workout, newest first.")
+            SettingsCard(explain: "Every workout, newest first. Your original log is stored on this phone.", rows: true) {
+                NavigationLink {
+                    LogPages(text: model.text)
+                } label: {
+                    SettingsRowLabel(title: "View log", systemImage: "text.alignleft")
+                }
+                .buttonStyle(.press)
             }
-            .buttonStyle(.press)
         }
     }
 
     fileprivate var backupCard: some View {
-        SettingsCard(title: "Backups",
-                     explain: "A copy before each training day, import, and restore.") {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("On this \(Device.name)", systemImage: "iphone").font(.headline)
-                Text("A local copy is saved before the first change each day.").font(.subheadline)
-                // Without the iCloud entitlement the section is left out: a shipped build never says "not yet".
-                if cloud.status != .notInBuild {
-                    Divider()
-                    Label("iCloud", systemImage: "icloud").font(.headline)
+        SettingsSection(title: "Backups") {
+            SettingsCard(explain: "Put everything back as it was on an earlier day. A copy is saved on this \(Device.name) before the first change each day, and before an import or a restore.", rows: true) {
+                NavigationLink {
+                    SnapshotList()
+                } label: {
+                    SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.press)
+            }
+            // Without the iCloud entitlement the section is left out: a shipped build never says "not yet".
+            if cloud.status != .notInBuild {
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsCard(rows: true) {
+                        HStack(spacing: Theme.group) {
+                            SettingsRowLabel(title: "iCloud", systemImage: "icloud")
+                            if cloud.status != .starting {
+                                Text(cloud.status == .on ? "On" : "Off")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.mid)
+                                    .rolls(cloud.status == .on ? "On" : "Off", alignment: .trailing)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        if cloud.status == .on {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Divider()
+                                NavigationLink {
+                                    CloudCopyList()
+                                } label: {
+                                    SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down")
+                                }
+                                .buttonStyle(.press)
+                            }
+                            .transition(Theme.unfold)
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 8) {
                         switch cloud.status {
-                        case .starting: Text("Checking iCloud…")
+                        case .starting: SettingBlurb("Checking iCloud…")
                         case .on:
-                            Text("On. Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")")
+                            SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to put one back. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")")
                             if let last = cloud.lastBackup {
-                                Text("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                                SettingBlurb("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
-                        case .signedOut: Text("Off. Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                        case .signedOut: SettingBlurb("Sign in to iCloud and turn on iCloud Drive in the Settings app.")
                         case .notInBuild: EmptyView()
                         }
                     }
+                    .padding(.horizontal, 16)
                     .transition(Theme.unfold)
                 }
+                .animation(Theme.snappy, value: cloud.status)
             }
-            .font(.subheadline)
-            .animation(Theme.snappy, value: cloud.status)
-            if cloud.status == .on {
-                VStack(alignment: .leading, spacing: Theme.group) {
-                    Divider()
-                    NavigationLink {
-                        CloudCopyList()
-                    } label: {
-                        SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down",
-                                         detail: "Put back an earlier day's iCloud copy.")
-                    }
-                    .buttonStyle(.press)
-                }
-                .transition(Theme.unfold)
-            }
-            Divider()
-            NavigationLink {
-                SnapshotList()
-            } label: {
-                SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath",
-                                 detail: "Put everything back as it was on an earlier day.")
-            }
-            .buttonStyle(.press)
         }
         // Read ahead, so Earlier versions opens with its lines filled in.
         .task { await readCopies(model.snapshots.map { ($0.url, $0.date) }) }
@@ -1321,37 +1346,43 @@ extension SettingsScreen {
 extension SettingsScreen {
     /// The two ways between Dossier and Apple Health: finished workouts go there, cardio from the Watch comes from there.
     fileprivate var healthCard: some View {
-        SettingsCard(title: "Apple Health",
-                     explain: "Dossier can save a copy of each workout you finish to Health, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. It can also read the walks, runs and other cardio your Apple Watch recorded: the kind, the time and the distance, nothing else.") {
-            SettingToggle("Save workouts to Health", "Saved when you tap Finish. Workouts from before you turned it on are not added.", isOn: Binding(
-                get: { healthOn && health.status != .unavailable },
-                set: { on in Task { await health.setEnabled(on) } }
-            ))
-            .disabled(health.status == .unavailable)
-            Divider()
-            SettingToggle("Cardio from Apple Watch", "Walks, runs and rides your Watch recorded in the last week are offered on the Cardio card. Nothing is logged until you tap Add.", isOn: Binding(
-                get: { healthReads && health.status != .unavailable },
-                set: { on in Task { await health.setReads(on) } }
-            ))
-            .disabled(health.status == .unavailable)
-            if healthReads {
-                Text("If none show up, allow Workouts in the Health app: Profile, Apps, Dossier.").font(.subheadline)
-                    .transition(Theme.unfold)
+        SettingsSection(title: "Apple Health") {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingToggle("Save workouts to Health", "Saves a copy of each workout when you tap Finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. Workouts from before you turned it on are not added.", isOn: Binding(
+                    get: { healthOn && health.status != .unavailable },
+                    set: { on in Task { await health.setEnabled(on) } }
+                ))
+                .disabled(health.status == .unavailable)
+                Group {
+                    switch health.status {
+                    case .unavailable: Text("Health isn’t available on this device.").transition(Theme.unfold)
+                    case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").transition(Theme.unfold)
+                    case .on, .off:
+                        if let error = health.lastError {
+                            Text(error).rolls(error, past: Theme.lines).transition(Theme.unfold)
+                        } else if healthOn, let saved = health.lastSaved {
+                            Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").transition(Theme.unfold)
+                        }
+                    }
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 16)
             }
-            switch health.status {
-            case .unavailable: Text("Health isn’t available on this device.").font(.subheadline).transition(Theme.unfold)
-            case .denied: Text("Health access is off. Turn it on in the Health app: Profile, Apps, Dossier.").font(.subheadline).transition(Theme.unfold)
-            case .on, .off:
-                if let error = health.lastError {
-                    Text(error).rolls(error, past: Theme.lines).font(.subheadline).transition(Theme.unfold)
-                } else if healthOn, let saved = health.lastSaved {
-                    Text("Last saved \(saved.formatted(date: .omitted, time: .shortened)).").font(.subheadline)
+            VStack(alignment: .leading, spacing: 8) {
+                SettingToggle("Cardio from Apple Watch", "Walks, runs and other cardio your Watch recorded in the last week are offered on the Cardio card: the kind, the time and the distance, nothing else. Nothing is logged until you tap Add.", isOn: Binding(
+                    get: { healthReads && health.status != .unavailable },
+                    set: { on in Task { await health.setReads(on) } }
+                ))
+                .disabled(health.status == .unavailable)
+                if healthReads {
+                    Text("If none show up, allow Workouts in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+                        .padding(.horizontal, 16)
                         .transition(Theme.unfold)
                 }
             }
-            Divider()
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
             PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. What it reads from your Watch is only offered to you. If you tap Add, it is saved in your log on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves it out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
+                .padding(.horizontal, 16)
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
