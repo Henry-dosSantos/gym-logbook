@@ -148,7 +148,7 @@ for i, l in enumerate((root / "HomeView.swift").read_text(encoding="utf-8").spli
 # Henry, 2026-12-26: the guided walkthrough is called a tutorial wherever it is named.
 for path in sorted(root.rglob("*.swift")):
     for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b[^"\\]*"', l):
+        if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b(?!\.\w)[^"\\]*"', l):
             found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
 
 for f in found:
