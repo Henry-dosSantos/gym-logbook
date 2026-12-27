@@ -619,7 +619,7 @@ struct WorkoutView: View {
             Text("Up next").font(.headline).padding(.bottom, Theme.group)
             ForEach(model.upNextPlan) { item in
                 Button {
-                    withAnimation(Theme.spring) { model.select(item.name) }
+                    withAnimation(Theme.spring) { model.addToToday([item.name]) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
                         Text(item.name)
@@ -662,7 +662,7 @@ struct WorkoutView: View {
                 ForEach(names, id: \.self) { name in
                     Button {
                         withAnimation(reduceMotion ? nil : Theme.snappy) {
-                            model.select(name)
+                            model.addToToday([name])
                             scrollPosition.scrollTo(edge: .top)
                         }
                     } label: {
@@ -811,7 +811,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker(willPick: { pickedBehindCard = !columns && $0 != model.current }).environmentObject(model)
+            ExercisePicker(willShow: { pickedBehindCard = !columns }).environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,

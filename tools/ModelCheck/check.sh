@@ -24,6 +24,9 @@ run() {
 echo "== Taps on a log of 16 years against one of 2"
 run speed "" speed "$work/2.txt" "$work/16.txt"
 
+echo "== Several exercises added at once"
+run adding "$work/1.txt" adding
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

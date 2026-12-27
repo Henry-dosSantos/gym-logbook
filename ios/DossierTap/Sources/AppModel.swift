@@ -185,6 +185,10 @@ struct Prefs: Codable, Equatable {
     /// one in its place. Belongs to the session in `swapDate`.
     var swaps: [String: String] = [:]
     var swapDate: String = ""
+    /// Exercises added to this session by hand (names, in order): on its list from then on, with or without a set logged.
+    /// Belongs to the session in `addedDate`.
+    var added: [String] = []
+    var addedDate: String = ""
     /// The exercises on this session's list when the workout was renamed: a name never used before has no list of its
     /// own, so this one stays. Belongs to the session in `keptDate`.
     var keptList: [String] = []
@@ -301,6 +305,8 @@ struct Prefs: Codable, Equatable {
         removedDate = try c.decodeIfPresent(String.self, forKey: .removedDate) ?? ""
         swaps = try c.decodeIfPresent([String: String].self, forKey: .swaps) ?? [:]
         swapDate = try c.decodeIfPresent(String.self, forKey: .swapDate) ?? ""
+        added = try c.decodeIfPresent([String].self, forKey: .added) ?? []
+        addedDate = try c.decodeIfPresent(String.self, forKey: .addedDate) ?? ""
         keptList = try c.decodeIfPresent([String].self, forKey: .keptList) ?? []
         keptSupersets = try c.decodeIfPresent([[String]].self, forKey: .keptSupersets) ?? []
         keptDate = try c.decodeIfPresent(String.self, forKey: .keptDate) ?? ""
@@ -333,7 +339,7 @@ struct Prefs: Codable, Equatable {
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, dayMerges, hiddenDays, dayList, renamedActivities
-        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, keptList, keptSupersets, keptDate
+        case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, added, addedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
         /// Whether a backup carries it. No default on purpose: a new setting has to be put on one side. Nothing read
@@ -354,7 +360,7 @@ struct Prefs: Codable, Equatable {
             case .onboarded, .setupDone: return false
             // The workout or the day under way.
             case .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
-            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .swaps, .swapDate, .keptList, .keptSupersets, .keptDate: return false
+            case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .swaps, .swapDate, .added, .addedDate, .keptList, .keptSupersets, .keptDate: return false
             case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
             }
         }
@@ -1104,6 +1110,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Exercises added by hand
+
+    /// Added to the session underway, in order. The list keeps them while nothing is logged to them.
+    private var addedToday: [String] {
+        today.started && prefs.addedDate == sessionID ? prefs.added : []
+    }
+
+    /// Puts `names` on today's list, after what it has; one that was deleted today comes back. Then `shown` comes on
+    /// screen, or else the first of them. Several at once leave an exercise that still has sets to do where it is.
+    func addToToday(_ names: [String], showing shown: String? = nil) {
+        guard logProblem == nil else { return }
+        let names = (names + [shown].compactMap { $0 }).map { properName(canonicalName($0)) }.filter { !$0.isEmpty }
+        // One that is only on screen, not on the list, was a guess for an empty workout.
+        let stays = names.count > 1 && !currentDone && current.map { name in
+            notDoneToday[key(name)] == nil && listedSteps(current: nil).contains { key($0.name) == key(name) }
+        } == true
+        if today.started {
+            for name in names { setRemoved(name, false) }
+            var listed = Set(listedSteps(current: nil).map { key($0.name) })
+            let new = names.filter { listed.insert(key($0)).inserted }
+            if !new.isEmpty {
+                let all = addedToday + new, session = sessionID
+                cachedSteps = nil
+                setPrefs {
+                    $0.added = all
+                    $0.addedDate = session
+                }
+            }
+        }
+        if let first = shown ?? (stays ? nil : names.first) { select(first) } else { refreshCurrent() }
+    }
+
+    /// The added ones as they were before `new` took the place of another, with what was added since.
+    private func addedAgain(_ before: [String], without new: String) -> [String] {
+        let known = Set((before + [new]).map(key))
+        return before + addedToday.filter { !known.contains(key($0)) }
+    }
+
     // MARK: Another exercise in place of one
 
     private var swapsToday: [String: String] {
@@ -1128,6 +1172,7 @@ final class AppModel: ObservableObject {
         if cardioSpec(new) != nil, hasLogged(name) { return nil }
         let before = text, kept = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
         let wasCurrent = current.map(key) == old
+        let addedBefore = addedToday
         /// `keys` with the new exercise where the old one was, once.
         func swapped(_ keys: [String]) -> [String] {
             keys.contains(old) ? keys.filter { $0 != k }.map { $0 == old ? k : $0 } : keys
@@ -1149,6 +1194,9 @@ final class AppModel: ObservableObject {
             if $0.swapDate != session { $0.swaps = [:]; $0.swapDate = session }
             $0.swaps = $0.swaps.mapValues { key($0) == old ? new : $0 }
             $0.swaps[old] = new
+            if addedBefore.contains(where: { key($0) == old }) {
+                $0.added = addedBefore.filter { key($0) != k }.map { key($0) == old ? new : $0 }
+            }
             if let groups {
                 $0.supersets = groups
                 $0.supersetDate = session
@@ -1177,7 +1225,8 @@ final class AppModel: ObservableObject {
         cachedSteps = nil
         if wasCurrent { select(new) } else { refreshCurrent() }
         objectWillChange.send()
-        return SwitchedExercise(from: name, to: new, before: before, after: text, kept: kept, swaps: prefs.swaps)
+        return SwitchedExercise(from: name, to: new, before: before, after: text, kept: kept, swaps: prefs.swaps,
+                                added: addedBefore)
     }
 
     /// Undo still puts `switched` back exactly: nothing else changed the log or switched an exercise since.
@@ -1195,7 +1244,11 @@ final class AppModel: ObservableObject {
         supersetUndo = nil
         apply(switched.before)
         if onScreen { current = nil }
-        setPrefs { switched.kept.restore(&$0) }
+        let added = addedAgain(switched.added, without: switched.to)
+        setPrefs {
+            switched.kept.restore(&$0)
+            if $0.addedDate == sessionID { $0.added = added }
+        }
         stagedOrder = switched.kept.stagedOrder
         stagedPins = switched.kept.stagedPins
         cachedSteps = nil
@@ -1594,6 +1647,7 @@ final class AppModel: ObservableObject {
         }
         if newSession, !prefs.removedKeys.isEmpty { setPrefs { $0.removedKeys = [] } }
         if newSession, !prefs.swaps.isEmpty { setPrefs { $0.swaps = [:] } }
+        if newSession, !prefs.added.isEmpty { setPrefs { $0.added = [] } }
         if newSession, !prefs.keptList.isEmpty { setPrefs { $0.keptList = [] } }
         if staged != text {
             selectedDayKey = nil
@@ -1664,8 +1718,8 @@ final class AppModel: ObservableObject {
         guard let day = today.day else { return nil }
         let steps = workoutSteps
         guard !steps.isEmpty else { return nil }
-        // An exercise was dragged or deleted: a change worth keeping.
-        var changed = !stagedPins.isEmpty || !removedToday.isEmpty
+        // An exercise was dragged, deleted or added: a change worth keeping.
+        var changed = !stagedPins.isEmpty || !removedToday.isEmpty || !addedToday.isEmpty
         let exercises = steps.map { step -> PlannedExercise in
             let name = step.name
             if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
@@ -3526,6 +3580,7 @@ final class AppModel: ObservableObject {
                 $0.removedKeys = $0.removedKeys.map { $0 == oldKey ? newKey : $0 }
                 $0.supersets = $0.supersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
                 $0.keptList = $0.keptList.map { key($0) == oldKey ? name : $0 }
+                $0.added = $0.added.map { key($0) == oldKey ? name : $0 }
                 $0.keptSupersets = $0.keptSupersets.map { $0.map { $0 == oldKey ? newKey : $0 } }
                 if let time = $0.lastActivity.removeValue(forKey: oldKey) {
                     $0.lastActivity[newKey] = max(time, $0.lastActivity[newKey] ?? 0)
@@ -3577,7 +3632,8 @@ final class AppModel: ObservableObject {
         let list = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
         renameExercise(old, to: new)
         let after = renameState
-        guard after.text != before.text || after.settings != before.settings || after.plans != before.plans else { return }
+        guard after.text != before.text || after.settings != before.settings || after.plans != before.plans
+            || self.prefs.added != prefs.added else { return }
         renameUndo = RenamedExercise(from: old, to: canonicalName(new), merged: merged, at: now, before: before, after: after,
                                      prefs: prefs, list: list, current: shown, finished: self.prefs.finished)
     }
@@ -3603,9 +3659,12 @@ final class AppModel: ObservableObject {
         applyRemoval(undo.before.text)
         goals.putBack(undo.before.goals, celebrated: undo.before.celebrated)
         do { try plans.replace(undo.before.plans) } catch { StorageProblem.saveFailed("plans", error) }
+        let session = sessionID
+        let added = addedAgain(undo.prefs.addedDate == session ? undo.prefs.added : [], without: undo.to)
         setPrefs {
             undo.list.restore(&$0)
             let old = undo.prefs
+            if $0.addedDate == session { $0.added = added }
             $0.exerciseUnits = old.exerciseUnits
             $0.exerciseRests = old.exerciseRests
             $0.selectedLift = old.selectedLift
@@ -3635,6 +3694,17 @@ final class AppModel: ObservableObject {
     /// The exercises of this session, in a fixed order. A swipe only changes which one is on screen.
     var workoutSteps: [WorkoutStep] {
         if let cachedSteps { return cachedSteps }
+        let steps = listedSteps(current: current)
+        let byKey = Dictionary(uniqueKeysWithValues: steps.map { (key($0.name), $0) })
+        let ordered = sessionOrder(steps, automatic: false).keys.compactMap { byKey[$0] }
+        let joined = adjoinSupersets(ordered)
+        cachedSteps = joined.steps
+        cachedSupersets = joined.groups
+        return joined.steps
+    }
+
+    /// What is on this session's list, before the order it was given.
+    private func listedSteps(current: String?) -> [WorkoutStep] {
         // Bouts participate in navigation without counting as strength sets.
         let removed = Set(removedToday)
         let logged = visibleLifts.map { WorkoutStep(name: $0.name, sets: $0.sets.count) }
@@ -3643,18 +3713,12 @@ final class AppModel: ObservableObject {
             + (currentEntry.map(notDone(on:)) ?? []).filter { !removed.contains(key($0.name)) }
                 .map { WorkoutStep(name: $0.name, sets: 0) }
         let template = todayPlan?.exercises.map(\.name) ?? todayList
-        // Only the day's own exercises (plan or last session), what was logged today, and the one on screen.
+        // Only the day's own exercises (plan or last session), what was added or logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let swaps = swapsToday
-        let listed = template.map { swaps[key($0)] ?? $0 }
-        let steps = fixedWorkoutOrder(template: listed.filter { !removed.contains(key($0)) }, logged: logged,
-                                      upcoming: [], current: current, aliases: settings.aliases)
-        let byKey = Dictionary(uniqueKeysWithValues: steps.map { (key($0.name), $0) })
-        let ordered = sessionOrder(steps, automatic: false).keys.compactMap { byKey[$0] }
-        let joined = adjoinSupersets(ordered)
-        cachedSteps = joined.steps
-        cachedSupersets = joined.groups
-        return joined.steps
+        let listed = template.map { swaps[key($0)] ?? $0 } + addedToday
+        return fixedWorkoutOrder(template: listed.filter { !removed.contains(key($0)) }, logged: logged,
+                                 upcoming: [], current: current, aliases: settings.aliases)
     }
 
     /// The lifts on today's list with no set logged. Not one brought along from another workout: it goes back there.
@@ -4936,6 +5000,8 @@ struct SwitchedExercise: Identifiable {
     let after: String
     let kept: SessionList
     let swaps: [String: String]
+    /// The exercises added by hand, from before it.
+    let added: [String]
 }
 
 /// The sets of one exercise logged in one go, kept for a few seconds so Undo can take them back.
