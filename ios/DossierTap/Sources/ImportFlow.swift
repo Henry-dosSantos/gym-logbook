@@ -219,6 +219,7 @@ struct ImportFlow: View {
                             .font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
                         ChoiceBar(options: [("lb", "lb"), ("kg", "kg")], selection: Binding(get: { unit }, set: { pickUnit($0) }))
+                            .environment(\.choicesFade, true)
                     }
                 }
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")

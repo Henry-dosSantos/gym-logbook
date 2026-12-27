@@ -417,8 +417,7 @@ extension SettingsScreen {
         let lookTile = QuickTile(title: "Look", blurb: "Dark, Light, or Auto to match your \(Device.name).") {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
-                                         set: { value in AppearanceFade.run { model.setAppearance(value) } }))
-                .appearanceOrigin()
+                                         set: { value in AppearanceFade.run(to: value) { model.setAppearance(value) } }))
         }
         let orderTile = QuickTile(title: "Exercise order", blurb: Self.orderExplain) {
             orderChoice
@@ -506,7 +505,7 @@ private struct QuickTile<Content: View>: View {
             }
             // Side by side, the two tiles' controls line up at the bottom.
             Spacer(minLength: 0)
-            content
+            content.environment(\.choicesFade, true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -678,8 +677,7 @@ extension SettingsScreen {
                      explain: "Dark, Light, or System to match your \(Device.name).") {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
                       selection: Binding(get: { model.prefs.appearance },
-                                         set: { value in AppearanceFade.run { model.setAppearance(value) } }))
-                .appearanceOrigin()
+                                         set: { value in AppearanceFade.run(to: value) { model.setAppearance(value) } }))
         }
         colorsCard
         finishedCard

@@ -200,14 +200,9 @@ struct SetupFlow: View {
                     SetupOption("light", "Light", symbol: "sun.max.fill"),
                     SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
                 ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
-                    // Picked at once under the picture: animated there, the ticks showed a colour of neither look.
-                    var still = Transaction()
-                    still.disablesAnimations = true
-                    AppearanceFade.run {
-                        withTransaction(still) {
-                            appearance = new
-                            model.setAppearance(new)
-                        }
+                    AppearanceFade.run(to: new) {
+                        appearance = new
+                        model.setAppearance(new)
                     }
                 }))
             }

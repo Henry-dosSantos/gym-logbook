@@ -4520,7 +4520,7 @@ final class AppModel: ObservableObject {
         }
         if restored.appearance != prefs.appearance {
             // As when it is picked in Settings, so Dark never cuts to Light.
-            AppearanceFade.run { setPrefs { $0 = restored } }
+            AppearanceFade.run(to: restored.appearance) { setPrefs { $0 = restored } }
         } else {
             setPrefs { $0 = restored }
         }

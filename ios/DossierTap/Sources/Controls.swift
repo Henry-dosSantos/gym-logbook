@@ -46,6 +46,12 @@ extension ToggleStyle where Self == DossierToggleStyle {
 
 // MARK: - Choice bar
 
+extension EnvironmentValues {
+    /// In Settings, a choice picked fades in as the one before fades out (Henry, 2026-12-26). Everywhere else one pill
+    /// travels between them, or spreads over the one picked (`picked`).
+    @Entry var choicesFade = false
+}
+
 /// A row of glass capsules, one selected: the app's segmented control.
 struct ChoiceBar<Value: Hashable>: View {
     /// Each choice's label and value.
@@ -56,6 +62,7 @@ struct ChoiceBar<Value: Hashable>: View {
     /// Choices the user can add to: two to a line once they are more than three, or one has a long name.
     var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.choicesFade) private var fades
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -74,10 +81,20 @@ struct ChoiceBar<Value: Hashable>: View {
                 .anchorPreference(key: ChoicePlaces.self, value: .bounds) { [i: $0] }
             }
         }
-        // One solid pill that travels to the choice picked, and shows the words it passes in the other color.
+        // One solid pill that travels to the choice picked, and shows the words it passes in the other color. Where
+        // choices fade, each has its own.
         .overlayPreferenceValue(ChoicePlaces.self) { places in
             GeometryReader { bar in
-                if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
+                if fades {
+                    row { i, scale in
+                        label(i, scale)
+                            .foregroundStyle(Theme.onText)
+                            .background(Theme.text)
+                            .clipShape(Capsule())
+                            .opacity(options[i].1 == selection ? 1 : 0)
+                    }
+                    .animation(Theme.fade, value: selection)
+                } else if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
                     row { label($0, $1).foregroundStyle(Theme.onText) }
                         .background(Theme.text)
                         .clipShape(PickedWindow(place: bar[place]))
@@ -536,6 +553,7 @@ struct SettingsCard<Content: View>: View {
             VStack(alignment: .leading, spacing: Theme.group) {
                 content
             }
+            .environment(\.choicesFade, true)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
