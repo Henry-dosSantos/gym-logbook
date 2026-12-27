@@ -118,7 +118,7 @@ struct WorkoutView: View {
     @State private var timeDragStart: SetMeasure?
     /// Which way the name last moved, so the slide comes from that side.
     @State private var way = PageWay()
-    /// The rep range steppers are open under "Set N · to beat".
+    /// The rep range steppers are open under "To beat".
     @State private var rangeOpen = false
     @State private var rangePlace = RangePlace()
     /// Room under the page while the range opens or closes and the page glides with it (see `openRange`).
@@ -328,16 +328,16 @@ struct WorkoutView: View {
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
     /// Where last time's note stands: under the name. A short phone has no point to spare above Log set, so there a
-    /// short one shares the line with "2 of 5", and a longer one opens from a word on that line.
+    /// very short one shares the line with "Set 2 of 3 · Exercise 2 of 5", and a longer one opens from a word on it.
     private enum NoteSpot { case underName, onCount, folded, underLog }
 
     private var noteSpot: NoteSpot {
         guard lowPage, !columns else { return .underName }
-        guard model.workoutSteps.count > 1 else { return .underLog }
+        guard showsCount else { return .underLog }
         // The weight picked last time has the line; the note opens from its icon, and one opened there stays open once
         // the first set is logged.
         if model.weightReason?.isPicked == true || noteOpen != nil && noteOpen == model.current { return .folded }
-        let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 34
+        let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 14
         return short && typeSize <= .large ? .onCount : .folded
     }
 
@@ -351,8 +351,8 @@ struct WorkoutView: View {
         Text("\(Image(systemName: symbol)) \(text)").fontWeight(.semibold).monospacedDigit().fixedSize()
     }
 
-    /// Beside "2 of 5": why the weight is what it is, until the first set. On a short phone also last time's note, or a
-    /// cardio's last numbers.
+    /// Beside "Exercise 2 of 5": why the weight is what it is, until the first set. On a short phone also last time's
+    /// note, or a cardio's last numbers.
     @ViewBuilder
     private var besideCount: some View {
         if let name = model.current, let reason = shownReason {
@@ -363,6 +363,9 @@ struct WorkoutView: View {
                     reasonLine(reason.text, symbol)
                     reasonLine(reason.text, symbol).font(.footnote)
                     reasonLine(reason.short, symbol)
+                    reasonLine(reason.short, symbol).font(.footnote)
+                    // Large text on a small phone: the count leaves room for no word at all.
+                    Image(systemName: symbol).fontWeight(.semibold)
                 }
                 .foregroundStyle(Theme.accent)
                 .accessibilityElement(children: .ignore)
@@ -386,7 +389,7 @@ struct WorkoutView: View {
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .accessibilityLabel("Note from last time: \(note)")
                     } else {
-                        noteToggle(name)
+                        noteToggle(name, wordless: typeSize > .xLarge)
                     }
                 }
             }
@@ -404,7 +407,7 @@ struct WorkoutView: View {
         } label: {
             HStack(spacing: 6) {
                 // Large text: the whole of it ran off the screen after the count.
-                (wordless ? mark : Text(typeSize > .xLarge ? "\(mark) Note" : "\(mark) Last time's note")).fontWeight(.semibold)
+                (wordless ? mark : Text("\(mark) Note")).fontWeight(.semibold)
                 Image(systemName: "chevron.down").font(.caption.bold())
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
@@ -1262,21 +1265,13 @@ struct WorkoutView: View {
     private var pager: some View {
         VStack(alignment: .leading, spacing: 2) {
             header
-            if model.workoutSteps.count > 1, let index = model.workoutIndex {
-                let line = typeSize < .accessibility3 ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
-                                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            if showsCount, let index = model.workoutIndex {
+                let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
                 line {
-                    // Says what it counts: "6 of 6" alone was read as sets.
-                    Text("Exercise \(index + 1) of \(model.workoutSteps.count)")
-                        .foregroundStyle(Theme.mid)
-                        .monospacedDigit()
-                        .rolls(index)
-                        .animation(reduceMotion ? nil : Theme.snappy, value: index)
-                        // The largest text sizes: two lines, on a screen it is wider than.
-                        .fixedSize(horizontal: typeSize < .accessibility3, vertical: true)
-                        .accessibilityHidden(true)
+                    count(index)
                     // In a place of its own that starts after the count: as the exercise changed, the old line and the
-                    // new one ran across "2 of 6".
+                    // new one ran across "Exercise 2 of 6".
                     AnyView(ZStack(alignment: .leadingFirstTextBaseline) { besideCount }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .clipShape(AfterCount()))
@@ -1305,6 +1300,47 @@ struct WorkoutView: View {
             }
         }
     }
+
+    /// "Set 2 of 3 · Exercise 5 of 5". Each half says what it counts ("6 of 6" alone was read as sets) and rolls over by
+    /// itself. The largest text sizes: a line for each, on a screen both together are wider than.
+    private func count(_ index: Int) -> some View {
+        let tall = typeSize.isAccessibilitySize
+        let halves = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))
+        let set = setWords, steps = model.workoutSteps.count
+        return halves {
+            if let set {
+                Text(set)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.text)
+                    .rolls(set)
+                    .fixedSize(horizontal: !tall, vertical: true)
+            }
+            if steps > 1 {
+                Text((set == nil || tall ? "" : " \u{00B7} ") + "Exercise \(index + 1) of \(steps)")
+                    .foregroundStyle(Theme.mid)
+                    .rolls(index)
+                    .fixedSize(horizontal: !tall, vertical: true)
+            }
+        }
+        .monospacedDigit()
+        .animation(reduceMotion ? nil : Theme.snappy, value: index)
+        .animation(reduceMotion ? nil : Theme.snappy, value: set)
+        .accessibilityHidden(true)
+    }
+
+    /// The set on the tiles, out of the plan's or last time's number of sets. One past that has no total, and while the
+    /// main button leads to the next exercise there is no next set to count. Nil for cardio.
+    private var setWords: String? {
+        guard let name = model.current, cardioSpec(name) == nil else { return nil }
+        if model.warmupMode { return "Warm-up \((model.warmupEditing ?? model.currentWarmups.count) + 1)" }
+        let done = model.currentSets.count, target = model.target
+        if case .next = mainAction { return "\(Format.setCount(done)) done" }
+        return done < target ? "Set \(done + 1) of \(target)" : "Set \(done + 1)"
+    }
+
+    /// Cardio that is the whole workout has nothing to count.
+    private var showsCount: Bool { model.workoutSteps.count > 1 || setWords != nil }
 
     /// The superset `name` is in, or will be in once the drop under way is saved.
     private func superset(of name: String) -> [String] {
@@ -1369,7 +1405,7 @@ struct WorkoutView: View {
                         .accessibilityAddTraits([.isHeader, .isButton])
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
-                        // Where it is in today's workout ("Exercise 2 of 5"), read with the swipe up/down hint.
+                        // Where it is in today's workout ("Set 2 of 3, Exercise 2 of 5"), read with the swipe up/down hint.
                         .accessibilityValue(placeInWorkout)
                         .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
                         .accessibilityAdjustableAction { direction in
@@ -1614,8 +1650,9 @@ struct WorkoutView: View {
     }
 
     private var placeInWorkout: String {
-        guard model.workoutSteps.count > 1, let i = model.workoutIndex else { return "" }
-        return "Exercise \(i + 1) of \(model.workoutSteps.count)"
+        guard let i = model.workoutIndex else { return "" }
+        let steps = model.workoutSteps.count
+        return [setWords, steps > 1 ? "Exercise \(i + 1) of \(steps)" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// There is an exercise after this one. The one skipped stays in the list, to come back to.
@@ -1655,7 +1692,7 @@ struct WorkoutView: View {
             // are this time, so only the number to beat is shown.
             let warmup = (model.warmupEditing ?? model.currentWarmups.count) + 1
             comparison(model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)"
-                           : best.map { "Best at \(jsNumber(model.displayWeight($0.weight)?.value ?? 0))" } ?? "Set \(number) \u{00B7} to beat",
+                           : best.map { "Best at \(jsNumber(model.displayWeight($0.weight)?.value ?? 0))" } ?? "To beat",
                        model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : previous ?? "First time",
                        is: !model.warmupMode && best != nil ? "best" : nil)
             // What stands beside it takes over in place too: a line runs across from one to the next.

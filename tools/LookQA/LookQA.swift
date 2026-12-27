@@ -629,7 +629,7 @@ final class LookQA: XCTestCase {
         if tap(["Change workout"]) { _ = tap(["Push"]) }
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         _ = tap(["Skip warm", "Done warming up", "Working sets"], wait: 1)
-        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("to beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
+        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("To beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
         shot("set-1"); line()
         for i in 1...6 { _ = tap(["Decrease weight"], wait: 1); if i < 4 || i == 6 { shot("less-\(i)") }; line() }
         for i in 1...10 { _ = tap(["Increase weight"], wait: 1); line(); if i > 6 { shot("more-\(i)") } }
