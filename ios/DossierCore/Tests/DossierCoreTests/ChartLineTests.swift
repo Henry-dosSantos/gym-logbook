@@ -39,6 +39,34 @@ final class ChartLineTests: XCTestCase {
         XCTAssertEqual(row.latest, line.last)
     }
 
+    func testTheChartIsOfEveryPlaceAndGoalsKeepToTheGym() {
+        let doc = parseDoc("""
+        11/1/26
+        Legs
+        RDLs-365-5/
+
+        11/8/26
+        Legs (home)
+        RDLs-375-5/
+
+        11/15/26
+        Legs (home, light)
+        RDLs-315-5/
+
+        11/22/26
+        Legs (maintain)
+        RDLs-365-5/
+
+        """)
+        XCTAssertEqual(chartedPoints(doc, s, "rdls", now).map(\.load), [365, 375], "every place, no light or maintain days")
+        XCTAssertEqual(progressList(doc, s, now)[0].spark, [365, 375])
+        XCTAssertEqual(progressPoints(doc, s, "rdls", now, everywhere: true).map(\.load), [365, 375])
+        XCTAssertEqual(progressPoints(doc, s, "rdls", now).map(\.load), [365])
+        XCTAssertEqual(chartedPoints(doc, s, "rdls", now, place: .home).map(\.load), [375])
+        let goal = Goal(weight: 400, reps: 5, date: now)
+        XCTAssertEqual(goalSessions(doc, s, "rdls", goal, now).map(\.load), [365])
+    }
+
     func testDumbbellPairsStayPairs() {
         let line = chartedPoints(parseDoc("12/1/26\nPush\nDB Bench-80s-5/70s-12/\n"), s, "db bench", now)
         XCTAssertEqual(line.map(\.best), [SetInput(weight: .number(80), pair: true, reps: 5)])

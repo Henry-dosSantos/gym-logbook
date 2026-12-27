@@ -928,8 +928,10 @@ final class AppModel: ObservableObject {
     struct ChartData {
         /// What the chart draws: sessions with the whole stack ("Max") stand above the weights.
         let points: [ProgressPoint]
-        /// The sessions with a weight, for goals and the 1RM.
+        /// The sessions with a weight, for the 1RM.
         let weighed: [ProgressPoint]
+        /// What goals go by: the gym's sessions when there are any (see `goalSessions`), as the two above.
+        let goalLine: (points: [ProgressPoint], weighed: [ProgressPoint])
         let reps: [RepsPoint]
         /// The longest set of each session, for an exercise counted by time.
         let times: [ProgressPoint]
@@ -948,8 +950,8 @@ final class AppModel: ObservableObject {
         func sessions(for goal: Goal) -> [ProgressPoint] {
             guard fits(goal) else { return [] }
             switch goal.repsOf {
-            case nil: return weighed
-            case .max: return points
+            case nil: return goalLine.weighed
+            case .max: return goalLine.points
             case .bodyweight: return reps.map(\.charted)
             case .time: return times
             }
@@ -965,7 +967,9 @@ final class AppModel: ObservableObject {
 
     private nonisolated static func chartData(_ doc: Doc, _ settings: Settings, _ key: String, _ date: Date) -> ChartData {
         ChartData(points: chartedPoints(doc, settings, key, date),
-                  weighed: progressPoints(doc, settings, key, date),
+                  weighed: progressPoints(doc, settings, key, date, everywhere: true),
+                  goalLine: (points: chartedPoints(doc, settings, key, date, everywhere: false),
+                             weighed: progressPoints(doc, settings, key, date)),
                   reps: repsPoints(doc, settings, key, date),
                   times: timePoints(doc, settings, key, date),
                   history: exerciseHistory(doc, settings, key, date),

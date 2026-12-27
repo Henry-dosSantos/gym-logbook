@@ -135,7 +135,7 @@ final class DocCache: @unchecked Sendable {
     /// `date` is when the last of the workouts was: a date without a year is read from the one after it, so the dates
     /// of all of them follow from that one.
     struct Chart: Hashable {
-        enum Kind: Hashable { case points(max: Bool, Place?), reps, history, progress(name: String) }
+        enum Kind: Hashable { case points(max: Bool, everywhere: Bool, Place?), reps, history, progress(name: String) }
         let kind: Kind
         let key: String
         let aliases: AliasIndex

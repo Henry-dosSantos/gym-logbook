@@ -1525,7 +1525,7 @@ private struct PlaceFilter: View {
     let places: [Place]
     let shown: Set<Place>
     let symbol: (Place) -> String
-    /// Set to anything but the default line.
+    /// A place is turned off.
     let filtered: Bool
     let menu: MenuState<Bool>
     let toggle: (Place) -> Void
@@ -1597,9 +1597,9 @@ private struct ZoomWindow: Equatable {
 struct ExerciseDetail: View {
     let key: String
     let name: String
-    /// The default line: full-effort gym sessions (or every session when there are none).
+    /// The default line: full-effort sessions at every place (or every session when there are none).
     let basePoints: [ProgressPoint]
-    /// The same without the sessions that only have the whole stack ("Max"): what a goal and the 1RM go by.
+    /// The same without the sessions that only have the whole stack ("Max"): what the 1RM goes by.
     let baseWeighed: [ProgressPoint]
     let recent: [RecentSession]
     /// Bodyweight exercises (no 1RM): the most reps in a set per session, charted instead.
@@ -1625,8 +1625,7 @@ struct ExerciseDetail: View {
     @State private var showGroup = false
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
-    /// The places shown (any number of them). Nil: the default line (the gym, or every session for an exercise
-    /// never done there).
+    /// The places shown, when some are turned off. Nil: all of them (Henry, 2026-12-27).
     @State private var placeFilter: Set<Place>?
     /// The filter's place choices, out or not. Read only by the filter itself: read here, a tap on it had the whole page
     /// worked out again and the chart drawn again on every frame.
@@ -1681,23 +1680,20 @@ struct ExerciseDetail: View {
     /// Places this exercise was done at. The filter shows only when there are two or more.
     private var places: [Place] { model.places(for: key) }
 
-    /// The place the default line is.
-    private var defaultPlace: Place { places.contains(.gym) ? .gym : places.first ?? .gym }
-
     /// The places the filter shows as on.
-    private var shownPlaces: Set<Place> { placeFilter ?? [defaultPlace] }
+    private var shownPlaces: Set<Place> { placeFilter ?? Set(places) }
 
     /// The longest set of each session, while the exercise is counted by time. They take the chart over.
     private var times: [ProgressPoint] { model.chart(for: key).times }
 
-    /// The sessions charted: every picked place's, oldest first, or the default line.
+    /// The sessions charted: every picked place's, oldest first.
     private var points: [ProgressPoint] { picked(basePoints, \.points) }
     /// Those with a weight.
     private var weighed: [ProgressPoint] { picked(baseWeighed, \.weighed) }
 
     private func picked(_ base: [ProgressPoint],
                         _ line: KeyPath<(points: [ProgressPoint], weighed: [ProgressPoint]), [ProgressPoint]>) -> [ProgressPoint] {
-        guard let placeFilter, places.count > 1, placeFilter != [defaultPlace] else { return base }
+        guard let placeFilter, places.count > 1 else { return base }
         if placeFilter.count == 1, let only = placeFilter.first { return model.chartPoints(for: key, at: only)[keyPath: line] }
         return places.filter(placeFilter.contains)
             .flatMap { model.chartPoints(for: key, at: $0)[keyPath: line] }
@@ -1720,7 +1716,7 @@ struct ExerciseDetail: View {
         } else {
             next.insert(place)
         }
-        withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = next }
+        withAnimation(reduceMotion ? nil : Theme.snappy) { placeFilter = next.isSuperset(of: places) ? nil : next }
     }
 
     /// Above the side panel, or with nothing to chart: the lb/kg switch (weighted exercises) on the left, the place
@@ -1742,7 +1738,7 @@ struct ExerciseDetail: View {
     }
 
     private var placeButton: some View {
-        PlaceFilter(places: places, shown: shownPlaces, symbol: model.symbol, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
+        PlaceFilter(places: places, shown: shownPlaces, symbol: model.symbol, filtered: placeFilter != nil, menu: placeMenu,
                     toggle: togglePlace)
     }
 
@@ -1773,8 +1769,9 @@ struct ExerciseDetail: View {
 
     /// The sessions with a weight, on the measure of a goal that is one.
     private var measured: [ProgressPoint] { goal.flatMap { $0.repsOf == nil ? goalPoints(weighed, $0) : nil } ?? weighed }
-    /// The sessions `goal` goes by, those of the places shown.
+    /// The sessions `goal` goes by: with places turned off, those of the places shown.
     private func sessions(for goal: Goal) -> [ProgressPoint] {
+        if placeFilter == nil { return allSessions(for: goal) }
         switch goal.repsOf {
         case nil: return weighed
         case .max: return points
@@ -1785,8 +1782,8 @@ struct ExerciseDetail: View {
     /// The same whatever places are shown: what the next goal must be past.
     private func allSessions(for goal: Goal) -> [ProgressPoint] {
         switch goal.repsOf {
-        case nil: return baseWeighed
-        case .max: return basePoints
+        case nil: return model.chart(for: key).goalLine.weighed
+        case .max: return model.chart(for: key).goalLine.points
         case .bodyweight: return reps.map(\.charted)
         case .time: return times
         }

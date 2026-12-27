@@ -228,29 +228,30 @@ private func leastAssisted(_ sets: [SetEntry]) -> (set: SetInput, oneRm: Double)
 
 /// One point per session of the exercise that has an estimate, oldest first. Full-effort sessions at the gym when
 /// there are any (so a light day never looks like a step back), else every session. With `place`, the same rule
-/// within that place's sessions only: full-effort ones there if any, else all of them.
+/// within that place's sessions only: full-effort ones there if any, else all of them. With `everywhere`, within the
+/// sessions of every place together.
 public func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                           place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    points(doc, settings, key, now, place: place, calendar: calendar, max: false)
+                           place: Place? = nil, everywhere: Bool = false, calendar: Calendar = .log) -> [ProgressPoint] {
+    points(doc, settings, key, now, place: place, everywhere: everywhere, calendar: calendar, max: false)
 }
 
 /// The sessions of `progressPoints` for a chart, each at its heaviest set: at the weight of its best estimate, a day of
 /// 405 for 2 and 365 for 6 dipped to 365. Those done with the whole stack are in it too: a session with a Max set stands
 /// for its Max set with the most reps, whatever else it had, since nothing on that machine is heavier. Goals and trends
-/// keep to `progressPoints`.
+/// keep to `progressPoints`. Without `place`, a chart is of every place (Henry, 2026-12-27).
 public func chartedPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date,
-                          place: Place? = nil, calendar: Calendar = .log) -> [ProgressPoint] {
-    points(doc, settings, key, now, place: place, calendar: calendar, max: true)
+                          place: Place? = nil, everywhere: Bool = true, calendar: Calendar = .log) -> [ProgressPoint] {
+    points(doc, settings, key, now, place: place, everywhere: everywhere, calendar: calendar, max: true)
 }
 
-private func points(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, place: Place?, calendar: Calendar,
-                    max: Bool) -> [ProgressPoint] {
+private func points(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, place: Place?, everywhere: Bool,
+                    calendar: Calendar, max: Bool) -> [ProgressPoint] {
     let sessions = sessionsOf(doc, key, doc.entries.count, settings.aliases, true)
     guard let last = sessions.last else { return [] }
-    return kept(.points(max: max, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
+    return kept(.points(max: max, everywhere: everywhere, place), doc, settings, key, last: last.entry.index, now, calendar) { dates in
         // A band has no weight: such an exercise is charted by its reps (`repsPoints`).
         if hasBands(place == nil ? sessions : sessions.filter { tagsOf($0.entry).place == place }) { return [] }
-        return progressPoints(doc, settings, key, sessions, dates, place: place, calendar, max: max)
+        return progressPoints(doc, settings, key, sessions, dates, place: place, everywhere: everywhere, calendar, max: max)
     }
 }
 
@@ -294,7 +295,7 @@ public func progressPlaces(_ doc: Doc, _ settings: Settings, _ key: String) -> [
 
 /// The same from sessions, dates and a formatter worked out once (`progressList` does it for every exercise).
 private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ sessions: [Session], _ dates: [Date],
-                            place: Place? = nil, _ calendar: Calendar, max: Bool) -> [ProgressPoint] {
+                            place: Place? = nil, everywhere: Bool, _ calendar: Calendar, max: Bool) -> [ProgressPoint] {
     let assisted = isAssisted(key), label = dayFormatter(calendar)
     var all: [(point: ProgressPoint, full: Bool)] =
         rows(.points(max: max, assisted: assisted), doc, settings, key, sessions.map(\.entry.index), dates, calendar) { i, date in
@@ -308,7 +309,7 @@ private func progressPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ s
                     tags.effort == .full)
         }
     if let place { all = all.filter { $0.point.place == place } }
-    let plain = all.filter { $0.full && $0.point.place == place ?? .gym }
+    let plain = all.filter { $0.full && (place == nil && everywhere || $0.point.place == place ?? .gym) }
     return byDate((plain.isEmpty ? all : plain).map(\.point), \.date)
 }
 
@@ -466,7 +467,7 @@ public func goalSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ goal
                          calendar: Calendar = .log) -> [ProgressPoint] {
     switch goal.repsOf {
     case nil: return progressPoints(doc, settings, key, now, calendar: calendar)
-    case .max: return chartedPoints(doc, settings, key, now, calendar: calendar)
+    case .max: return chartedPoints(doc, settings, key, now, everywhere: false, calendar: calendar)
     case .bodyweight: return repsPoints(doc, settings, key, now, calendar: calendar).map(\.charted)
     case .time: return timedSessions(doc, settings, key, now, calendar)
     }
@@ -701,7 +702,7 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date,
         let sessions = sessionsOf(doc, ex.key, doc.entries.count, settings.aliases, true)
         let last = sessions.last!
         return kept(.progress(name: ex.name), doc, settings, ex.key, last: last.entry.index, now, calendar) { dates in
-            let points = hasBands(sessions) ? [] : progressPoints(doc, settings, ex.key, sessions, dates, calendar, max: true)
+            let points = hasBands(sessions) ? [] : progressPoints(doc, settings, ex.key, sessions, dates, everywhere: true, calendar, max: true)
             return ExerciseProgress(key: ex.key, name: ex.name, latest: points.last,
                                     spark: sparkLoads(Array(points.suffix(12))), latestSets: setInputs(last.sets),
                                     lastDate: dates[last.entry.index], sessions: sessions.count)
