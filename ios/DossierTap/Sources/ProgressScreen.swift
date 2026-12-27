@@ -1503,6 +1503,7 @@ struct ChartPoint: Identifiable {
 private struct PlaceFilter: View {
     let places: [Place]
     let shown: Set<Place>
+    let symbol: (Place) -> String
     /// Set to anything but the default line.
     let filtered: Bool
     let menu: MenuState<Bool>
@@ -1546,7 +1547,7 @@ private struct PlaceFilter: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").frame(width: 20).grown(on)
                 NoWider(most: NoWider.menuName) { Text(place.title).lineLimit(1).minimumScaleFactor(0.5) }
-                Image(systemName: place.symbol).frame(width: 24)
+                Image(systemName: symbol(place)).frame(width: 24)
             }
             .font(.subheadline.weight(.semibold))
             .dynamicTypeSize(...(place.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
@@ -1720,7 +1721,7 @@ struct ExerciseDetail: View {
     }
 
     private var placeButton: some View {
-        PlaceFilter(places: places, shown: shownPlaces, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
+        PlaceFilter(places: places, shown: shownPlaces, symbol: model.symbol, filtered: shownPlaces != [defaultPlace], menu: placeMenu,
                     toggle: togglePlace)
     }
 

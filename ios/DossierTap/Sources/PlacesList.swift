@@ -2,13 +2,15 @@ import DossierCore
 import SwiftUI
 
 /// Settings > Places: every place once, with all that can be done with it. Holding (or tapping) one opens its options:
-/// rename it, save or forget where it is, take it off the list. The gym always stays. Taking one off changes nothing in
+/// rename it, pick its icon, save or forget where it is, take it off the list. The gym always stays. Taking one off changes nothing in
 /// the log; a rename says how many workouts it renames first.
 struct PlacesList: View {
     @EnvironmentObject private var model: AppModel
     @State private var adding = false
     @State private var newName = ""
     @State private var renaming: Place?
+    /// The place whose icon is being picked.
+    @State private var dressing: Place?
     /// The place whose options are open.
     @State private var chosen: Place?
     @State private var menuSources = MenuSources()
@@ -41,7 +43,7 @@ struct PlacesList: View {
         VStack(alignment: .leading, spacing: 8) {
             PlaceSwitchCard().padding(.bottom, 12)
             VStack(alignment: .leading, spacing: 4) {
-                SettingBlurb("Hold a place to rename it, remove it or change anything else about it.")
+                SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
                 if savesSpots {
                     SettingBlurb("Tap \u{201C}I\u{2019}m here now\u{201D} once at each place.").transition(Theme.unfold)
                 }
@@ -82,6 +84,7 @@ struct PlacesList: View {
                 RenamePlaceCard(place: place) { new in dismiss { if let new { rename(place, to: new) } } }
             }
         }
+        .cardCover(item: $dressing, tall: true) { PlaceIconCard(place: $0).environmentObject(model) }
         .cardCover(item: $moving) { place in
             ClosesCard { dismiss in
                 ConfirmCard(title: "Move \(place.title) to where you are now?", confirmTitle: "I\u{2019}m here now",
@@ -127,7 +130,8 @@ struct PlacesList: View {
             chosen = place
         } label: {
             HStack(spacing: Theme.group) {
-                Image(systemName: place.symbol).font(.body.weight(.semibold))
+                Image(systemName: model.symbol(place)).font(.body.weight(.semibold))
+                    .contentTransition(.symbolEffect(.replace))
                     // Kept to its room: grown with the text, it touched the name.
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(width: 32)
@@ -216,6 +220,7 @@ struct PlacesList: View {
             list.append(MenuOption(title: "I\u{2019}m here now", systemImage: "location") { hereNow(place) })
         }
         if place != .gym { list.append(MenuOption(title: "Rename", systemImage: "pencil") { renaming = place }) }
+        list.append(MenuOption(title: "Change icon", systemImage: "square.grid.2x2") { dressing = place })
         if finder.isSet(place) {
             list.append(MenuOption(title: "Forget where it is", systemImage: "location.slash") {
                 withAnimation(Theme.spring) { finder.forget(place) }
@@ -254,6 +259,92 @@ struct PlacesList: View {
         rowIDs[new.key] = rowID(place)
         finder.rename(place, to: new)
         withAnimation(Theme.spring) { model.renamePlace(place, to: new) }
+    }
+}
+
+/// Every icon a place can have, with a search. A tap takes it and closes the card; the row behind changes once it is gone.
+/// Icons are drawn in the app's own colours, like everywhere else: there is no colour to pick.
+private struct PlaceIconCard: View {
+    let place: Place
+    @EnvironmentObject private var model: AppModel
+    @CloseCard private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var search = ""
+
+    var body: some View {
+        let icons = PlaceIcon.matching(search), current = model.symbol(place)
+        VStack(spacing: 0) {
+            VStack(spacing: Theme.group) {
+                CardBar(title: place.title, over: "Icon for", close: { dismiss() })
+                searchField
+            }
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 0) {
+                    if icons.isEmpty {
+                        Text("No icons match. Try a simpler word, like pool or tree.")
+                            .font(.body.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .transition(Theme.unfold)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 48, maximum: 72), spacing: 8)], spacing: 12) {
+                        ForEach(icons) { icon in
+                            cell(icon, on: icon.symbol == current).transition(Theme.grow())
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, Theme.group)
+                .padding(.bottom, 40)
+                .animation(reduceMotion ? nil : Theme.snappy, value: icons.map(\.symbol))
+            }
+            .softEdges()
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .background(Theme.background)
+    }
+
+    private func cell(_ icon: PlaceIcon, on: Bool) -> some View {
+        Button {
+            Haptics.lightTap()
+            dismiss { withAnimation(Theme.spring) { model.setSymbol(icon.symbol, of: place) } }
+        } label: {
+            Image(systemName: icon.symbol)
+                .font(.body.weight(.semibold))
+                // Kept to its circle.
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .foregroundStyle(on ? Theme.onText : Theme.text)
+                .frame(width: 48, height: 48)
+                .background(on ? Theme.text : Theme.tile, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(icon.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.body.weight(.semibold))
+            TextField("Search icons", text: $search)
+                .font(.body.weight(.semibold))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !search.isEmpty {
+                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 32, height: Theme.tap) }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Clear search")
+                    .transition(Theme.transition(.scale))
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .frame(minHeight: 48)
+        .background(Theme.tile, in: Capsule())
     }
 }
 

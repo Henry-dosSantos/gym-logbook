@@ -88,6 +88,64 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PlaceList.self, from: JSONEncoder().encode(list)), list)
     }
 
+    func testEveryPlaceCanHaveAnyIcon() throws {
+        var list = PlaceList()
+        XCTAssertEqual([Place.gym, .apartment, .home, temple].map(list.icon), ["dumbbell", "building.2", "house", "mappin"])
+        for place in [Place.gym, .home, temple] {
+            list.setIcon("tree", of: place)
+            XCTAssertEqual(list.icon(of: place), "tree")
+        }
+        XCTAssertEqual(list.icon(of: .apartment), "building.2")
+        XCTAssertEqual(try JSONDecoder().decode(PlaceList.self, from: JSONEncoder().encode(list)), list)
+        // The icon it came with is no pick.
+        list.setIcon("dumbbell", of: .gym); list.setIcon("house", of: .home); list.setIcon("mappin", of: temple)
+        XCTAssertEqual(list, PlaceList())
+        // A newer version's icon that this one doesn't have.
+        list.setIcon("no.such.icon", of: .home)
+        XCTAssertEqual(list.icon(of: .home), "house")
+    }
+
+    func testIconStaysWithItsPlace() {
+        var list = PlaceList()
+        list.add(temple)
+        list.setIcon("flame", of: temple)
+        list.remove(temple); list.add(temple)
+        XCTAssertEqual(list.icon(of: temple), "flame", "taken off and put back")
+        let gold = Place("Gold's")!, garage = Place("Garage")!
+        list.setIcon("star", of: gold)
+        list.rename(temple, to: gold)
+        XCTAssertEqual(list.icon(of: gold), "flame", "not one left from an earlier place of that name")
+        XCTAssertEqual(list.icon(of: temple), "mappin")
+        list.rename(.home, to: garage)
+        XCTAssertEqual(list.icon(of: garage), "house")
+        list.rename(garage, to: Place("GARAGE")!)
+        XCTAssertEqual(list.icon(of: garage), "house", "only its capitals changed")
+        XCTAssertEqual(list.icon(of: .home), "house")
+    }
+
+    /// Lists saved before there was a choice of icons keep their places.
+    func testListFromBeforeIcons() throws {
+        let old = Data(#"{"places":["home","Iron Temple"],"removed":["apartment"]}"#.utf8)
+        let list = try JSONDecoder().decode(PlaceList.self, from: old)
+        XCTAssertEqual(list.places, [.home, temple])
+        XCTAssertEqual(list.removed, [.apartment])
+        XCTAssertEqual(list.icon(of: temple), "mappin")
+    }
+
+    func testIconSearch() {
+        let all = PlaceIcon.all
+        XCTAssertGreaterThan(all.count, 200)
+        XCTAssertEqual(Set(all.map(\.symbol)).count, all.count, "an icon is listed twice")
+        XCTAssertEqual(Set(all.map(\.name)).count, all.count, "two icons sound the same to VoiceOver")
+        for usual in ["dumbbell", "building.2", "house", "mappin"] { XCTAssertTrue(PlaceIcon.has(usual), usual) }
+        func found(_ typed: String) -> [String] { PlaceIcon.matching(typed).map(\.symbol) }
+        XCTAssertEqual(found("  ").count, all.count)
+        XCTAssertTrue(found("SWIM").contains("figure.pool.swim"))
+        XCTAssertEqual(found("jump rope"), ["figure.jumprope"])
+        XCTAssertEqual(found("beach umb"), ["beach.umbrella"])
+        XCTAssertEqual(found("zzz"), [])
+    }
+
     func testNamesAndFiles() throws {
         XCTAssertNil(Place(" ( ) "))
         XCTAssertEqual(Place("APARTMENT"), .apartment)

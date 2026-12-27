@@ -270,7 +270,7 @@ struct SymbolWheel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // By position: the user's own places share one icon.
+            // By position: two places can have the same icon.
             ForEach(symbols.indices, id: \.self) { i in
                 Image(systemName: symbols[i]).frame(width: size, height: size)
             }

@@ -302,9 +302,9 @@ struct HomeView: View {
     private var placeControl: some View {
         let places = model.places
         return PopOutControl(name: "Place", options: places.map {
-            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+            PopOutOption(value: $0, title: $0.title, symbol: model.symbol($0))
         }, selection: model.place, picked: placePick, menus: menus, control: .place, toggle: { toggle(.place) },
-           face: { place in AnyView(SymbolWheel(symbols: places.map(\.symbol),
+           face: { place in AnyView(SymbolWheel(symbols: places.map(model.symbol),
                                                 index: places.firstIndex(of: place) ?? 0)) }) { place in
             placePick.pick(place) {
                 if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } }

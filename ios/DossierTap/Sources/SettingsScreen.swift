@@ -104,7 +104,7 @@ struct SettingsScreen: View {
 
     @ViewBuilder private var matchingCards: some View {
         let schedule = matches("training schedule other training sport BJJ split days list names remove add rename order repeat rotation weekly beginner brand new lifter preset")
-        let places = matches("training places custom locations where gym home apartment add rename remove location private privacy")
+        let places = matches("training places custom locations where gym home apartment add rename remove icon icons location private privacy")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak each every exercise main compound lifts")

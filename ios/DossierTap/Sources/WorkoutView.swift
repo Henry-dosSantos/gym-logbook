@@ -3813,7 +3813,7 @@ private struct PlaceButton: View {
         Button {
             state.open = state.open == nil ? true : nil
         } label: {
-            SymbolWheel(symbols: model.places.map(\.symbol), index: model.places.firstIndex(of: shown) ?? 0,
+            SymbolWheel(symbols: model.places.map(model.symbol), index: model.places.firstIndex(of: shown) ?? 0,
                         size: 22)
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
@@ -4371,7 +4371,7 @@ private struct PlaceChoices: View {
                             }
                             state.open = nil
                         } label: {
-                            Label(place.title, systemImage: place.symbol)
+                            Label(place.title, systemImage: model.symbol(place))
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
