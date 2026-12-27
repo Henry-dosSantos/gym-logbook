@@ -156,4 +156,39 @@ final class TimedSetsTests: XCTestCase {
         XCTAssertEqual(SetMeasure.seconds(30).unit(typed: "1:"), "min")
         XCTAssertEqual(SetMeasure.distance(40, "m").unit(typed: "50"), "m")
     }
+
+    func testAGoalInTime() throws {
+        let doc = parseDoc("11/14/26\nPull\nPlank-45s/60s/\n\n11/16/26\nPull\nPlank-12/\n\n11/18/26\nPull\nPlank-25-90s/\n")
+        let now = DayDate(year: 2026, month: 11, day: 20).date(), by = DayDate(year: 2027, month: 2, day: 20).date()
+        let goal = Goal(reps: 120, of: .time, date: by)
+        XCTAssertEqual(try JSONDecoder().decode(Goal.self, from: JSONEncoder().encode(goal)), goal)
+        let sessions = goalSessions(doc, defaultSettings, "plank", goal, now), points = goalPoints(sessions, goal)
+        XCTAssertEqual(points.map(\.oneRm), [60, 90])
+        XCTAssertEqual(points.last?.best.repsPhrase, "90 sec")
+        XCTAssertEqual(GoalPath(goal, sessions, now: now).toGo, 30)
+        // Reached on the first day a set lasted that long, and still once the exercise counts reps.
+        let near = Goal(reps: 60, of: .time, date: by), reps = settingTime(defaultSettings, "Plank", false)
+        XCTAssertEqual(goalStatus(near, points, now), .reached)
+        let day = try XCTUnwrap(reachedChanges(doc, defaultSettings, ["plank": near], now)["plank"] ?? nil)
+        XCTAssertEqual(day, points[0].date)
+        var done = near
+        done.reachedOn = day
+        XCTAssertTrue(reachedChanges(doc, reps, ["plank": done], now).isEmpty)
+        // Past the longest set so far, on a round time.
+        let scale = WeightScale(from: "lb", to: "lb")
+        XCTAssertEqual(nextGoal(after: near, sessions, scale: scale, units: "lb", now)?.reps, 105)
+        XCTAssertEqual(nextGoal(after: goal, sessions, scale: scale, units: "lb", now)?.reps, 150)
+        XCTAssertNil(nextGoal(after: Goal(reps: 14_400, of: .time, date: by), sessions, scale: scale, units: "lb", now))
+        XCTAssertEqual([nil, 20, 60, 120, 600].map(Goal.firstTime), [60, 30, 90, 180, 720])
+    }
+
+    func testTheBarOfAGoalInTime() {
+        let now = DayDate(year: 2026, month: 11, day: 20).date(), by = DayDate(year: 2027, month: 2, day: 20).date()
+        func steps(_ from: Double, _ goal: Double) -> GoalSteps {
+            GoalSteps(sessions: [.init(date: now, value: from)], goal: goal, by: by, today: now, units: GoalSteps.time)
+        }
+        let short = steps(45, 90), long = steps(60, 180)
+        XCTAssertEqual(short.stops.map { short.label($0.weight) }, ["45", "60", "75", "90"])
+        XCTAssertEqual(long.stops.map { long.label($0.weight) }, ["1:00", "1:30", "2:00", "2:30", "3:00"])
+    }
 }

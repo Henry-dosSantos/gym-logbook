@@ -934,12 +934,18 @@ final class AppModel: ObservableObject {
         /// One place's own line, once it has been picked in the filter.
         var byPlace: [Place: (points: [ProgressPoint], weighed: [ProgressPoint])] = [:]
 
-        /// The sessions `goal` goes by: see `goalSessions`.
+        /// `goal` is on the measure the exercise is counted by now: a time once there is a timed set, else reps or a weight.
+        /// The other kind waits until the exercise is switched back.
+        func fits(_ goal: Goal) -> Bool { (goal.repsOf == .time) == !times.isEmpty }
+
+        /// The sessions `goal` goes by: see `goalSessions`. None while it waits (`fits`).
         func sessions(for goal: Goal) -> [ProgressPoint] {
+            guard fits(goal) else { return [] }
             switch goal.repsOf {
             case nil: return weighed
             case .max: return points
             case .bodyweight: return reps.map(\.charted)
+            case .time: return times
             }
         }
     }
@@ -960,6 +966,9 @@ final class AppModel: ObservableObject {
                   firstDate: entryDates(doc, date).first,
                   places: progressPlaces(doc, settings, key))
     }
+
+    /// The goal of an exercise (by key) that goes with what it is counted by now (`ChartData.fits`).
+    func openGoal(_ key: String) -> Goal? { goals.goals[key].flatMap { chart(for: key).fits($0) ? $0 : nil } }
 
     /// The places an exercise was logged at (Gym, Apartment, Home, then the user's own by name), for Progress's place filter.
     func places(for key: String) -> [Place] { chart(for: key).places }

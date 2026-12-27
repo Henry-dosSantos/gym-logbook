@@ -220,7 +220,8 @@ import Foundation
         case 54: if let n = pick(names) { m.setRepRange(n, 6...10) }; return ("rep range", 0...0)
         case 55:
             if let n = pick(m.progressExercises)?.key {
-                m.goals.set(Goal(weight: 200, reps: 3, date: Date().addingTimeInterval(8_000_000)), for: n)
+                let by = Date().addingTimeInterval(8_000_000)
+                m.goals.set(m.chart(for: n).times.isEmpty ? Goal(weight: 200, reps: 3, date: by) : Goal(reps: 60, of: .time, date: by), for: n)
             }
             return ("goal", 0...0)
         case 56:

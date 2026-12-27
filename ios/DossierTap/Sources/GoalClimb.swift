@@ -13,16 +13,16 @@ struct GoalClimb: View {
     let units: String
     let assisted: Bool
     let reps: Int
-    /// A goal in reps, not a weight.
-    let counts: Bool
+    /// A goal in reps or time, not a weight.
+    let counts: RepsOf?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var headline: String {
         if path.reached { return "You can already do this" }
-        if counts {
+        if let counts {
             guard let toGo = path.toGo else { return "No set to count yet" }
-            let start = GoalStanding.repsToGo(toGo)
-            return path.perWeek.map { "\(start), \(GoalStanding.reps(perWeek: $0))" } ?? start
+            let start = GoalStanding.toGo(toGo, counts)
+            return path.perWeek.map { "\(start), \(GoalStanding.amount(perWeek: $0, counts))" } ?? start
         }
         if path.toGo == nil, !path.steps.isEmpty { return "Strong enough on paper. Now lift it" }
         guard let toGo = path.toGo else { return "No set of \(reps) or more \(reps == 1 ? "rep" : "reps") yet" }

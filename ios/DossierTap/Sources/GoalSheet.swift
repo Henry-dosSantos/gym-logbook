@@ -11,6 +11,8 @@ struct GoalSheet: View {
     /// The same with the sessions at Max in them, and those without weight: what a goal in reps goes by.
     let charted: [ProgressPoint]
     let bodyweight: [ProgressPoint]
+    /// The sessions of an exercise counted by time. With any, its goal is a time.
+    let times: [ProgressPoint]
 
     @EnvironmentObject private var model: AppModel
     private var goals: GoalStore { model.goals }
@@ -33,24 +35,28 @@ struct GoalSheet: View {
     @State private var typing = false
 
     /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
-    init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], model: AppModel) {
+    init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], times: [ProgressPoint], model: AppModel) {
         self.key = key
         self.name = name
         self.points = points
         self.charted = charted
         let bodyweight = counted.map(\.charted)
         self.bodyweight = bodyweight
+        self.times = times
         let calendar = Calendar.current
         let tomorrow = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
         let scale = model.scale(for: key)
         let weight: Double, reps: Int, date: Date
-        let saved = model.goals.goals[key]
+        // One from before the exercise was switched between time and reps is no start for this one.
+        let saved = model.openGoal(key)
         // A new goal is for what was done last: the whole stack, a weight, or neither.
         let kind: RepsOf? = saved != nil ? saved?.repsOf
-            : charted.last?.isMax == true ? .max : points.isEmpty && charted.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
+            : !times.isEmpty ? .time : charted.last?.isMax == true ? .max : points.isEmpty && charted.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
         _repsOf = State(initialValue: kind)
         if let saved, saved.repsOf != nil {
             _most = State(initialValue: saved.reps)
+        } else if kind == .time {
+            _most = State(initialValue: Goal.firstTime(after: times.last?.best.seconds))
         } else {
             // Half as many again, 2 to 5 more.
             let done = kind == .bodyweight ? bodyweight.last?.best.reps : charted.last(where: \.isMax)?.best.reps
@@ -87,10 +93,11 @@ struct GoalSheet: View {
     private var step: Double { Self.step(units) }
     private var units: String { model.unit(key) }
     /// The weight is help: less is the goal, down to none, and there is nothing to estimate.
-    private var assisted: Bool { isAssisted(key) }
-    private var existing: Goal? { goals.goals[key] }
+    private var assisted: Bool { isAssisted(key) && times.isEmpty }
+    private var existing: Goal? { model.openGoal(key) }
     /// The kind of goal in reps this exercise can have beside a weight, or instead of one. Not for help, where a goal is less of it.
     private var countable: RepsOf? {
+        if !times.isEmpty { return .time }
         if let repsOf = existing?.repsOf { return repsOf }
         if assisted { return nil }
         return charted.contains(where: \.isMax) ? .max : points.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
@@ -155,7 +162,7 @@ struct GoalSheet: View {
     /// "Weight" or "Reps at Max"; only the words for an exercise that has no weight to raise.
     private func kindSwitch(_ kind: RepsOf) -> some View {
         VStack(alignment: .leading, spacing: Theme.group) {
-            if !points.isEmpty {
+            if !points.isEmpty, kind != .time {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         choice("Weight", repsOf == nil) { repsOf = nil }
@@ -164,7 +171,8 @@ struct GoalSheet: View {
                 }
             }
             if repsOf != nil {
-                Text("Reached when you do \(Format.reps(most))\(kind == .max ? " with the whole stack" : "").")
+                Text(kind == .time ? "Reached when one set lasts \(time.phrase)."
+                     : "Reached when you do \(Format.reps(most))\(kind == .max ? " with the whole stack" : "").")
                     .contentTransition(.numericText())
                     .animation(Theme.quick, value: most)
                     .font(.subheadline)
@@ -242,17 +250,18 @@ struct GoalSheet: View {
         HStack(spacing: Theme.group) {
             if repsOf == nil { weightTile.id("weight").transition(Theme.grow(.leading)) }
             VStack(spacing: 8) {
-                Text("\(shownReps)")
+                Text(timed ? time.face.value : "\(shownReps)")
                     .font(Theme.number(44))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(shownReps)))
                     .animation(Theme.quick, value: shownReps)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel(Format.reps(shownReps))
-                Text("\(shownReps == 1 ? "rep" : "reps")\(repsOf == .max ? " at Max" : "")")
+                    .accessibilityLabel(timed ? time.phrase : Format.reps(shownReps))
+                Text(timed ? time.face.unit : "\(shownReps == 1 ? "rep" : "reps")\(repsOf == .max ? " at Max" : "")")
                     .font(.subheadline.weight(.semibold))
-                    .rolls(repsOf, alignment: .center)
-                stepper(minus: { stepReps(-1) }, plus: { stepReps(1) }, label: "reps")
+                    .rolls(timed ? time.face.unit : repsOf?.rawValue, alignment: .center)
+                    .animation(Theme.quick, value: time.face.unit)
+                stepper(minus: { stepReps(-1) }, plus: { stepReps(1) }, label: timed ? "time" : "reps")
             }
             .padding(16)
             .frame(maxWidth: .infinity)
@@ -280,7 +289,11 @@ struct GoalSheet: View {
     /// The one number both kinds of goal have, each with its own.
     private var shownReps: Int { repsOf == nil ? reps : most }
 
+    private var timed: Bool { repsOf == .time }
+    private var time: SetMeasure { .seconds(Double(most)) }
+
     private func stepReps(_ by: Int) {
+        if timed { return most = Int(time.stepped(up: by > 0).value) }
         if repsOf == nil { reps = min(30, max(1, reps + by)) } else { most = min(Goal.mostReps, max(1, most + by)) }
     }
 
@@ -324,13 +337,13 @@ struct GoalSheet: View {
     private var climb: some View {
         let scale = model.scale(for: key)
         let goal = current
-        let sessions = goal.repsOf == nil ? points : goal.repsOf == .max ? charted : bodyweight
+        let sessions = goal.repsOf == nil ? points : goal.repsOf == .time ? times : goal.repsOf == .max ? charted : bodyweight
         let path = GoalPath(goal, sessions, now: Date())
         let latest = pacePoints(sessions, goal).last?.best
         let asked = goal.repsOf != nil ? goal.set(assisted: false)
             : SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)
         return GoalClimb(path: path, now: latest.map { Format.short(scale.set($0)) }, goal: Format.short(asked),
-                         scale: scale, units: units, assisted: assisted, reps: goal.reps, counts: goal.repsOf != nil)
+                         scale: scale, units: units, assisted: assisted, reps: goal.reps, counts: goal.repsOf)
     }
 
     // MARK: Date

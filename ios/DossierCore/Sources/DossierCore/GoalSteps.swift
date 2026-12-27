@@ -42,6 +42,8 @@ public struct GoalSteps: Equatable, Sendable {
 
     /// `units` for a goal in reps.
     public static let reps = "reps"
+    /// `units` for a goal in time, in seconds.
+    public static let time = "sec"
 
     /// `sessions` oldest first, from the one the bar starts at to the latest, and `goal`, in the unit shown
     /// (`WeightScale.shown`). `reachedOn`: the day a reached goal was reached.
@@ -75,9 +77,9 @@ public struct GoalSteps: Equatable, Sendable {
         let weeks = end.timeIntervalSince(today) / (7 * 86400)
         perWeek = !reached && weeks >= 0 && latest.value < goal ? (goal - latest.value) / max(1, weeks) : nil
         let span = goal - start
-        let steps: [Double] = units == Self.reps ? [1, 2, 3, 5, 10, 25] : units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
+        let steps: [Double] = units == Self.reps ? [1, 2, 3, 5, 10, 25] : units == Self.time ? [5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600] : units == "kg" ? [2.5, 5, 10, 25, 50, 100, 250] : [5, 10, 25, 50, 100, 250]
         var step = steps.first { span / $0 <= 4.001 } ?? span
-        if units != Self.reps, step == steps[0], span < step * 1.3 { step /= 2 }
+        if units != Self.reps, units != Self.time, step == steps[0], span < step * 1.3 { step /= 2 }
         // Counted back from the goal, so the last step is a whole one. A goal set in the other unit (225 lb is
         // 102.06 kg) would give every mark its odd end: then the marks are round weights.
         let grid = steps[0] / 2
@@ -117,8 +119,16 @@ public struct GoalSteps: Equatable, Sendable {
         goal > from ? min(1, max(0, (value - from) / (goal - from))) : 1
     }
 
-    /// "205", "102.5".
-    public func label(_ value: Double) -> String { jsNumber((abs(value) * 100).rounded() / 100) }
+    /// "205", "102.5". A time is "45", or "0:45" on the way to a goal of two minutes or more, so its stops all read alike.
+    public func label(_ value: Double) -> String {
+        if units == Self.time, goal >= 120 {
+            let s = Int(value.rounded())
+            return "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)"
+        }
+        return number(value)
+    }
+
+    private func number(_ value: Double) -> String { jsNumber((abs(value) * 100).rounded() / 100) }
 
     private static func unit(_ units: String) -> Double { units == "kg" || units == reps ? 0.5 : 1 }
 

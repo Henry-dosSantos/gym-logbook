@@ -576,7 +576,7 @@ struct ProgressScreen: View {
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
-                                        assisted: isAssisted(row.item.key))
+                                        assisted: isAssisted(row.item.key) && row.goal.repsOf != .time)
                             }
                             .accessibilityIdentifier("progress.goal")
                         }
@@ -615,7 +615,7 @@ struct ProgressScreen: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(item.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                                    if goals.goals[item.key] != nil { Spacer(minLength: 0); GoalTarget() }
+                                    if model.openGoal(item.key) != nil { Spacer(minLength: 0); GoalTarget() }
                                 }
                                 if let set = latest(item) {
                                     Text(set)
@@ -953,7 +953,7 @@ struct ProgressScreen: View {
     }
 
     private func row(_ item: ExerciseProgress) -> some View {
-        let hasGoal = goals.goals[item.key] != nil
+        let hasGoal = model.openGoal(item.key) != nil
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name).font(.body.weight(.semibold))
@@ -1724,7 +1724,8 @@ struct ExerciseDetail: View {
                     toggle: togglePlace)
     }
 
-    private var goal: Goal? { goals.goals[key] }
+    /// Nil while a goal waits for the exercise to be switched back between time and reps.
+    private var goal: Goal? { model.openGoal(key) }
     /// What the chart plots: the heaviest set of each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] { displayed(series) }
     /// The sessions with a weight, at their estimates and in the units shown. Never on a goal's measure: with one that
@@ -1756,6 +1757,7 @@ struct ExerciseDetail: View {
         case nil: return weighed
         case .max: return points
         case .bodyweight: return reps.map(\.charted)
+        case .time: return times
         }
     }
     /// The same whatever places are shown: what the next goal must be past.
@@ -1764,11 +1766,12 @@ struct ExerciseDetail: View {
         case nil: return baseWeighed
         case .max: return basePoints
         case .bodyweight: return reps.map(\.charted)
+        case .time: return times
         }
     }
     /// A goal can be set, or the one there is has sessions to go by.
     private var offersGoal: Bool {
-        guard let goal else { return !weighed.isEmpty || points.contains(where: \.isMax) || points.isEmpty && !reps.isEmpty }
+        guard let goal else { return !times.isEmpty || !weighed.isEmpty || points.contains(where: \.isMax) || points.isEmpty && !reps.isEmpty }
         return !sessions(for: goal).isEmpty
     }
     /// The sessions charted. With a goal that takes the real set, the ones it goes by and those with the whole stack. An
@@ -1781,7 +1784,7 @@ struct ExerciseDetail: View {
         return (full + measured.filter { !days.contains($0.date) }).sorted { $0.date < $1.date }
     }
 
-    private var assisted: Bool { isAssisted(key) }
+    private var assisted: Bool { isAssisted(key) && times.isEmpty }
 
     /// Where this exercise fell in that day's logged order: "3rd of 5". Nil when the day can't be found.
     private func orderText(on date: Date) -> String? {
@@ -1962,7 +1965,7 @@ struct ExerciseDetail: View {
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
         .cardCover(isPresented: $showGoal, tall: true) {
-            GoalSheet(key: key, name: name, points: weighed, charted: points, reps: reps, model: model)
+            GoalSheet(key: key, name: name, points: weighed, charted: points, reps: reps, times: times, model: model)
                 .environmentObject(model)
         }
         .cardCover(isPresented: $showGroup, tall: true) {
@@ -1988,10 +1991,11 @@ struct ExerciseDetail: View {
                 return VStack(alignment: .leading, spacing: screen.wide && available < 610 ? 16 : Theme.section) {
                     if points.isEmpty, times.isEmpty { topRow }
                     if !times.isEmpty {
-                        // Counted by time: the longest set of each session. Goals are weights and reps, so none here.
-                        TrendExplorer(name: name, units: "sec", line: "time", series: times, goal: nil, assisted: false,
+                        // Counted by time: the longest set of each session.
+                        TrendExplorer(name: name, units: "sec", line: "time", series: times, goal: goal, assisted: false,
                                       first: chartFirst, now: now, height: chartHeight(available),
                                       period: $period, focus: $focus, open: revealWorkout, order: orderText, note: dayNote)
+                        if offersGoal { goalSection }
                         recentTile(columns: columns)
                     } else if !points.isEmpty {
                         TrendExplorer(name: name, units: units, line: chartLine, series: displayedSeries, goal: displayedGoal, assisted: assisted,
@@ -2201,7 +2205,7 @@ struct ExerciseDetail: View {
     /// "Needs 2 lb a week": what to add each week from now to be there on the goal's day.
     private func goalPace(_ status: GoalStatus, _ steps: GoalSteps) -> String? {
         guard status != .reached, let perWeek = steps.perWeek else { return nil }
-        if goal?.repsOf != nil { return "Needs \(GoalStanding.reps(perWeek: perWeek))" }
+        if let counts = goal?.repsOf { return "Needs \(GoalStanding.amount(perWeek: perWeek, counts))" }
         let amount = perWeek < 1 ? "under 1" : jsNumber(perWeek.rounded(.up))
         return "Needs \(amount) \(units) \(assisted ? "less " : "")a week"
     }
@@ -2231,7 +2235,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case .behind: return "Behind."
-        case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf != nil)
+        case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf)
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -2248,7 +2252,7 @@ struct ExerciseDetail: View {
             }
         default:
             Text(GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted,
-                                    counts: goal?.repsOf != nil))
+                                    counts: goal?.repsOf))
         }
     }
 
@@ -3302,6 +3306,7 @@ extension Goal {
 
     /// The set asked for. An assisted goal of 0 is one with no help: bodyweight.
     func set(assisted: Bool) -> SetInput {
+        if let time { return SetInput(weight: nil, measure: time) }
         if let repsOf { return SetInput(weight: repsOf == .max ? .max : nil, reps: reps) }
         return SetInput(weight: assisted && weight <= 0 ? nil : .number(weight), reps: reps)
     }

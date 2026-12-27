@@ -1525,7 +1525,7 @@ struct HomeView: View {
 
     /// The goal the page shows: an open one on today's exercises first, then the open goal due soonest.
     private func shownGoal(_ names: [String]) -> (item: ExerciseProgress, goal: Goal)? {
-        let pending = goals.goals.filter { $0.value.reachedOn == nil }
+        let pending = goals.goals.filter { $0.value.reachedOn == nil && model.openGoal($0.key) != nil }
         guard !pending.isEmpty else { return nil }
         let all = model.progressExercises
         for key in names.map(model.key) {

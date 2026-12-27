@@ -10,12 +10,14 @@ public enum GoalMode: String, Codable, Sendable, CaseIterable {
     case actual
 }
 
-/// What a goal in reps counts, where there is no weight to raise.
+/// What a goal without a weight counts.
 public enum RepsOf: String, Codable, Sendable {
     /// Reps with the machine's whole stack ("Max").
     case max
     /// Reps with no weight: pull-ups, dips.
     case bodyweight
+    /// The seconds of one set, whatever its weight: a plank. They are the goal's `reps`.
+    case time
 }
 
 /// A target for one exercise: `weight` for `reps` by `date`, or that many reps alone (`repsOf`).
@@ -66,6 +68,16 @@ public struct Goal: Codable, Equatable, Sendable {
 
     /// The most a goal in reps can ask for.
     public static let mostReps = 100
+
+    /// The time a goal in time asks for; nil for any other goal.
+    public var time: SetMeasure? { repsOf == .time ? .seconds(Double(reps)) : nil }
+
+    /// A time to aim for from a longest set of `seconds`: half as long again, 10 seconds to 2 minutes more.
+    public static func firstTime(after seconds: Double?) -> Int {
+        guard let seconds else { return 60 }
+        let more = min(120, max(10, seconds / 2))
+        return Int(min(SetMeasure.mostSeconds, ((seconds + more) / 5).rounded() * 5))
+    }
 
     /// What the goal is worth as an estimated one-rep max, so it can sit on the same chart as the sessions.
     public var oneRm: Double { estimate1RM(weight, Double(reps)) ?? weight }
@@ -346,7 +358,11 @@ public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: D
 /// For an exercise counted by time: one point per session with a timed set, the longest of them, oldest first. Every
 /// session counts, whatever its effort or place, and the weight on it does not.
 public func timePoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, calendar: Calendar = .log) -> [ProgressPoint] {
-    guard usesTime(doc, settings, key) else { return [] }
+    usesTime(doc, settings, key) ? timedSessions(doc, settings, key, now, calendar) : []
+}
+
+/// The same whatever the exercise is counted by now: a goal reached in time stays reached.
+private func timedSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, _ calendar: Calendar) -> [ProgressPoint] {
     let dates = entryDates(doc, now, calendar: calendar), label = dayFormatter(calendar)
     let points = sessionsOf(doc, key, doc.entries.count, settings.aliases, true).compactMap { s -> ProgressPoint? in
         guard let longest = s.sets.compactMap({ SetInput.logged($0)?.seconds }).max() else { return nil }
@@ -407,8 +423,15 @@ private func target(_ goal: Goal, _ points: [ProgressPoint]) -> (value: Double, 
 /// The points measured the way `goal` is: as they are for an estimated goal; for a real-set goal, each session's
 /// heaviest weight lifted for at least the goal's reps (sessions without such a set are left out). For an assisted
 /// exercise, each session's least help for at least the goal's reps. For a goal in reps, the most reps of a session at Max
-/// or without weight: `oneRm` is those reps, and `best` has no weight.
+/// or without weight: `oneRm` is those reps, and `best` has no weight. For a goal in time, the same with its longest set.
 public func goalPoints(_ points: [ProgressPoint], _ goal: Goal) -> [ProgressPoint] {
+    if goal.repsOf == .time {
+        return points.compactMap { p in
+            guard let longest = p.sets.compactMap(\.seconds).max(), longest > 0 else { return nil }
+            return ProgressPoint(date: p.date, oneRm: longest, best: SetInput(weight: nil, measure: .seconds(longest)), setsText: p.setsText,
+                                 dayLabel: p.dayLabel, sets: p.sets, place: p.place)
+        }
+    }
     if let kind = goal.repsOf {
         return points.compactMap { p in
             let counted = p.sets.filter { !$0.failure && $0.measure == nil && (kind == .max ? $0.weight == .max : $0.weight == nil) }
@@ -445,6 +468,7 @@ public func goalSessions(_ doc: Doc, _ settings: Settings, _ key: String, _ goal
     case nil: return progressPoints(doc, settings, key, now, calendar: calendar)
     case .max: return chartedPoints(doc, settings, key, now, calendar: calendar)
     case .bodyweight: return repsPoints(doc, settings, key, now, calendar: calendar).map(\.charted)
+    case .time: return timedSessions(doc, settings, key, now, calendar)
     }
 }
 
@@ -491,7 +515,8 @@ public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], pace: [ProgressP
 
 /// The goal to offer once `goal` is reached: the next step up that `points` (every session, as charted) has not
 /// reached yet, for the same reps on the same measure, 12 weeks from now. An assisted goal takes a step less help,
-/// and one more rep once it asks for none. A goal in reps takes two more. Steps are whole in the unit shown: 5 lb or 2.5 kg.
+/// and one more rep once it asks for none. A goal in reps takes two more, one in time 15 seconds, 30 from two
+/// minutes on and a minute from ten. Steps are whole in the unit shown: 5 lb or 2.5 kg.
 public func nextGoal(after goal: Goal, _ points: [ProgressPoint], scale: WeightScale, units: String, _ now: Date,
                      calendar: Calendar = .log) -> Goal? {
     let step = units == "kg" ? 2.5 : 5.0
@@ -500,6 +525,11 @@ public func nextGoal(after goal: Goal, _ points: [ProgressPoint], scale: WeightS
     if let kind = goal.repsOf {
         // Two reps on, or past the most done so far.
         let most = goalPoints(points, goal).map(\.oneRm).max() ?? 0
+        if kind == .time {
+            let from = max(Double(goal.reps), most), step: Double = from < 120 ? 15 : from < 600 ? 30 : 60
+            let seconds = ((from / step + 0.001).rounded(.down) + 1) * step
+            return seconds <= SetMeasure.mostSeconds ? Goal(reps: Int(seconds), of: .time, date: date) : nil
+        }
         let reps = max(goal.reps, Int(most.rounded(.down))) + 2
         return reps <= Goal.mostReps ? Goal(reps: reps, of: kind, date: date) : nil
     }
