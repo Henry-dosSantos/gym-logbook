@@ -59,10 +59,13 @@ import SwiftUI
     }
 
     /// Stops it and gives the whole minutes it counted, one at least.
-    func finish() -> Double {
+    func finish() -> Double { max(1, (finishSeconds() / 60).rounded()) }
+
+    /// Stops it and gives the whole seconds it counted, one at least, for a hold.
+    func finishSeconds() -> Double {
         let seconds = run?.elapsed(at: .now) ?? 0
         run = nil
-        return max(1, (seconds / 60).rounded())
+        return max(1, seconds.rounded())
     }
 }
 
@@ -75,6 +78,8 @@ struct CardioTimerPage: View {
     /// During a workout: the exercise after this one, as on the form.
     let skipTo: String?
     let onSkip: () -> Void
+    /// What Finish fills in on the form.
+    var fills = "minutes"
     let onClose: () -> Void
     let onFinish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,7 +115,7 @@ struct CardioTimerPage: View {
                 .buttonStyle(.glassSquircle)
                 Button("Finish", action: onFinish)
                     .buttonStyle(.primary)
-                    .accessibilityHint("Fills in the minutes")
+                    .accessibilityHint("Fills in the \(fills)")
                 if let skipTo { SkipExerciseButton(next: skipTo, action: onSkip) }
             }
         }

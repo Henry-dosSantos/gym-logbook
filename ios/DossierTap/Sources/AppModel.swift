@@ -2994,6 +2994,48 @@ final class AppModel: ObservableObject {
         saveNow()
     }
 
+    // MARK: Planks and holds from the Cardio card
+
+    /// Logged there as a hold: counted by time, and neither cardio nor a sport.
+    func isHold(_ name: String) -> Bool { cardioSpec(name) == nil && usesTime(name) }
+
+    var holdsToOffer: [String] { DossierCore.holdsToOffer(doc, settings) }
+
+    /// The timed sets of the last workout that had this hold, and its day.
+    func lastHold(_ name: String) -> (date: DayDate, sets: [SetInput])? {
+        let k = key(name)
+        for day in history.reversed() {
+            let sets = day.exercises.first { $0.key == k }?.sets.filter { $0.seconds != nil } ?? []
+            if !sets.isEmpty { return (day.date, sets) }
+        }
+        return nil
+    }
+
+    /// Writes sets of a hold the way `logCardio` writes a bout: from Home it stays on Home, during a workout they are
+    /// sets of that workout. No rest starts.
+    func logHold(_ name: String, _ sets: [SetInput]) {
+        guard !sets.isEmpty else { return }
+        let stayHome = !inWorkout
+        let standalone = !today.started || (isActivityDay(today.day) && today.exercises.isEmpty)
+        let revised = DossierCore.logHold(text, name, sets, settings, now, place: place,
+                                          superset: today.started ? superset(of: name) : [], finished: doc.finished)
+        guard revised != text else {
+            saveError = "Couldn’t log this exercise. Please try again."
+            return
+        }
+        editedDrafts[key(name)] = nil
+        apply(revised, save: false)
+        touch(name)
+        supersetUndo = nil
+        if sessionActive, !warmupMode, let current, key(current) == key(name) { draft = fill(current) }
+        if stayHome {
+            atHome = true
+            if standalone { setPrefs { $0.finished = today.date } }
+        }
+        saveTask?.cancel()
+        saveNow()
+    }
+
     // MARK: Studio classes
 
     /// Starts `name` the way its kind needs. A class (core class, Pilates) with no exercises planned is a preset:

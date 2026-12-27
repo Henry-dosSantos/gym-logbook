@@ -79,13 +79,13 @@ private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [Str
         }
         // The last workout of the split, whatever was done after it (a core class is not a step in the split).
         let start = doc.entries.reversed().lazy
-            .compactMap { e in e.counting.isEmpty ? nil : keys.firstIndex { $0.key == e.dayKey } }.first
+            .compactMap { e in e.trains ? keys.firstIndex { $0.key == e.dayKey } : nil }.first
             .map { ($0 + 1) % keys.count } ?? 0
         if !keys.isEmpty { cycle = (rotated ? Array(keys[start...] + keys[..<start]) : keys).map(\.name) }
         return cycle
     }
     var keyed: [String] = []
-    for e in doc.entries.reversed() where keyed.count < 12 && !e.counting.isEmpty {
+    for e in doc.entries.reversed() where keyed.count < 12 && e.trains {
         if let key = e.dayKey, !isRestDay(key) { keyed.append(key) }
     }
     keyed.reverse()
@@ -102,7 +102,7 @@ private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [Str
 
 /// A day type as it was last written on a workout with something logged in it.
 private func latestName(_ doc: Doc, _ key: String) -> String? {
-    doc.entries.last { $0.dayKey == key && !$0.counting.isEmpty }?.dayRaw
+    doc.entries.last { $0.dayKey == key && $0.trains }?.dayRaw
 }
 
 private func workedDays(_ doc: Doc, _ now: Date, calendar: Calendar) -> WorkedDays {

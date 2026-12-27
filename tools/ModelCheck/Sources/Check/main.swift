@@ -11,6 +11,7 @@ import Foundation
 // Check killed TIMES: logs sets as fast as it can and is killed (kill -9) at any moment; the log must be whole and hold
 //   every set but those of the last instant, and every one the app said was saved.
 // Check adding: several exercises put on the list with nothing logged stay on it.
+// Check holds: a plank from Log cardio, with no workout and during one.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
 struct SplitMix: RandomNumberGenerator {
@@ -77,6 +78,7 @@ MainActor.assumeIsolated {
     case "log": logWithoutPause()
     case "killed": killed(times: Int(arguments[2])!)
     case "adding": adding()
+    case "holds": holds()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])
     default: fail("unknown check")

@@ -363,10 +363,11 @@ public struct LastSessionSummary: Equatable, Sendable {
 }
 
 /// The latest entry before today with `dayKey`: its date and, in order, one item per exercise (aliases merged)
-/// with the first set it had. Nil when that day type was never done (or the entry has no exercises).
+/// with the first set it had. Nil when that day type was never done (or the entry has no exercises,
+/// or only holds on a cardio day).
 public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String, _ now: Date,
                                calendar: Calendar = .log) -> LastSessionSummary? {
-    guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey) else { return nil }
+    guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey), entry.trains else { return nil }
     var order: [String] = []
     var names: [String: String] = [:]
     var first: [String: SetInput] = [:]
@@ -630,7 +631,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
             offer(name[k]!, fromThisDay: fromThisDay, regular: regular(k))
         }
     }
-    func past(_ test: (Entry) -> Bool) -> [Entry] { latestWorkouts(doc, before, 12) { !$0.counting.isEmpty && test($0) } }
+    func past(_ test: (Entry) -> Bool) -> [Entry] { latestWorkouts(doc, before, 12) { $0.trains && test($0) } }
     if place != .gym {
         if let dayKey { offerFrom(past { $0.dayKey == dayKey && $0.tags.place == place }, reference: true, fromThisDay: true) }
         offerFrom(past { $0.tags.place == place }, reference: false, fromThisDay: false)
@@ -677,7 +678,7 @@ public func typicalSessionSize(_ doc: Doc, _ settings: Settings, _ now: Date, da
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let before = beforeIndex(doc, now, calendar)
-    let sessions = latestWorkouts(doc, before, 12) { $0.dayKey == dayKey && !$0.counting.isEmpty }
+    let sessions = latestWorkouts(doc, before, 12) { $0.dayKey == dayKey && $0.trains }
     if !sessions.isEmpty, sessions.allSatisfy({ suggestable($0, settings).isEmpty }) { return [] }
     let size = typicalSessionSize(doc, settings, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,

@@ -68,7 +68,7 @@ private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, 
         }
         return out
     }
-    let all = latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && !$0.counting.isEmpty }
+    let all = latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && $0.trains }
     guard !all.isEmpty else { return nil }
     /// The newest workouts that have anything to list, newest first. Two years of a day done weekly is plenty.
     func newest(_ entries: [Entry]) -> [Done] {
@@ -94,7 +94,7 @@ private func workedOutRoutine(_ doc: Doc, _ settings: Settings, dayKey: String, 
         return out.reversed()
     }
 
-    var past = newest(latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && !$0.counting.isEmpty && $0.tags.place == place })
+    var past = newest(latestWorkouts(doc, before, 100) { $0.dayKey == dayKey && $0.trains && $0.tags.place == place })
     if past.isEmpty { past = newest(all) }
     guard !past.isEmpty else { return .empty }
 

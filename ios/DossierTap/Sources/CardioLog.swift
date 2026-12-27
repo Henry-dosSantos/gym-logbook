@@ -635,7 +635,7 @@ struct CardioForm: View {
 /// A slider that follows a finger going sideways: the drag is relative (grab anywhere, no jump), a tap jumps to
 /// the spot, and the thumb is always drawn at the value, so it never stops short of the number. A light tick on
 /// every step.
-private struct CardioSlider: View {
+struct CardioSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
@@ -706,7 +706,7 @@ private struct CardioSlider: View {
 
 /// A number typed on the app's own card, the same card as a set's weight: it opens on the number pad with the number
 /// highlighted, and the first key replaces it.
-private struct TypeValueCard: View {
+struct TypeValueCard: View {
     let title: String
     /// Minutes have a point, a pace its colon.
     let mark: NumberEntry.Key
@@ -737,7 +737,7 @@ private struct TypeValueCard: View {
 }
 
 /// Log cardio from Home: the training from Settings and your three most recent first, then the rest grouped Indoor and
-/// Outdoor. A pick shows the bout's numbers on the same card. No second card slides up.
+/// Outdoor, and planks and holds. A pick shows its numbers on the same card. No second card slides up.
 struct CardioCard: View {
     let onLog: (CardioEntry) -> Void
     @EnvironmentObject private var model: AppModel
@@ -796,7 +796,13 @@ struct CardioCard: View {
 
     var body: some View {
         ZStack {
-            if let pick {
+            if let pick, model.isHold(pick) {
+                HoldForm(name: pick, last: model.lastHold(pick), timed: !model.isSample) { sets in
+                    withAnimation(Theme.spring) { model.logHold(pick, sets) }
+                    dismiss()
+                }
+                .transition(Theme.slide(.trailing))
+            } else if let pick {
                 CardioForm(name: pick, standalone: true, last: model.lastBout(pick), timed: !model.isSample, onLog: onLog)
                     .transition(Theme.slide(.trailing))
             } else {
@@ -819,6 +825,10 @@ struct CardioCard: View {
                     rows("Your training", training, last: lastTraining(training))
                     rows("Recent", recent, last: lastNumbers(recent))
                     group("Indoor", others(.indoor, skipping: recent))
+                    // Not one that stands under Your training already.
+                    group("Planks and holds", model.holdsToOffer.filter { name in
+                        !training.contains { normName($0) == normName(name) }
+                    })
                     group("Outdoor", others(.outdoor, skipping: recent))
                     if asksForWatch { watchQuestion.transition(Theme.unfold) }
                 }
@@ -1023,7 +1033,7 @@ struct CardioSymbol: View {
     let name: String
 
     static func symbol(_ name: String) -> String {
-        guard let spec = cardioSpec(name), !isSport(name) else { return sport(name) }
+        guard let spec = cardioSpec(name), !isSport(name) else { return namesTime(name) ? hold(name) : sport(name) }
         switch spec.activity {
         case .walk: return "figure.walk"
         case .jog: return "figure.run"
@@ -1035,6 +1045,12 @@ struct CardioSymbol: View {
         case .solidCore: return "figure.core.training"
         case .pilates: return "figure.pilates"
         }
+    }
+
+    /// A plank and the like. Hanging from a bar and sitting against a wall are no core work.
+    private static func hold(_ name: String) -> String {
+        let word = normName(name)
+        return word.contains("hang") ? "figure.play" : word.contains("sit") ? "figure.strengthtraining.functional" : "figure.core.training"
     }
 
     /// A sport by the user's own word for it. BJJ is grappling: two people in a hold, never a kick.
