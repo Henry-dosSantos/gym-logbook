@@ -273,6 +273,9 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var each: Bool?
     /// Logged with a resistance band in place of a weight, or not; nil goes by the name. Optional, so older settings load.
     public var band: Bool?
+    /// Counted by time in place of reps, or not; nil goes by the name and the log (`usesTime`). Optional, so older settings
+    /// load.
+    public var timed: Bool?
     /// The last change of the rep range, for as long as nothing was lifted since. Optional, so older settings load.
     public var rangeChange: RangeChange?
     /// The weight picked for the next time it is done. Optional, so older settings load.
@@ -288,7 +291,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil && nextPick == nil && bar == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && timed == nil && rangeChange == nil && nextPick == nil && bar == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

@@ -310,10 +310,13 @@ struct DayEditor: View {
     private func exerciseOptions(_ row: UUID, name: String) -> OptionsMenu {
         let i = exercises.firstIndex { $0.id == row }
         let range = model.repRange(name)
-        var options = [MenuOption(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)",
-                                  systemImage: "arrow.up.and.down") {
-            rangeEdit = RangeEdit(name: name)
-        }]
+        var options: [MenuOption] = []
+        // A time has no range to work through.
+        if !model.usesTime(name) {
+            options.append(.init(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)", systemImage: "arrow.up.and.down") {
+                rangeEdit = RangeEdit(name: name)
+            })
+        }
         if let i, i > 0 {
             options.append(.init(title: "Move up", systemImage: "arrow.up") { move(i, by: -1) })
         }

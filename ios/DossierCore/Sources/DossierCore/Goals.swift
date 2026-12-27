@@ -113,6 +113,7 @@ public struct ProgressPoint: Equatable, Sendable {
 
     /// Where the session stands on the chart. Help is drawn below zero, so less of it is higher up.
     public var load: Double {
+        if let time = best.seconds { return time }
         if assisted { return 0 - (best.weight?.value ?? 0) }
         if let weight = best.weight?.value, weight > 0 { return weight }
         return best.count
@@ -342,6 +343,20 @@ public func repsPoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: D
     }
 }
 
+/// For an exercise counted by time: one point per session with a timed set, the longest of them, oldest first. Every
+/// session counts, whatever its effort or place, and the weight on it does not.
+public func timePoints(_ doc: Doc, _ settings: Settings, _ key: String, _ now: Date, calendar: Calendar = .log) -> [ProgressPoint] {
+    guard usesTime(doc, settings, key) else { return [] }
+    let dates = entryDates(doc, now, calendar: calendar), label = dayFormatter(calendar)
+    let points = sessionsOf(doc, key, doc.entries.count, settings.aliases, true).compactMap { s -> ProgressPoint? in
+        guard let longest = s.sets.compactMap({ SetInput.logged($0)?.seconds }).max() else { return nil }
+        let best = SetInput(weight: nil, measure: .seconds(longest)), date = dates[s.entry.index]
+        return ProgressPoint(date: date, oneRm: 0, best: best, setsText: best.repsText, dayLabel: label.string(from: date), sets: [best],
+                             place: tagsOf(s.entry).place)
+    }
+    return byDate(points, \.date)
+}
+
 private let week: TimeInterval = 7 * 86400
 
 /// Least-squares slope of the estimated 1RM, per week, over the points in the 8 weeks before the latest point.
@@ -557,6 +572,8 @@ public enum GainSince: Equatable, Sendable {
     /// Less help on an assisted exercise.
     case help(Double)
     case reps(Double)
+    /// Held longer, by so many seconds.
+    case time(Double)
     /// From a weight to the whole stack ("Max"), which has no number to subtract.
     case max
 }
@@ -572,7 +589,7 @@ public func gainSince(_ point: ProgressPoint, in points: [ProgressPoint]) -> Gai
     if later.contains(where: \.isMax) { return .max }
     guard let top = later.map(\.load).max(), top > point.load else { return nil }
     let gain = top - point.load
-    return point.assisted ? .help(gain) : point.best.weight == nil ? .reps(gain) : .weight(gain)
+    return point.best.seconds != nil ? .time(gain) : point.assisted ? .help(gain) : point.best.weight == nil ? .reps(gain) : .weight(gain)
 }
 
 /// For each of `points` (as charted, oldest first), whether it went further than every one before it: the heaviest weight

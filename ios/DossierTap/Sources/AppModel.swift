@@ -925,6 +925,8 @@ final class AppModel: ObservableObject {
         /// The sessions with a weight, for goals and the 1RM.
         let weighed: [ProgressPoint]
         let reps: [RepsPoint]
+        /// The longest set of each session, for an exercise counted by time.
+        let times: [ProgressPoint]
         let history: [RecentSession]
         let firstDate: Date?
         /// The places it was logged at (Gym, Apartment, Home, then the user's own by name).
@@ -953,6 +955,7 @@ final class AppModel: ObservableObject {
         ChartData(points: chartedPoints(doc, settings, key, date),
                   weighed: progressPoints(doc, settings, key, date),
                   reps: repsPoints(doc, settings, key, date),
+                  times: timePoints(doc, settings, key, date),
                   history: exerciseHistory(doc, settings, key, date),
                   firstDate: entryDates(doc, date).first,
                   places: progressPlaces(doc, settings, key))
@@ -1388,6 +1391,53 @@ final class AppModel: ObservableObject {
 
     func setUsesBand(_ name: String, _ on: Bool) { updateSettings(settingBand(settings, name, on)) }
 
+    /// Counted by time instead of reps.
+    func usesTime(_ name: String) -> Bool { DossierCore.usesTime(doc, settings, name) }
+
+    /// Counts `name` by time from now on, or by reps again. The numbers still to come follow: the tiles, today's plan and
+    /// the coming ones. Logged sets stay as they are.
+    func setUsesTime(_ name: String, _ on: Bool) {
+        let old = settings, k = key(name)
+        let next = settingTime(settings, name, on)
+        guard next != old else { return }
+        settings = next
+        persist("settings", next)
+        // The sets of a plan as suggested become the new suggestion.
+        refreshPlans(from: doc, settings: old)
+        // Sets typed into a plan by hand are not suggestions, so they are turned over one by one.
+        let first = min(sessionDate, todayDate)
+        let turned = plans.plans.values.compactMap { plan -> PlannedWorkout? in
+            guard plan.date >= first else { return nil }
+            var out = plan
+            for i in out.exercises.indices where key(out.exercises[i].name) == k {
+                out.exercises[i].sets = out.exercises[i].sets.map { timeFitted($0, doc, settings, name) }
+            }
+            return out == plan ? nil : out
+        }
+        if !turned.isEmpty {
+            do { try plans.set(turned) } catch { StorageProblem.saveFailed("plans", error) }
+        }
+        if let kept = editedDrafts[k] {
+            editedDrafts[k] = (kept.index, timeFitted(kept.suggested, doc, settings, name), timeFitted(kept.draft, doc, settings, name))
+        }
+        if let current, key(current) == k, cardioSpec(current) == nil {
+            // The weight on the tiles stays, with the time or reps of the set that comes next.
+            let coming = fill(current)
+            func turn(_ set: SetInput) -> SetInput {
+                var out = timeFitted(set, doc, settings, name)
+                if let time = coming.measure { out.measure = time } else if coming.count > 0 { out.count = coming.count }
+                return out
+            }
+            if warmupMode {
+                draft = timeFitted(draft, doc, settings, name)
+                workingDraft = workingDraft.map(turn)
+            } else {
+                draft = turn(draft)
+            }
+        }
+        refreshAll()
+    }
+
     /// Enough sets of the current exercise for today (as many as last time).
     var currentDone: Bool {
         guard let current else { return false }
@@ -1683,7 +1733,7 @@ final class AppModel: ObservableObject {
                 changed = true
                 let (suggested, working) = (edit.suggested, edit.draft)
                 sets = sets.enumerated().map { i, set in
-                    i == 0 || (set.weight == suggested.weight && set.count == suggested.count) ? working : set
+                    i == 0 || (set.weight == suggested.weight && set.count == suggested.count && set.measure == suggested.measure) ? working : set
                 }
             }
             return PlannedExercise(name: name, sets: sets)
@@ -3986,8 +4036,14 @@ final class AppModel: ObservableObject {
         if next != draft.weight { draft.weight = next }
     }
 
-    /// Hold-and-drag on the reps tile: half a rep per step (8, 8.5, 9), 1 to 100. The +/- buttons stay whole reps.
-    func dragReps(from start: Double, steps: Int) {
+    /// Hold-and-drag on the reps tile: half a rep per step (8, 8.5, 9), 1 to 100. The +/- buttons stay whole reps. A time
+    /// goes by the same steps as its buttons, from the time `measure` it had when the hold began.
+    func dragReps(from start: Double, measure: SetMeasure? = nil, steps: Int) {
+        if let measure {
+            let next = measure.stepped(by: steps)
+            if next != draft.measure { draft.measure = next }
+            return
+        }
         let next = dragAdjustedValue(start: start, steps: steps, increment: 0.5, lower: 1, upper: 100)
         if draft.failure { draft.failure = false }
         if next != draft.count { draft.count = next }
@@ -4019,11 +4075,13 @@ final class AppModel: ObservableObject {
 
     /// From "to failure", + and - go back to a count, starting at the reps the set had before.
     func repsUp() {
+        if let measure = draft.measure { draft.measure = measure.stepped(up: true); return }
         if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
         // From a half rep (8.5), up to the next whole rep (9).
         draft.count = min(draft.count.rounded(.down) + 1, 100)
     }
     func repsDown() {
+        if let measure = draft.measure { draft.measure = measure.stepped(up: false); return }
         if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
         // From a half rep (8.5), down to the whole rep below it (8).
         draft.count = max(draft.count.rounded(.up) - 1, 1)
@@ -4162,9 +4220,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The same weight and reps, whatever each/total says.
+    /// The same weight and reps or time, whatever each/total says.
     private func sameNumbers(_ a: SetInput?, _ b: SetInput?) -> Bool {
-        a?.weight == b?.weight && a?.count == b?.count && a?.failure == b?.failure
+        a?.weight == b?.weight && a?.count == b?.count && a?.failure == b?.failure && a?.measure == b?.measure
     }
 
     /// Something could not be read when the app opened and has not been read since.
@@ -4526,7 +4584,7 @@ final class AppModel: ObservableObject {
             // The each/total choice last set for this exercise.
             out.pair = saved
         }
-        out = bandFitted(out, doc, settings, name)
+        out = timeFitted(bandFitted(out, doc, settings, name), doc, settings, name)
         filled = out
         return out
     }
@@ -4694,7 +4752,7 @@ final class AppModel: ObservableObject {
         if done.isEmpty, let saved = settings.exercises[key(name)]?.each { set.pair = saved }
         // Reads the whole log, so asked only about a pair.
         if set.pair, !supportsEach(name, doc: doc, settings) { set.pair = false }
-        return bandFitted(set, doc, settings, name)
+        return timeFitted(bandFitted(set, doc, settings, name), doc, settings, name)
     }
 
     private func nextUp(_ now: Date) -> [String] {

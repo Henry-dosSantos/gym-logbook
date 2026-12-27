@@ -115,7 +115,8 @@ import Foundation
     // MARK: What a person might do
 
     private func anySet() -> SetInput {
-        switch Int.random(in: 0..<9, using: &random) {
+        switch Int.random(in: 0..<10, using: &random) {
+        case 9: return SetInput(weight: nil, measure: .seconds(Double(Int.random(in: 1...40, using: &random)) * 5))
         case 0: return SetInput(weight: nil, reps: Int.random(in: 1...20, using: &random))
         case 1: return SetInput(weight: .number(95), reps: 0, failure: true)
         case 2: return SetInput(weight: .max, reps: 4)
@@ -137,7 +138,7 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<67, using: &random) {
+        switch Int.random(in: 0..<69, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
@@ -155,6 +156,16 @@ import Foundation
             m.logDraft()
             return ("log the closest", 1...1)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
+        case 67, 68:
+            guard let n = pick(m.workoutSteps)?.name ?? pick(names), cardioSpec(n) == nil else { return ("nothing", 0...0) }
+            let on = !m.usesTime(n)
+            m.setUsesTime(n, on)
+            // What is on the tiles is what the exercise counts now.
+            if lifting, !m.warmupMode, let c = m.current, m.key(c) == m.key(n), (m.draft.seconds != nil) != on {
+                fatalError("\(n) counts \(on ? "time" : "reps") and the tiles show \(m.draft.logText)")
+            }
+            if on { m.repsUp(); m.repsDown() }
+            return ("count \(on ? "time" : "reps")", 0...0)
         case 27:
             guard lifting, !m.currentAssisted else { return ("nothing", 0...0) }
             m.setWarmupMode(true)

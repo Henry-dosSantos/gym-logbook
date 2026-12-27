@@ -29,7 +29,8 @@ public struct WarmupRamp: Equatable, Sendable {
 /// one too light to warm up for.
 public func warmupRamp(_ doc: Doc, _ settings: Settings, _ name: String, toward working: SetInput,
                        before entryIndex: Int, scale: WeightScale, unit: String) -> WarmupRamp? {
-    guard case let .number(target)? = working.weight, target > 0, target.isFinite else { return nil }
+    // The sets of a ramp are counted in reps.
+    guard working.measure == nil, case let .number(target)? = working.weight, target > 0, target.isFinite else { return nil }
     let key = exerciseKey(name, settings.aliases)
     let barbell = equipment(name) == .barbell
     let step = unit == "kg" ? 2.5 : 5
