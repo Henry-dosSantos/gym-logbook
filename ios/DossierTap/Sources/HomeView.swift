@@ -3001,7 +3001,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
                 Group {
                     if let optionFace { optionFace(option.value) }
-                    else { Image(systemName: option.symbol) }
+                    else { FittedSymbol(name: option.symbol, size: 24) }
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }

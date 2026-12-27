@@ -17,8 +17,8 @@ public struct PlaceIcon: Identifiable, Equatable, Sendable {
 
     /// Every icon, likeliest for a place to train first.
     ///
-    /// Before adding one, run tools/UICheck/place-icons.swift on a Mac: it finds names Apple doesn't have and icons too
-    /// wide for the place button. Apple allows some symbols only for its own products (iPhone, AirPods, iCloud): none here.
+    /// Before adding one, run tools/UICheck/place-icons.swift on a Mac: it finds names Apple doesn't have, which
+    /// would show as nothing. Apple allows some symbols only for its own products (iPhone, AirPods, iCloud): none here.
     public static let all: [PlaceIcon] = catalog.split(separator: "\n").compactMap { PlaceIcon($0) }
     private static let known = Set(all.map(\.symbol))
 
@@ -62,7 +62,7 @@ public struct PlaceIcon: Identifiable, Equatable, Sendable {
     figure.run|Run|running cardio track
     figure.run.treadmill|Treadmill|running cardio machine
     figure.strengthtraining.traditional|Lifting|weights barbell gym strength squat
-    figure.strengthtraining.functional|Kettlebell|weights strength functional crossfit
+    figure.strengthtraining.functional|Lunge|weights strength functional crossfit legs
     figure.highintensity.intervaltraining|Intervals|hiit crossfit cardio class
     figure.core.training|Core|abs floor class
     figure.pilates|Pilates|class studio reformer
@@ -196,7 +196,6 @@ public struct PlaceIcon: Identifiable, Equatable, Sendable {
     chair.lounge|Lounge chair|patio pool relax
     cabinet|Cabinet|room office
     stairs|Staircase|steps basement home
-    fence|Fence|yard backyard garden outdoors
     wrench.adjustable|Wrench|tools garage workshop
     hammer|Hammer|tools garage workshop
     screwdriver|Screwdriver|tools garage workshop
@@ -272,7 +271,6 @@ public struct PlaceIcon: Identifiable, Equatable, Sendable {
     cube|Cube|box shape
     antenna.radiowaves.left.and.right|Antenna|radio signal
     paperplane|Paper plane|send travel
-    anchor|Anchor|navy boat harbor sea
     powerplug|Plug|power electric
     battery.100percent|Battery|power energy
     figure.2|Pair|partner friends people

@@ -130,11 +130,10 @@ struct PlacesList: View {
             chosen = place
         } label: {
             HStack(spacing: Theme.group) {
-                Image(systemName: model.symbol(place)).font(.body.weight(.semibold))
+                FittedSymbol(name: model.symbol(place), size: 32).font(.body.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
                     // Kept to its room: grown with the text, it touched the name.
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .frame(width: 32)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.title).font(.body.weight(.semibold))
@@ -312,7 +311,7 @@ private struct PlaceIconCard: View {
             Haptics.lightTap()
             dismiss { withAnimation(Theme.spring) { model.setSymbol(icon.symbol, of: place) } }
         } label: {
-            Image(systemName: icon.symbol)
+            FittedSymbol(name: icon.symbol, size: 28)
                 .font(.body.weight(.semibold))
                 // Kept to its circle.
                 .dynamicTypeSize(...DynamicTypeSize.large)

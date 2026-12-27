@@ -1,5 +1,5 @@
-// The icons a place can have (PlaceIcons.swift), looked up in this Mac's own SF Symbols: Apple's name for each exists, and
-// it fits the place button on Today and beside the workout's name, which cut a wider one off.
+// The icons a place can have (PlaceIcons.swift), looked up in this Mac's own SF Symbols: Apple's name for each exists
+// (one it doesn't know shows as nothing).
 //
 //     swift tools/UICheck/place-icons.swift [PICTURE.png]      from the repository's top folder; also draws them all
 import AppKit
@@ -14,13 +14,6 @@ var drawn: [(String, NSImage)] = []
 for name in icons {
     guard let plain = NSImage(systemSymbolName: name, accessibilityDescription: nil) else {
         print("NO SUCH ICON \(name)"); problems += 1; continue
-    }
-    // Type at its usual size: 17 pt in 26 on Today, 15 pt in 22 beside the workout's name.
-    for (size, room) in [(17.0, 26.0), (15.0, 22.0)] {
-        let image = plain.withSymbolConfiguration(.init(pointSize: size, weight: .semibold))!
-        if image.size.width > room + 1 || image.size.height > room + 1 {
-            print("TOO WIDE \(name): \(image.size) at \(size) pt in \(room)"); problems += 1
-        }
     }
     drawn.append((name, plain.withSymbolConfiguration(.init(pointSize: 34, weight: .semibold))!))
 }

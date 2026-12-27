@@ -1547,7 +1547,7 @@ private struct PlaceFilter: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").frame(width: 20).grown(on)
                 NoWider(most: NoWider.menuName) { Text(place.title).lineLimit(1).minimumScaleFactor(0.5) }
-                Image(systemName: symbol(place)).frame(width: 24)
+                FittedSymbol(name: symbol(place), size: 24)
             }
             .font(.subheadline.weight(.semibold))
             .dynamicTypeSize(...(place.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))

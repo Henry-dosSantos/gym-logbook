@@ -272,7 +272,7 @@ struct SymbolWheel: View {
         VStack(spacing: 0) {
             // By position: two places can have the same icon.
             ForEach(symbols.indices, id: \.self) { i in
-                Image(systemName: symbols[i]).frame(width: size, height: size)
+                FittedSymbol(name: symbols[i], size: size)
             }
         }
         // The window keeps its size: grown with the text, the icons ran into each other in it.
@@ -286,6 +286,23 @@ struct SymbolWheel: View {
         .contentShape([.interaction, .accessibility], Rectangle())
         .animation(reduceMotion ? nil : Theme.spring, value: index)
         .accessibilityHidden(true)
+    }
+}
+
+/// An icon in a square of its own, drawn smaller when it is wider than that (a tent, two people): at full size it ran
+/// into the name beside it, and the place button cut off its sides. The 2 pt are the empty edges of an icon.
+struct FittedSymbol: View {
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        let room = size + 2
+        Image(systemName: name)
+            .fixedSize()
+            .visualEffect { icon, at in
+                icon.scaleEffect(min(1, room / max(at.size.width, 1), room / max(at.size.height, 1)))
+            }
+            .frame(width: size, height: size)
     }
 }
 
