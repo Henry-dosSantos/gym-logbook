@@ -998,6 +998,8 @@ final class AppModel: ObservableObject {
 
     /// The log's own answer for `listExtras`, until the log changes: the page asks while a number is dragged.
     private var cachedExtras: [String]?
+    /// What `withoutAlike` left of the names asked about, for the list it was asked with.
+    private var knownAlike: [[String]: (listed: [String], aliases: [[String]], left: [String])] = [:]
     private var cachedSteps: [WorkoutStep]? { didSet { if cachedSteps == nil { cachedSupersets = [] } } }
     /// Today's supersets (names, in workout order), worked out with `workoutSteps`.
     private var cachedSupersets: [[String]] = []
@@ -3950,13 +3952,28 @@ final class AppModel: ObservableObject {
     }
 
     /// Offered under the list with one tap: done on this day lately, but not part of it (`dayExtras`). Not what is
-    /// already listed, or was taken off today.
+    /// already listed, nor another way of doing it (`leavingOutAlike`), or was taken off today.
     var listExtras: [String] {
         guard today.started else { return [] }
         let hidden = Set(workoutSteps.map { key($0.name) } + removedToday)
         let offered = cachedExtras ?? dayExtras(doc, settings, day: today.day, now, place: place, unavailable: unavailable)
         cachedExtras = offered
-        return offered.filter { !hidden.contains(key($0)) }.map(properName)
+        return withoutAlike(offered.filter { !hidden.contains(key($0)) }).map(properName)
+    }
+
+    /// What comes next, for the exercise picker: `next` without what today's list has in another way.
+    var upcoming: [String] { withoutAlike(next) }
+
+    /// One that couldn't be done today rules nothing out: another way of doing it is what helps then.
+    private func withoutAlike(_ names: [String]) -> [String] {
+        guard !names.isEmpty else { return names }
+        let missed = Set((currentEntry.map(notDone(on:)) ?? []).map { key($0.name) })
+        let listed = workoutSteps.map(\.name).filter { !missed.contains(key($0)) }, aliases = settings.aliases
+        if let known = knownAlike[names], known.listed == listed, known.aliases == aliases { return known.left }
+        if knownAlike.count > 8 { knownAlike.removeAll() }
+        let left = leavingOutAlike(names, listed: listed, aliases)
+        knownAlike[names] = (listed, aliases, left)
+        return left
     }
 
     /// The list this session had before it was renamed, or that Today showed for a workout never done before.
