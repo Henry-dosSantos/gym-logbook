@@ -133,6 +133,27 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(dayExtras(doc, defaultSettings, day: nil, now), [])
     }
 
+    /// Henry, Dec 26 2026: "+ Calf Raises" stood under a workout that had Seated Calf Raises in it.
+    func testNothingIsOfferedThatIsThereInAnotherWay() {
+        func left(_ names: [String], _ listed: [String], _ aliases: [[String]] = []) -> [String] {
+            leavingOutAlike(names, listed: listed, aliases)
+        }
+        XCTAssertEqual(left(["Calf Raises", "Curls"], ["RDLs", "Seated Calf Raises", "Leg Extensions"]), ["Curls"])
+        XCTAssertEqual(left(["Seated Calf Raises"], ["Calf Raise Machine"]), [], "both ways round")
+        XCTAssertEqual(left(["Weighted Chin Ups", "Rows"], ["Chin Ups"]), ["Rows"])
+        XCTAssertEqual(left(["Curls"], ["Leg Curls"]), ["Curls"], "another muscle")
+        XCTAssertEqual(left(["Leg Curls"], ["Leg Extensions", "Leg Press"]), ["Leg Curls"])
+        XCTAssertEqual(left(["Calf Raises"], ["Calf Raises", "Seated Calf Raises"]), ["Calf Raises"], "listed itself")
+        XCTAssertEqual(left(["Rows"], ["Row"].filter { cardioSpec($0) != nil }), ["Rows"], "cardio is no lift")
+        XCTAssertEqual(left(["Calf Raises"], []), ["Calf Raises"])
+        // As the workout page asks it, from a log.
+        let doc = parseDoc(["Seated calf raises", "Calf raises", "Seated calf raises", "Seated calf raises"].enumerated()
+            .map { "1/\($0 + 1)/26\nLegs\nRDLs-405-4/\n\($1)-210-8/\n" }.joined(separator: "\n"))
+        let offered = dayExtras(doc, defaultSettings, day: "Legs", local(2026, 1, 6, 12))
+        XCTAssertEqual(offered, ["Calf raises"])
+        XCTAssertEqual(left(offered, ["RDLs", "Seated calf raises"]), [])
+    }
+
     func testANewDayStartsWhereTheLastWorkoutWas() {
         XCTAssertEqual(lastPlace(parseDoc("")), .gym)
         XCTAssertEqual(lastPlace(log(["Bench", "Bench@home"])), .home)

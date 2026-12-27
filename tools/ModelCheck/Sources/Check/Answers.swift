@@ -87,6 +87,8 @@ func text(_ value: Any) -> String {
         add("supports each", m.currentSupportsEach)
         add("ramp", m.currentRamp as Any)
         add("coming up", m.next)
+        add("offered next", m.upcoming)
+        add("offered under the list", m.listExtras)
         add("supersets", m.supersets)
     }
     var widgets = WidgetPublisher.snapshot(of: m)

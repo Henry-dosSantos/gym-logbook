@@ -64,7 +64,7 @@ struct ExercisePicker: View {
     }
 
     private var now: String? { atClose == nil ? model.current : atClose?.now }
-    private var next: [String] { atClose?.next ?? model.next }
+    private var next: [String] { atClose?.next ?? model.upcoming }
 
     private enum Tab { case yours, catalog }
 
@@ -176,7 +176,10 @@ struct ExercisePicker: View {
     /// What is usually done on `day` and not in its plan yet. A search goes through everything at once.
     private var usual: [Substitute] {
         guard let day, query.isEmpty else { return [] }
-        return dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+        let open = dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+        // Nor what the plan has in another way: that is under it, with everything else.
+        let fits = Set(leavingOutAlike(open.map(\.name), listed: Array(excludedKeys), model.settings.aliases))
+        return open.filter { fits.contains($0.name) }
     }
 
     private func inlineMatches(after usual: [Substitute] = []) -> [String] {
@@ -680,7 +683,7 @@ struct ExercisePicker: View {
             onPick(pick)
             if dismissesOnPick { dismiss() }
         } else {
-            atClose = Shown(now: model.current, next: model.next)
+            atClose = Shown(now: model.current, next: model.upcoming)
             willPick?(pick)
             // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
             // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
