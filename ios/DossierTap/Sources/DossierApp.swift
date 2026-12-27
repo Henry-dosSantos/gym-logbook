@@ -149,6 +149,7 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .background { KeepsFullRate() }
         // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
         .onGeometryChange(for: Bool.self) {
             $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 && $0.size.width < 500
@@ -573,6 +574,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             .scrollEdgeEffectHidden(true, for: .top)
             .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar())
+            .background { KeepsFullRate() }
     }
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {

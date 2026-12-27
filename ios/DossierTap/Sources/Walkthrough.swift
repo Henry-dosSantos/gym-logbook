@@ -282,7 +282,7 @@ struct CoachStep: Identifiable, Equatable {
         window.windowLevel = .normal + 1
         window.backgroundColor = .clear
         window.overrideUserInterfaceStyle = main.traitCollection.userInterfaceStyle
-        let host = UIHostingController(rootView: CoachOverlay().tint(Theme.text))
+        let host = UIHostingController(rootView: CoachOverlay().tint(Theme.text).background { KeepsFullRate() })
         host.view.backgroundColor = .clear
         // Drawn in the window's own coordinates, the ones the highlighted controls are measured in.
         host.safeAreaRegions = []
