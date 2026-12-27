@@ -15,6 +15,15 @@ extension LaunchTour {
         addPlace("iron temple strength club east x")
         shot("longest name")
         expectRow("Iron Temple Strength Club East")
+        if option("Iron Temple Downtown", "Change icon", as: "morph icon card opens") {
+            shot("icons")
+            if let box = app.textFields.allElementsBoundByIndex.last(where: \.isHittable) {
+                box.tap(); box.typeText("tree"); pause(1)
+                shot("icons searched")
+            }
+            step("morph icon picked", ["Tree"])
+            shot("icon changed")
+        }
         addPlace("work")
         option("Work", "Remove", as: "morph place removed")
         if exact("Put Work back", wait: 1) != nil { broken("a place never used is still offered", "work") }

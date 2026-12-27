@@ -75,6 +75,8 @@ public struct PlaceList: Codable, Equatable, Sendable {
     public private(set) var places: [Place] = [.apartment, .home]
     /// Taken off by the user, so a place in the log doesn't come back by itself.
     public private(set) var removed: [Place] = []
+    /// The icons the user picked, by `Place.key`. Optional: lists saved before there was a choice don't have it.
+    private var icons: [String: String]?
 
     public init() {}
 
@@ -100,8 +102,34 @@ public struct PlaceList: Codable, Equatable, Sendable {
         if !removed.contains(place) { removed.append(place) }
     }
 
+    /// The SF Symbol of a place, the same everywhere it shows. One taken off the list keeps its own.
+    public func icon(of place: Place) -> String {
+        if let picked = icons?[place.key], PlaceIcon.has(picked) { return picked }
+        return PlaceList.usualIcon(of: place)
+    }
+
+    public mutating func setIcon(_ symbol: String, of place: Place) {
+        var all = icons ?? [:]
+        all[place.key] = symbol == PlaceList.usualIcon(of: place) ? nil : symbol
+        icons = all.isEmpty ? nil : all
+    }
+
+    private static func usualIcon(of place: Place) -> String {
+        switch place {
+        case .gym: return "dumbbell"
+        case .apartment: return "building.2"
+        case .home: return "house"
+        default: return "mappin"
+        }
+    }
+
     public mutating func rename(_ old: Place, to new: Place) {
         guard old != .gym, new != .gym else { return }
+        // It keeps the icon it was seen with, also Home's house.
+        if old != new {
+            setIcon(icon(of: old), of: new)
+            icons?[old.key] = nil
+        }
         removed.removeAll { $0 == old || $0 == new }
         if old != new { places.removeAll { $0 == new } }
         if let i = places.firstIndex(of: old) { places[i] = new } else { places.append(new) }

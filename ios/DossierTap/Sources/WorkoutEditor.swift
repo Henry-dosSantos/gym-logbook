@@ -325,7 +325,7 @@ struct WorkoutEditor: View {
                     Text(dayText).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                         .frame(minHeight: Theme.tap)
                 }
-                if let spot { choice(.place, spot.title, spot.symbol).accessibilityHint("Changes where it was done") }
+                if let spot { choice(.place, spot.title, model.symbol(spot)).accessibilityHint("Changes where it was done") }
             }
             if choosing == .day, let latest {
                 WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
@@ -340,7 +340,7 @@ struct WorkoutEditor: View {
                                 if place != spot { model.setPlace(entry: at.entry, place) }
                             }
                         } label: {
-                            Label(place.title, systemImage: place.symbol)
+                            Label(place.title, systemImage: model.symbol(place))
                         }
                         .buttonStyle(ChoiceStyle(on: place == spot))
                         .accessibilityAddTraits(place == spot ? .isSelected : [])

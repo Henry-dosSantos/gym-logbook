@@ -541,18 +541,6 @@ extension View {
     }
 }
 
-extension Place {
-    /// The place's icon, the same everywhere it shows (Today's pop-out, the workout title, Progress).
-    var symbol: String {
-        switch self {
-        case .gym: return "dumbbell"
-        case .apartment: return "building.2"
-        case .home: return "house"
-        default: return "mappin"
-        }
-    }
-}
-
 // MARK: - Appearance change
 
 /// Dark, Light and System give way to each other instead of cutting: a picture of the screen as it was sits on top while

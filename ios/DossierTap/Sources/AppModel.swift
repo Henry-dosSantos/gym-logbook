@@ -1929,6 +1929,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Places
 
+    /// The place's icon, the same everywhere it shows (Today, the workout title, Progress, Settings).
+    func symbol(_ place: Place) -> String { prefs.placeList.icon(of: place) }
+    func setSymbol(_ symbol: String, of place: Place) { setPrefs { $0.placeList.setIcon(symbol, of: place) } }
+
     /// Adds a place, or puts one back on the list.
     func addPlace(_ place: Place) { setPrefs { $0.placeList.add(place) } }
 
