@@ -107,7 +107,7 @@ struct SettingsScreen: View {
         let places = matches("training places custom locations where gym home apartment add rename remove location private privacy")
         let progression = matches("training progression weight reps")
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
-        let timer = matches("training rest timer notifications voice speak")
+        let timer = matches("training rest timer notifications voice speak each every exercise main compound lifts")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
         let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
@@ -382,7 +382,7 @@ extension SettingsScreen {
 
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
-        let restTile = QuickTile(title: "Rest between sets", blurb: "The timer after each working set.") {
+        let restTile = QuickTile(title: "Rest between sets", blurb: "Main lifts get \(ExerciseRest.mainExtra) seconds more.") {
             SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
                 let seconds = rest.wrappedValue
                 HStack(spacing: 6) {
@@ -1152,14 +1152,15 @@ extension SettingsScreen {
                     }
                     Divider()
                     SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
-                        StepperRow(title: "Rest between sets", blurb: model.prefs.exerciseRests.isEmpty ? "How long the timer runs."
-                                       : "How long the timer runs, unless an exercise has its own from the rest card.",
+                        StepperRow(title: "Rest between sets", blurb: "Main lifts, like squats, presses and rows, get \(ExerciseRest.mainExtra) seconds more.",
                                    value: RestFormat.clock(rest.wrappedValue),
                                    canDecrease: { rest.wrappedValue > Self.restRange.lowerBound },
                                    canIncrease: { rest.wrappedValue < Self.restRange.upperBound },
                                    decrease: { stepRest(rest, -1) }, increase: { stepRest(rest, 1) })
                             .animation(Theme.quick, value: rest.wrappedValue)
                     }
+                    Divider()
+                    destination("Rest for each exercise", "hourglass", blurb: "Give any exercise its own rest.", scrollBar: true) { RestLengthList() }
                 }
                 .transition(Theme.unfold)
             }

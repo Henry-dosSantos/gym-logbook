@@ -13,6 +13,7 @@ private enum WorkoutCover: Identifiable {
     case switchExercise(String)
     case writeNote(NoteTarget)
     case notDone(String)
+    case restLength(String)
 
     var id: String {
         switch self {
@@ -31,6 +32,7 @@ private enum WorkoutCover: Identifiable {
         case .switchExercise(let name): return "switch-\(name)"
         case .writeNote(let target): return "write-\(target.id)"
         case .notDone(let name): return "notDone-\(name)"
+        case .restLength(let name): return "restLength-\(name)"
         }
     }
 
@@ -883,6 +885,8 @@ struct WorkoutView: View {
             NotDoneCard(name: name, initial: model.notDoneToday[model.key(name)] ?? "") { reason in
                 withAnimation(reduceMotion ? nil : Theme.spring) { model.setNotDone(name, reason: reason) }
             }
+        case .restLength(let name):
+            RestLengthCard(name: name, seconds: model.workingRest(name), usual: model.usualRest(name)) { model.setRest(name, $0) }
         case .rename:
             ClosesCard { dismiss in
                 PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
@@ -2429,6 +2433,7 @@ struct WorkoutView: View {
                         },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
+                        onRest: { cover = .restLength($0) },
                         onLogAll: logAll,
                         onNotDone: { name, asks in
                             if asks { cover = .notDone(name) } else {

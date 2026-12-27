@@ -157,6 +157,8 @@ your own ordered list. The day after the one you did most recently comes first.
 the seconds appears at the top left, tap it for the big timer (a 240 pt ring, the next set, and three small glass
 capsules: -15 / Skip / +15). Ticks at 3, 2, 1 and a success
 haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
+Each exercise can have its own rest: hold its card in the workout, Settings > Rest timer > Rest for each exercise, or Keep on
+the rest card. Without one it gets the rest in Settings, 30 seconds more for a main lift (`isMainLift`, by its name).
 
 **Export for AI** (Settings > Your log): a Markdown file (`Dossier log.md`) via the share sheet (which has Copy).
 
@@ -274,6 +276,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `SummarySheet.swift`    | After Finish                                                            |
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
+| `RestLength.swift`      | One exercise's own rest: the card in the workout, the list in Settings  |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `RestSpeech.swift`      | The spoken cue when a rest ends, and the silent hold that keeps it on time |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |

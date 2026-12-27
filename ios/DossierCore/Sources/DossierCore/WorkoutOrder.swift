@@ -151,16 +151,30 @@ public enum RestSource: Equatable, Sendable {
     }
 }
 
-/// The rest after a working set, exercise by exercise: the one kept for it, else the one for all.
+/// The rest after a working set, exercise by exercise: the one kept for it, else the one for all, longer for a main lift.
 public enum ExerciseRest {
+    /// How much longer than a smaller lift a main one rests.
+    public static let mainExtra = 30
+    /// What can be kept for one exercise.
+    public static let range = 15...1800
+
+    /// The rest of an exercise with none of its own, where a smaller lift rests `base` seconds.
+    public static func usual(_ name: String, base: Int) -> Int { base + (isMainLift(name) ? mainExtra : 0) }
+
+    /// To the next quarter minute that way, within `range`.
+    public static func stepped(_ seconds: Int, up: Bool) -> Int {
+        let next = up ? (seconds / 15 + 1) * 15 : ((seconds + 14) / 15 - 1) * 15
+        return min(range.upperBound, max(range.lowerBound, next))
+    }
+
     /// `total` seconds, the length −15 and +15 made this rest, when it can be kept for the exercise: not the one it has
     /// already.
     public static func offer(_ total: Double, now: Int) -> Int? {
         let seconds = Int(total.rounded())
-        return (15...1800).contains(seconds) && seconds != now ? seconds : nil
+        return range.contains(seconds) && seconds != now ? seconds : nil
     }
 
-    /// `kept` with `seconds` for `key`. The same as for every other exercise is nothing to keep.
+    /// `kept` with `seconds` for `key`. The rest it has anyway (`usual`) is nothing to keep.
     public static func keeping(_ seconds: Int, for key: String, in kept: [String: Int], usual: Int) -> [String: Int] {
         var out = kept
         out[key] = seconds == usual ? nil : seconds
