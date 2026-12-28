@@ -321,8 +321,8 @@ private extension Walkthrough.Topic {
     var detail: String {
         switch self {
         case .basics: "Start, log a set, finish"
-        case .workout: "Warm-ups, plates, rest, drop sets, supersets"
-        case .history: "Fix a workout, move it, change what's coming"
+        case .workout: "Warm-ups, drop sets, rest, supersets"
+        case .history: "Fix or move a workout, change your plan"
         case .progress: "Read a lift's line, zoom in, set a goal"
         case .classes: "Log a class after it"
         case .beyond: "Log sets without opening the app"
@@ -396,7 +396,7 @@ private struct CoachCard: View {
                 if tour.finished.isEmpty {
                     words("Tutorial", "Pick what to see. It runs on sample workouts, so your own log stays as it is.")
                 } else if tour.finished == [.basics] {
-                    words("That's a workout", "You're ready for your own. Want to see more first? Each of these takes under a minute.")
+                    words("That's a workout", "You're ready for your own. Want to see more first? Each takes under a minute.")
                 } else if tour.finished.isSuperset(of: tour.topics) {
                     words("That's all of it", "You've seen everything here. Time for your own workout.")
                 } else {
