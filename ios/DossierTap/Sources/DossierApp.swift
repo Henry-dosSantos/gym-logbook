@@ -27,6 +27,14 @@ struct DossierApp: App {
         }
     }
 
+    /// The iPhone's own look, whatever the app's is. Nil in the background.
+    @MainActor private static var phoneIsLight: Bool? {
+        guard UIApplication.shared.applicationState != .background,
+              let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene
+        else { return nil }
+        return scene.traitCollection.userInterfaceStyle == .light
+    }
+
     var body: some Scene {
         WindowGroup {
             AppRoot()
@@ -49,6 +57,8 @@ struct DossierApp: App {
                     await LiveWorkoutController.shared.attach(model)
                 }
         }
+        // The picture iOS opens the icon with keeps to the look picked here.
+        .onChange(of: model.prefs.appearance) { _, look in LaunchPicture.follow(look, phoneIsLight: Self.phoneIsLight) }
         .onChange(of: scenePhase) { old, phase in
             // Behind the system's picture of the app, so it opens on Today and never turns to it in view.
             if old == .background { model.showForgotten() }
@@ -58,6 +68,8 @@ struct DossierApp: App {
                 model.saveNow()
                 WidgetPublisher.shared.publish(model)
             }
+            // iOS may have drawn new ones since: after an update, or for another size of the screen.
+            if phase == .background { LaunchPicture.follow(model.prefs.appearance, phoneIsLight: nil) }
             if phase == .active {
                 // Back in the app on a new day: the old one gives way to it, never swapped in one frame. Not on
                 // launch, where there is nothing on screen to change.
@@ -67,6 +79,7 @@ struct DossierApp: App {
                 Task {
                     // Both read files, so not while the app comes up.
                     await LaunchGate.calm()
+                    LaunchPicture.follow(model.prefs.appearance, phoneIsLight: Self.phoneIsLight)
                     PlaceFinder.shared.look(model)
                     NoteInbox.takeIn(model)
                 }
