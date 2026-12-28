@@ -3148,16 +3148,32 @@ final class AppModel: ObservableObject {
         var partner: (name: String, from: String)?
     }
 
-    /// The set a drop would go with: the one logged last, on the exercise a superset just moved on from too. Only a set
-    /// with a weight and reps has one.
+    /// The set a drop would go with: the one logged last, on the exercise a superset, or the Watch, just moved on from
+    /// too.
     private var dropBase: (name: String, index: Int, set: SetInput)? {
         guard !warmupMode, let name = arrivedFrom ?? current, cardioSpec(name) == nil,
-              let sets = today.exercises.first(where: { $0.key == key(name) })?.sets, let set = sets.last,
-              set.weight != nil, set.measure == nil else { return nil }
+              let sets = today.exercises.first(where: { $0.key == key(name) })?.sets, let set = sets.last else { return nil }
         return (name, sets.count - 1, set)
     }
 
     var canDrop: Bool { dropBase != nil }
+
+    /// Names the set a drop would go with, for the Watch: a tap that comes late, or twice, must not begin one on another set.
+    var dropToken: String? {
+        guard sessionActive, !dropMode, let base = dropBase else { return nil }
+        return "\(sessionID)|\(key(base.name))|\(base.index)|\(base.set.drops.count)"
+    }
+
+    func dropFromWatch(_ token: String?) {
+        guard let token, token == dropToken, logProblem == nil else { return }
+        beginDrop()
+    }
+
+    /// On to `name` once the last planned set of `logged` was logged away from the phone. Undo and Drop set still go back to it.
+    func goOn(to name: String, after logged: String) {
+        select(name)
+        arrivedFrom = logged
+    }
 
     /// While a drop is on the tiles: which one of its set it is (1-based), and what it comes down from.
     var dropNumber: Int? { dropMode ? (currentSets.last?.drops.count ?? 0) + 1 : nil }
@@ -3181,7 +3197,7 @@ final class AppModel: ObservableObject {
         else { return sets }
         let scale = scale(for: name), step = unit(name) == "kg" ? 2.5 : 5.0
         return sets.enumerated().map { i, set in
-            guard before.indices.contains(from + i), set.weight != nil, set.measure == nil else { return set }
+            guard before.indices.contains(from + i) else { return set }
             let last = scale.set(before[from + i])
             let top = set.weight == .max && !last.drops.isEmpty ? heaviest(doc, settings, name).map(scale.shown) : nil
             var out = set
@@ -3267,6 +3283,24 @@ final class AppModel: ObservableObject {
         noteLogged(current, warmup: false)
         lastSetAt = now
         moveOn(from: current, in: superset(of: current))
+    }
+
+    /// Adds the drop Drop set would offer to set `index` of `name` in any workout, to be fixed there.
+    func putDrop(entry: Int, _ name: String, to index: Int) {
+        guard let sets = workout(entry: entry)?.exercises.first(where: { $0.key == key(name) })?.sets, sets.indices.contains(index) else { return }
+        let scale = scale(for: name), set = scale.set(sets[index])
+        let top = set.weight == .max ? heaviest(doc, settings, name).map(scale.shown) : nil
+        var drop = DropSet.suggested(after: set, last: nil, step: unit(name) == "kg" ? 2.5 : 5, assisted: isAssisted(key(name)), top: top)
+        // Too light to go down: the weight as it is written, not turned over and back.
+        drop.weight = scale.input(drop.weight, original: (sets[index].drops.last ?? sets[index]).weight)
+        let revised = DossierCore.addDrop(text, entry: entry, name, index, drop, settings)
+        guard revised != text else {
+            saveError = "This set was typed in a way a drop set can’t be added to. Edit the set, then try again."
+            return
+        }
+        apply(revised)
+        if entry == todayIndex { touch(name) }
+        refill()
     }
 
     /// Fixes drop `position` of set `index` of `name` in any workout (nil deletes it).

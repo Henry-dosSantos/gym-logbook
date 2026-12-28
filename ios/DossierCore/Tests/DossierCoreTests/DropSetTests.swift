@@ -118,6 +118,28 @@ final class DropSetTests: XCTestCase {
         XCTAssertEqual(next(SetInput(weight: .band(band), reps: 10)).weight, .band(band.stepped(-1)))
     }
 
+    func testSuggestedWithoutAWeightAndForATime() {
+        func next(_ set: SetInput, last: SetInput? = nil) -> SetInput {
+            DropSet.suggested(after: set, last: last, step: 5, assisted: false, top: nil)
+        }
+        func sec(_ n: Double, _ w: Double? = nil) -> SetInput { SetInput(weight: w.map(Weight.number), measure: .seconds(n)) }
+        let pullups = SetInput(weight: nil, reps: 10)
+        XCTAssertEqual(next(pullups), SetInput(weight: nil, reps: 8))
+        XCTAssertEqual(next(SetInput(weight: nil, reps: 1)), SetInput(weight: nil, reps: 1))
+        XCTAssertEqual(next(sec(60)), sec(50))
+        XCTAssertEqual(next(sec(5)), sec(5))
+        XCTAssertEqual(next(sec(3)), sec(3))
+        XCTAssertEqual(next(sec(60, 50)), sec(50, 40))
+        XCTAssertEqual(next(SetInput(weight: .number(100), measure: .distance(40, "m"))),
+                       SetInput(weight: .number(80), measure: .distance(40, "m")))
+        XCTAssertEqual(next(SetInput(weight: nil, measure: .distance(40, "m"))), SetInput(weight: nil, measure: .distance(35, "m")))
+        // Last time's drop, not when that set counted something else.
+        var before = pullups
+        before.drops = [SetInput(weight: nil, reps: 4)]
+        XCTAssertEqual(next(pullups, last: before), SetInput(weight: nil, reps: 4))
+        XCTAssertEqual(next(sec(60), last: before), sec(50))
+    }
+
     func testWarmupLeavesItBehind() {
         let text = addDrop(plain, entry: 1, "Bench", 1, lb(185, 7), defaultSettings)
         XCTAssertEqual(makeWarmup(text, entry: 1, "Bench", 1, defaultSettings), makeWarmup(plain, entry: 1, "Bench", 1, defaultSettings))

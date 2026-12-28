@@ -209,7 +209,7 @@ struct WorkoutEditor: View {
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
             .cardCover(item: $editing, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
-                             allowsBodyweight: edit.drop == nil ? bodyweightPossible(model.doc, model.settings, edit.name) : edit.set.weight == nil,
+                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
                              isWarmup: edit.warmup, drop: edit.drop, offersBand: offersBand(model.settings, edit.name), onSwitch: edit.drop != nil ? nil : {
                     withAnimation(animation) {
@@ -219,6 +219,8 @@ struct WorkoutEditor: View {
                             model.makeWarmup(entry: at.entry, edit.name, at: edit.index)
                         }
                     }
+                }, onDrop: edit.warmup || edit.drop != nil ? nil : {
+                    withAnimation(animation) { model.putDrop(entry: at.entry, edit.name, to: edit.index) }
                 }) { set in
                     withAnimation(animation) {
                         let revised = model.scale(for: edit.name).edit(set, original: edit.set)

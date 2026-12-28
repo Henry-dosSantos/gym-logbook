@@ -856,7 +856,7 @@ struct WorkoutView: View {
         case .picker:
             ExercisePicker(willShow: { pickedBehindCard = !columns }).environmentObject(model)
         case .edit(let edit):
-            SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: edit.drop == nil ? model.bodyweightOK : edit.set.weight == nil, displayUnit: model.liftUnit,
+            SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
                          note: edit.drop == nil ? model.currentExercise?.setNote(edit.index) : nil,
                          onNote: edit.drop != nil ? nil : { model.setSetNote(at: edit.index, $0) },
@@ -3386,6 +3386,8 @@ struct SetEditSheet: View {
     /// Moves the set to the other side: a working set becomes a warm-up, a warm-up becomes set 1. Runs after any
     /// typed change is saved. No Warm-up pill when nil.
     var onSwitch: (() -> Void)? = nil
+    /// Adds a drop to the set, after any typed change is saved. No Drop set pill when nil.
+    var onDrop: (() -> Void)? = nil
     /// The fixed set, or nil to delete it.
     let onSave: (SetInput?) -> Void
     @EnvironmentObject private var model: AppModel
@@ -3412,6 +3414,8 @@ struct SetEditSheet: View {
     @State private var flipped = false
     /// Warm-up was tapped: save, then move the set to the other side.
     @State private var switching = false
+    /// Drop set was tapped: save, then add one.
+    @State private var dropping = false
     /// The box the pad types into. Nil: no pad, for the band or while the note is written on the system's keyboard.
     @State private var field: Field? = .weight
     @FocusState private var noting: Bool
@@ -3495,6 +3499,18 @@ struct SetEditSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(Theme.tile, in: Theme.squircleSmall)
+            }
+            if onDrop != nil {
+                Button {
+                    dropping = true
+                    save()
+                } label: {
+                    Label("Add a drop set", systemImage: "arrow.down")
+                }
+                .buttonStyle(.glassCapsule)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityHint("Adds one under this set, to change after")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             GlassEffectContainer(spacing: Theme.group) {
                 // Four pills don't fit a small phone: Delete drops its word first.
@@ -3654,6 +3670,7 @@ struct SetEditSheet: View {
         if let onNote, cleanNote(noteText) != cleanNote(note ?? "") { changes.append { [noteText] in onNote(noteText) } }
         if let onRPE, rpeValue != rpe { changes.append { [rpeValue] in onRPE(rpeValue) } }
         if switching, let onSwitch { changes.append(onSwitch) }
+        if dropping, let onDrop { changes.append(onDrop) }
         guard !changes.isEmpty else { return dismiss() }
         dismiss { for change in changes { withAnimation(Theme.spring) { change() } } }
     }

@@ -21,6 +21,8 @@ final class PhoneLink: NSObject, ObservableObject {
     @Published private(set) var starting = false
     /// Today's exercises are on screen, to go to another one.
     @Published private(set) var picking = false
+    /// Drop set was tapped and the phone has not answered yet.
+    @Published private(set) var dropping = false
     /// The one tapped there, until the phone answers.
     @Published private(set) var picked: String?
     /// Sets kept on the watch until the phone has them, apart from the one on its way.
@@ -149,7 +151,7 @@ final class PhoneLink: NSObject, ObservableObject {
 
     /// The phone goes to the exercise too, so not without it, nor before it has every set logged here.
     func openList() {
-        guard !picking, !logging, state.canPick else { return }
+        guard !picking, !logging, state.opensList else { return }
         guard reachable, waiting == 0 else {
             WKInterfaceDevice.current().play(.failure)
             return
@@ -189,6 +191,36 @@ final class PhoneLink: NSObject, ObservableObject {
             Task { @MainActor in
                 self.reachable = WCSession.default.isReachable
                 self.picked = nil
+                WKInterfaceDevice.current().play(.failure)
+            }
+        })
+    }
+
+    // MARK: Drop set
+
+    /// A drop of the set logged last: the phone works out its numbers and stops the rest, so not without it.
+    func dropSet() {
+        guard !dropping, !logging, waiting == 0, let from = state.dropFrom else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            if session.activationState == .activated { reachable = false }
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        dropping = true
+        session.sendMessage([WatchKeys.command: WatchCommand.drop.rawValue, WatchKeys.drop: from], replyHandler: { reply in
+            let answer = PhoneAnswer(reply)
+            Task { @MainActor in
+                self.reachable = true
+                self.dropping = false
+                self.take(answer)
+                // Another set was logged, or this one changed, on the phone meanwhile.
+                if self.state.drop != nil { self.picking = false } else { WKInterfaceDevice.current().play(.failure) }
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in
+                self.reachable = WCSession.default.isReachable
+                self.dropping = false
                 WKInterfaceDevice.current().play(.failure)
             }
         })
@@ -301,7 +333,7 @@ final class PhoneLink: NSObject, ObservableObject {
         let kept = outbox.sets.filter { $0.id != leaving }.count
         if waiting != kept { waiting = kept }
         // The workout was finished, or left with one exercise.
-        if picking, !shown.canPick { picking = false }
+        if picking, !shown.opensList { picking = false }
         face()
     }
 
@@ -315,6 +347,7 @@ final class PhoneLink: NSObject, ObservableObject {
         var now = state
         now.ticket = nil
         now.undo = nil
+        now.dropFrom = nil
         now.exercises = nil
         guard stamp > 0, now != faceState else { return }
         faceState = now
@@ -476,6 +509,12 @@ private extension WatchState {
                 s.restEnd = Date().addingTimeInterval(75)
                 s.restTotal = 90
                 s.undo = "sample"
+                s.dropFrom = "sample"
+            case "drop":
+                s.setNumber = 2
+                s.drop = 1
+                s.weight = "145"
+                s.reps = "6"
             case "long" where s.active:
                 s.exercise = "Single Arm Cable Lateral Raises"
                 s.weight = "112.5"
