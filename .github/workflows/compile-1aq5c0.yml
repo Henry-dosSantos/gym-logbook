@@ -1,4 +1,4 @@
-# Temporary: compiles once, no simulator. Taken out again before merging.
+# Temporary: runs the launch picture check, then compiles once, no simulator. Taken out again before merging.
 name: Compile only
 on:
   push:
@@ -6,18 +6,23 @@ on:
 permissions:
   contents: read
 jobs:
-  app:
-    runs-on: xcode-27
-    timeout-minutes: 30
+  check:
+    runs-on: macos-26
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: |
           swiftc ios/DossierTap/Sources/LaunchPicture.swift tools/LaunchPictureCheck/main.swift -o /tmp/launch-picture
           /tmp/launch-picture
+  app:
+    needs: check
+    if: always()
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - run: brew install xcodegen
-        if: always()
       - working-directory: ios/DossierTap
-        if: always()
         run: |
           xcodegen generate
           xcodebuild -scheme DossierTap -configuration Release -destination 'generic/platform=iOS Simulator' \
