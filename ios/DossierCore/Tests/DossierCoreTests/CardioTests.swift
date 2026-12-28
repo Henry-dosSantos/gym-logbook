@@ -255,9 +255,7 @@ final class CardioTests: XCTestCase {
         zones.avgHeartRate = nil
         zones.maxHeartRate = nil
         XCTAssertFalse(logForICloud("12/15/26\nPilates\n\(zones.logText)\n").contains("eartRate"))
-        var bare = pilates
-        bare.avgHeartRate = nil
-        bare.maxHeartRate = nil
+        let bare = CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer Flow")
         XCTAssertEqual(copy, "12/15/26\nPilates\n\(bare.logText)\n\(walk.logText)\nBench-185-5/\n")
         // Nothing to take off: the very same text comes back.
         XCTAssertEqual(CardioEntry.withoutHeartRate(copy), copy)
