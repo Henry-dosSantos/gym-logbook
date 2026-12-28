@@ -57,7 +57,7 @@ enum LaunchPicture {
         let unmarked = look == "system" && !pictures.contains { $0.picture.lightPhone }
         var changed = 0
         for (file, picture) in pictures {
-            let level = level(unmarked ? (phoneIsLight ? "light" : "dark") : look, lightPhone: picture.lightPhone)
+            let level = Self.level(unmarked ? (phoneIsLight ? "light" : "dark") : look, lightPhone: picture.lightPhone)
             guard picture.level != level else { continue }
             autoreleasepool {
                 guard let data = picture.painted(level), (try? data.write(to: file, options: .atomic)) != nil,
@@ -110,7 +110,7 @@ enum LaunchPicture {
                 let data = NSMutableData()
                 guard let file = CGImageDestinationCreateWithData(data, kind, 1, nil) else { continue }
                 CGImageDestinationAddImage(file, image, nil)
-                guard CGImageDestinationFinalize(file), let source = CGImageSourceCreateWithData(data, nil),
+                guard CGImageDestinationFinalize(file), let source = CGImageSourceCreateWithData(data as CFData, nil),
                       let back = Picture(source), back.level == level, back.width == width, back.height == height
                 else { continue }
                 return data as Data
