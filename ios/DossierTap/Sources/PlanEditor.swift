@@ -590,7 +590,7 @@ struct PlanEditor: View {
         let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !resting else { return nil }
         if isActivityDay(name), draft.rows.isEmpty {
-            return isClassDay(name) ? "Log it when class ends: which one, when, how long."
+            return isClassDay(name) ? ClassHeartWords.plan
                                     : "Choose the activity and duration when you train."
         }
         let basis = memo.fact("basis " + name) { model.suggestionLabel(name) }

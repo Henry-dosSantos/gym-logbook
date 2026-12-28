@@ -316,10 +316,7 @@ extension Recap {
             .init(lift: step.lift.map { .init(name: $0.name, unit: $0.unit, warmups: $0.warmups, sets: $0.sets, best: $0.bestIndex) },
                   bouts: step.bouts.map { bout in
                 // A heart rate is health data: it stays on the phone.
-                var open = bout
-                open.avgHeartRate = nil
-                open.maxHeartRate = nil
-                return [bout.name, open.summary]
+                [bout.name, bout.withoutHeart.summary]
             })
         })
     }

@@ -888,14 +888,12 @@ final class AppModel: ObservableObject {
         guard let spec = cardioSpec(name), !spec.activity.isClass else { return nil }
         let full = isSport(name) ? name : cardioName(spec.activity, spec.place)
         for day in history.reversed().prefix(400) where day.entry < entry ?? .max {
-            guard var bout = cardio(on: day.entry).last(where: {
+            guard let bout = cardio(on: day.entry).last(where: {
                 // A treadmill walk from the Watch has no incline or speed: the last one typed says more.
                 normName($0.name) == normName(full) && ($0.healthID == nil || $0.place == .outdoor)
             })
             else { continue }
-            bout.avgHeartRate = nil
-            bout.maxHeartRate = nil
-            return LastBout(date: day.date, today: day.date == todayDate, entry: bout.inUnits(metric: speedUnit == "km/h"))
+            return LastBout(date: day.date, today: day.date == todayDate, entry: bout.withoutHeart.inUnits(metric: speedUnit == "km/h"))
         }
         return nil
     }
@@ -3016,6 +3014,22 @@ final class AppModel: ObservableObject {
         }
         saveTask?.cancel()
         saveNow()
+    }
+
+    // MARK: Heart rate of a class (HealthSync.fillClasses)
+
+    /// The classes without one, of the last `days` or of the whole log.
+    func classesToRead(days: Int?) -> [ClassToRead] {
+        guard takesHeart else { return [] }
+        return DossierCore.classesToRead(doc, now, since: days.map { todayDate.adding(days: -$0) })
+    }
+
+    /// Not while a workout is under way: Undo there goes by the log as it was.
+    private var takesHeart: Bool { logProblem == nil && !isSample && opening == nil && !sessionActive }
+
+    func addHeart(_ heart: ClassHeart, to one: ClassToRead) {
+        guard takesHeart else { return }
+        apply(DossierCore.addHeart(text, heart, to: one, now))
     }
 
     // MARK: Planks and holds from the Cardio card

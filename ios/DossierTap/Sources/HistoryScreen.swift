@@ -1024,7 +1024,7 @@ struct HistoryScreen: View {
                 .accessibilityHint("Edit this workout")
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
-                cardioRow(bout.name, detail: bout.summary)
+                cardioRow(bout.name, detail: bout.summary, zones: bout.heartRateZones ?? [])
             }
             ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
                 exerciseRow(PeekDay.Row(notDone: missed, id: 0), done: true)
@@ -1103,7 +1103,7 @@ struct HistoryScreen: View {
     }
 
     /// Cardio has no sets: what was done stands beside the name, or under it.
-    private func cardioRow(_ name: String, detail: String) -> some View {
+    private func cardioRow(_ name: String, detail: String, zones: [HeartZone]) -> some View {
         VStack(spacing: 0) {
             Divider()
             ViewThatFits(in: .horizontal) {
@@ -1123,6 +1123,7 @@ struct HistoryScreen: View {
             .multilineTextAlignment(.leading)
             .padding(.vertical, 12)
             .frame(minHeight: Theme.tap)
+            if !zones.isEmpty { HeartZoneBars(zones: zones).padding(.bottom, 14) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)

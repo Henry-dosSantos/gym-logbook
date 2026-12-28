@@ -18,10 +18,11 @@ struct FinishedWorkout: Equatable {
 }
 
 /// Writes each finished workout to Apple Health, and reads the walks, runs and rides an Apple Watch recorded so the
-/// Cardio card can offer them. Two switches in Settings, both off until turned on there (or on the Cardio card), which
-/// asks for permission. Health gets the kind of workout, its name, start, end and number of sets. Nothing read goes into
-/// the log until Add is tapped, and it never goes to iCloud (`logForICloud`). Settings > Apple Health says exactly this,
-/// so change its words with what is done here.
+/// Cardio card can offer them, and the heart rate during a class. Three switches in Settings, all off until turned on
+/// there (or on the Cardio and class cards), which asks for permission. Health gets the kind of workout, its name, start,
+/// end and number of sets. No walk, run or ride goes into the log until Add is tapped; a class's heart rate goes on its
+/// line by itself. Nothing read goes to iCloud (`logForICloud`). Settings > Apple Health says exactly this, so change its
+/// words with what is done here.
 ///
 /// Health workouts carry a sync identifier, so finishing, resuming and finishing again updates the one workout
 /// instead of adding a second. Only workouts finished on this phone with a known start time are written: the log
@@ -52,8 +53,15 @@ final class HealthSync: ObservableObject {
     @Published private(set) var recorded: [RecordedBout] = []
     var reads: Bool { UserDefaults.standard.bool(forKey: Self.readsKey) }
 
+    /// The switch for the heart rate of classes.
+    static let classesKey = "healthReadsClasses"
+    var readsClasses: Bool { UserDefaults.standard.bool(forKey: Self.classesKey) && HKHealthStore.isHealthDataAvailable() }
+
     private let store = HKHealthStore()
     private var attached = false
+    private weak var model: AppModel?
+    private var filling = false
+    private var workoutWatch: HKObserverQuery?
 
     var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
@@ -64,7 +72,12 @@ final class HealthSync: ObservableObject {
         guard !attached else { return }
         attached = true
         // Ahead of the Cardio card, so it opens with them in place.
-        Task { await refreshRecorded() }
+        self.model = model
+        Task {
+            await refreshRecorded()
+            await fillClasses()
+        }
+        watchForWorkouts()
         model.onFinished = { [weak self] workout in
             guard let self, self.enabled else { return }
             Task { await self.save(workout) }
@@ -157,6 +170,118 @@ final class HealthSync: ObservableObject {
         let meters = kind.distance.flatMap { workout.statistics(for: HKQuantityType($0))?.sumQuantity()?.doubleValue(for: .meter()) }
         return RecordedBout(id: workout.uuid.uuidString, start: workout.startDate, activity: kind.activity,
                             place: indoor ? .indoor : .outdoor, minutes: workout.duration / 60, meters: meters)
+    }
+
+    // MARK: Heart rate of a class
+
+    private static let heartType = HKQuantityType(.heartRate)
+    private static let bpm = HKUnit.count().unitDivided(by: .minute())
+
+    /// Turning it on asks for permission the first time, then fills in every class in the log that Health still knows.
+    func setReadsClasses(_ on: Bool) async {
+        if on {
+            guard HKHealthStore.isHealthDataAvailable() else {
+                status = .unavailable
+                return
+            }
+            do {
+                try await store.requestAuthorization(toShare: [], read: [HKObjectType.workoutType(), Self.heartType])
+            } catch {
+                lastError = "Couldn’t ask for Health access."
+                return
+            }
+            lastError = nil
+        }
+        UserDefaults.standard.set(on, forKey: Self.classesKey)
+        guard on else { return }
+        watchForWorkouts()
+        await fillClasses(days: nil)
+    }
+
+    /// A class is often logged before its workout has come over from the Watch: this hears of it while the app is open.
+    private func watchForWorkouts() {
+        guard readsClasses, workoutWatch == nil else { return }
+        let query = HKObserverQuery(sampleType: .workoutType(), predicate: nil) { _, done, error in
+            done()
+            guard error == nil else { return }
+            Task { @MainActor in await HealthSync.shared.fillClasses() }
+        }
+        workoutWatch = query
+        store.execute(query)
+    }
+
+    /// Puts the heart rate on the classes that have none yet: of the last week, or of the whole log with `days` nil.
+    func fillClasses(days: Int? = 7) async {
+        guard readsClasses, !filling, let model else { return }
+        filling = true
+        defer { filling = false }
+        for one in model.classesToRead(days: days) {
+            guard let heart = await heart(start: one.start, minutes: one.bout.minutes, on: one.day), readsClasses else { continue }
+            model.addHeart(heart, to: one)
+        }
+    }
+
+    /// The heart rate of a class from the workout the Watch recorded during it. Nil without one: outside a workout the
+    /// Watch measures only every few minutes, too little for an average or zones.
+    func heart(start: Date?, minutes: Double, on day: DayDate) async -> ClassHeart? {
+        guard readsClasses else { return nil }
+        // The whole day around it, and the night after.
+        let around = start ?? day.date()
+        let near = HKQuery.predicateForSamples(withStart: around.addingTimeInterval(-15 * 3600), end: around.addingTimeInterval(15 * 3600))
+        let query = HKSampleQueryDescriptor(predicates: [.workout(near)], sortDescriptors: [SortDescriptor(\.startDate)])
+        guard let found = try? await query.result(for: store) else { return nil }
+        let recorded = found.filter { workout in
+            guard workout.sourceRevision.productType?.hasPrefix("Watch") == true else { return false }
+            switch workout.workoutActivityType {
+            // Never the way there or back.
+            case .walking, .running, .cycling, .hiking: return false
+            default: return true
+            }
+        }
+        let picked = recording(of: recorded.map { workout in
+            ClassRecording(id: workout.uuid.uuidString, start: workout.startDate, end: workout.endDate,
+                           studio: [.pilates, .coreTraining, .barre].contains(workout.workoutActivityType))
+        }, start: start, minutes: minutes, on: day)
+        guard let picked, let workout = recorded.first(where: { $0.uuid.uuidString == picked.id }) else { return nil }
+        return await heart(of: workout)
+    }
+
+    private func heart(of workout: HKWorkout) async -> ClassHeart? {
+        let during = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate)
+        var numbers = workout.statistics(for: Self.heartType)
+        // Another app's workout may not carry them.
+        if numbers?.averageQuantity() == nil {
+            numbers = try? await HKStatisticsQueryDescriptor(predicate: .quantitySample(type: Self.heartType, predicate: during),
+                                                             options: [.discreteAverage, .discreteMax]).result(for: store)
+        }
+        guard let average = numbers?.averageQuantity()?.doubleValue(for: Self.bpm),
+              let highest = numbers?.maximumQuantity()?.doubleValue(for: Self.bpm) else { return nil }
+        return ClassHeart(average: Int(average.rounded()), highest: Int(highest.rounded()), zones: await zones(of: workout, during))
+    }
+
+    /// Apple's own zones for this person, the ones the Watch and Fitness show, which iOS 27 hands over. On an older iOS,
+    /// or without a date of birth in Health, there are none.
+    private func zones(of workout: HKWorkout, _ during: NSPredicate) async -> [HeartZone] {
+        guard #available(iOS 27, *) else { return [] }
+        if let group = workout.zoneGroupsByType?[Self.heartType], !group.zoneDurations.isEmpty {
+            return zip(group.configuration.zones, group.zoneDurations).enumerated().map { index, zone in
+                HeartZone(from: index == 0 ? nil : zone.0.minimum.map { Int($0.doubleValue(for: Self.bpm).rounded()) },
+                          seconds: Int(zone.1.duration.rounded()))
+            }
+        }
+        // A Watch on an older system leaves them off the workout: counted here from its readings.
+        guard let mine = try? await store.preferredWorkoutZoneConfiguration(for: Self.heartType) else { return [] }
+        let lows = mine.zones.dropFirst().compactMap { $0.minimum?.doubleValue(for: Self.bpm) }
+        guard !lows.isEmpty, lows.count == mine.zones.count - 1 else { return [] }
+        var readings: [(at: Date, bpm: Double)] = []
+        let series = HKQuantitySeriesSampleQueryDescriptor(predicate: .quantitySample(type: Self.heartType, predicate: during),
+                                                           options: .orderByQuantitySampleStartDate)
+        do {
+            for try await one in series.results(for: store) {
+                readings.append((one.dateInterval.start, one.quantity.doubleValue(for: Self.bpm)))
+            }
+        } catch { return [] }
+        return heartZones(readings.sorted { $0.at < $1.at }, lows: lows, until: workout.endDate)
     }
 
     private func save(_ workout: FinishedWorkout) async {

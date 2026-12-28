@@ -244,10 +244,17 @@ final class CardioTests: XCTestCase {
     func testHeartRateStaysOutOfOffDeviceCopies() {
         let pilates = CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer Flow",
                                   avgHeartRate: 128, maxHeartRate: 161)
+            .with(ClassHeart(average: 128, highest: 161, zones: [HeartZone(from: nil, seconds: 600), HeartZone(from: 131, seconds: 900)]))
         let walk = CardioEntry(activity: .walk, place: .indoor, minutes: 20, incline: 6)
         let log = "12/15/26\nPilates\n\(pilates.logText)\n\(walk.logText)\nBench-185-5/\n"
         let copy = CardioEntry.withoutHeartRate(log)
-        XCTAssertFalse(copy.contains("HeartRate"))
+        XCTAssertTrue(log.contains("heartRateZones"))
+        XCTAssertFalse(copy.contains("eartRate"))
+        // Zones alone go too.
+        var zones = pilates
+        zones.avgHeartRate = nil
+        zones.maxHeartRate = nil
+        XCTAssertFalse(logForICloud("12/15/26\nPilates\n\(zones.logText)\n").contains("eartRate"))
         var bare = pilates
         bare.avgHeartRate = nil
         bare.maxHeartRate = nil

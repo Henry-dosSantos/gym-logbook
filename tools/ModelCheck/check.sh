@@ -33,6 +33,9 @@ run holds "$work/1.txt" holds
 echo "== Drop sets"
 run drops "$work/1.txt" drops
 
+echo "== The heart rate of a class"
+run hearts "$work/1.txt" hearts
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

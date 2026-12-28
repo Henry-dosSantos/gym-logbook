@@ -70,7 +70,10 @@ struct DossierApp: App {
                     PlaceFinder.shared.look(model)
                     NoteInbox.takeIn(model)
                 }
-                Task { await HealthSync.shared.refreshRecorded() }
+                Task {
+                    await HealthSync.shared.refreshRecorded()
+                    await HealthSync.shared.fillClasses()
+                }
             }
         }
     }

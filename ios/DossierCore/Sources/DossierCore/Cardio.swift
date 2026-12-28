@@ -59,10 +59,11 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     public var classType: String?
     /// The Pilates class level ("1.5", "All levels"). Nil for cardio, a core class, and a class logged without one.
     public var level: String?
-    /// Average and highest heart rate in beats per minute, read from Apple Health (an Apple Watch) when the bout was
-    /// logged. Nil when Health had none or the option is off.
+    /// A class's average and highest heart rate in beats per minute, and its time in each zone, read from Apple Health
+    /// (`ClassHeart`). Nil when Health had none or the option is off. Never in iCloud (`withoutHeartRate`).
     public var avgHeartRate: Int?
     public var maxHeartRate: Int?
+    public var heartRateZones: [HeartZone]?
     /// When a class began, "18:00" (24-hour, local). Nil for cardio and lines logged before it existed.
     public var startTime: String?
     /// The user's own word for a sport ("BJJ"). Its activity is `other`, which is what a line without this reads as.
@@ -185,18 +186,15 @@ public struct CardioEntry: Codable, Equatable, Sendable {
     /// HealthKit may not be stored in iCloud. Every other line, and every cardio line without a heart rate, is left
     /// exactly as it was.
     public static func withoutHeartRate(_ text: String) -> String {
-        guard contains(text, "HeartRate") else { return text }
+        guard contains(text, "eartRate") else { return text }
         var changed = false
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { sub -> String in
             let line = String(sub)
-            guard contains(line, "HeartRate"), var entry = read(line),
-                  entry.avgHeartRate != nil || entry.maxHeartRate != nil else { return line }
-            entry.avgHeartRate = nil
-            entry.maxHeartRate = nil
+            guard contains(line, "eartRate"), let entry = read(line), entry.withoutHeart != entry else { return line }
             changed = true
             let indent = line.prefix { $0 == " " || $0 == "\t" }
             let trailing = line.hasSuffix("\r") ? "\r" : ""
-            return indent + entry.logText + trailing
+            return indent + entry.withoutHeart.logText + trailing
         }
         return changed ? lines.joined(separator: "\n") : text
     }

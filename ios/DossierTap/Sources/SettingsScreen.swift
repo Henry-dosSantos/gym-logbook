@@ -25,6 +25,7 @@ struct SettingsScreen: View {
     @ObservedObject private var health = HealthSync.shared
     @AppStorage(HealthSync.enabledKey) private var healthOn = false
     @AppStorage(HealthSync.readsKey) private var healthReads = false
+    @AppStorage(HealthSync.classesKey) private var healthClasses = false
     /// The spoken cue. `@AppStorage` so it survives apart from the log file. Default on, default phrase.
     @AppStorage(RestSpeech.enabledKey) private var speakWhenRestEnds = true
     @AppStorage(RestSpeech.phraseKey) private var restPhrase = RestSpeech.defaultOpening
@@ -114,7 +115,7 @@ struct SettingsScreen: View {
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
         let backups = matches("workout data backups iCloud earlier versions restore")
-        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio private privacy")
+        let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio heart rate zones bpm class pilates core private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let graph = matches("training progress graph line chart steady estimated max 1rm")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
@@ -349,7 +350,7 @@ extension SettingsScreen {
             destination("Apple Watch", "applewatch", blurb: "How the logging buttons are laid out on your wrist.",
                         value: model.prefs.watchLayout == WatchLayout.both ? "Both at once" : "One at a time") { watchCard }
             rowDivider()
-            destination("Apple Health", "heart", blurb: "Saves your workouts to Health, and offers walks from your Watch.", value: healthOn || healthReads ? "On" : "Off") { healthCard }
+            destination("Apple Health", "heart", blurb: "Saves your workouts to Health, and reads walks and your heart rate in classes from your Watch.", value: healthOn || healthReads || healthClasses ? "On" : "Off") { healthCard }
         }
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
@@ -1337,7 +1338,7 @@ extension SettingsScreen {
                         switch cloud.status {
                         case .starting: SettingBlurb("Checking iCloud…")
                         case .on:
-                            SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to put one back. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")")
+                            SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to put one back. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")\(healthClasses ? " So does your heart rate in classes." : "")")
                             if let last = cloud.lastBackup {
                                 SettingBlurb("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
@@ -1393,13 +1394,26 @@ extension SettingsScreen {
                         .transition(Theme.unfold)
                 }
             }
+            VStack(alignment: .leading, spacing: 8) {
+                SettingToggle("Heart rate in classes", "Shows your average and highest heart rate and your time in each zone after a class. Start a workout on your Watch before class, or there is too little to read. It is saved with the class. The zones are the ones your Watch uses. They need iOS 27 and your date of birth in the Health app.", isOn: Binding(
+                    get: { healthClasses && health.status != .unavailable },
+                    set: { on in Task { await health.setReadsClasses(on) } }
+                ))
+                .disabled(health.status == .unavailable)
+                if healthClasses {
+                    Text("If nothing shows up, allow Workouts and Heart Rate in the Health app: Profile, Apps, Dossier.").font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .transition(Theme.unfold)
+                }
+            }
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
-            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. What it reads from your Watch is only offered to you. If you tap Add, it is saved in your log on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves it out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
+            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. Walks, runs and rides from your Watch are only offered to you, and saved in your log if you tap Add. Your heart rate is saved with the class it was read for. Both are kept on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves them out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
                 .padding(.horizontal, 16)
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
         .animation(Theme.snappy, value: healthReads)
+        .animation(Theme.snappy, value: healthClasses)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
     }

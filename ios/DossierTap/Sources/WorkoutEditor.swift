@@ -244,7 +244,9 @@ struct WorkoutEditor: View {
 
     private var hasEdits: Bool {
         guard let original else { return false }
-        return model.text != original || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
+        // A class's heart rate can come in from the Watch while this is open. That is no change of the user's.
+        let changed = model.text != original && CardioEntry.withoutHeartRate(model.text) != CardioEntry.withoutHeartRate(original)
+        return changed || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
     }
 
     /// X: puts the log back as it was when the screen opened, and closes without keeping a half-typed name.
