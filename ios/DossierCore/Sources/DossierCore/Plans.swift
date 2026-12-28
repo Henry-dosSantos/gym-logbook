@@ -334,7 +334,8 @@ public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, 
     let key = normalizeDay(dayName).key
     // A day type never done has no list: six that fit it.
     let names = key.flatMap { routine(doc, settings, dayKey: $0, before: doc.entries.count, place: place)?.list }
-        ?? Array(upNext(doc, settings, now, dayKey: key, limit: 6, calendar: calendar).prefix(6))
+        ?? puttingTogether(upNext(doc, settings, now, dayKey: key, limit: 24, calendar: calendar), limit: 6,
+                           usualWork(doc, settings, dayKey: key, before: beforeIndex(doc, now, calendar)), settings.aliases)
     let exercises = names.map { name -> PlannedExercise in
         PlannedExercise(name: properName(name), sets: plannedSuggestion(doc, settings, name, now, effort: effort,
                                                                        place: place, units: units, calendar: calendar))

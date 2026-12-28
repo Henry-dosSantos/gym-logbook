@@ -86,22 +86,6 @@ public func usualOn(_ doc: Doc, _ settings: Settings, day: String, _ now: Date, 
     }
 }
 
-/// `names` without those that are only another way of doing one of `listed`: no "Calf Raises" for someone whose workout
-/// has "Seated Calf Raises" (`related`, for the same muscle: "Leg Curls" don't rule out "Curls"). A name that is listed
-/// itself stays.
-public func leavingOutAlike(_ names: [String], listed: [String], _ aliases: [[String]]) -> [String] {
-    let lifts = listed.filter { cardioSpec($0) == nil }
-    let keys = Set(lifts.map { exerciseKey($0, aliases) })
-    return names.filter { name in
-        if keys.contains(exerciseKey(name, aliases)) { return true }
-        let part = bodyPart(name)
-        return !lifts.contains { lift in
-            let other = bodyPart(lift)
-            return (part == other || part == .other || other == .other) && related(name, lift)
-        }
-    }
-}
-
 /// The words of a name that say what the movement is: "underhand rows" is a row. How it is held, what it is done with and
 /// where the body is leave it the same movement.
 private func movementWords(_ name: String) -> Set<String> {

@@ -199,7 +199,8 @@ struct WorkoutEditor: View {
                         }
                         .transition(Theme.slide(.trailing))
                     } else {
-                        ExercisePicker(onPick: add, dismissesOnPick: false)
+                        ExercisePicker(onPick: add, workout: (workout?.dayName, workout?.exercises.map(\.name) ?? []),
+                                       dismissesOnPick: false)
                             .transition(Theme.slide(.leading))
                     }
                 }

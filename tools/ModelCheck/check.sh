@@ -30,6 +30,15 @@ run adding "$work/1.txt" adding
 echo "== Planks from Log cardio"
 run holds "$work/1.txt" holds
 
+echo "== Enough for a muscle"
+python3 - > "$work/legs.txt" <<'END'
+from datetime import date, timedelta
+for ago, calves in ((23, "Seated Calf Raises"), (17, "Calf Raises"), (11, "Seated Calf Raises"), (4, "Seated Calf Raises")):
+    d = date.today() - timedelta(days=ago)
+    print(f"{d.month}/{d.day}/{d:%y}\nLegs\nRDLs-300-8/300-8/\nLeg press-400-8/400-8/\n{calves}-200-8/200-8/\nLeg curls-200-8/200-8/\n")
+END
+run enough "$work/legs.txt" enough
+
 echo "== Classes in setup"
 run classes "" classes
 
