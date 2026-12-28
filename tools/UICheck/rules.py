@@ -35,6 +35,7 @@ RULES = [
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
      r"\bmodel\.(setPlace|chooseEffort)\((?!entry)",

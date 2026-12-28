@@ -58,8 +58,8 @@ enum RestNotifications {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
         }
         guard model.sessionActive, model.today.setCount > 0, model.prefs.restTimer, model.prefs.restNotify else { return }
-        // After the launch intro: iOS's question makes the app inactive, and the intro waits, black, for active.
-        LaunchGate.afterIntro { requestPermission() }
+        // Once the app is on screen: iOS's question would come up over the icon still opening.
+        LaunchGate.onceOpen { requestPermission() }
     }
 
     /// Asked when the rest timer is switched on.

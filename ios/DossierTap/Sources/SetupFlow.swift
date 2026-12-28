@@ -512,3 +512,36 @@ struct SuggestedTag: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
+
+/// The three solid bands of design/app-icon/AppIcon-4B.svg in its 1024-unit coordinate space.
+/// Flat stroke ends leave a straight spine. The two 16-unit gaps and the 44-unit bore are clear.
+struct DossierPlate: View {
+    let size: CGFloat
+    static let hub = UnitPoint(x: 352.0 / 1024, y: 0.5)
+    static let lines: [ClosedRange<CGFloat>] = [44...110, 126...254, 270...340]
+
+    var body: some View {
+        Path { path in
+            for radii in Self.lines {
+                path.addBand(around: CGPoint(x: size * Self.hub.x, y: size * Self.hub.y),
+                             (radii.lowerBound * size / 1024)...(radii.upperBound * size / 1024))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private extension Path {
+    /// A piece of a ring, the right half of it unless told otherwise. Its ends are straight.
+    mutating func addBand(around hub: CGPoint, _ radii: ClosedRange<CGFloat>, _ angles: ClosedRange<Double> = -90...90) {
+        let start = Angle.degrees(angles.lowerBound), end = Angle.degrees(angles.upperBound)
+        move(to: CGPoint(x: hub.x + radii.upperBound * cos(start.radians), y: hub.y + radii.upperBound * sin(start.radians)))
+        addArc(center: hub, radius: radii.upperBound, startAngle: start, endAngle: end, clockwise: false)
+        if radii.lowerBound > 0 {
+            addArc(center: hub, radius: radii.lowerBound, startAngle: end, endAngle: start, clockwise: true)
+        } else {
+            addLine(to: hub)
+        }
+        closeSubpath()
+    }
+}

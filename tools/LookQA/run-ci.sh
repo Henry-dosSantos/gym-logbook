@@ -33,7 +33,7 @@ xcodegen generate > /dev/null || exit 1
 xcodebuild -scheme DossierTap -configuration Release -destination "platform=iOS Simulator,id=$max" \
   -derivedDataPath "$qa/dd" ${QA_STACK_FLAGS:+QA_STACK_FLAGS="$QA_STACK_FLAGS"} build-for-testing > "$qa/build.log" 2>&1 || {
     grep -E "error:|error :" "$qa/build.log" | sort -u | head -n 80; tail -n 30 "$qa/build.log"; exit 1; }
-grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen|IntroView)" | sort -u | head -20
+grep -E "warning:" "$qa/build.log" | grep -E "Sources/(TopGlass|PageBar|DossierApp|ProgressScreen)" | sort -u | head -20
 fi
 [ -z "${LOOK_BUILD_ONLY:-}" ] || exit 0
 app=$(find "$qa/dd/Build/Products" -maxdepth 2 -name Dossier.app -path "*Release-iphonesimulator*" | head -1)

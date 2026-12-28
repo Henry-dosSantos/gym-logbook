@@ -178,7 +178,7 @@ struct CoachStep: Identifiable, Equatable {
 
     /// The walkthrough is on screen.
     private(set) var isRunning = false
-    /// It has run since the app opened: the launch intro never plays again after it.
+    /// It has run since the app opened.
     private(set) var hasRun = false
     /// The made-up history the app shows instead of the user's own. Nil outside the walkthrough and on its first card.
     private(set) var sample: AppModel?

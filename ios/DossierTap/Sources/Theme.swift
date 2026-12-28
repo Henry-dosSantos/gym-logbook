@@ -363,7 +363,7 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// How the main button sets its words. The opening draws them the same way.
+    /// How the main button sets its words.
     func primaryWords() -> some View {
         font(.title3.weight(.semibold))
             .fontDesign(.rounded)
