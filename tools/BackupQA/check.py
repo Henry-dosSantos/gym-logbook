@@ -51,7 +51,7 @@ if what == "seed":
     # A class with a heart rate, as a build that read Apple Health would have written it.
     text = log.read_text()
     first = re.search(r'\{cardio\}\{(.*)\}', text)
-    text = text.replace(first.group(0), '{cardio}{"avgHeartRate":141,"maxHeartRate":176,' + first.group(1) + "}", 1)
+    text = text.replace(first.group(0), '{cardio}{"avgHeartRate":141,"maxHeartRate":176,"heartRateZones":[{"seconds":600},{"from":131,"seconds":900}],' + first.group(1) + "}", 1)
     log.write_text(text)
     goal = {"weight": 315, "reps": 1, "date": 830000000.5, "mode": "actual"}
     save = {

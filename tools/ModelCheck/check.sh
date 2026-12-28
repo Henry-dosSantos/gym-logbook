@@ -39,6 +39,9 @@ run drops "$work/1.txt" drops
 echo "== Rest after a superset round"
 run supersets "$work/1.txt" supersets
 
+echo "== The heart rate of a class"
+run hearts "$work/1.txt" hearts
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

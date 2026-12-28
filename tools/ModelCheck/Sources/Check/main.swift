@@ -15,6 +15,7 @@ import Foundation
 // Check classes: what Today offers after setup's question about classes.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
+// Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
 struct SplitMix: RandomNumberGenerator {
@@ -85,6 +86,7 @@ MainActor.assumeIsolated {
     case "killed": killed(times: Int(arguments[2])!)
     case "adding": adding()
     case "holds": holds()
+    case "hearts": hearts()
     case "drops": drops()
     case "supersets": supersetRests()
     case "classes": classes()

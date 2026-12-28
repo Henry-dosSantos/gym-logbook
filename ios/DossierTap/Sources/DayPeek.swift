@@ -337,7 +337,7 @@ struct PeekDay: Equatable {
         title = workout.dayName.isEmpty ? "Workout" : workout.dayName
         rows = workout.exercises.enumerated().map { Row(planned: $1, id: $0, model) }
         if rows.isEmpty {
-            text = isClassDay(workout.dayName) ? "Log it when class ends: which one, when, how long."
+            text = isClassDay(workout.dayName) ? ClassHeartWords.plan
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
         }
     }

@@ -936,7 +936,7 @@ struct HomeView: View {
             // workout without any: unfolding above the list, they lay over the exercises on their way out.
             SharedStack {
                 if exercises.isEmpty && !plan.isRest {
-                    Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
+                    Text(isClassDay(plan.dayName) ? ClassHeartWords.plan
                          : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                         .font(.subheadline).padding(.bottom, 10)
                         .transition(Theme.unfold)
@@ -1843,6 +1843,8 @@ struct HomeView: View {
         if !byRow {
             tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
                 + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        } else if model.todayCardio.contains(where: { $0.heartRateZones != nil }) {
+            tries.insert(FinishedTry(shown: total, close: false), at: 0)
         }
         return tries + [FinishedTry(shown: 0)]
     }
@@ -1888,7 +1890,7 @@ struct HomeView: View {
             if byRow {
                 let budgets = lineBudgets(steps, shown: shown)
                 ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                    if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
+                    if budgets[index] > 0 { stepRows(step, lines: budgets[index], close: close) }
                 }
             } else {
                 ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
@@ -1944,7 +1946,7 @@ struct HomeView: View {
 
     /// Set by set (option A): the exercise, then one tight numbered line per set, up to `lines` lines.
     @ViewBuilder
-    private func stepRows(_ step: AppModel.LoggedStep, lines: Int) -> some View {
+    private func stepRows(_ step: AppModel.LoggedStep, lines: Int, close: Bool) -> some View {
         let warmups = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name) } } ?? []
         let liftLines = step.lift.map { warmups.count + $0.sets.reduce(0) { $0 + 1 + $1.drops.count } } ?? 0
         if let exercise = step.lift, liftLines > 0 {
@@ -1965,7 +1967,7 @@ struct HomeView: View {
             .accessibilityHint("Show sets in History")
         }
         ForEach(Array(step.bouts.prefix(max(0, lines - liftLines)).enumerated()), id: \.offset) { _, entry in
-            boutRow(entry)
+            boutRow(entry, zones: !close)
         }
     }
 
@@ -2014,16 +2016,18 @@ struct HomeView: View {
             .accessibilityLabel(([exercise.name] + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
             .accessibilityHint("Show sets in History")
         }
-        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
+        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry, zones: !close) }
     }
 
-    private func boutRow(_ entry: CardioEntry) -> some View {
+    /// `zones`: with the bars of a class's heart rate, where there is room for them.
+    private func boutRow(_ entry: CardioEntry, zones: Bool) -> some View {
         Button { openCompleted() } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
                 Text(entry.name).font(.headline)
                 Text(entry.summary).font(.subheadline.monospacedDigit())
                     .fixedSize(horizontal: false, vertical: true)
+                if zones, let all = entry.heartRateZones { HeartZoneBars(zones: all).padding(.top, 4) }
             }
             .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
             .padding(.vertical, 6).contentShape(Rectangle())

@@ -76,6 +76,8 @@ struct CardioForm: View {
     @State private var addingType = false
     @State private var renaming: StudioClass?
     @State private var typedName = ""
+    /// Its heart rate from the Watch, and the time and length it was read for.
+    @State private var heart: ClassHeartTile.Found?
 
     enum Field: String, Identifiable, CaseIterable {
         case start, minutes, incline, speed, distance, pace, resistance, cadence
@@ -229,6 +231,10 @@ struct CardioForm: View {
                     VStack(spacing: Theme.group) {
                         if activity.isClass { classPickers }
                         ForEach(shown) { field in tile(field).transition(Theme.unfold) }
+                        // A class just taken, never one put on a past day.
+                        if activity.isClass, onCooldown != nil, !model.isSample {
+                            ClassHeartTile(start: began, minutes: minutes, found: $heart)
+                        }
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -590,7 +596,7 @@ struct CardioForm: View {
     private var entry: CardioEntry {
         func keep(_ field: Field) -> Bool { shown.contains(field) && (touched.contains(field) || !isOptional(field)) }
         let rate = keep(.speed)
-        return CardioEntry(
+        let bout = CardioEntry(
             activity: activity, place: place, minutes: minutes,
             incline: keep(.incline) ? incline : nil,
             speed: rate && !paceMode ? speedValue : nil,
@@ -604,11 +610,18 @@ struct CardioForm: View {
             kmPaceSeconds: rate && paceMode && metric ? Int(paceValue) : nil,
             classType: activity.isClass && !classType.isEmpty ? classType : nil,
             level: activity == .pilates ? level : nil,
-            avgHeartRate: nil,
-            maxHeartRate: nil,
             startTime: activity.isClass && shown.contains(.start) ? CardioForm.clockLog(startClock) : nil,
             sport: sport
         )
+        // Read for another time or length: left out, and filled in once this is logged.
+        return heart.flatMap { $0.start == began && $0.minutes == minutes ? bout.with($0.heart) : nil } ?? bout
+    }
+
+    /// When the class began. A time still to come today was yesterday's: logged after midnight.
+    private var began: Date {
+        let calendar = Calendar.current, now = Date()
+        let today = calendar.date(bySettingHour: Int(startClock) / 60, minute: Int(startClock) % 60, second: 0, of: now) ?? now
+        return today <= now ? today : calendar.date(byAdding: .day, value: -1, to: today) ?? today
     }
 
     private func typeCard(_ field: Field) -> some View {
@@ -776,10 +789,8 @@ struct CardioCard: View {
     private func lastNumbers(_ names: [String]) -> [String: String] {
         var out: [String: String] = [:]
         for day in model.history.reversed().prefix(120) {
-            for var bout in model.cardio(on: day.entry).reversed() where names.contains(bout.name) && out[bout.name] == nil {
-                bout.avgHeartRate = nil
-                bout.maxHeartRate = nil
-                out[bout.name] = bout.summary
+            for bout in model.cardio(on: day.entry).reversed() where names.contains(bout.name) && out[bout.name] == nil {
+                out[bout.name] = bout.withoutHeart.summary
             }
             if out.count == names.count { break }
         }
@@ -1165,10 +1176,10 @@ struct ClassLogCard: View {
                     .transition(Theme.slide(.trailing))
             } else {
                 CardioForm(name: name, title: name, standalone: true, onCooldown: { entry in
-                    model.logClass(entry, name: name)
+                    log(entry)
                     withAnimation(reduceMotion ? nil : Theme.snappy) { cooling = true }
                 }) { entry in
-                    model.logClass(entry, name: name)
+                    log(entry)
                     dismiss()
                 }
                 .transition(Theme.slide(.leading))
@@ -1176,5 +1187,11 @@ struct ClassLogCard: View {
         }
         .clipped()
         .background(Theme.background)
+    }
+
+    private func log(_ entry: CardioEntry) {
+        model.logClass(entry, name: name)
+        // Its heart rate, when the card had not read it yet.
+        Task { await HealthSync.shared.fillClasses() }
     }
 }
