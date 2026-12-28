@@ -56,6 +56,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Xcode version
         run: xcodebuild -version
+      - name: Launch picture check
+        # What iOS shows while the icon opens, painted in the app's look. Runs on the Mac itself, no simulator.
+        run: |
+          swiftc ios/DossierTap/Sources/LaunchPicture.swift tools/LaunchPictureCheck/main.swift -o /tmp/launch-picture
+          /tmp/launch-picture
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

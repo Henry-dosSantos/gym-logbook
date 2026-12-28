@@ -5,7 +5,7 @@
 
 Runs in CI in a second, with no simulator. What only shows in motion is the launch tour's job (tools/LaunchTour).
 """
-import re, sys
+import json, re, sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2] / "ios/DossierTap/Sources"
@@ -165,6 +165,16 @@ for path in sorted(root.rglob("*.swift")):
     for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b(?!\.\w)[^"\\]*"', l):
             found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
+
+# The app opens from its own look: the asset is black for every iPhone (a Dark app never opens from white), a shade off
+# for a Light one, and LaunchPicture paints what iOS keeps of it.
+asset = json.loads((root.parent / "Resources/Assets.xcassets/LaunchBackground.colorset/Contents.json").read_text(encoding="utf-8"))
+shades = {("dark" if c.get("appearances") else "light"): [int(c["color"]["components"][p], 0) for p in ("red", "green", "blue")]
+          for c in asset["colors"]}
+if shades != {"light": [6] * 3, "dark": [0] * 3}:
+    found.append("LaunchBackground: 0x06 for a Light iPhone and 0x00 for a Dark one (LaunchPicture.level), never white")
+if len(re.findall(r"\bLaunchPicture\.follow\(", (root / "DossierApp.swift").read_text(encoding="utf-8"))) != 3:
+    found.append("DossierApp.swift: LaunchPicture follows the look on opening, on leaving and when it is picked")
 
 for f in found:
     print("UI RULE " + f)
