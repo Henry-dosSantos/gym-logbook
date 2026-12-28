@@ -88,6 +88,7 @@ MainActor.assumeIsolated {
     case "holds": holds()
     case "hearts": hearts()
     case "drops": drops()
+    case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "classes": classes()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
