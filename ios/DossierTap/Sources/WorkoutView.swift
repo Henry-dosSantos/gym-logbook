@@ -613,7 +613,7 @@ struct WorkoutView: View {
                     saveProblem
                     doneToday
                     if !emptyWorkout { addExercise }
-                    if !model.upNextPlan.isEmpty { upNextCard }
+                    if !model.upcomingPlan.isEmpty { upNextCard }
                 }
             }
             .softEdges()
@@ -630,7 +630,7 @@ struct WorkoutView: View {
     private var upNextCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Up next").font(.headline).padding(.bottom, Theme.group)
-            ForEach(model.upNextPlan) { item in
+            ForEach(model.upcomingPlan) { item in
                 Button {
                     withAnimation(Theme.spring) { model.addToToday([item.name]) }
                 } label: {

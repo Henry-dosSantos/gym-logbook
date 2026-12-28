@@ -136,7 +136,9 @@ final class RoutineTests: XCTestCase {
     /// Henry, Dec 26 2026: "+ Calf Raises" stood under a workout that had Seated Calf Raises in it.
     func testNothingIsOfferedThatIsThereInAnotherWay() {
         func left(_ names: [String], _ listed: [String], _ aliases: [[String]] = []) -> [String] {
-            leavingOutAlike(names, listed: listed, aliases)
+            var settings = defaultSettings
+            settings.aliases = aliases
+            return leavingOutEnough(names, listed: listed, parseDoc(""), settings, dayKey: "legs", local(2026, 1, 6, 12))
         }
         XCTAssertEqual(left(["Calf Raises", "Curls"], ["RDLs", "Seated Calf Raises", "Leg Extensions"]), ["Curls"])
         XCTAssertEqual(left(["Seated Calf Raises"], ["Calf Raise Machine"]), [], "both ways round")
@@ -152,6 +154,89 @@ final class RoutineTests: XCTestCase {
         let offered = dayExtras(doc, defaultSettings, day: "Legs", local(2026, 1, 6, 12))
         XCTAssertEqual(offered, ["Calf raises"])
         XCTAssertEqual(left(offered, ["RDLs", "Seated calf raises"]), [])
+    }
+
+    /// Workouts called `day`, a day apart from Jan 1 2026, each with these exercises.
+    private func workouts(_ day: String, _ lists: [[String]]) -> Doc {
+        parseDoc(lists.enumerated().map { i, names in
+            "1/\(i + 1)/26\n\(day)\n" + names.map { "\($0)-100-8/\n" }.joined()
+        }.joined(separator: "\n"))
+    }
+
+    /// Henry, Dec 28 2026: "ive already hit that muscle enough. goes for several exercises/muscle groups."
+    func testNothingMoreIsOfferedForAMuscleThatHasEnough() {
+        let now = local(2026, 1, 20, 12)
+        func left(_ names: [String], _ listed: [String], _ doc: Doc, _ day: String) -> [String] {
+            leavingOutEnough(names, listed: listed, doc, defaultSettings, dayKey: day, now)
+        }
+        // One lift each for the calves, biceps and side of the shoulders, whatever it is called.
+        let legs = workouts("Legs", Array(repeating: ["RDLs", "Leg curls", "Leg press", "Calf raises"], count: 4))
+        XCTAssertEqual(left(["Leg press calf raises", "Machine calf raises", "Leg curls"], ["RDLs", "Calf raises"], legs, "legs"),
+                       ["Leg curls"])
+        let pull = workouts("Pull", [["Chin ups", "Rows", "Hammer curls"], ["Chin ups", "Rows", "Cable curls"],
+                                     ["Chin ups", "Rows", "Hammer curls"]])
+        XCTAssertEqual(left(["Cable curls", "Shrugs", "Lat pulldowns"], ["Chin ups", "Rows", "Hammer curls"], pull, "pull"), ["Shrugs"])
+        // Someone who does two gets two, and not a third.
+        let two = workouts("Push", Array(repeating: ["Bench", "Incline DB", "Tricep pushdowns"], count: 4))
+        XCTAssertEqual(left(["Incline DB", "Bench"], ["Bench"], two, "push"), ["Incline DB", "Bench"])
+        XCTAssertEqual(left(["Chest flies", "Lat raises"], ["Bench", "Incline DB"], two, "push"), ["Lat raises"])
+        let curls = workouts("Pull", Array(repeating: ["Rows", "Hammer curls", "Cable curls"], count: 3))
+        XCTAssertEqual(left(["Cable curls", "Spider curls"], ["Rows", "Hammer curls"], curls, "pull"), ["Cable curls", "Spider curls"])
+        XCTAssertEqual(left(["Spider curls"], ["Rows", "Hammer curls", "Cable curls"], curls, "pull"), [])
+        // Two of one kind done together stay two.
+        let pulls = workouts("Pull", Array(repeating: ["Pull ups", "Wide grip pull ups"], count: 3))
+        XCTAssertEqual(left(["Wide grip pull ups"], ["Pull ups"], pulls, "pull"), ["Wide grip pull ups"])
+        // A small lift is no main one. The other way round it is.
+        let quads = workouts("Legs", [["Leg press"], ["Leg extensions"], ["Leg press"], ["Leg extensions"]])
+        XCTAssertEqual(left(["Leg press"], ["Leg extensions"], quads, "legs"), ["Leg press"])
+        XCTAssertEqual(left(["Leg extensions"], ["Leg press"], quads, "legs"), [])
+        // Nothing learned yet: a flat and an incline press are two lifts.
+        XCTAssertEqual(left(["Incline bench press", "Machine calf raises"], ["Bench press", "Calf raises"], parseDoc(""), "push"),
+                       ["Incline bench press"])
+    }
+
+    /// Calf raises done in place of the list's machine calf raises: those are over for today.
+    func testWhatWasDoneInAnotherWayIsOver() {
+        let now = local(2026, 1, 20, 12)
+        func over(_ open: [String], _ done: [String], _ doc: Doc, _ day: String) -> [String] {
+            doneInAnotherWay(open, by: done, doc, defaultSettings, dayKey: day, now)
+        }
+        let legs = workouts("Legs", Array(repeating: ["RDLs", "Leg press", "Leg extensions", "Machine calf raises"], count: 4))
+        XCTAssertEqual(over(["Leg press", "Machine calf raises"], ["Calf raises"], legs, "legs"), ["Machine calf raises"])
+        XCTAssertEqual(over(["Machine calf raises"], ["Calf raises"], parseDoc(""), "legs"), ["Machine calf raises"])
+        XCTAssertEqual(over(["Leg press"], ["Leg curls"], legs, "legs"), [], "another muscle")
+        let pull = workouts("Pull", Array(repeating: ["Rows", "Hammer curls"], count: 4))
+        XCTAssertEqual(over(["Rows", "Hammer curls"], ["Cable curls"], pull, "pull"), ["Hammer curls"])
+        // Dips between two presses say nothing about which one they are for.
+        let push = workouts("Push", Array(repeating: ["Bench", "Incline DB"], count: 4))
+        XCTAssertEqual(over(["Incline DB"], ["Weighted dips"], push, "push"), [])
+        let quads = workouts("Legs", Array(repeating: ["Leg press"], count: 4))
+        XCTAssertEqual(over(["Leg press"], ["Leg extensions"], quads, "legs"), [], "a small lift is no main one")
+        let both = workouts("Pull", [["Pull ups"], ["Pull ups", "Wide grip pull ups"], ["Pull ups", "Wide grip pull ups"], ["Pull ups"]])
+        XCTAssertEqual(over(["Pull ups"], ["Wide grip pull ups"], both, "pull"), [], "done together now and then")
+    }
+
+    /// A list the app puts together itself has no two calf raises either.
+    func testAWorkoutPutTogetherHasNoTwoOfAKind() {
+        let doc = workouts("Legs", [["Squats", "Calf raises"], ["Squats", "Seated calf raises"], ["Squats", "Standing calf raises"]])
+        let names = suggestedWorkout(doc, defaultSettings, dayName: "Lower", on: DayDate(year: 2026, month: 1, day: 20),
+                                     local(2026, 1, 20, 12)).exercises.map(\.name)
+        XCTAssertEqual(names.filter { $0.localizedCaseInsensitiveContains("calf") }.count, 1, "\(names)")
+        XCTAssertTrue(names.contains("Squats"))
+    }
+
+    func testMusclesByName() {
+        let expected: [(Muscle?, [String])] = [
+            (.calves, ["Calf raises", "Leg press calf raises", "Calf extensions (each leg)", "Toe press"]),
+            (.hamstrings, ["RDLs", "DB RDLs", "Lying leg curl", "Nordic curls"]), (.quads, ["Leg press", "Leg Extensions", "Squats", "Lunges"]),
+            (.glutes, ["Hip thrust", "Hip abduction"]), (.chest, ["Bench", "Incline DB", "Weighted dips", "Pec deck"]),
+            (.lats, ["Weighted Chin Ups", "Lat pulldown", "Close grip pull ups"]), (.upperBack, ["Underhand Rows", "T bar rows"]),
+            (.traps, ["Shrugs"]), (.lowerBack, ["Deadlifts", "Back extensions"]), (.sideDelts, ["DB Lat Raises", "Upright row"]),
+            (.rearDelts, ["Rear delt flies", "Reverse pec deck", "Face pulls"]), (.frontDelts, ["Overhead press", "Front raises"]),
+            (.biceps, ["Hammer Curls", "EZ bar curls"]), (.forearms, ["Wrist curls", "Reverse curls"]),
+            (.triceps, ["Tricep Pushdowns", "Skull crushers"]), (.abs, ["Weighted Sit Ups"]), (nil, ["Zz One", "Power clean"]),
+        ]
+        for (what, names) in expected { for name in names { XCTAssertEqual(muscle(name), what, name) } }
     }
 
     func testANewDayStartsWhereTheLastWorkoutWas() {

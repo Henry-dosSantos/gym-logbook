@@ -27,7 +27,7 @@ extension WidgetPublisher {
             s.current = model.current
             var names: [String] = []
             if let current = model.current { names.append(current) }
-            for name in model.next where !names.contains(name) { names.append(name) }
+            for name in model.upcoming where !names.contains(name) { names.append(name) }
             s.items = names.map { .init(name: properName($0), detail: nil) }
         } else {
             s.phase = .next

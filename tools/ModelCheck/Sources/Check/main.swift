@@ -12,6 +12,7 @@ import Foundation
 //   every set but those of the last instant, and every one the app said was saved.
 // Check adding: several exercises put on the list with nothing logged stay on it.
 // Check holds: a plank from Log cardio, with no workout and during one.
+// Check enough: calf raises in place of the list's seated ones; nothing more is suggested for the calves.
 // Check classes: what Today offers after setup's question about classes.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
@@ -86,6 +87,7 @@ MainActor.assumeIsolated {
     case "killed": killed(times: Int(arguments[2])!)
     case "adding": adding()
     case "holds": holds()
+    case "enough": enough()
     case "hearts": hearts()
     case "drops": drops()
     case "supersets": supersetRests()

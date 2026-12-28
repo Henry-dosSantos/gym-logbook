@@ -15,6 +15,8 @@ struct ExercisePicker: View {
     /// Planning a workout: its name. The list starts with what is usually done on it.
     var day: String? = nil
     var excludedKeys: Set<String> = []
+    /// Adding to a workout other than today's: its name, and what it has.
+    var workout: (day: String?, names: [String])? = nil
     /// Off when the screen that opened the picker closes it itself (it may show more on the same card).
     var dismissesOnPick = true
     /// Off where the pick takes over sets already logged: those can't become a cardio bout.
@@ -72,7 +74,10 @@ struct ExercisePicker: View {
     }
 
     private var now: String? { atClose == nil ? model.current : atClose?.now }
-    private var next: [String] { atClose?.next ?? model.upcoming }
+    private var next: [String] {
+        if let workout { return model.upcoming(for: workout.day, with: workout.names) }
+        return atClose?.next ?? model.upcoming
+    }
 
     /// Several can be ticked: on the workout screen, where nothing else takes the pick.
     private var ticks: Bool { onPick == nil && !inline }
@@ -197,8 +202,9 @@ struct ExercisePicker: View {
     private var usual: [Substitute] {
         guard let day, query.isEmpty else { return [] }
         let open = dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
-        // Nor what the plan has in another way: that is under it, with everything else.
-        let fits = Set(leavingOutAlike(open.map(\.name), listed: Array(excludedKeys), model.settings.aliases))
+        // Nor what the plan has enough of: that is under it, with everything else.
+        let fits = Set(leavingOutEnough(open.map(\.name), listed: Array(excludedKeys), model.doc, model.settings,
+                                        dayKey: normalizeDay(day).key, model.now))
         return open.filter { fits.contains($0.name) }
     }
 
