@@ -164,9 +164,9 @@ enum WorkoutOpening: Equatable {
         }
     }
 
-    /// The cardio card, once the opening has cleared. Left on the tab it is on: a workout going on stays open under it.
+    /// The cardio card, once the app is on screen. Left on the tab it is on: a workout going on stays open under it.
     private func logCardio() {
-        LaunchGate.afterIntro { [weak self] in
+        LaunchGate.onceOpen { [weak self] in
             guard let self, self.model.prefs.setupDone, self.model.logProblem == nil else { return }
             self.progressExercise = nil
             self.logsCardio = true

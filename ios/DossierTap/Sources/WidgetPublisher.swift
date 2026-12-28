@@ -25,8 +25,8 @@ final class WidgetPublisher {
                     self.publish(model, wait: false)
                 }
             }
-        // The first snapshot (built from the whole log, then a file write) waits for the launch intro to finish.
-        LaunchGate.afterIntro { [weak self, weak model] in
+        // The first snapshot (built from the whole log, then a file write) waits until the app is on screen.
+        LaunchGate.onceOpen { [weak self, weak model] in
             guard let self, let model else { return }
             self.publish(model, wait: false)
         }

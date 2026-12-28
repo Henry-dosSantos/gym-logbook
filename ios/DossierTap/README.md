@@ -280,7 +280,7 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `RestSpeech.swift`      | The spoken cue when a rest ends, and the silent hold that keeps it on time |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
-| `IntroView.swift`       | Half-plate launch animation and setup mark                              |
+| `LaunchGate.swift`      | What waits until the app is on screen; it opens with no animation       |
 
 The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with tests in `WorkoutTests.swift`:
 `todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`,
