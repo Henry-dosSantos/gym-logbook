@@ -65,6 +65,9 @@ func sets(_ log: String) -> Int {
     let prefs = store.loadJSON("prefs", as: Prefs.self).value ?? Prefs(), settings: Settings? = store.loadJSON("settings").value
     let m = AppModel(sample: log, prefs: prefs, settings: settings ?? defaultSettings)
     try! m.plans.replace(PlanStore.shared.plans)
+    // The app has its plans before it works out the days. That may tidy a plan, and the files' are what is compared.
+    m.refreshAll()
+    try! m.plans.replace(PlanStore.shared.plans)
     m.goals.putBack(GoalStore.shared.goals, celebrated: GoalStore.shared.celebrated)
     if let exercise { m.select(exercise) }
     return answers(m, prefs, exercise: exercise != nil)

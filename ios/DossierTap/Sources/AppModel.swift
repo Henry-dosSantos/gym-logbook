@@ -4229,6 +4229,7 @@ final class AppModel: ObservableObject {
         }
         // All of it taken back: nothing was completed, so no summary either.
         if endIfNothingLeft() { return false }
+        endDrop()
         // Read before Finish ends the session (the start time belongs to the session underway).
         let finished = finishedWorkout(at: end)
         finishedTimes = finished.map { ($0.start, $0.end) }
