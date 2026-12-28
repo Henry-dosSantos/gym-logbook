@@ -36,7 +36,7 @@ extension AppModel {
         guard cardioSpec(name) == nil else { return "\(properName(name)) is cardio. Log it in Dossier." }
         guard !needsWeight else { return "\(properName(name)) has no weight yet. Set it in Dossier first." }
         guard logRemotely(advancing: true) else { return "That set wasn’t logged. Open Dossier to log it." }
-        let done = lastLogged.flatMap { logged in logged.sets.last.map { spoken($0, of: logged.exercise, warmup: logged.warmup) } }
+        let done = lastLogged.flatMap { logged in logged.sets.last.map { spoken($0.drops.last ?? $0, of: logged.exercise, warmup: logged.warmup) } }
         var words = "\(done ?? properName(name)). Logged."
         if let end = restEnds {
             words += " Rest is \(RestFormat.clock(Int(end.timeIntervalSince(now).rounded())))."
@@ -49,6 +49,7 @@ extension AppModel {
         if let refusal = siriRefusal { return refusal }
         if let last = lastLogged, let set = last.sets.last {
             undoFromWatch(last.id)
+            if let drop = set.drops.last { return "Undone. The drop set, \(spoken(drop, of: last.exercise, warmup: false)), is out of your log." }
             return "Undone. \(spoken(set, of: last.exercise, warmup: last.warmup)) is next again."
         }
         // iOS closed the app since, which only remembers the last set while it is open: the exercise on screen has it.
@@ -56,6 +57,7 @@ extension AppModel {
             return "There is no set to undo."
         }
         undo()
+        if let drop = set.drops.last { return "Undone. The drop set, \(spoken(drop, of: name, warmup: false)), is out of your log." }
         return "Undone. \(spoken(set, of: name, warmup: false)) is next again."
     }
 
@@ -66,7 +68,7 @@ extension AppModel {
 
     /// "RDLs, 405 for 4", "Pull Ups, 10 reps", "RDLs warm-up, 225 for 5".
     private func spoken(_ set: SetInput, of name: String, warmup: Bool) -> String {
-        let shown = scale(for: name).set(set)
+        let shown = scale(for: name).set(set.plain)
         let load: String
         if shown.weight == nil || shown.failure || shown.measure != nil {
             load = Format.set(shown, units: unit(name))

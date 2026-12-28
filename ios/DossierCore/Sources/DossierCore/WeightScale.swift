@@ -32,6 +32,7 @@ public struct WeightScale: Sendable, Equatable {
     public func set(_ s: SetInput) -> SetInput {
         var value = s
         value.weight = weight(s.weight)
+        if !s.drops.isEmpty { value.drops = s.drops.map(set) }
         return value
     }
 

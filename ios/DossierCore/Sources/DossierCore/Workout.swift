@@ -30,6 +30,15 @@ public struct SetInput: Equatable, Hashable, Sendable {
     /// A time or distance in place of reps (a plank, a carry). `count` is 0 then, and like a failure set it is left
     /// out of rep targets, 1RM estimates and volume. Giving the set a count or failure drops it.
     public var measure: SetMeasure?
+    /// The drops done right after a logged set, for showing it: they are left out of `logText`, plans and every count.
+    public var drops: [SetInput] = []
+
+    /// The set without its drops.
+    public var plain: SetInput {
+        var out = self
+        out.drops = []
+        return out
+    }
 
     public init(weight: Weight?, pair: Bool = false, measure: SetMeasure) {
         self.init(weight: weight, pair: pair, count: 0)
@@ -91,10 +100,12 @@ extension SetInput {
         self.init(weight: set.weight, pair: set.pair, count: halfRounded(reps))
     }
 
-    /// Any set the app can show and edit, a timed or measured one too. For what a workout holds, never for working
+    /// Any set the app can show and edit, a timed or measured one too, with its drops. For what a workout holds, never for working
     /// out the next set.
     static func logged(_ set: SetEntry) -> SetInput? {
-        set.measure.map { SetInput(weight: set.weight, pair: set.pair, measure: $0) } ?? SetInput(set)
+        var out = set.measure.map { SetInput(weight: set.weight, pair: set.pair, measure: $0) } ?? SetInput(set)
+        out?.drops = set.drops
+        return out
     }
 }
 
@@ -800,6 +811,7 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
                     place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> SetInput {
+    let today = today.map(\.plain)
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      place: place)
@@ -1114,7 +1126,7 @@ private func logSet(_ text: String, _ entry: Entry, _ name: String, _ set: SetIn
                     rpe: Double?, superset: [String]) -> String {
     let key = exerciseKey(name, settings.aliases)
     let last = countingLines(entry).last(where: { exerciseKey($0.name!, settings.aliases) == key })
-    let written = set.logText + (RPE.join(rpe, nil).map { " (\($0))" } ?? "") + "/"
+    let written = set.logText + (SetWords(rpe: rpe, drops: set.drops).written.map { " (\($0))" } ?? "") + "/"
     if let line = last, line.shorthand == nil, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
         let trimmed = line.text.jsTrimEnd()
         return splice(text, line.from, line.to, trimmed + written)

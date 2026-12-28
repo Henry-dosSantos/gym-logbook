@@ -245,14 +245,14 @@ private func startsWithDigit(_ s: String) -> Bool {
     return (0x30...0x39).contains(u)
 }
 
-private struct ParsedSets {
+struct ParsedSets {
     let sets: [SetEntry]
     let shorthand: Shorthand?
     let setsText: String
     let flags: [LintCode]
 }
 
-private func parseSets(_ input: String) -> ParsedSets {
+func parseSets(_ input: String) -> ParsedSets {
     var flags: [LintCode] = []
     var s = input.jsTrim()
     if s.hasPrefixUnit(dash) { s = s.jsSlice(1).jsTrim() }
@@ -634,6 +634,9 @@ private func readDoc(_ text: String, after keep: Int, of known: Doc?) -> Doc? {
         guard let shape = shapes[i], line.kind == .exercise else { continue }
         let parsed = setsMemo.value(shape.sets) { parseSets(shape.sets) }
         line.sets = parsed.sets
+        if let drops = lineDrops(line.text, count: parsed.sets.count) {
+            for (n, own) in drops.enumerated() { line.sets?[n].drops = own }
+        }
         line.shorthand = parsed.shorthand
         line.setsText = parsed.setsText
         for f in parsed.flags where !line.flags.contains(f) { line.flags.append(f) }

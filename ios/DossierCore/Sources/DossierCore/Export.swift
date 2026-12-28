@@ -201,7 +201,15 @@ public func readableExport(_ doc: Doc, _ settings: Settings, _ now: Date, units:
                     let allPair = !weighted.isEmpty && weighted.allSatisfy(\.pair)
                     pairLine[key] = (pairLine[key] ?? true) && allPair
                     let mixed = !allPair && weighted.contains(where: \.pair)
-                    parts[key, default: []] += sets.compactMap { setText($0, markPair: mixed, scale: scale) }
+                    parts[key, default: []] += sets.compactMap { set in
+                        guard let text = setText(set, markPair: mixed, scale: scale), !set.drops.isEmpty else {
+                            return setText(set, markPair: mixed, scale: scale)
+                        }
+                        let drops = set.drops.map { drop in
+                            weightText(scale.weight(drop.weight)) + "×" + (drop.measure?.phrase ?? drop.repsText)
+                        }
+                        return text + " (drop set: " + drops.joined(separator: ", ") + ")"
+                    }
                 }
             case .cardio:
                 if let cardio = line.cardio { notes.append(cardio.name + ": " + cardio.summary) }

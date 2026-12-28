@@ -1,0 +1,94 @@
+@testable import DossierCore
+@testable import DossierLink
+import Foundation
+@testable import Model
+
+/// Drop sets as they are used: from the button, taken back, from the watch, and in a superset.
+@MainActor func drops() {
+    let m = opened()
+    func lb(_ w: Double, _ reps: Int) -> SetInput { SetInput(weight: .number(w), reps: reps) }
+    func expect(_ holds: Bool, _ what: String) { if !holds { fail("\(what): \(m.today), tiles \(m.draft.logText), on screen \(m.current ?? "nothing")") } }
+    m.start("Zz day")
+    for name in ["Zz Extension", "Zz Curl"] { m.addToToday([name]) }
+    m.select("Zz Extension")
+    expect(!m.canDrop, "nothing to drop from yet")
+    m.draft = lb(230, 9)
+    m.logDraft()
+    expect(m.canDrop && m.restEnds != nil, "after a set")
+    m.draft = lb(240, 6)
+    let end = m.restEnds
+
+    m.beginDrop()
+    expect(m.dropMode && m.draft == lb(185, 7) && m.restEnds == nil, "a fifth less, and no rest")
+    expect(m.droppedFrom == lb(230, 9) && m.dropNumber == 1, "from the set before it")
+    m.leaveDrop()
+    expect(!m.dropMode && m.draft == lb(240, 6) && m.restEnds == end, "left: the numbers and the rest are back")
+
+    m.beginDrop()
+    m.logDraft()
+    expect(m.currentSets.count == 1 && m.currentSets[0].drops == [lb(185, 7)], "in its set")
+    expect(!m.dropMode && m.draft == lb(240, 6) && m.restEnds != nil, "then the next set, after a rest")
+    m.beginDrop()
+    expect(m.draft == lb(150, 6), "again, from the drop")
+    m.weightDown()
+    m.logDraft()
+    expect(m.currentSets[0].drops == [lb(185, 7), lb(145, 6)], "a second one")
+    m.undo()
+    expect(m.currentSets.count == 1 && m.currentSets[0].drops == [lb(185, 7)] && m.restEnds == nil, "Undo takes back the last drop")
+    m.beginDrop()
+    expect(m.draft == lb(145, 6), "and offers it again")
+    m.undo()
+    expect(!m.dropMode && m.currentSets[0].drops.count == 1, "Undo leaves a drop not logged yet")
+    m.setSetNote(at: 0, "slow")
+    m.setSetRPE(at: 0, 8)
+    expect(m.currentSets[0].drops == [lb(185, 7)] && m.currentExercise?.setNote(0) == "slow", "note and RPE beside it")
+    m.undo()
+    m.undo()
+    expect(m.currentSets.isEmpty && m.draft == lb(230, 9), "then the set")
+
+    // From the watch, the same tap twice.
+    m.logDraft()
+    m.beginDrop()
+    expect(m.watchState.drop == 1 && m.watchState.setNumber == 1, "the watch says so")
+    let tap = WatchSet(id: "drop", at: Date(), exercise: "Zz Extension", number: 1, warmup: false,
+                       ticket: try! JSONEncoder().encode(m.watchTicket!), settled: true)
+    expect(m.receive(tap) == .saved && m.receive(tap) == .saved, "saved")
+    expect(m.currentSets.count == 1 && m.currentSets[0].drops == [lb(185, 7)], "once")
+    // One that comes with the phone somewhere else.
+    m.beginDrop()
+    let late = WatchSet(id: "late", at: Date(), exercise: "Zz Extension", number: 1, warmup: false,
+                        ticket: try! JSONEncoder().encode(m.watchTicket!), settled: true)
+    m.select("Zz Curl")
+    expect(!m.dropMode, "another exercise: no drop")
+    expect(m.receive(late) == .saved, "saved late")
+    m.select("Zz Extension")
+    expect(m.currentSets.count == 1 && m.currentSets[0].drops.count == 2, "in its own set")
+    m.undoFromWatch(m.lastLogged?.id)
+
+    // In a superset the page has moved on: the drop goes with the set just done.
+    m.joinSuperset("Zz Curl", onto: "Zz Extension")
+    m.select("Zz Extension")
+    m.draft = lb(200, 10)
+    m.logDraft()
+    expect(m.current == "Zz Curl", "on to the other exercise")
+    m.beginDrop()
+    expect(m.current == "Zz Extension" && m.draft == lb(160, 8), "back for the drop")
+    m.leaveDrop()
+    expect(m.current == "Zz Curl" && m.canDrop, "and on again")
+    m.beginDrop()
+    m.logDraft()
+    expect(m.current == "Zz Curl" && m.today.exercises.first?.sets.last?.drops == [lb(160, 8)], "logged, then on")
+
+    // The whole log says the same once opened again, and a set changed keeps its drop.
+    m.select("Zz Extension")
+    m.editSet(at: 1, to: lb(205, 9))
+    expect(m.currentSets[1].drops == [lb(160, 8)], "still there")
+    m.beginDrop()
+    m.editSet(at: 1, to: nil)
+    expect(!m.dropMode, "its set deleted: no drop")
+    _ = m.saveNow()
+    Disk.finish()
+    let again = AppModel()
+    if again.today.exercises != m.today.exercises { fail("after opening the app again: \(again.today)") }
+    print("Drop sets stay with their set.")
+}

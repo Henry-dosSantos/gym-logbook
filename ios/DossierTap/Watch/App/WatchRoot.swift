@@ -780,6 +780,7 @@ private struct SetTitle: View {
 
     private var set: String {
         if let warmup = state.warmup { return "Warm-up \(warmup)" }
+        if state.drop != nil { return "Drop, set \(state.setNumber)" }
         // An extra set past the plan is just "Set 5", never "Set 5 of 4".
         return state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
@@ -872,7 +873,7 @@ private struct LogButton: View {
             WKInterfaceDevice.current().play(.click)
             send(.log)
         } label: {
-            Text(state.needsWeight ? "Add weight" : state.warmup == nil ? "Log set" : "Log warm-up")
+            Text(state.needsWeight ? "Add weight" : state.drop != nil ? "Log drop" : state.warmup == nil ? "Log set" : "Log warm-up")
                 .font(.title2.weight(.heavy))
                 .fontDesign(.rounded)
                 .lineLimit(1)
@@ -887,6 +888,7 @@ private struct LogButton: View {
                 .contentTransition(.numericText())
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.warmup == nil)
+                .animation(watchMotion(.snappy(duration: 0.25)), value: state.drop == nil)
                 .opacity(logging ? 0.6 : 1)
                 .animation(watchMotion(.snappy(duration: 0.15)), value: logging)
         }

@@ -211,7 +211,7 @@ extension AppModel {
         return WatchState(
             active: true,
             exercise: current,
-            setNumber: currentSets.count + 1,
+            setNumber: dropMode ? currentSets.count : currentSets.count + 1,
             targetSets: target,
             // No weight yet on a lift that needs one: a dash, like the phone's tile (never "BW").
             weight: needsWeight ? "\u{2013}" : shown.weight.bandColor ?? Format.weight(shown.weight),
@@ -229,12 +229,13 @@ extension AppModel {
             restAfter: inSuperset && pageAfterLog() == true ? nil : restAfterSet,
             movesOn: inSuperset,
             othersLeft: othersLeft,
-            upNext: currentDone && !warmupMode ? workoutNextName : nil,
+            upNext: currentDone && !warmupMode && !dropMode ? workoutNextName : nil,
             undo: prefs.restTimer && end != nil ? lastLogged?.id : nil,
             headsUp: prefs.restHeadsUp,
             day: today.day ?? "Workout",
             exercises: watchExercises,
-            timeUnit: draft.measure?.face.unit)
+            timeUnit: draft.measure?.face.unit,
+            drop: dropNumber)
     }
 
     /// Today's lifts as the workout lists them. Not cardio, which the watch can't log.

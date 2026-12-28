@@ -231,6 +231,7 @@ struct WorkoutView: View {
                 guard new > old else { return }
                 if newestIsBest { Haptics.personalBest() } else { Haptics.setLogged() }
             }
+            .onChange(of: model.dropCount) { old, new in if new > old { Haptics.setLogged() } }
             .onAppear { Haptics.prepareWorkout() }
             // A light tick at 3, 2, 1 and three beats when the rest is over.
             // One before that with ten seconds to go. Not when −15 or the ring takes the rest there.
@@ -731,6 +732,7 @@ struct WorkoutView: View {
         }
         .animation(Theme.spring, value: model.currentDone)
         .animation(Theme.spring, value: model.warmupMode)
+        .animation(Theme.spring, value: model.dropMode)
         .coordinateSpace(.named(UndoTaps.space))
         .overlay(alignment: .topLeading) { UndoGuard(taps: undos, shown: showsUndo) }
     }
@@ -744,11 +746,40 @@ struct WorkoutView: View {
     private func undoSet() {
         let quick = undos.tapped()
         let page = model.current
-        if let forward = model.undoPageForward() { way.forward = forward }
+        if let forward = model.dropPageForward() { way.forward = forward }
         if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
         // Tap after tap: each movement is over before the next one, or they piled up and the taps had to wait.
         withAnimation(reduceMotion ? nil : quick ? Theme.quick : Theme.spring) { model.undo() }
         if model.current != page { undos.back = model.current }
+    }
+
+    /// Drop set, or back out of it. Nothing under it moves, so a second tap in the same place takes the first one back.
+    private func toggleDrop() {
+        guard model.dropMode || model.canDrop else { return }
+        let page = model.current
+        if let forward = model.dropPageForward() { way.forward = forward }
+        if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
+        withAnimation(reduceMotion ? nil : Theme.spring) { if model.dropMode { model.leaveDrop() } else { model.beginDrop() } }
+        if model.current != page { undos.back = model.current }
+    }
+
+    /// `wordless`: its arrow alone, for large text beside One more and Undo.
+    private func dropButton(wordless: Bool) -> some View {
+        Button(action: toggleDrop) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down")
+                if !wordless { Text("Drop set").lineLimit(1).minimumScaleFactor(0.8) }
+            }
+            .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.tap)
+            .picked(model.dropMode, in: Capsule(), off: Theme.tile)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Drop set")
+        .accessibilityHint(model.dropMode ? "Back to the next set" : "Less weight right away, logged with the last set")
+        .accessibilityAddTraits(model.dropMode ? .isSelected : [])
     }
 
     private var undoButton: some View {
@@ -766,7 +797,7 @@ struct WorkoutView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.press)
-        .accessibilityLabel("Undo last set")
+        .accessibilityLabel(model.dropMode ? "Undo drop set" : "Undo last set")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(UndoTaps.space)) } action: { undos.spot = $0 }
     }
 
@@ -825,15 +856,16 @@ struct WorkoutView: View {
         case .picker:
             ExercisePicker(willShow: { pickedBehindCard = !columns }).environmentObject(model)
         case .edit(let edit):
-            SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
+            SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: edit.drop == nil ? model.bodyweightOK : edit.set.weight == nil, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
-                         note: model.currentExercise?.setNote(edit.index),
-                         onNote: { model.setSetNote(at: edit.index, $0) },
-                         rpe: model.currentExercise?.rpe(edit.index),
-                         onRPE: model.prefs.rpeOn ? { model.setSetRPE(at: edit.index, $0) } : nil,
+                         note: edit.drop == nil ? model.currentExercise?.setNote(edit.index) : nil,
+                         onNote: edit.drop != nil ? nil : { model.setSetNote(at: edit.index, $0) },
+                         rpe: edit.drop == nil ? model.currentExercise?.rpe(edit.index) : nil,
+                         onRPE: model.prefs.rpeOn && edit.drop == nil ? { model.setSetRPE(at: edit.index, $0) } : nil,
+                         drop: edit.drop,
                          platesFor: loadsPlates(model.current) ? model.current : nil,
                          offersBand: model.current.map { offersBand(model.settings, $0) } ?? false,
-                         onSwitch: {
+                         onSwitch: edit.drop != nil ? nil : {
                 guard let name = model.current, let entry = model.currentEntry else { return }
                 model.makeWarmup(entry: entry, name, at: edit.index)
             }) { set in
@@ -841,7 +873,12 @@ struct WorkoutView: View {
                 if let set {
                     revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
                 }
-                model.editSet(at: edit.index, to: revised)
+                if let drop = edit.drop {
+                    guard let name = model.current, let entry = model.currentEntry else { return }
+                    model.editDrop(entry: entry, name, at: edit.index, drop, to: revised)
+                } else {
+                    model.editSet(at: edit.index, to: revised)
+                }
             }
             .environmentObject(model)
         case .wheel(let target):
@@ -1335,6 +1372,7 @@ struct WorkoutView: View {
         guard let name = model.current, cardioSpec(name) == nil else { return nil }
         if model.warmupMode { return "Warm-up \((model.warmupEditing ?? model.currentWarmups.count) + 1)" }
         let done = model.currentSets.count, target = model.target
+        if let drop = model.dropNumber { return "Set \(done), drop \(drop)" }
         if case .next = mainAction { return "\(Format.setCount(done)) done" }
         return done < target ? "Set \(done + 1) of \(target)" : "Set \(done + 1)"
     }
@@ -1691,10 +1729,11 @@ struct WorkoutView: View {
             // The same words in each case, so they roll over in place. "To beat" is one line: the tiles above already
             // are this time, so only the number to beat is shown.
             let warmup = (model.warmupEditing ?? model.currentWarmups.count) + 1
-            comparison(model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)"
+            let from = model.droppedFrom
+            comparison(from != nil ? "Dropped from" : model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)"
                            : best.map { "Best at \(jsNumber(model.displayWeight($0.weight)?.value ?? 0))" } ?? "To beat",
-                       model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : previous ?? "First time",
-                       is: !model.warmupMode && best != nil ? "best" : nil)
+                       model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : from.map(shortSet) ?? previous ?? "First time",
+                       is: from == nil && !model.warmupMode && best != nil ? "best" : nil)
             // What stands beside it takes over in place too: a line runs across from one to the next.
             if model.warmupMode {
                 if let editing = model.warmupEditing {
@@ -1766,7 +1805,8 @@ struct WorkoutView: View {
                 let set = model.displaySet(model.draft)
                 Button { cover = .calculator } label: {
                     comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
-                               model.needsWeight ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
+                               // Tired from the set before it, a drop says nothing about a one-rep max.
+                               model.needsWeight || model.dropMode ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
                         .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
                         .contentShape(Rectangle())
@@ -1918,6 +1958,10 @@ struct WorkoutView: View {
         if model.prefs.rpeOn && !model.warmupMode {
             RPEStrip(selection: $model.draftRPE)
                 .dynamicTypeSize(...(snug ? DynamicTypeSize.large : .accessibility5))
+                // Its room stays, so Drop set and Undo are where they were. The rating is the set's.
+                .grown(!model.dropMode)
+                .allowsHitTesting(!model.dropMode)
+                .accessibilityHidden(model.dropMode)
                 .transition(Theme.unfold)
         }
     }
@@ -2049,6 +2093,10 @@ struct WorkoutView: View {
                     let now = model.currentSets
                     guard model.current == name, now.indices.contains(i), now[i] == sets[i] else { return }
                     cover = .edit(SetEdit(index: i, set: sets[i]))
+                }, onDrop: { i, drop in
+                    let now = model.currentSets
+                    guard model.current == name, now.indices.contains(i), now[i] == sets[i], sets[i].drops.indices.contains(drop) else { return }
+                    cover = .edit(SetEdit(index: i, set: sets[i].drops[drop], drop: drop))
                 }, highlightCurrent: true, recordIndex: model.recordIndex(entry: model.currentEntry, model.current ?? ""),
                         rpes: model.prefs.rpeOn ? exercise?.rpes ?? [] : [], showsOneRM: model.showsOneRM(name),
                         gains: model.gains(name, sets),
@@ -2512,12 +2560,13 @@ struct WorkoutView: View {
     /// What the main button does now. One button whatever it says: its words roll over and it grows, shrinks or takes
     /// the warm-up colour. As one button for each it was drawn twice while they changed over.
     private enum MainAction: Equatable {
-        case start(String?), logWarmup(editing: Bool), next(String), logSet
+        case start(String?), logWarmup(editing: Bool), next(String), logSet, logDrop
     }
 
     private var mainAction: MainAction {
         if model.current == nil { return .start(model.workoutNextName) }
         if model.warmupMode { return .logWarmup(editing: model.warmupEditing != nil) }
+        if model.dropMode { return .logDrop }
         if model.currentDone, let next = model.workoutNextName { return .next(next) }
         return .logSet
     }
@@ -2529,6 +2578,7 @@ struct WorkoutView: View {
         case .logWarmup: logWarmupFromTiles()
         // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
         case .logSet: if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
+        case .logDrop: logSet()
         }
     }
 
@@ -2538,14 +2588,17 @@ struct WorkoutView: View {
         case .logWarmup(let editing): return editing ? "Save warm-up" : "Log warm-up"
         case .next(let name): return "Next: \(name)"
         case .logSet: return "Log set"
+        case .logDrop: return "Log drop"
         }
     }
 
     private var oneMoreSet: some View {
         Button {
+            // On its way out, as Drop set takes its place, it still takes taps.
+            guard !model.dropMode else { return }
             if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
         } label: {
-            Text("One more set")
+            Text("One more")
                 .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1).minimumScaleFactor(0.8)
@@ -2558,6 +2611,7 @@ struct WorkoutView: View {
         }
         // No press tap: the saved set already plays the success haptic (one haptic per set).
         .buttonStyle(.press)
+        .accessibilityLabel("One more set")
     }
 
     private var actions: some View {
@@ -2567,6 +2621,7 @@ struct WorkoutView: View {
         // Warm-ups come before the first real set: once one is logged, Undo takes their place. The next exercise brings
         // them back.
         let warming = model.currentSets.isEmpty
+        let saves = logs || main == .logDrop
         // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
         let skips = logs || main == .logWarmup(editing: false)
         return VStack(spacing: Theme.group) {
@@ -2575,7 +2630,7 @@ struct WorkoutView: View {
                     Text(words(main)).rolls(words(main), alignment: .center, past: 32, room: 8)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
-                .buttonStyle(PrimaryButtonStyle(haptic: logs ? nil : .impact(weight: .medium),
+                .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
                                                 tint: warmsUp ? Theme.warmup : Theme.text))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
@@ -2598,6 +2653,10 @@ struct WorkoutView: View {
             if showsUndo {
                 HStack(spacing: Theme.group) {
                     if case .next = main { oneMoreSet.transition(Theme.grow(.leading)) }
+                    if model.dropMode || model.canDrop {
+                        dropButton(wordless: typeSize > .xLarge && main != .logDrop && main != .logSet)
+                            .transition(Theme.grow(.leading))
+                    }
                     Spacer(minLength: 0)
                     undoButton
                 }
@@ -3295,7 +3354,9 @@ private struct MaxCapsuleStyle: ButtonStyle {
 struct SetEdit: Identifiable {
     let index: Int
     let set: SetInput
-    var id: Int { index }
+    /// `set` is this drop of the set at `index`.
+    var drop: Int?
+    var id: String { "\(index)" + (drop.map { "-\($0)" } ?? "") }
 }
 
 /// Fix a set already logged: type the weight and reps, or delete it (asked first). The sets after it stay as
@@ -3316,6 +3377,8 @@ struct SetEditSheet: View {
     var onRPE: ((Double?) -> Void)? = nil
     /// The set is a warm-up (title and Delete say so, and the Warm-up pill shows selected).
     var isWarmup = false
+    /// It is this drop of set `index`, not the set.
+    var drop: Int? = nil
     /// The exercise, for the bar loader of the weight being typed (barbell lifts); nil for none.
     var platesFor: String? = nil
     /// The exercise can be done with a band: a pill in Max's place turns the weight into one.
@@ -3391,7 +3454,7 @@ struct SetEditSheet: View {
 
     var body: some View {
         let loading = loading
-        SheetCard(title: "\(kind) \(index + 1)", padUp: field != nil, onCancel: { dismiss() }, onConfirm: save) {
+        SheetCard(title: "\(isWarmup ? "Warm-up" : "Set") \(index + 1)" + (drop.map { ", drop \($0 + 1)" } ?? ""), padUp: field != nil, onCancel: { dismiss() }, onConfirm: save) {
             HStack(spacing: Theme.group) {
                 if !withBand {
                     box(label: original.pair ? "\((displayUnit ?? model.prefs.units)) each" : (displayUnit ?? model.prefs.units), focus: .weight) {
@@ -3449,7 +3512,7 @@ struct SetEditSheet: View {
                       plates: field == .reps ? nil : loading, confirm: .init(title: "Done", action: save))
         }
         .cardCover(isPresented: $confirmingDelete) {
-            ConfirmCard(title: "Delete \(kind.lowercased()) \(index + 1)?",
+            ConfirmCard(title: "Delete \(kind.lowercased()) \((drop ?? index) + 1)?",
                         message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
                         confirmTitle: "Delete \(kind.lowercased())", confirm: {
                 confirmingDelete = false
@@ -3476,7 +3539,7 @@ struct SetEditSheet: View {
         withAnimation(CardMotion.pad) { field = next }
     }
 
-    private var kind: String { isWarmup ? "Warm-up" : "Set" }
+    private var kind: String { drop != nil ? "Drop" : isWarmup ? "Warm-up" : "Set" }
 
     /// Max, Failure and Warm-up save straight away with the numbers as typed, like Save.
     private func pills(deleteWord: Bool) -> some View {

@@ -12,6 +12,7 @@ import Foundation
 //   every set but those of the last instant, and every one the app said was saved.
 // Check adding: several exercises put on the list with nothing logged stay on it.
 // Check holds: a plank from Log cardio, with no workout and during one.
+// Check drops: drop sets from the button, Undo and the watch.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
 struct SplitMix: RandomNumberGenerator {
@@ -64,6 +65,9 @@ func sets(_ log: String) -> Int {
     let prefs = store.loadJSON("prefs", as: Prefs.self).value ?? Prefs(), settings: Settings? = store.loadJSON("settings").value
     let m = AppModel(sample: log, prefs: prefs, settings: settings ?? defaultSettings)
     try! m.plans.replace(PlanStore.shared.plans)
+    // The app has its plans before it works out the days. That may tidy a plan, and the files' are what is compared.
+    m.refreshAll()
+    try! m.plans.replace(PlanStore.shared.plans)
     m.goals.putBack(GoalStore.shared.goals, celebrated: GoalStore.shared.celebrated)
     if let exercise { m.select(exercise) }
     return answers(m, prefs, exercise: exercise != nil)
@@ -79,6 +83,7 @@ MainActor.assumeIsolated {
     case "killed": killed(times: Int(arguments[2])!)
     case "adding": adding()
     case "holds": holds()
+    case "drops": drops()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])
     default: fail("unknown check")

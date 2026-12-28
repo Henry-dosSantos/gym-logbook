@@ -102,7 +102,8 @@ public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
 
     public init(name: String, sets: [SetInput]) {
         self.name = name
-        self.sets = sets
+        // What was dropped to last time is no part of a plan.
+        self.sets = sets.map(\.plain)
     }
 }
 

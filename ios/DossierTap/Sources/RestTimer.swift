@@ -32,7 +32,7 @@ extension AppModel {
 
     /// The same with the set itself, in the unit it is shown in.
     private var comingUpSet: (name: String, set: SetInput?)? {
-        guard currentDone, !warmupMode, let name = workoutNextName else { return nil }
+        guard currentDone, !warmupMode, !dropMode, let name = workoutNextName else { return nil }
         guard cardioSpec(name) == nil else { return (name, nil) }
         let set = comingSet(name)
         guard set.weight != nil || set.count > 0 || set.failure || set.measure != nil else { return (name, nil) }

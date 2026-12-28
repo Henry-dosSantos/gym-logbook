@@ -20,9 +20,12 @@ public struct WatchTicket: Codable, Equatable, Sendable {
     /// In the log's unit.
     public var set: SetInput
     public var rpe: Double?
+    /// `set` is this drop (1-based) of the set numbered with the tap, not a set of its own. Optional, so a ticket from an
+    /// older build is read.
+    public var drop: Int?
 
     public init(date: DayDate, session: Int, day: String?, effort: Effort = .full, place: Place = .gym,
-                exercise: String, warmup: Bool = false, replaces: Bool = false, set: SetInput, rpe: Double? = nil) {
+                exercise: String, warmup: Bool = false, replaces: Bool = false, set: SetInput, rpe: Double? = nil, drop: Int? = nil) {
         self.date = date
         self.session = session
         self.day = day
@@ -33,6 +36,7 @@ public struct WatchTicket: Codable, Equatable, Sendable {
         self.replaces = replaces
         self.set = set
         self.rpe = rpe
+        self.drop = drop
     }
 }
 
@@ -77,7 +81,15 @@ public func logFromWatch(_ text: String, _ ticket: WatchTicket, number: Int, sup
         }
     } else {
         let key = exerciseKey(ticket.exercise, settings.aliases)
-        let count = exercisesOf(entry, settings).first { $0.key == key }?.sets.count ?? 0
+        let sets = exercisesOf(entry, settings).first { $0.key == key }?.sets ?? []
+        let count = sets.count
+        // With its set taken back since, a drop is kept as a set of its own.
+        if let drop = ticket.drop, number >= 1, number <= count {
+            // Fewer drops there than this one's place: one before it was taken back, and this one still counts.
+            guard sets[number - 1].drops.count < drop else { return .already }
+            let revised = addDrop(text, entry: index, ticket.exercise, number - 1, ticket.set, settings)
+            return revised == text ? .unusable : .logged(revised)
+        }
         guard number > count else { return .already }
         revised = logSet(text, entry: index, ticket.exercise, ticket.set, settings, rpe: ticket.rpe, superset: superset)
     }

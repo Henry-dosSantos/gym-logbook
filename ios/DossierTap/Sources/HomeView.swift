@@ -1851,7 +1851,7 @@ struct HomeView: View {
     private var recapLineCount: Int {
         model.loggedSteps.reduce(0) { sum, step in
             let lift = step.lift.map { lift in
-                lift.sets.count + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
+                lift.sets.reduce(0) { $0 + 1 + $1.drops.count } + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
             } ?? 0
             return sum + lift + step.bouts.count
         }
@@ -1927,10 +1927,18 @@ struct HomeView: View {
         var left = shown
         return steps.map { step in
             let warm = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name).count } } ?? 0
-            let lines = warm + (step.lift?.sets.count ?? 0) + step.bouts.count
+            let lines = warm + (step.lift?.sets.reduce(0) { $0 + 1 + $1.drops.count } ?? 0) + step.bouts.count
             let take = min(lines, left)
             left -= take
             return take
+        }
+    }
+
+    /// One line for each set, and one under it for each drop, which has no number of its own.
+    private func setLines(_ exercise: TodayExercise) -> [(number: Int?, text: String)] {
+        let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
+        return exercise.sets.map(scale.set).enumerated().flatMap { index, set in
+            [(index + 1, Format.set(set.plain, units: unit))] + set.drops.map { (nil, Format.set($0, units: unit)) }
         }
     }
 
@@ -1938,7 +1946,7 @@ struct HomeView: View {
     @ViewBuilder
     private func stepRows(_ step: AppModel.LoggedStep, lines: Int) -> some View {
         let warmups = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name) } } ?? []
-        let liftLines = step.lift.map { warmups.count + $0.sets.count } ?? 0
+        let liftLines = step.lift.map { warmups.count + $0.sets.reduce(0) { $0 + 1 + $1.drops.count } } ?? 0
         if let exercise = step.lift, liftLines > 0 {
             Button {
                 openCompleted(exercise.key)
@@ -1947,9 +1955,8 @@ struct HomeView: View {
                     recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count), minHeight: 38)
                     WarmupLines(name: exercise.name, sets: Array(warmups.prefix(lines)))
                         .padding(.bottom, warmups.isEmpty ? 0 : 6)
-                    ForEach(Array(exercise.sets.prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { index, set in
-                        SetLine(number: index + 1,
-                                text: Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name)))
+                    ForEach(Array(setLines(exercise).prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { _, line in
+                        SetLine(number: line.number, text: line.text)
                     }
                 }
                 .contentShape(Rectangle())
@@ -2782,7 +2789,8 @@ private extension WorkoutList {
     func setPills(_ name: String, logged: [SetInput], left: [SetInput]) -> some View {
         let scale = model.scale(for: name), units = model.unit(name)
         let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
-        let sets = logged + left
+        // The ones left say what was dropped to after them last time.
+        let sets = logged.map(scale.set) + model.remindingDrops(name, left.map(scale.set), from: logged.count)
         // The warm-ups on a line of their own: in one flow, a filled-in ramp sent the sets after it across each other on
         // their way to the next line.
         return VStack(alignment: .leading, spacing: 7) {
@@ -2804,8 +2812,8 @@ private extension WorkoutList {
                 PillFlow(spacing: 7) {
                     ForEach(sets.indices, id: \.self) { i in
                         let planned = i >= logged.count
-                        SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
-                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
+                        SetPill(text: Format.short(sets[i]), planned: planned, roomy: false)
+                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(sets[i], units: units))
                             .transition(Theme.grow())
                     }
                 }
@@ -3062,6 +3070,7 @@ enum Format {
 
     /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
     static func set(_ s: SetInput, units: String = "lb") -> String {
+        if !s.drops.isEmpty { return ([s.plain] + s.drops).map { set($0, units: units) }.joined(separator: ", then ") }
         let reps = s.repsPhrase
         // "95 lb to failure", "95 lb for 8 reps".
         let joiner = s.failure ? " " : " for "
@@ -3110,8 +3119,23 @@ enum Format {
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 
     /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight,
-    /// "25 × 60 sec" for a timed set.
-    static func short(_ s: SetInput) -> String {
+    /// "25 × 60 sec" for a timed set. A set with drops: "230 × 9 ↓ 185 × 7". `after`: more on the set itself, its RPE.
+    static func short(_ s: SetInput, after: String = "") -> String {
+        if !s.drops.isEmpty {
+            // Too long for one line, it breaks between its drops.
+            return (short(s.plain) + after).replacingOccurrences(of: " ", with: "\u{00A0}")
+                + s.drops.map { " " + drop($0) }.joined()
+        }
+        return short(plain: s) + after
+    }
+
+    /// "↓ 185 × 7", a drop where its set stands before it.
+    static func drop(_ s: SetInput) -> String { "\u{2193} \(short(plain: s))".replacingOccurrences(of: " ", with: "\u{00A0}") }
+
+    /// "↓ 185 lb for 7 reps", a drop on a line of its own under its set.
+    static func dropLine(_ s: SetInput, units: String) -> String { "\u{2193} " + set(s, units: units) }
+
+    private static func short(plain s: SetInput) -> String {
         let reps = s.failure ? "F" : s.measure?.phrase ?? s.countText
         guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
         return "\(weight)\(s.pair ? "s" : "") × \(reps)"
@@ -3138,7 +3162,7 @@ struct PillFlow: Layout {
         for row in arrange(width: bounds.width, subviews) {
             var x = bounds.minX + (centered ? max(0, bounds.width - row.width) / 2 : 0)
             for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = Self.size(subviews[index], bounds.width)
                 let width = min(size.width, bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: size.height))
                 x += width + spacing
@@ -3149,11 +3173,17 @@ struct PillFlow: Layout {
 
     private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
+    /// As wide as it likes, up to the whole row.
+    private static func size(_ pill: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let ideal = pill.sizeThatFits(.unspecified)
+        return ideal.width > width ? pill.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+    }
+
     private func arrange(width: CGFloat, _ subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = Self.size(subviews[index], width)
             let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
             if !row.items.isEmpty && needed > width {
                 rows.append(row)
@@ -3185,7 +3215,8 @@ struct SetPill: View {
         Text(text)
             .font((roomy ? Font.body : small ? .footnote : .subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
-            .lineLimit(1)
+            // Only a set with drops can be longer than the row.
+            .lineLimit(text.contains("\u{2193}") ? nil : 1)
             .minimumScaleFactor(0.8)
     }
 
@@ -3203,7 +3234,8 @@ struct SetPill: View {
 
 /// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
 private struct SetLine: View {
-    let number: Int
+    /// Nil for a drop, which has an arrow in its place.
+    let number: Int?
     let text: String
     var planned = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -3211,9 +3243,12 @@ private struct SetLine: View {
     var body: some View {
         // At accessibility sizes the text takes two lines: the number stays beside the first.
         HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 10) {
-            SetNumber(number: number, planned: planned)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            Text(text).font(.subheadline.monospacedDigit())
+            ZStack {
+                SetNumber(number: number ?? 0, planned: planned).opacity(number == nil ? 0 : 1)
+                if number == nil { Image(systemName: "arrow.down").font(.caption2.bold()).foregroundStyle(Theme.mid) }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            Text(text).font(.subheadline.monospacedDigit()).foregroundStyle(number == nil ? Theme.mid : Theme.text)
         }
         .padding(.bottom, 6)
     }
@@ -3308,24 +3343,28 @@ private struct PlanSets: View {
         let unit = model.unit(name)
         let top = topWeight
         let isTop = { (set: SetInput) in top != nil && set.weight?.value == top }
+        let shown = model.remindingDrops(name, sets.map(scale.set))
         Group {
             if byRow {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
                         SetLine(number: index + 1,
-                                text: (isTop(set) ? "Top · " : "") + Format.set(scale.set(set), units: unit), planned: true)
+                                text: (isTop(set) ? "Top · " : "") + Format.set(shown[index].plain, units: unit), planned: true)
+                        ForEach(Array(shown[index].drops.enumerated()), id: \.offset) { _, drop in
+                            SetLine(number: nil, text: Format.set(drop, units: unit), planned: true)
+                        }
                     }
                 }
             } else {
                 PillFlow(spacing: roomy ? 10 : 8) {
-                    ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
-                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(scale.set(set)), planned: true, roomy: roomy)
+                    ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(shown[index]), planned: true, roomy: roomy)
                     }
                 }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sets.map { (isTop($0) ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+        .accessibilityLabel(zip(sets, shown).map { (isTop($0) ? "top set " : "target ") + Format.set($1, units: unit) }.joined(separator: ", "))
     }
 }
 

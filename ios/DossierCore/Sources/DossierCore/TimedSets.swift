@@ -98,7 +98,7 @@ public func timeFitted(_ set: SetInput, _ doc: Doc, _ settings: Settings, _ name
 func timedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ sessions: [Session], effort: Effort,
                units: String) -> [SetInput]? {
     func latest(_ takes: @escaping (SetInput) -> Bool) -> [SetInput]? {
-        sessions.lazy.reversed().map { $0.sets.compactMap(SetInput.logged).filter(takes) }.first { !$0.isEmpty }
+        sessions.lazy.reversed().map { $0.sets.compactMap(SetInput.logged).map(\.plain).filter(takes) }.first { !$0.isEmpty }
     }
     let last = latest { $0.seconds != nil } ?? latest { $0.measure == nil && !$0.failure }?.map { timeFitted($0, doc, settings, name) }
     guard var out = last else { return nil }

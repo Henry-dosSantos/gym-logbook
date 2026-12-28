@@ -10,6 +10,8 @@ they use of iOS. Nothing here ships.
   gives the same answer. `GrowthTests` in DossierCore does the same for each answer on its own.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
+- **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
+  button, Undo or the watch, in and out of a superset.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
