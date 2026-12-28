@@ -79,6 +79,54 @@ import Foundation
     m.logDraft()
     expect(m.current == "Zz Curl" && m.today.exercises.first?.sets.last?.drops == [lb(160, 8)], "logged, then on")
 
+    // Started on the watch: once, and only on the set it showed.
+    m.select("Zz Extension")
+    let shown = m.watchState
+    expect(shown.dropFrom != nil && shown.opensList, "the watch offers one")
+    m.dropFromWatch("another set")
+    expect(!m.dropMode, "not on another set")
+    m.dropFromWatch(shown.dropFrom)
+    expect(m.dropMode && m.watchState.drop == 2 && m.watchState.dropFrom == nil, "begun")
+    m.dropFromWatch(shown.dropFrom)
+    m.logDraft()
+    m.dropFromWatch(shown.dropFrom)
+    expect(!m.dropMode, "a tap that comes again begins none")
+    m.leaveSuperset("Zz Curl", to: 0)
+
+    // The last planned set logged from the watch goes on to the next exercise. Its drop comes back for it, then on again.
+    m.addToToday(["Pull ups"])
+    m.select("Pull ups")
+    while m.currentSets.count < m.target - 1 { m.draft = SetInput(weight: nil, reps: 10); m.logDraft() }
+    m.draft = SetInput(weight: nil, reps: 10)
+    expect(m.logRemotely(advancing: true) && m.current != "Pull ups", "on to the next")
+    let onward = m.current
+    m.dropFromWatch(m.watchState.dropFrom)
+    expect(m.current == "Pull ups" && m.draft == SetInput(weight: nil, reps: 8), "back for a drop with no weight")
+    m.leaveDrop()
+    expect(m.current == onward, "left: on again")
+    m.dropFromWatch(m.watchState.dropFrom)
+    expect(m.logRemotely(advancing: true) && m.current == onward, "logged: on again")
+    m.undo()
+    expect(m.current == "Pull ups" && m.currentSets.last?.drops == [], "Undo goes back to it")
+
+    // By time.
+    m.addToToday(["Plank"])
+    m.select("Plank")
+    m.draft = SetInput(weight: nil, measure: .seconds(60))
+    m.logDraft()
+    m.beginDrop()
+    expect(m.draft == SetInput(weight: nil, measure: .seconds(50)), "a shorter hold")
+    m.logDraft()
+    expect(m.currentSets.last?.drops == [SetInput(weight: nil, measure: .seconds(50))], "logged as a time")
+
+    // Added to a workout of another day, which nothing else of changes.
+    let past = m.doc.entries.count - 4
+    if let lift = m.workout(entry: past)?.exercises.first(where: { !$0.sets.isEmpty }) {
+        m.putDrop(entry: past, lift.name, to: 0)
+        let now = m.workout(entry: past)?.exercises.first { $0.key == lift.key }?.sets ?? []
+        expect(now.map(\.plain) == lift.sets.map(\.plain) && now[0].drops.count == lift.sets[0].drops.count + 1, "a drop in an old workout")
+    } else { fail("no old workout with sets") }
+
     // The whole log says the same once opened again, and a set changed keeps its drop.
     m.select("Zz Extension")
     m.editSet(at: 1, to: lb(205, 9))

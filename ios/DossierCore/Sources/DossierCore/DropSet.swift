@@ -35,10 +35,10 @@ public enum DropSet {
     }
 
     /// The drop to offer after `set`: the one done after last time's same set at this weight, else about a fifth less
-    /// weight and reps. `last` is last time's same set; weights are in the unit shown, and `step` is its step. `top` is the
+    /// weight and reps, or time. A distance walked with a weight stays. `last` is last time's same set; weights are in the unit shown, and `step` is its step. `top` is the
     /// heaviest weight known, for what a fifth less than "Max" is.
     public static func suggested(after set: SetInput, last: SetInput?, step: Double, assisted: Bool, top: Double?) -> SetInput {
-        if let last, last.weight == set.weight, last.pair == set.pair, last.drops.indices.contains(set.drops.count) {
+        if let last, last.weight == set.weight, last.pair == set.pair, last.measure?.unit == set.measure?.unit, last.drops.indices.contains(set.drops.count) {
             return last.drops[set.drops.count]
         }
         var out = set.drops.last ?? set.plain
@@ -50,7 +50,11 @@ public enum DropSet {
         case nil: break
         }
         // A set to failure has no count, and neither does the drop after it.
-        if !out.failure, out.measure == nil { out.count = max(1, (out.count * 0.8).rounded()) }
+        switch out.measure {
+        case nil: if !out.failure { out.count = max(1, (out.count * 0.8).rounded()) }
+        case let .seconds(n)?: out.measure = .seconds(min(n, max(5, (n * 0.8 / 5).rounded() * 5)))
+        case .distance?: if out.weight == nil { out.measure = out.measure?.stepped(up: false) }
+        }
         return out
     }
 

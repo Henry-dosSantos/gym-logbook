@@ -166,7 +166,7 @@ import Foundation
             return ("add several", 0...0)
         case 69...72:
             guard lifting, m.canDrop else { return ("nothing", 0...0) }
-            if !m.dropMode { m.beginDrop() }
+            if !m.dropMode { if chance(2) { m.dropFromWatch(m.watchState.dropFrom) } else { m.beginDrop() } }
             // Whatever happens next happens with a drop on the tiles.
             guard m.dropMode, !chance(4) else { return ("begin a drop", 0...0) }
             let had = m.dropCount
@@ -198,6 +198,7 @@ import Foundation
         case 28: let n = m.fillRamp(); return ("fill ramp", 0...max(0, n))
         case 29: if !m.currentSets.isEmpty { m.editSet(at: 0, to: anySet()) }; return ("edit", 0...0)
         case 30: if m.currentSets.count > 1 { m.editSet(at: 1, to: nil) }; return ("delete set", -1...0)
+        case 31 where chance(3): if let old { m.putDrop(entry: entry, old, to: 0) }; return ("drop in old", 0...0)
         case 31, 32: if let old { m.editSet(entry: entry, old, at: 0, to: anySet()) }; return ("edit old", 0...0)
         case 33: if let old { m.makeWarmup(entry: entry, old, at: 0) }; return ("make warm-up", 0...0)
         case 34: if let old { m.makeWorkingSet(entry: entry, old, warmup: 0) }; return ("make working set", 0...0)

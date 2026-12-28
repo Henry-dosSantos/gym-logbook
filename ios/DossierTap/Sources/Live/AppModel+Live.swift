@@ -48,7 +48,7 @@ extension AppModel {
         let before = text
         logDraft()
         guard text != before else { return false }
-        if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { select(name) }
+        if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { goOn(to: name, after: current) }
         return true
     }
 

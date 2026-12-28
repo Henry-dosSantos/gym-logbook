@@ -105,10 +105,12 @@ card and a glass "Keep going".
   while it runs.
 - After the working target, Log set changes to Next when there is another exercise.
   One more set remains available ("One more").
-- **Drop sets.** Right after a set with a weight, "Drop set" beside Undo stops the rest and puts about 20% less on the
+- **Drop sets.** Right after a set, "Drop set" beside Undo stops the rest and puts about 20% less on the
   tiles (last time's drop at the same weight, when there was one). "Log drop" adds it to that set, and the rest starts.
   It stays one set for every count, target, record and chart. In the log it is in the set's brackets, which the parser
   ignores: `Leg extensions-230-9 (@8; drop 185-7, 145-6)/` (`DropSet.swift`). Undo takes back a drop before its set.
+  A bodyweight set drops reps, a timed one time. On the Watch, Drop stands beside Undo during the rest and in the list of
+  today's exercises. In Edit workout, a set's card has "Add a drop set"; tap the drop to change it.
 - Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).

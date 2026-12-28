@@ -81,6 +81,8 @@ final class WatchLink: NSObject {
             case .skipRest: model.skipRest()
             case .start: model.startFromWatch(message.plan)
             case .undo: model.undoFromWatch(message.undo)
+            case .drop: model.dropFromWatch(message.drop)
+            case .leaveDrop: if model.dropMode { model.leaveDrop() }
             case .pick: model.pickFromWatch(message.exercise)
             // Nothing to change, but a new day may have started since the app last ran.
             case .refresh, nil: break
@@ -102,7 +104,7 @@ final class WatchLink: NSObject {
     /// The Live Activity and the widgets, once the watch has its answer.
     private func follow(_ message: WatchMessage) async {
         await LiveWorkoutController.shared.sync()
-        if [.log, .start, .undo, .pick].contains(message.command) { LiveWorkoutController.publishWidgets() }
+        if [.log, .start, .undo, .drop, .pick].contains(message.command) { LiveWorkoutController.publishWidgets() }
     }
 
     private var done: [String] { model?.watchLedger.recent ?? [] }
@@ -116,6 +118,8 @@ private struct WatchMessage: Sendable {
     let plan: String?
     /// With `undo`: `WatchState.undo` of the set tapped away.
     let undo: String?
+    /// With `drop`: `WatchState.dropFrom` as it was on the watch.
+    let drop: String?
     /// With `pick`: the exercise tapped.
     let exercise: String?
 
@@ -124,6 +128,7 @@ private struct WatchMessage: Sendable {
         sets = WatchOutbox.decoded(message[WatchKeys.sets])
         plan = message[WatchKeys.plan] as? String
         undo = message[WatchKeys.undo] as? String
+        drop = message[WatchKeys.drop] as? String
         exercise = message[WatchKeys.exercise] as? String
     }
 }
@@ -235,7 +240,8 @@ extension AppModel {
             day: today.day ?? "Workout",
             exercises: watchExercises,
             timeUnit: draft.measure?.face.unit,
-            drop: dropNumber)
+            drop: dropNumber,
+            dropFrom: dropToken)
     }
 
     /// Today's lifts as the workout lists them. Not cardio, which the watch can't log.

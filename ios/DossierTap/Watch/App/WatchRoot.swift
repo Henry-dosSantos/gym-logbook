@@ -96,6 +96,7 @@ private struct Shown: Equatable {
     let logging: Bool
     let starting: Bool
     let picked: String?
+    let dropping: Bool
 
     @MainActor init(_ link: PhoneLink) {
         state = link.state
@@ -104,6 +105,7 @@ private struct Shown: Equatable {
         logging = link.logging
         starting = link.starting
         picked = link.picked
+        dropping = link.dropping
         if !state.active {
             place = waiting == 0 && state.plan?.isFor(.now) == true ? .day : .idle
         } else if state.cardio {
@@ -123,6 +125,12 @@ private struct Shown: Equatable {
 
     /// Undo is the iPhone's to do: not without it, nor for a set it has not got yet.
     var canUndo: Bool { place == .rest && reachable && waiting == 0 && state.undo != nil }
+
+    /// The same goes for a drop.
+    var canDrop: Bool { place == .rest && reachable && waiting == 0 && state.dropFrom != nil }
+
+    /// A drop is being built: beside the clock is the way back out of it.
+    var isDrop: Bool { isSet && state.drop != nil }
 
     /// Another day is another page: its lines are not the ones before with other words in them.
     func isSamePage(as other: Shown) -> Bool {
@@ -202,8 +210,12 @@ struct WatchRoot: View {
                     let set = shown.last { $0.isSet } ?? live
                     ZStack(alignment: .leading) {
                         SetTitle(state: set.state, reachable: set.reachable, waiting: set.waiting,
-                                 page: set.id, shows: shown.last?.isSet == true)
+                                 page: set.id, shows: shown.last?.isSet == true && shown.last?.isDrop == false)
                         UndoButton(shows: shown.last?.canUndo == true) { link.send(.undo) }
+                        DropButton(shows: shown.last?.canDrop == true, besideUndo: shown.last?.canUndo == true,
+                                   dropping: link.dropping, action: link.dropSet)
+                        ListTitle(day: "Drop \((shown.last { $0.isDrop } ?? live).state.drop ?? 1)", reachable: live.reachable,
+                                  shows: shown.last?.isDrop == true, overRest: true) { link.send(.leaveDrop) }
                         ListTitle(day: state.day ?? "Workout", reachable: live.reachable, shows: shown.last?.place == .list,
                                   overRest: state.resting, close: link.closeList)
                     }
@@ -295,7 +307,7 @@ struct WatchRoot: View {
             OneScreen(state: state, logging: shown.logging, open: link.openList, send: link.send)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         case .list:
-            ListScreen(state: state, picked: shown.picked, pick: link.pick)
+            ListScreen(state: state, picked: shown.picked, dropping: shown.dropping, pick: link.pick, drop: link.dropSet)
                 .padding(.top, watchTopInset)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
@@ -337,7 +349,7 @@ private struct RestScreen: View {
                         .minimumScaleFactor(0.75)
                         .frame(maxWidth: .infinity)
                 } else {
-                    NameButton(name: state.upNext ?? state.exercise, largest: 17, centered: true, opens: state.canPick, open: open)
+                    NameButton(name: state.upNext ?? state.exercise, largest: 17, centered: true, opens: state.opensList, open: open)
                 }
             }
             .frame(height: 20)
@@ -445,13 +457,19 @@ private struct ListScreen: View {
     let state: WatchState
     /// Tapped, and not answered by the phone yet.
     let picked: String?
+    let dropping: Bool
     let pick: (String) -> Void
+    let drop: () -> Void
 
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 6) {
-                    ForEach(state.exercises ?? [], id: \.name) { row($0) }
+                    ForEach(state.exercises ?? [], id: \.name) { exercise in
+                        row(exercise)
+                        // Under the one it opens on, so it is in view: with no rest there is no other way to it.
+                        if exercise.name == state.exercise, state.dropFrom != nil { dropRow }
+                    }
                 }
                 .padding(.horizontal, 2)
                 // The last one comes up clear of the display's round corners.
@@ -460,6 +478,27 @@ private struct ListScreen: View {
             // Still off the display here: a long workout opens with the exercise it is on in view.
             .onAppear { reader.scrollTo(state.exercise, anchor: .center) }
         }
+    }
+
+    private var dropRow: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            drop()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down").font(.system(size: 15, weight: .bold))
+                Text("Drop set").font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(Color(white: 0.22), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(dropping ? 0.6 : 1)
+            .animation(watchMotion(.snappy(duration: 0.15)), value: dropping)
+        }
+        .buttonStyle(WatchPress())
+        .accessibilityHint("Less weight right away, logged with the last set")
     }
 
     private func row(_ exercise: WatchExercise) -> some View {
@@ -542,7 +581,7 @@ private struct BothScreen: View {
             let logHeight = max(min(44, (rest / 3).rounded(.down)), min(54, geo.size.height * 0.24))
             let row = max(30, min(56, (rest - logHeight) / 2))
             VStack(spacing: spacing) {
-                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.opensList, open: open)
                     .frame(height: nameHeight)
                 stepperRow(value: state.weight, unit: state.unit.isEmpty ? nil : state.unit, size: row,
                            what: "weight", down: .weightDown, up: .weightUp)
@@ -625,7 +664,7 @@ private struct OneScreen: View {
             let buttons = max(least, min(54, geo.size.height * 0.24))
             let switchHeight = max(least, rows - logHeight - buttons)
             VStack(spacing: spacing) {
-                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.canPick, open: open)
+                NameButton(name: state.exercise, largest: small ? 17 : 20, opens: state.opensList, open: open)
                     .frame(height: nameHeight)
                 HStack(spacing: 0) {
                     choice(state.weight, unit: state.unit.isEmpty ? nil : state.unit, on: !editingReps,
@@ -780,7 +819,6 @@ private struct SetTitle: View {
 
     private var set: String {
         if let warmup = state.warmup { return "Warm-up \(warmup)" }
-        if state.drop != nil { return "Drop, set \(state.setNumber)" }
         // An extra set past the plan is just "Set 5", never "Set 5 of 4".
         return state.targetSets >= state.setNumber ? "Set \(state.setNumber) of \(state.targetSets)" : "Set \(state.setNumber)"
     }
@@ -803,6 +841,52 @@ private struct UndoButton: View {
             .accessibilityHidden(!shows)
             // Level with the time, as the set count is.
             .offset(y: -9)
+    }
+}
+
+/// Beside Undo during a rest, as on the phone: less weight right away, logged with the set just done. Its arrow alone where the
+/// clock leaves no room for the word.
+private struct DropButton: View {
+    let shows: Bool
+    let besideUndo: Bool
+    let dropping: Bool
+    let action: () -> Void
+
+    private static let size: CGFloat = 30
+    private static let past: CGFloat = 36
+    /// Up to the clock, as `SetTitle`.
+    private static let room = WKInterfaceDevice.current().screenBounds.width - 98
+
+    var body: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            action()
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Text("Drop").font(.system(size: 14, weight: .bold, design: .rounded)).fixedSize()
+                    .padding(.horizontal, 9)
+                    .frame(height: Self.size)
+                    .background(buttonGray, in: Capsule())
+                Image(systemName: "arrow.down").font(.system(size: 13, weight: .bold))
+                    .frame(width: 28, height: 28)
+                    .background(buttonGray, in: Circle())
+            }
+            .foregroundStyle(.white)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WatchPress())
+        .padding(.vertical, -7)
+        .opacity(dropping ? 0.6 : 1)
+        .accessibilityLabel("Drop set")
+        .accessibilityHint("Less weight right away, logged with the last set")
+        .frame(width: Self.room - Self.past, alignment: .leading)
+        .offset(x: besideUndo ? Self.past : 0, y: shows ? 0 : -60)
+        .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
+        .allowsHitTesting(shows)
+        .accessibilityHidden(!shows)
+        // Level with the time, as Undo is.
+        .offset(y: -9)
     }
 }
 
