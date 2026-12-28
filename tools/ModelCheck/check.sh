@@ -36,6 +36,9 @@ run classes "" classes
 echo "== Drop sets"
 run drops "$work/1.txt" drops
 
+echo "== Filled warm-ups, undone and deleted"
+run warmups "$work/1.txt" warmups
+
 echo "== Rest after a superset round"
 run supersets "$work/1.txt" supersets
 
