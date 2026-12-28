@@ -13,6 +13,8 @@ they use of iOS. Nothing here ships.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
+- **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with
+  them, or don't come back as they were.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.

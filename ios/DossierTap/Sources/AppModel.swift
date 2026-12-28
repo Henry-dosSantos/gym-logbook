@@ -2437,18 +2437,44 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    /// Puts a deleted warm-up back where it was (Undo). A warm-up rest still running for a later warm-up of the
-    /// same exercise keeps pointing at the same set.
-    func restoreWarmup(_ set: SetInput, of name: String, at index: Int) {
+    /// Puts deleted warm-ups back where they were, in one change (Undo). A warm-up rest still running for a later warm-up
+    /// of the same exercise keeps pointing at the same set.
+    func restoreWarmups(_ sets: [SetInput], of name: String, at index: Int) {
         guard let entry = todayEntry(doc, now) else { return }
-        let revised = DossierCore.insertWarmup(text, entry: entry.index, name, at: index, set, settings)
+        var revised = text
+        if let gone = warmupsGone, gone.after == text, gone.name == name, gone.sets == sets {
+            // Nothing logged since: the very same lines, in the same places.
+            revised = gone.before
+        } else {
+            for (offset, set) in sets.enumerated() {
+                revised = DossierCore.insertWarmup(revised, entry: entry.index, name, at: index + offset, set, settings)
+            }
+        }
+        warmupsGone = nil
         guard revised != text else { return }
         if case let .warmup(id, position) = restSource, id == key(name), position >= index {
-            restSource = .warmup(id, position + 1)
+            restSource = .warmup(id, position + sets.count)
         }
         apply(revised)
         touch(name)
     }
+
+    /// Removes every warm-up of `name` from today's workout, in one change. A rest running after one of them ends.
+    func deleteWarmups(of name: String) {
+        guard let entry = todayEntry(doc, now) else { return }
+        if case let .warmup(id, _) = restSource, id == key(name) { skipRest() }
+        let before = text, sets = DossierCore.warmups(entry, name, settings)
+        var revised = text
+        for i in sets.indices.reversed() {
+            revised = DossierCore.deleteWarmup(revised, entry: entry.index, name, i, settings)
+        }
+        applyRemoval(revised)
+        warmupsGone = (name, sets, before, text)
+        touch(name)
+    }
+
+    /// The log around the last `deleteWarmups`, so its Undo can put back exactly what was there.
+    private var warmupsGone: (name: String, sets: [SetInput], before: String, after: String)?
 
     /// Removes today's warm-up `index` of `name` (not necessarily the exercise on screen).
     func deleteWarmup(_ index: Int, of name: String) {

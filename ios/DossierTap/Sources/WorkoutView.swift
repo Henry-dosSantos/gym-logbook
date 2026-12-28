@@ -2176,36 +2176,39 @@ struct WorkoutView: View {
             ZStack(alignment: .leading) {
                 if undoOnTitle {
                     HStack(spacing: 8) {
-                        Text("Warm-up deleted").font(.subheadline)
+                        Text(deletedHere?.message ?? "").font(.subheadline)
                         Spacer(minLength: 8)
-                        Button { undoWarmupDelete() } label: {
-                            Text("Undo")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .trailing)
-                                .contentShape(Rectangle())
-                        }
-                        // 44 points to tap in a line that is lower.
-                        .padding(.vertical, -11)
+                        titleButton("Undo", action: undoWarmupDelete)
                     }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .transition(Theme.sweep)
                     .accessibilityElement(children: .contain)
                 } else if !rows.isEmpty {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
-                        Spacer(minLength: 8)
+                            .accessibilityHidden(true)
                         if rows.contains(where: { $0.set.weight?.value != nil }) {
                             Text(model.liftUnit).font(.subheadline).foregroundStyle(Theme.mid)
-                                .rolls(model.liftUnit, alignment: .trailing)
+                                .rolls(model.liftUnit)
+                                .accessibilityHidden(true)
                         }
+                        Spacer(minLength: 8)
+                        // One button in one place: Undo right after a fill, then a way to take the warm-ups out later.
+                        let undoes = shownRamp != nil
+                        titleButton(undoes ? "Undo" : rows.count == 1 ? "Delete" : "Delete all") {
+                            if undoes { undoFillRamp() } else { deleteAllWarmups() }
+                        }
+                        .accessibilityLabel(undoes ? "Undo the warm-up ramp" : rows.count == 1 ? "Delete warm-up" : "Delete all warm-ups")
                     }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .transition(Theme.sweep)
-                    .accessibilityHidden(true)
+                    .accessibilityElement(children: .contain)
                 }
             }
-            .frame(minHeight: undoOnTitle || !rows.isEmpty ? 22 : 0)
+            .frame(minHeight: undoOnTitle || !rows.isEmpty ? 28 : 0)
             .padding(.top, undoOnTitle || !rows.isEmpty ? 6 : 0)
             .padding(.bottom, undoOnTitle && rows.isEmpty ? 6 : 0)
-            // Over the pills, for the part of Undo that reaches past its line.
+            // Over the pills, for the part of the button that reaches past its line.
             .zIndex(1)
             if !rows.isEmpty {
                 // The pills' own 44 points to tap make the space between the rows.
@@ -2231,18 +2234,11 @@ struct WorkoutView: View {
             }
             if let filled = shownRamp {
                 // Where the ramp came from, so the learning is plain: change a warm-up and next time follows it.
-                HStack(alignment: .firstTextBaseline) {
-                    Text(filled.message)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Button("Undo") { undoFillRamp() }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-                        .accessibilityLabel("Undo the warm-up ramp")
-                }
-                .transition(Theme.unfold)
-                .accessibilityElement(children: .contain)
+                Text(filled.message)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2).padding(.bottom, 6)
+                    .transition(Theme.unfold)
             }
         }
         .animation(reduceMotion ? nil : Theme.spring, value: rows.map(\.set))
@@ -2264,6 +2260,22 @@ struct WorkoutView: View {
                 MenuOption(title: "Delete warm-up", systemImage: "trash", destructive: true) { deleteWarmup(index, row.set) },
             ])
         }
+    }
+
+    /// The button at the end of the warm-ups' title line. 44 points to tap in a line of 28: 10 above it and 6 below, which
+    /// is the room over the pills, so it never covers one.
+    private func titleButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .rolls(title, alignment: .trailing)
+                .frame(minWidth: Theme.tap, minHeight: 28, alignment: .trailing)
+                .padding(.top, 10).padding(.bottom, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .padding(.top, -10).padding(.bottom, -6)
     }
 
     private func warmupPill(_ row: (index: Int, set: SetInput)) -> some View {
@@ -2318,16 +2330,36 @@ struct WorkoutView: View {
         guard let name = model.current else { return }
         // Deleting the warm-up being changed: back to logging a new one.
         // Animated here, not only on the rows, so the tile and everything under it close up with them.
-        let deleted = DeletedWarmup(name: name, index: index, set: set,
+        let deleted = DeletedWarmup(name: name, index: index, sets: [set],
                                     rampWaits: model.warmupMode || model.rampToFill.isEmpty, fromTiles: leaving)
         withAnimation(Theme.spring) {
             if model.warmupEditing != nil { model.setWarmupMode(!leaving) }
             model.deleteWarmup(index, of: name)
             deletedWarmup = deleted
         }
-        AccessibilityNotification.Announcement("Warm-up deleted. Undo is available.").post()
-        // Undo stays for a few seconds, then the title is back, and the suggestion if it waited.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        offerUndo(deleted, seconds: 6)
+    }
+
+    /// Every warm-up of the exercise on screen, filled in or typed. A tap by mistake costs nothing: Undo takes the
+    /// button's place.
+    private func deleteAllWarmups() {
+        guard let name = model.current, !model.currentWarmups.isEmpty else { return }
+        let deleted = DeletedWarmup(name: name, index: 0, sets: model.currentWarmups,
+                                    rampWaits: model.warmupMode || model.rampToFill.isEmpty, fromTiles: false)
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            // The one being changed goes too: back to logging a new one.
+            if model.warmupEditing != nil { model.setWarmupMode(true) }
+            model.deleteWarmups(of: name)
+            filledRamp = nil
+            deletedWarmup = deleted
+        }
+        offerUndo(deleted, seconds: 10)
+    }
+
+    /// Undo stays for a few seconds, then the title is back, and the suggestion if it waited.
+    private func offerUndo(_ deleted: DeletedWarmup, seconds: Double) {
+        AccessibilityNotification.Announcement("\(deleted.message). Undo is available.").post()
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             if deletedWarmup?.id == deleted.id { withAnimation(Theme.spring) { deletedWarmup = nil } }
         }
     }
@@ -2343,7 +2375,7 @@ struct WorkoutView: View {
         guard let deleted = deletedWarmup else { return }
         withAnimation(Theme.spring) {
             deletedWarmup = nil
-            model.restoreWarmup(deleted.set, of: deleted.name, at: deleted.index)
+            model.restoreWarmups(deleted.sets, of: deleted.name, at: deleted.index)
         }
     }
 
@@ -2483,8 +2515,8 @@ struct WorkoutView: View {
             filledRamp = filled
         }
         AccessibilityNotification.Announcement("\(added) warm-ups filled in. Undo is available.").post()
-        // Undo stays for a few seconds, then the row goes quietly.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        // Undo stays for ten seconds, then "Delete all" takes its place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
             if filledRamp?.id == filled.id { withAnimation(Theme.spring) { filledRamp = nil } }
         }
     }
@@ -4643,17 +4675,20 @@ extension Color {
     })
 }
 
-/// A deleted warm-up, kept for Undo.
+/// Deleted warm-ups, one or all of an exercise's, kept for Undo.
 struct DeletedWarmup: Equatable {
     let id = UUID()
     let name: String
+    /// Where the first of them was.
     let index: Int
-    let set: SetInput
+    let sets: [SetInput]
     /// The suggestion was not on screen before. It opens above the warm-ups, so it waits until Undo has gone: it pushed
     /// Undo behind the tab bar.
     let rampWaits: Bool
     /// Deleted while its weight and reps stood on the tiles.
     let fromTiles: Bool
+
+    var message: String { sets.count == 1 ? "Warm-up deleted" : "\(sets.count) warm-ups deleted" }
 }
 
 /// A warm-up ramp just filled in, kept for Undo.

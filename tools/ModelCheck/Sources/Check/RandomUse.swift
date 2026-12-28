@@ -195,6 +195,13 @@ import Foundation
             m.draft = SetInput(weight: .number(45), reps: 8)
             _ = m.logWarmupDraft()
             return ("warm-up", 0...1)
+        case 28 where chance(3):
+            guard let name = m.current, !m.currentWarmups.isEmpty else { return ("nothing", 0...0) }
+            let all = m.currentWarmups
+            m.deleteWarmups(of: name)
+            guard chance(2) else { return ("delete warm-ups", -all.count...0) }
+            m.restoreWarmups(all, of: name, at: 0)
+            return ("delete warm-ups, undone", 0...0)
         case 28: let n = m.fillRamp(); return ("fill ramp", 0...max(0, n))
         case 29: if !m.currentSets.isEmpty { m.editSet(at: 0, to: anySet()) }; return ("edit", 0...0)
         case 30: if m.currentSets.count > 1 { m.editSet(at: 1, to: nil) }; return ("delete set", -1...0)
