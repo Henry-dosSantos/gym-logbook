@@ -152,7 +152,7 @@ struct DayEditor: View {
                 }
                 .transition(Theme.slide(.trailing))
             } else {
-                ExercisePicker(onPick: add, dismissesOnPick: false)
+                ExercisePicker(onPick: add, workout: (dayName, exercises.map(\.name)), dismissesOnPick: false)
                     .transition(Theme.slide(.leading))
             }
         }

@@ -682,10 +682,10 @@ public func typicalSessionSize(_ doc: Doc, _ settings: Settings, _ now: Date, da
 
 /// The exercises Home plans for a day type: as many as a session of it usually has (`typicalSessionSize`), the ones
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
-/// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
-/// other day names) stays available as Up next during the workout and in the exercise picker. Empty for a day that only
-/// ever has carries, rather than filled with other days' lifts. Today's own sets
-/// don't change it.
+/// shown in `upNext`'s order, no more for a muscle than is enough (`UsualWork`). Everything else `upNext` would offer
+/// (rarely done variants, exercises borrowed from other day names) stays available as Up next during the workout and in
+/// the exercise picker. Empty for a day that only ever has carries, rather than filled with other days' lifts. Today's
+/// own sets don't change it.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let before = beforeIndex(doc, now, calendar)
@@ -708,7 +708,9 @@ public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey
         let (x, y) = (times(a.element), times(b.element))
         return x != y ? x > y : a.offset < b.offset
     }
-    return ranked.prefix(size).sorted { $0.offset < $1.offset }.map(\.element)
+    let picked = Set(puttingTogether(ranked.map(\.element), limit: size,
+                                     usualWork(doc, settings, dayKey: dayKey, before: before), aliases))
+    return ordered.filter(picked.contains)
 }
 
 /// Exercises done in apartment sessions, most sessions first (ties: most recent first), as last spelled. For

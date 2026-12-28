@@ -126,6 +126,7 @@ final class DocCache: @unchecked Sendable {
     enum Question: Hashable {
         case reference(key: String, place: Place, AliasIndex)
         case routine(day: String, place: Place, unavailable: Set<String>, AliasIndex, guests: [Guest])
+        case work(day: String?, AliasIndex, guests: [Guest])
         case weights(key: String, AliasIndex)
         case dayStats
         case ownPlaces

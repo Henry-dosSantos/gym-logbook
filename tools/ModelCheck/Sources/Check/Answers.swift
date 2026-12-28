@@ -88,6 +88,7 @@ func text(_ value: Any) -> String {
         add("ramp", m.currentRamp as Any)
         add("coming up", m.next)
         add("offered next", m.upcoming)
+        add("offered beside the workout", m.upcomingPlan)
         add("offered under the list", m.listExtras)
         add("supersets", m.supersets)
     }

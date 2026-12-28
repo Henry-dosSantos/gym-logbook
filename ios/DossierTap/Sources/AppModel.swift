@@ -1013,8 +1013,8 @@ final class AppModel: ObservableObject {
 
     /// The log's own answer for `listExtras`, until the log changes: the page asks while a number is dragged.
     private var cachedExtras: [String]?
-    /// What `withoutAlike` left of the names asked about, for the list it was asked with.
-    private var knownAlike: [[String]: (listed: [String], aliases: [[String]], left: [String])] = [:]
+    /// What `withoutEnough` left of the names asked about, for the list it was asked with, until the log changes.
+    private var knownEnough: [[String]: (listed: [String], left: [String])] = [:]
     private var cachedSteps: [WorkoutStep]? { didSet { if cachedSteps == nil { cachedSupersets = [] } } }
     /// Today's supersets (names, in workout order), worked out with `workoutSteps`.
     private var cachedSupersets: [[String]] = []
@@ -4172,10 +4172,46 @@ final class AppModel: ObservableObject {
         // Only the day's own exercises (plan or last session), what was added or logged today, and the one on screen.
         // Adding the suggestions (next) pulled in exercises from other days and made the list shift as you swiped.
         let swaps = swapsToday
-        let listed = template.map { swaps[key($0)] ?? $0 } + addedToday
+        let over = Set(doneOtherwise(template, current: current))
+        let listed = template.map { swaps[key($0)] ?? $0 }.filter { !over.contains(key($0)) } + addedToday
         return fixedWorkoutOrder(template: listed.filter { !removed.contains(key($0)) }, logged: logged,
                                  upcoming: [], current: current, aliases: settings.aliases)
     }
+
+    /// Of `template`, the day's own list, what was done in another way today (`doneInAnotherWay`), by key: calf raises
+    /// logged, the machine calf raises on the list don't come next any more. They are back once those sets are taken
+    /// back. One picked for today by hand stays (added, switched to), and so does one with anything logged or marked, the
+    /// one on screen and a superset's.
+    private func doneOtherwise(_ template: [String], current: String?) -> [String] {
+        guard today.started else { return [] }
+        let swaps = swapsToday
+        let own = Set(template.map { key(swaps[key($0)] ?? $0) })
+        let others = today.exercises.filter { !$0.sets.isEmpty && !own.contains($0.key) }.map(\.name)
+        guard !others.isEmpty else { return [] }
+        var stays = Set(addedToday.map(key)).union(swaps.keys).union(swaps.values.map(key)).union(removedToday)
+            .union(visibleLifts.map(\.key)).union(notDoneToday.keys).union(supersetKeys.joined())
+        if let current { stays.insert(key(current)) }
+        return doneInAnotherWay(template.filter { !stays.contains(key($0)) }, by: others, doc, settings, dayKey: todayKey, now)
+            .map(key)
+    }
+
+    /// `keys`, today's order, with what was done in another way where it stood, so Undo puts it back there.
+    private func withDoneOtherwise(_ keys: [String]) -> [String] {
+        let template = todayPlan?.exercises.map(\.name) ?? todayList
+        let over = doneOtherwise(template, current: current)
+        guard !over.isEmpty else { return keys }
+        let saved = hasSessionOrder ? prefs.workoutOrder.map(key) : [], swaps = swapsToday
+        let own = template.map { key(swaps[key($0)] ?? $0) }
+        var out = keys
+        for name in over where !out.contains(name) {
+            let stood = saved.contains(name) ? saved : own
+            let before = stood.prefix { $0 != name }.last { out.contains($0) }
+            out.insert(name, at: before.flatMap { out.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+        }
+        return out
+    }
+
+    private var todayKey: String? { today.day.flatMap { normalizeDay($0).key } }
 
     /// The lifts on today's list with no set logged. Not one brought along from another workout: it goes back there.
     var skippedLifts: [String] {
@@ -4258,12 +4294,13 @@ final class AppModel: ObservableObject {
     private func saveOrder(_ order: SessionOrder) {
         let date = sessionID
         let selected = current.map(key) ?? (hasSessionOrder ? prefs.selectedLift : nil)
-        guard prefs.selectedLift != selected || prefs.workoutOrder != order.keys || prefs.completedKeys != order.completed ||
+        let keys = withDoneOtherwise(order.keys)
+        guard prefs.selectedLift != selected || prefs.workoutOrder != keys || prefs.completedKeys != order.completed ||
               prefs.workoutOrderDate != date else { return }
         cachedSteps = nil
         setPrefs {
             $0.selectedLift = selected
-            $0.workoutOrder = order.keys
+            $0.workoutOrder = keys
             $0.workoutOrderDate = date
             $0.completedKeys = order.completed
         }
@@ -4339,27 +4376,40 @@ final class AppModel: ObservableObject {
     }
 
     /// Offered under the list with one tap: done on this day lately, but not part of it (`dayExtras`). Not what is
-    /// already listed, nor another way of doing it (`leavingOutAlike`), or was taken off today.
+    /// already listed, nor for a muscle that has had enough by then (`leavingOutEnough`), or was taken off today.
     var listExtras: [String] {
         guard today.started else { return [] }
         let hidden = Set(workoutSteps.map { key($0.name) } + removedToday)
         let offered = cachedExtras ?? dayExtras(doc, settings, day: today.day, now, place: place, unavailable: unavailable)
         cachedExtras = offered
-        return withoutAlike(offered.filter { !hidden.contains(key($0)) }).map(properName)
+        return withoutEnough(offered.filter { !hidden.contains(key($0)) }).map(properName)
     }
 
-    /// What comes next, for the exercise picker: `next` without what today's list has in another way.
-    var upcoming: [String] { withoutAlike(next) }
+    /// What comes next: `next` without what today's list has enough of. Whatever suggests from `next` takes this.
+    var upcoming: [String] { withoutEnough(next) }
+
+    /// The same for the picker of another workout, called `day` with `names` in it.
+    func upcoming(for day: String?, with names: [String]) -> [String] {
+        let there = Set(names.map(key))
+        return leavingOutEnough(next.filter { !there.contains(key($0)) }, listed: names, doc, settings,
+                                dayKey: day.flatMap { normalizeDay($0).key }, now)
+    }
+
+    /// `upNextPlan` for the card beside the workout.
+    var upcomingPlan: [PlanItem] {
+        let offered = Set(upcoming)
+        return upNextPlan.filter { offered.contains($0.name) }
+    }
 
     /// One that couldn't be done today rules nothing out: another way of doing it is what helps then.
-    private func withoutAlike(_ names: [String]) -> [String] {
+    private func withoutEnough(_ names: [String]) -> [String] {
         guard !names.isEmpty else { return names }
         let missed = Set((currentEntry.map(notDone(on:)) ?? []).map { key($0.name) })
-        let listed = workoutSteps.map(\.name).filter { !missed.contains(key($0)) }, aliases = settings.aliases
-        if let known = knownAlike[names], known.listed == listed, known.aliases == aliases { return known.left }
-        if knownAlike.count > 8 { knownAlike.removeAll() }
-        let left = leavingOutAlike(names, listed: listed, aliases)
-        knownAlike[names] = (listed, aliases, left)
+        let listed = workoutSteps.map(\.name).filter { !missed.contains(key($0)) }
+        if let known = knownEnough[names], known.listed == listed { return known.left }
+        if knownEnough.count > 8 { knownEnough.removeAll() }
+        let left = leavingOutEnough(names, listed: listed, doc, settings, dayKey: todayKey, now)
+        knownEnough[names] = (listed, left)
         return left
     }
 
@@ -5170,6 +5220,7 @@ final class AppModel: ObservableObject {
         lastSessionCache.removeAll()
         cachedSteps = nil
         cachedExtras = nil
+        knownEnough.removeAll()
         cachedWeek = nil
         cachedPreview = nil
         today = todayState(doc, settings, now)
@@ -5317,8 +5368,8 @@ final class AppModel: ObservableObject {
                   }) {
             select(pending.name)
         } else if today.started,
-                  let name = planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
-                                         excluding: nil).first(where: {
+                  let name = withoutEnough(planOrdered(upNext(doc, settings, now, place: place, unavailable: unavailable),
+                                                       excluding: nil)).first(where: {
                                              !removedToday.contains(key($0)) && notDoneToday[key($0)] == nil
                                          }) {
             select(name)
