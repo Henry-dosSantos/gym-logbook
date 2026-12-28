@@ -16,6 +16,9 @@ struct SetupFlow: View {
 
     enum HistoryChoice: Hashable { case ai, file, fresh }
 
+    /// What Today goes round: the days of a split, or the classes picked above it.
+    enum Training: Hashable { case split(SplitPreset), classes }
+
     @State private var step = Step.welcome
     /// Which way the last move went, so the pages slide the right way.
     @State private var way = PageWay()
@@ -28,7 +31,8 @@ struct SetupFlow: View {
     @State private var importUnitUnknown = false
     /// Whether there was a log when the choices were last suggested; nil before the first time.
     @State private var suggestedWithLog: Bool?
-    @State private var split = SplitPreset.pushPullLegs
+    @State private var classes: Set<CardioActivity> = []
+    @State private var training = Training.split(.pushPullLegs)
     @State private var appearance = "dark"
     @State private var tour = true
     /// Opened again from Settings: every page starts on what is set now, so Continue all the way changes nothing.
@@ -181,7 +185,22 @@ struct SetupFlow: View {
         case .split:
             SetupPage(paired: paired, title: "How do you train?",
                       line: "The order your workouts come in. Dossier plans the next one from it.") {
-                SetupChoices(options: splitOptions, suggested: suggestedSplit, selection: $split)
+                Text("Do you take classes?")
+                    .font(.headline)
+                classTiles
+                Text("Your lifting days")
+                    .font(.headline)
+                    .padding(.top, Theme.group)
+                SetupChoices(options: trainingOptions, suggested: .split(suggestedSplit), selection: $training)
+                if !classes.isEmpty, training != .classes {
+                    let swipe = "To get to \(classNames(" or ")) on Today, swipe the workout name."
+                    Text(swipe)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .rolls(swipe, past: Theme.lines)
+                        .padding(.top, 4)
+                        .transition(Theme.unfold)
+                }
                 Text("Your own list of days is in Settings, under Schedule.")
                     .font(.subheadline)
                     .padding(.top, 4)
@@ -207,7 +226,8 @@ struct SetupFlow: View {
                 }))
             }
         case .tour:
-            SetupPage(paired: paired, title: "You're set", line: "One more choice, then straight to your first workout.") {
+            SetupPage(paired: paired, title: "You're set", line: training == .classes ? "One more choice, then you're ready for class."
+                          : "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Start the tutorial", symbol: "hand.tap",
                                 detail: "Practice on sample workouts, not your own. Nothing you do in the tutorial is saved to your log. About two minutes."),
@@ -226,6 +246,32 @@ struct SetupFlow: View {
 
     // MARK: Choices
 
+    /// The classes side by side, any of them; one under the other at accessibility text sizes.
+    private var classTiles: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10))
+                                                  : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            ForEach(CardioActivity.allCases.filter(\.isClass), id: \.self) { activity in
+                tile(model.className(activity), symbol: CardioSymbol.symbol(activity.title),
+                     picked: classes.contains(activity)) {
+                    withAnimation(Theme.spring) { toggle(activity) }
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: classes)
+    }
+
+    private func toggle(_ activity: CardioActivity) {
+        if classes.remove(activity) == nil { classes.insert(activity) }
+        // "Mostly classes" goes with the last class.
+        if classes.isEmpty, training == .classes { training = .split(suggestedSplit) }
+    }
+
+    /// The picked classes by name: "Core class or Pilates".
+    private func classNames(_ between: String) -> String {
+        CardioActivity.allCases.filter(classes.contains).map(model.className).joined(separator: between)
+    }
+
     /// Pounds and kilograms side by side; one under the other at accessibility text sizes.
     private var unitTiles: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10))
@@ -238,10 +284,16 @@ struct SetupFlow: View {
     }
 
     private func unitTile(_ value: String, _ title: String) -> some View {
-        let picked = units == value
-        return Button { withAnimation(Theme.quick) { units = value } } label: {
+        tile(title, symbol: "scalemass", picked: units == value, suggested: value == suggestedUnits) {
+            withAnimation(Theme.quick) { units = value }
+        }
+    }
+
+    private func tile(_ title: String, symbol: String, picked: Bool, suggested: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: "scalemass")
+                Image(systemName: symbol)
                     .font(.title3.weight(.semibold))
                 Text(title)
                     .font(.headline)
@@ -253,14 +305,14 @@ struct SetupFlow: View {
             .frame(maxWidth: .infinity)
             .picked(picked, in: Theme.squircle, off: Theme.tile)
             .overlay {
-                if value == suggestedUnits { Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3) }
+                if suggested { Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3) }
             }
             .contentShape(Theme.squircle)
         }
         .buttonStyle(.fluid)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint(value == suggestedUnits ? "Suggested" : "")
+        .accessibilityHint(suggested ? "Suggested" : "")
     }
 
     /// What setup didn't ask about, as it is set now.
@@ -283,6 +335,19 @@ struct SetupFlow: View {
     /// With a log, its own rotation; without one, push/pull/legs.
     private var suggestedSplit: SplitPreset { hasLog ? .auto : .pushPullLegs }
 
+    private var trainingOptions: [SetupOption<Training>] {
+        var out = splitOptions.map {
+            SetupOption(Training.split($0.value), $0.title, symbol: $0.symbol, detail: $0.detail)
+        }
+        // Right under the classes it is about.
+        if !classes.isEmpty {
+            let opens = classes.count > 1 ? "Today takes turns between \(classNames(" and "))." : "Today opens on \(classNames(""))."
+            out.insert(SetupOption(.classes, "Mostly classes", symbol: "figure.mind.and.body",
+                                   detail: "\(opens) You can still lift any day."), at: 0)
+        }
+        return out
+    }
+
     private var splitOptions: [SetupOption<SplitPreset>] {
         var out: [SetupOption<SplitPreset>] = []
         if hasLog {
@@ -299,7 +364,7 @@ struct SetupFlow: View {
                         detail: "Two versions of each, for more variety."),
             SetupOption(.fullBody, SplitPreset.fullBody.title, symbol: "figure.strengthtraining.traditional"),
         ]
-        if model.prefs.split == .custom {
+        if model.prefs.split == .custom, !model.mostlyClasses {
             out.append(SetupOption(.custom, "Your own days", symbol: "list.bullet",
                                    detail: model.prefs.customSplit.joined(separator: ", ")))
         }
@@ -315,7 +380,8 @@ struct SetupFlow: View {
     private func suggest() {
         suggestedWithLog = hasLog
         units = rerun && !unitUnknown ? model.prefs.units : suggestedUnits
-        split = rerun ? model.prefs.split : suggestedSplit
+        classes = model.classesTaken
+        training = !rerun ? .split(suggestedSplit) : model.mostlyClasses && !classes.isEmpty ? .classes : .split(model.prefs.split)
         appearance = model.prefs.appearance
         history = .fresh
         tour = !model.prefs.tutorialSeen
@@ -333,7 +399,11 @@ struct SetupFlow: View {
             case .fresh: go(to: .split)
             }
         case .split:
-            model.setSplit(split)
+            model.setClasses(classes)
+            switch training {
+            case .split(let split): model.setSplit(split)
+            case .classes: model.setMostlyClasses(classes)
+            }
             go(to: .basics)
         case .basics:
             if unitUnknown {
@@ -429,6 +499,7 @@ struct SetupChoices<Value: Hashable>: View {
                                suggested: option.value == suggested) {
                     withAnimation(Theme.quick) { selection = option.value }
                 }
+                .transition(Theme.unfold)
             }
         }
         .sensoryFeedback(.selection, trigger: selection)
@@ -472,6 +543,7 @@ struct SetupChoiceRow: View {
                             .font(.subheadline.weight(.medium))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
+                            .rolls(detail, past: Theme.lines)
                     }
                 }
                 Spacer(minLength: 8)

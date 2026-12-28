@@ -214,6 +214,9 @@ public final class Entry {
     /// cardio day or class with nothing but holds in it (a plank from Log cardio).
     private(set) var trains = false
 
+    /// Something was done in it: a class or cardio counts, where `trains` asks for sets.
+    var hasActivity: Bool { !counting.isEmpty || lines.contains { $0.kind == .cardio } }
+
     /// The last step of reading an entry, after its lines: nothing in it changes any more.
     func settle() {
         counting = lines.filter(\.counts)

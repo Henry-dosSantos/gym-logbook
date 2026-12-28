@@ -348,13 +348,15 @@ private struct CoachCard: View {
             case .welcome:
                 words("This is a tutorial",
                       "Do a practice workout, look back at it and watch a lift climb, right in the app. It takes about two minutes.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Do you take classes too?").font(.headline)
-                    // Side by side, each name broke in the middle of a word at the largest text sizes.
-                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-                    line {
-                        classChoice(.solidCore)
-                        classChoice(.pilates)
+                if tour.asksClasses {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Do you take classes too?").font(.headline)
+                        // Side by side, each name broke in the middle of a word at the largest text sizes.
+                        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                        line {
+                            classChoice(.solidCore)
+                            classChoice(.pilates)
+                        }
                     }
                 }
             case .watch:

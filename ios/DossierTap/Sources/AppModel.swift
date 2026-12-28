@@ -81,6 +81,8 @@ struct Prefs: Codable, Equatable {
     var dayList: DayList?
     /// Workout names taken off Today's list (day keys) before there was a `dayList`, which takes them over.
     var hiddenDays: [String] = []
+    /// The classes the user said in setup they take (`CardioActivity` raw values). Nil: never said.
+    var classes: [String]?
     /// Cardio days and classes the user renamed (day key to kind), so "Reformer" is still a Pilates class.
     var renamedActivities: [String: String] = [:]
     /// Show the estimated 1RM of the set being logged and of logged sets. Off by default.
@@ -276,6 +278,7 @@ struct Prefs: Codable, Equatable {
         dayMerges = (try? c.decodeIfPresent([DayMerge].self, forKey: .dayMerges)) ?? []
         hiddenDays = try c.decodeIfPresent([String].self, forKey: .hiddenDays) ?? []
         dayList = (try? c.decodeIfPresent(DayList.self, forKey: .dayList)) ?? nil
+        classes = (try? c.decodeIfPresent([String].self, forKey: .classes)) ?? nil
         renamedActivities = (try? c.decodeIfPresent([String: String].self, forKey: .renamedActivities)) ?? [:]
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         chartsEstimate = try c.decodeIfPresent(Bool.self, forKey: .chartsEstimate) ?? false
@@ -341,7 +344,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, dayMerges, hiddenDays, dayList, renamedActivities
+        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, dayMerges, hiddenDays, dayList, classes, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, added, addedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
@@ -353,7 +356,7 @@ struct Prefs: Codable, Equatable {
             case .finished, .units, .baseUnits: return true
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
-            case .dayMerges, .hiddenDays, .dayList, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
+            case .dayMerges, .hiddenDays, .dayList, .classes, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
             case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
@@ -2050,6 +2053,61 @@ final class AppModel: ObservableObject {
             if new == .beginner, $0.split != .beginner { $0.beginnerTips = true }
             $0.split = new
             for day in new.days { $0.dayList?.add(day) }
+        }
+        refresh()
+    }
+
+    // MARK: Classes in setup
+
+    /// The classes the user takes: said in setup or logged, and not taken off the list since.
+    var classesTaken: Set<CardioActivity> {
+        var out = Set((prefs.classes ?? []).compactMap(CardioActivity.init))
+        out.formUnion(classGroups.map(\.activity))
+        return out.filter { !isDayRemoved(className($0)) }
+    }
+
+    /// What the user calls a class: their own name for it, or the app's.
+    func className(_ activity: CardioActivity) -> String {
+        offeredDays.first { classActivity($0.name) == activity }?.name ?? activity.title
+    }
+
+    /// Their workouts are classes and nothing else (setup's "Mostly classes").
+    var mostlyClasses: Bool {
+        prefs.split == .custom && !prefs.customSplit.isEmpty && prefs.customSplit.allSatisfy { isClassDay($0) }
+    }
+
+    /// Setup's answer. The classes taken are on Today's list; the other one leaves it, unless it was ever logged.
+    /// Taking none leaves the list as it is for everyone.
+    func setClasses(_ new: Set<CardioActivity>) {
+        let before = classesTaken, logged = Set(classGroups.map(\.activity))
+        let all = CardioActivity.allCases.filter(\.isClass).map { (activity: $0, name: className($0)) }
+        let answer = all.map(\.activity).filter(new.contains).map(\.rawValue)
+        if prefs.classes != answer { setPrefs { $0.classes = answer } }
+        guard new != before else { return }
+        setPrefs {
+            for (activity, name) in all {
+                let key = normalizeDay(name).key ?? activity.rawValue
+                if new.contains(activity) || new.isEmpty {
+                    $0.hiddenDays.removeAll { $0 == key }
+                    if !new.isEmpty { $0.dayList?.add(name) }
+                } else if !logged.contains(activity) {
+                    if $0.dayList != nil { $0.dayList?.remove(name) }
+                    else if !$0.hiddenDays.contains(key) { $0.hiddenDays.append(key) }
+                }
+            }
+        }
+        refresh()
+    }
+
+    /// The classes themselves are what comes round, instead of lifting days.
+    func setMostlyClasses(_ classes: Set<CardioActivity>) {
+        let names = CardioActivity.allCases.filter(classes.contains).map(className)
+        // The same classes in the user's own order stay in it.
+        guard !names.isEmpty, prefs.split != .custom || Set(prefs.customSplit) != Set(names) else { return }
+        setPrefs {
+            $0.starterSplit = nil
+            $0.customSplit = names
+            $0.split = .custom
         }
         refresh()
     }

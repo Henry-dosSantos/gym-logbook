@@ -528,6 +528,22 @@ struct WorkedDays {
 
     func entries(on day: DayDate) -> [Entry] { (byDate[day] ?? []).map { entries[$0] } }
 
+    /// These and the classes and cardio days called `keys`, which have no sets and are left out otherwise.
+    /// `dates` is the date of every workout.
+    func counting(_ keys: Set<String>, _ dates: [DayDate]) -> WorkedDays {
+        var byDate = self.byDate, byKey = self.byKey
+        var changed = Set<String>()
+        for (i, entry) in entries.enumerated() {
+            guard let key = entry.dayKey, keys.contains(key), !entry.trains, entry.hasActivity else { continue }
+            byDate[dates[i], default: []].append(i)
+            byDate[dates[i]]!.sort()
+            byKey[key, default: []].append(dates[i])
+            changed.insert(key)
+        }
+        for key in changed { byKey[key]!.sort() }
+        return WorkedDays(entries: entries, byDate: byDate, byKey: byKey)
+    }
+
     /// The day types done that day, the one done most often in the log first: a second workout on a day (a core class
     /// after Push) must not hide the first one from the schedule. "" is a workout without one. Nil without a workout.
     subscript(_ day: DayDate) -> [String]? {

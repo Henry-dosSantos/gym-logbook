@@ -198,6 +198,8 @@ struct CoachStep: Identifiable, Equatable {
     private(set) var handsOn = false
     /// The class kinds picked on the first card.
     var classes: Set<CardioActivity> = []
+    /// Whether the first card asks for them: not right after setup, which just did.
+    private(set) var asksClasses = true
     /// The highlight as drawn, stepped once a frame.
     private(set) var hole = CGRect.zero
     private(set) var holeRadius: CGFloat = 0
@@ -271,7 +273,8 @@ struct CoachStep: Identifiable, Equatable {
         ending = false
         own = model
         self.main = main
-        classes = Set(model.classGroups.map(\.activity))
+        classes = model.classesTaken
+        asksClasses = model.prefs.tutorialSeen || model.prefs.classes == nil
         steps = []
         index = 0
         phase = .idle
