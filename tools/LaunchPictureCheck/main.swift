@@ -30,7 +30,9 @@ func write(_ level: Int, _ type: String, to file: URL, mark: Bool = false) {
     check(CGImageDestinationFinalize(out), "wrote \(file.lastPathComponent) as \(type)")
 }
 
-let ktx = "org.khronos.ktx", png = "public.png"
+// What iOS puts in its .ktx launch pictures (read off ones an iOS 27.2 simulator left on a Mac). A real
+// org.khronos.ktx written by macOS is faulty: its pixels don't match its header.
+let ktx = "com.apple.atx", png = "public.png"
 let light = [folder.appendingPathComponent("A@3x.ktx"), inner.appendingPathComponent("B.ktx")]
 let dark = [folder.appendingPathComponent("C@3x.ktx"), folder.appendingPathComponent("D@3x.png")]
 let other = folder.appendingPathComponent("E.png"), text = folder.appendingPathComponent("F.txt")

@@ -119,8 +119,8 @@ enum LaunchPicture {
             return nil
         }
 
-        /// The one grey the picture is filled with. Read from its own pixels: drawn, a KTX can come out black whatever is
-        /// in it (seen on a Mac, 2026-12-28).
+        /// The one grey the picture is filled with, read from its own pixels where they are plain bytes, as in the ones iOS
+        /// makes. Otherwise as drawn.
         private static func level(of image: CGImage) -> Int? {
             let alpha = image.alphaInfo, order = image.bitmapInfo.intersection(.byteOrderMask)
             let parts = image.bitsPerPixel / 8
