@@ -138,10 +138,11 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<69, using: &random) {
+        switch Int.random(in: 0..<73, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
+            if m.dropMode { m.leaveDrop() }
             if chance(3) { m.draft = anySet() }
             if m.needsWeight { m.draft.weight = .number(50) }
             m.logDraft()
@@ -163,6 +164,20 @@ import Foundation
             let listed = Set(m.workoutSteps.map { m.key($0.name) })
             if let gone = some.first(where: { !listed.contains(m.key($0)) }) { fail("\(gone) was added and is not on the list: \(m.workoutSteps.map(\.name)), added \(m.prefs.added) in \(m.prefs.addedDate), now \(m.sessionID), started \(m.today.started)") }
             return ("add several", 0...0)
+        case 69...72:
+            guard lifting, m.canDrop else { return ("nothing", 0...0) }
+            if !m.dropMode { m.beginDrop() }
+            // Whatever happens next happens with a drop on the tiles.
+            guard m.dropMode, !chance(4) else { return ("begin a drop", 0...0) }
+            let had = m.dropCount
+            if chance(3) { m.weightDown() }
+            m.logDraft()
+            guard m.dropCount == had + 1, !m.dropMode else { fail("a drop wasn't logged: \(m.today)") }
+            if chance(4) {
+                m.undo()
+                guard m.dropCount == had else { fail("Undo didn't take back the drop: \(m.today)") }
+            }
+            return ("drop", 0...0)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
         case 67, 68:
             guard let n = pick(m.workoutSteps)?.name ?? pick(names), cardioSpec(n) == nil else { return ("nothing", 0...0) }
@@ -275,13 +290,14 @@ import Foundation
     /// A set logged on the watch, sent twice.
     private func watch() -> (String, ClosedRange<Int>?) {
         guard m.sessionActive, let ticket = m.watchTicket, !ticket.replaces, let c = m.current, !m.needsWeight else { return ("nothing", 0...0) }
-        let number = (m.warmupMode ? m.currentWarmups.count : m.currentSets.count) + 1
+        let drop = m.dropMode
+        let number = m.warmupMode ? m.currentWarmups.count + 1 : m.currentSets.count + (drop ? 0 : 1)
         let tap = WatchSet(id: UUID().uuidString, at: Date(), exercise: c, number: number, warmup: ticket.warmup,
                            ticket: try! JSONEncoder().encode(ticket), settled: true)
         guard m.receive(tap) == .saved else { fail("the watch's set wasn't saved") }
         let log = ((try? files.load(logFileName)) ?? nil) ?? ""
         guard log == m.persistedText else { fail("the watch was told a set is saved that isn't in the file") }
         guard m.receive(tap) == .saved, m.persistedText == log else { fail("a set the watch sent twice was logged twice") }
-        return ("watch", 1...1)
+        return (drop ? "watch drop" : "watch", drop ? 0...0 : 1...1)
     }
 }

@@ -58,13 +58,15 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var exercises: [WatchExercise]?
     /// `reps` is a time: "sec" ("45") or "min" ("2:30"). Nil for reps, and from an older iPhone app.
     public var timeUnit: String?
+    /// The phone is on a drop of set `setNumber`: which one. Nil for a set, and from an older iPhone app.
+    public var drop: Int?
 
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
                 movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
                 held: Bool = false, plan: WatchPlan? = nil, headsUp: Bool? = nil, day: String? = nil,
-                exercises: [WatchExercise]? = nil, timeUnit: String? = nil) {
+                exercises: [WatchExercise]? = nil, timeUnit: String? = nil, drop: Int? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -91,6 +93,7 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.day = day
         self.exercises = exercises
         self.timeUnit = timeUnit
+        self.drop = drop
     }
 
     public static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",
@@ -108,7 +111,7 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var number: Int { warmup ?? setNumber }
 
     /// Names the set on screen.
-    public var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")" }
+    public var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")\(drop.map { "d\($0)" } ?? "")" }
 
     public var resting: Bool { restEnd.map { $0.timeIntervalSinceNow > 0 } ?? false }
 

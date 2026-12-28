@@ -34,7 +34,7 @@ struct SessionPills: View {
 
     private func text(_ i: Int) -> String {
         let rpe = rpes.indices.contains(i) ? rpes[i].map { " " + AdvancedFormat.rpe($0) } : nil
-        return Format.short(sets[i]) + (rpe ?? "")
+        return Format.short(sets[i], after: rpe ?? "")
     }
 
     private var spoken: String {
@@ -106,6 +106,8 @@ struct EditPills: View {
     var showsOneRM = false
     /// The set's place, and whether it is a warm-up.
     let onTap: (Int, Bool) -> Void
+    /// The set's place, and the drop's on that set.
+    var onDrop: (Int, Int) -> Void = { _, _ in }
     let onAdd: () -> Void
     @State private var names = RowNames()
 
@@ -137,15 +139,21 @@ struct EditPills: View {
                 .transition(Theme.unfold)
             }
             PillFlow(spacing: 6, rowSpacing: 0) {
-                ForEach(names.rows(sets, in: "sets", by: { "\($0)" })) { row in
+                ForEach(names.rows(sets, in: "sets", by: { "\($0.plain)" })) { row in
                     let i = row.index
-                    pill(Format.short(row.value) + (rpe(i).map { " " + AdvancedFormat.rpe($0) } ?? ""), best: i == best) {
+                    pill(Format.short(row.value.plain) + (rpe(i).map { " " + AdvancedFormat.rpe($0) } ?? ""), best: i == best) {
                         onTap(i, false)
                     }
-                    .accessibilityLabel("Set \(i + 1), \(Format.set(row.value, units: units))"
+                    .accessibilityLabel("Set \(i + 1), \(Format.set(row.value.plain, units: units))"
                                         + (i == best ? ", personal record" : "")
                                         + (rpe(i).map { ", RPE " + RPE.label($0) } ?? ""))
                     .accessibilityHint("Edit this set")
+                    // Right behind their set, in gray, each to change or delete by itself.
+                    ForEach(names.rows(row.value.drops, in: "drops-\(row.id)", by: { "\($0)" })) { drop in
+                        pill(Format.drop(drop.value), dim: true) { onDrop(i, drop.index) }
+                            .accessibilityLabel("Set \(i + 1), drop \(drop.index + 1), \(Format.set(drop.value, units: units))")
+                            .accessibilityHint("Edit this drop")
+                    }
                 }
                 Button(action: onAdd) {
                     Image(systemName: "plus")
@@ -204,6 +212,8 @@ struct SetRows: View {
     var notes: [String?] = []
     /// When set, each row is a button: tap a set to fix it.
     var onTap: ((Int) -> Void)? = nil
+    /// The same for a drop: its set's place, and its own on that set.
+    var onDrop: ((Int, Int) -> Void)? = nil
     /// During a workout: the row of the last set logged is drawn lighter than the others.
     var highlightCurrent = false
     /// The set that set a personal record in this session (see recordStars); nil for none. Planned sets pass nil.
@@ -232,26 +242,47 @@ struct SetRows: View {
         // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
         VStack(alignment: .leading, spacing: 0) {
             // By what the set is, not its place: deleting set 2 slides set 3 up instead of rewriting every row.
-            ForEach(numbered(sets, by: { "\($0)" })) { numbered in
+            // Without its drops: one more under it is no other set.
+            ForEach(numbered(sets, by: { "\($0.plain)" })) { numbered in
                 let i = numbered.index
                 let set = numbered.value
-                if let onTap {
-                    Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
-                        .buttonStyle(.fluid)
-                        // Over the row's button, not in it: a button inside another never gets its taps.
-                        .overlay(alignment: .topTrailing) {
-                            if let newest, i == sets.count - 1 {
-                                newest
-                                    .matchedGeometryEffect(id: "newest", in: marks)
-                                    .transition(Theme.transition(.identity))
+                VStack(alignment: .leading, spacing: 0) {
+                    if let onTap {
+                        Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
+                            .buttonStyle(.fluid)
+                            // Over the row's button, not in it: a button inside another never gets its taps.
+                            .overlay(alignment: .topTrailing) {
+                                if let newest, i == sets.count - 1 {
+                                    newest
+                                        .matchedGeometryEffect(id: "newest", in: marks)
+                                        .transition(Theme.transition(.identity))
+                                }
                             }
-                        }
-                        .transition(Theme.unfold)
-                        .accessibilityHint("Edit this set")
-                } else {
-                    row(i, set, best: best)
-                        .transition(Theme.unfold)
+                            .accessibilityHint("Edit this set")
+                    } else {
+                        row(i, set, best: best)
+                    }
+                    ForEach(Self.numberedDrops(set)) { drop in
+                        Button { onDrop?(i, drop.index) } label: { dropLine(drop.value, best: best).contentShape(Rectangle()) }
+                            .buttonStyle(.fluid)
+                            .allowsHitTesting(onDrop != nil)
+                            .accessibilityLabel("Set \(i + 1), drop \(drop.index + 1), \(Format.set(drop.value, units: units))")
+                            .accessibilityHint("Edit this drop")
+                            .transition(Theme.unfold)
+                    }
                 }
+                .padding(.horizontal, 8)
+                .background {
+                    // One mark that moves down to the newest set, and grows over its drops.
+                    if highlightCurrent && i == sets.count - 1 {
+                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                            .fill(Theme.text.opacity(0.10))
+                            .matchedGeometryEffect(id: "current", in: marks)
+                            .transition(Theme.transition(.identity))
+                    }
+                }
+                .padding(.horizontal, -8)
+                .transition(Theme.unfold)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,17 +304,6 @@ struct SetRows: View {
                     .transition(Theme.unfold)
             }
         }
-        .padding(.horizontal, 8)
-        .background {
-            // One mark that moves down to the newest set.
-            if highlightCurrent && i == sets.count - 1 {
-                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                    .fill(Theme.text.opacity(0.10))
-                    .matchedGeometryEffect(id: "current", in: marks)
-                    .transition(Theme.transition(.identity))
-            }
-        }
-        .padding(.horizontal, -8)
         // One element per row: "Set 1, 290 lb for 4 reps, best set, note: paused".
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(i, set, best: best))
@@ -291,13 +311,42 @@ struct SetRows: View {
 
     /// "Set 1, 290 lb for 4 reps, personal record, RPE 8, estimated 1RM 318, note: paused".
     private func spoken(_ i: Int, _ set: SetInput, best: Int?) -> String {
-        var parts = ["Set \(i + 1)", Format.set(set, units: units)]
+        var parts = ["Set \(i + 1)", Format.set(set.plain, units: units)]
         if best == i { parts.append("personal record") }
         if let gain = gain(i) { parts.append(gain.spoken) }
         if let rpe = rpe(i) { parts.append("RPE " + RPE.label(rpe)) }
         if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) { parts.append("estimated " + oneRM) }
         if let note = note(i) { parts.append("note: " + note) }
         return parts.joined(separator: ", ")
+    }
+
+    private static func numberedDrops(_ set: SetInput) -> [Numbered<SetInput>] { numbered(set.drops, by: { "\($0)" }) }
+
+    /// A drop under its set: an arrow in the number's place, and its weight and reps in the same columns.
+    private func dropLine(_ set: SetInput, best: Int?) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            Image(systemName: "arrow.down")
+                .font(.footnote.bold())
+                .frame(width: circle, height: circle)
+                .padding(.trailing, Theme.group)
+            Text(newest == nil ? Self.weight(set, units: units) : Self.shortWeight(set, units: units))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            Text(Self.reps(set))
+                .font(.body)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if !rpes.isEmpty { Color.clear.frame(width: 46, height: 1) }
+            if newest == nil || best != nil { Color.clear.frame(width: 18, height: 1).padding(.leading, newest == nil ? 8 : 4) }
+            if let newest { newest.hidden().accessibilityHidden(true).padding(.leading, 6) }
+        }
+        .frame(minHeight: Theme.tap)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func line(_ i: Int, _ set: SetInput, best: Int?) -> some View {

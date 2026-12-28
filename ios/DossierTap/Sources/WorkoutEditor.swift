@@ -71,7 +71,9 @@ struct WorkoutEditor: View {
         let index: Int
         let set: SetInput
         var warmup = false
-        var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
+        /// `set` is this drop of the set at `index`.
+        var drop: Int?
+        var id: String { "\(name)-\(warmup ? "w" : "")\(index)\(drop.map { "d\($0)" } ?? "")" }
     }
 
     /// The workout is on its way out with this card: nothing else is changed any more. The card keeps showing it, and
@@ -207,9 +209,9 @@ struct WorkoutEditor: View {
             .onChange(of: picking) { _, open in if !open { cardioPick = nil } }
             .cardCover(item: $editing, pageStays: true) { edit in
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
-                             allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
+                             allowsBodyweight: edit.drop == nil ? bodyweightPossible(model.doc, model.settings, edit.name) : edit.set.weight == nil,
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
-                             isWarmup: edit.warmup, offersBand: offersBand(model.settings, edit.name), onSwitch: {
+                             isWarmup: edit.warmup, drop: edit.drop, offersBand: offersBand(model.settings, edit.name), onSwitch: edit.drop != nil ? nil : {
                     withAnimation(animation) {
                         if edit.warmup {
                             model.makeWorkingSet(entry: at.entry, edit.name, warmup: edit.index)
@@ -220,7 +222,9 @@ struct WorkoutEditor: View {
                 }) { set in
                     withAnimation(animation) {
                         let revised = model.scale(for: edit.name).edit(set, original: edit.set)
-                        if edit.warmup {
+                        if let drop = edit.drop {
+                            model.editDrop(entry: at.entry, edit.name, at: edit.index, drop, to: revised)
+                        } else if edit.warmup {
                             model.editWarmup(entry: at.entry, edit.name, at: edit.index, to: revised)
                         } else {
                             model.editSet(entry: at.entry, edit.name, at: edit.index, to: revised)
@@ -440,6 +444,8 @@ struct WorkoutEditor: View {
                       showsOneRM: model.showsOneRM(exercise.name), onTap: { index, warmup in
                 editing = LoggedSet(name: exercise.name, index: index,
                                     set: warmup ? warmups[index] : exercise.sets[index], warmup: warmup)
+            }, onDrop: { index, drop in
+                editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index].drops[drop], drop: drop)
             }, onAdd: {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
                 withAnimation(animation) {

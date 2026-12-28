@@ -464,7 +464,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var current: String? {
         didSet {
             cachedSteps = nil
-            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil; draftRPE = nil }
+            if oldValue.map(key) != current.map(key) { warmupMode = false; warmupEditing = nil; workingDraft = nil; draftRPE = nil; dropHeld = nil }
         }
     }
     /// The workout screen is logging warm-ups for the exercise on screen: the same tiles and button, its own colour.
@@ -473,8 +473,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var warmupEditing: Int?
     /// The warm-up being changed was tapped from outside warm-up mode, so saving it goes back there.
     private var editsOneWarmup = false
-    /// The working set that was ready before warm-up mode, put back when it ends.
+    /// The working set that was ready before warm-up mode or a drop, put back when that ends.
     private var workingDraft: SetInput?
+    /// The tiles hold a drop of the set logged last, and the button adds it to that set.
+    var dropMode: Bool { dropHeld != nil }
+    @Published private var dropHeld: DropHeld?
+    /// A drop taken back by Undo, offered again for the same set.
+    private var dropTakenBack: (lift: String, set: Int, place: Int, drop: SetInput)?
+    /// The tiles hold something else than the working set to come, which waits in `workingDraft`.
+    private var tilesAside: Bool { warmupMode || dropMode }
     /// In warm-up mode, the working set that comes after the warm-ups.
     var workingSet: SetInput? { warmupMode ? workingDraft : nil }
     // Only what shows the numbers is drawn again as they change. Published on the whole model, each step of a held
@@ -1499,7 +1506,7 @@ final class AppModel: ObservableObject {
                 if let time = coming.measure { out.measure = time } else if coming.count > 0 { out.count = coming.count }
                 return out
             }
-            if warmupMode {
+            if tilesAside {
                 draft = timeFitted(draft, doc, settings, name)
                 workingDraft = workingDraft.map(turn)
             } else {
@@ -2452,13 +2459,14 @@ final class AppModel: ObservableObject {
     private func refill() {
         guard let current else { return }
         let next = fill(current)
-        if warmupMode { workingDraft = next } else { draft = next }
+        if tilesAside { workingDraft = next } else { draft = next }
     }
 
     /// Warm-up mode on the workout screen. Entering starts from the working set that was ready (as the old sheet did);
     /// leaving puts that working set back.
     func setWarmupMode(_ on: Bool) {
         guard on != warmupMode || warmupEditing != nil else { return }
+        if on { endDrop() }
         editsOneWarmup = false
         if on {
             guard let current, cardioSpec(current) == nil else { return }
@@ -2476,6 +2484,7 @@ final class AppModel: ObservableObject {
     /// Warm-up mode, changing warm-up `index`: its values go on the tiles and the button saves them.
     func beginEditingWarmup(_ index: Int) {
         guard let current, currentWarmups.indices.contains(index) else { return }
+        endDrop()
         if !warmupMode {
             workingDraft = draft
             editsOneWarmup = true
@@ -2918,6 +2927,7 @@ final class AppModel: ObservableObject {
 
     func select(_ name: String) {
         arrivedFrom = nil
+        endDrop()
         rememberDraft()
         let selected = key(name)
         // Picked again after it was deleted: it is part of the workout again.
@@ -2940,7 +2950,7 @@ final class AppModel: ObservableObject {
 
     private func rememberDraft() {
         guard let current, cardioSpec(current) == nil, let suggested, let filled else { return }
-        let working = warmupMode ? (workingDraft ?? draft) : draft
+        let working = tilesAside ? (workingDraft ?? draft) : draft
         let k = key(current)
         if working != filled {
             editedDrafts[k] = (currentSets.count, suggested, working)
@@ -3041,7 +3051,7 @@ final class AppModel: ObservableObject {
         apply(revised, save: false)
         touch(name)
         supersetUndo = nil
-        if sessionActive, !warmupMode, let current, key(current) == key(name) { draft = fill(current) }
+        if sessionActive, !warmupMode, let current, key(current) == key(name) { refill() }
         if stayHome {
             atHome = true
             if standalone { setPrefs { $0.finished = today.date } }
@@ -3093,6 +3103,7 @@ final class AppModel: ObservableObject {
     func logDraft() {
         // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
         if warmupMode { logWarmupDraft(); return }
+        if dropMode { logDrop(); return }
         guard let current, cardioSpec(current) == nil else { return }
         let group = superset(of: current)
         apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group))
@@ -3102,6 +3113,11 @@ final class AppModel: ObservableObject {
         noteLogged(current, warmup: false)
         lastSetAt = now
         draft = fill(current)
+        moveOn(from: current, in: group)
+    }
+
+    /// After a set or a drop of `current`, done with `group`: the next exercise of a superset, and the rest.
+    private func moveOn(from current: String, in group: [String]) {
         supersetUndo = nil
         // A superset: straight on to the next exercise of the round, and the rest only once the round is over.
         var rests = true
@@ -3118,6 +3134,146 @@ final class AppModel: ObservableObject {
             break
         }
         if prefs.restTimer && rests { startRest(after: current) }
+    }
+
+    // MARK: Drop sets
+
+    /// What waits while a drop is on the tiles.
+    private struct DropHeld {
+        /// How many sets the exercise had: with one more or fewer the drop's set is no longer the last.
+        let sets: Int
+        /// The rest that was running, which goes on when nothing is dropped after all.
+        var rest: (end: Date, total: TimeInterval, length: TimeInterval, source: RestSource?, exercise: String?, changed: Bool)?
+        /// The superset exercise that was on screen, and the one its set came from.
+        var partner: (name: String, from: String)?
+    }
+
+    /// The set a drop would go with: the one logged last, on the exercise a superset just moved on from too. Only a set
+    /// with a weight and reps has one.
+    private var dropBase: (name: String, index: Int, set: SetInput)? {
+        guard !warmupMode, let name = arrivedFrom ?? current, cardioSpec(name) == nil,
+              let sets = today.exercises.first(where: { $0.key == key(name) })?.sets, let set = sets.last,
+              set.weight != nil, set.measure == nil else { return nil }
+        return (name, sets.count - 1, set)
+    }
+
+    var canDrop: Bool { dropBase != nil }
+
+    /// While a drop is on the tiles: which one of its set it is (1-based), and what it comes down from.
+    var dropNumber: Int? { dropMode ? (currentSets.last?.drops.count ?? 0) + 1 : nil }
+    var droppedFrom: SetInput? { dropMode ? currentSets.last.map { $0.drops.last ?? $0.plain } : nil }
+
+    /// Which way the page turns as a drop begins, or is left: a superset may be on another exercise by then.
+    func dropPageForward() -> Bool? {
+        guard let held = dropHeld else { return undoPageForward() }
+        guard let partner = held.partner, let here = workoutIndex,
+              let there = workoutSteps.firstIndex(where: { key($0.name) == key(partner.name) }) else { return nil }
+        return there > here
+    }
+
+    /// All of today's drops, for the tap you feel as one is logged.
+    var dropCount: Int { today.exercises.reduce(0) { $0 + $1.sets.reduce(0) { $0 + $1.drops.count } } }
+
+    /// Sets to come as they are shown (`sets`, in the unit of `name`; the first is number `from`), each with the drops its
+    /// last time had, at the weights Drop set would offer. Only for looking at: plans and logging never have them.
+    func remindingDrops(_ name: String, _ sets: [SetInput], from: Int = 0) -> [SetInput] {
+        guard let before = lastTime(doc, settings, name, now, place: place)?.sets, before.contains(where: { !$0.drops.isEmpty })
+        else { return sets }
+        let scale = scale(for: name), step = unit(name) == "kg" ? 2.5 : 5.0
+        return sets.enumerated().map { i, set in
+            guard before.indices.contains(from + i), set.weight != nil, set.measure == nil else { return set }
+            let last = scale.set(before[from + i])
+            let top = set.weight == .max && !last.drops.isEmpty ? heaviest(doc, settings, name).map(scale.shown) : nil
+            var out = set
+            for _ in last.drops {
+                out.drops.append(DropSet.suggested(after: out, last: last, step: step, assisted: isAssisted(key(name)), top: top))
+            }
+            return out
+        }
+    }
+
+    /// Drop set: no rest, and less weight on the tiles, to log onto the set just done.
+    func beginDrop() {
+        guard !dropMode, let base = dropBase, let entry = todayIndex else { return }
+        // A line only typing could have made ("3x8") has no place for it.
+        guard addDrop(text, entry: entry, base.name, base.index, base.set, settings) != text else {
+            saveError = "This set was typed in a way a drop set can’t be added to. Edit the set, then try again."
+            return
+        }
+        var held = DropHeld(sets: base.index + 1)
+        if let from = arrivedFrom, let current {
+            held.partner = (current, from)
+            select(from)
+        }
+        if let end = restEnds, end > now {
+            held.rest = (end, restTotal, restLength, restSource, restExercise, restChanged)
+        }
+        skipRest()
+        workingDraft = draft
+        dropHeld = held
+        draft = suggestedDrop(base.index, base.set)
+    }
+
+    private func suggestedDrop(_ index: Int, _ set: SetInput) -> SetInput {
+        guard let current else { return set.plain }
+        if let back = dropTakenBack, back.lift == key(current), back.set == index, back.place == set.drops.count { return back.drop }
+        // In the unit on the tiles, so it is a weight that can be loaded.
+        let before = last.flatMap { $0.sets.indices.contains(index) ? $0.sets[index] : nil }
+        let top = set.weight == .max ? heaviest(doc, settings, current).flatMap { displayWeight(.number($0))?.value } : nil
+        var out = DropSet.suggested(after: displaySet(set), last: before.map(displaySet), step: liftStep,
+                                    assisted: currentAssisted, top: top)
+        let same = before.flatMap { $0.drops.indices.contains(set.drops.count) ? $0.drops[set.drops.count].weight : nil }
+        out.weight = liftScale.input(out.weight, original: same)
+        return out
+    }
+
+    /// The drop leaves the tiles, and the working set that was ready comes back.
+    private func endDrop() {
+        guard dropMode else { return }
+        dropHeld = nil
+        if let saved = workingDraft { draft = saved }
+        workingDraft = nil
+    }
+
+    /// Drop set tapped again: nothing was dropped, so the rest goes on and a superset is where it was.
+    func leaveDrop() {
+        guard let held = dropHeld else { return }
+        endDrop()
+        if let partner = held.partner {
+            select(partner.name)
+            arrivedFrom = partner.from
+        }
+        guard let rest = held.rest, rest.end > now else { return }
+        restSource = rest.source
+        restExercise = rest.exercise
+        restChanged = rest.changed
+        restLength = rest.length
+        restTotal = rest.total
+        restEnds = rest.end
+        restRemaining = Int(rest.end.timeIntervalSince(now).rounded(.up))
+        runRestLoop()
+        if !isSample { RestSpeaker.shared.beginRest() }
+    }
+
+    /// Logs the tiles as a drop of the last set. The set count stays; the rest starts, as after a set.
+    private func logDrop() {
+        guard let current, let entry = todayIndex, !currentSets.isEmpty else { return endDrop() }
+        let revised = addDrop(text, entry: entry, current, currentSets.count - 1, draft, settings)
+        guard revised != text else { return }
+        apply(revised)
+        endDrop()
+        dropTakenBack = nil
+        touch(current)
+        noteLogged(current, warmup: false)
+        lastSetAt = now
+        moveOn(from: current, in: superset(of: current))
+    }
+
+    /// Fixes drop `position` of set `index` of `name` in any workout (nil deletes it).
+    func editDrop(entry: Int, _ name: String, at index: Int, _ position: Int, to drop: SetInput?) {
+        applyRemoval(DossierCore.editDrop(text, entry: entry, name, index, at: position, drop, settings))
+        if entry == todayIndex { touch(name) }
+        refill()
     }
 
     // MARK: A whole exercise at once
@@ -3139,7 +3295,10 @@ final class AppModel: ObservableObject {
         let before = text, group = superset(of: name)
         let kept = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
         let edited = editedDrafts[k]
-        if onScreen { setWarmupMode(false) }
+        if onScreen {
+            setWarmupMode(false)
+            endDrop()
+        }
         let shown = onScreen ? draft : nil
         var next = text
         for set in sets { next = logSet(next, name, set, settings, now, superset: group) }
@@ -3172,6 +3331,7 @@ final class AppModel: ObservableObject {
         if let edited = logged.edited { editedDrafts[k] = (edited.index, edited.suggested, edited.draft) }
         if current.map(key) == k {
             setWarmupMode(false)
+            endDrop()
             refill()
             if let shown = logged.draft { draft = shown }
         }
@@ -3188,7 +3348,7 @@ final class AppModel: ObservableObject {
         guard group.count >= 2 else { return nil }
         let k = key(current)
         let members = group.map { name -> (name: String, done: Bool) in
-            let count = loggedCount(name) + (key(name) == k ? 1 : 0)
+            let count = loggedCount(name) + (key(name) == k && !dropMode ? 1 : 0)
             return (name, count >= targetCount(name))
         }
         switch supersetStep(members, after: current, settings.aliases) {
@@ -3401,6 +3561,8 @@ final class AppModel: ObservableObject {
     }
 
     func undo() {
+        // One step back: a drop that isn't logged yet leaves the tiles.
+        if dropMode { return leaveDrop() }
         // Just moved on by a superset: Undo takes back the set that moved it, on its own exercise.
         if let from = arrivedFrom, today.exercises.contains(where: { $0.key == key(from) }) {
             select(from)
@@ -3420,6 +3582,15 @@ final class AppModel: ObservableObject {
         // Undo takes back a working set, so the tiles go back to working sets with it.
         setWarmupMode(false)
         guard let current, let removed = currentSets.last else { return }
+        // The newest drop first, then the set it belongs to.
+        if let drop = removed.drops.last, let entry = todayIndex {
+            let index = currentSets.count - 1, place = removed.drops.count - 1
+            applyRemoval(DossierCore.editDrop(text, entry: entry, current, index, at: place, nil, settings))
+            dropTakenBack = (key(current), index, place, drop)
+            touch(current)
+            skipRest()
+            return
+        }
         let removedRPE = currentExercise?.rpe(currentSets.count - 1)
         applyRemoval(undoSet(text, current, settings, now))
         draftRPE = removedRPE
@@ -3467,11 +3638,12 @@ final class AppModel: ObservableObject {
     func undoFromWatch(_ id: String?) {
         guard let logged = lastLogged, logged.id == id, let set = logged.sets.last, logProblem == nil else { return }
         newestLogged = nil
+        endDrop()
         if current.map(key) != key(logged.exercise) { select(logged.exercise) }
         arrivedFrom = nil
         // Edit workout closed with X puts the sets from the watch back: not this one.
         arrivals.removeAll { $0.ticket.warmup == logged.warmup && key($0.ticket.exercise) == key(logged.exercise)
-            && $0.number == logged.sets.count }
+            && $0.number == logged.sets.count && $0.ticket.drop == (set.drops.isEmpty ? nil : set.drops.count) }
         guard logged.warmup else { return undoLastSet() }
         deleteWarmup(logged.sets.count - 1, of: logged.exercise)
         skipRest()
@@ -3495,11 +3667,13 @@ final class AppModel: ObservableObject {
         return WatchTicket(date: sessionDate, session: todayEntry(doc, now)?.session ?? 1, day: today.day,
                            effort: todayEffort, place: place, exercise: current, warmup: warmupMode,
                            replaces: warmupMode && warmupEditing != nil, set: draft,
-                           rpe: prefs.rpeOn && !warmupMode ? draftRPE : nil)
+                           rpe: prefs.rpeOn && !tilesAside ? draftRPE : nil, drop: dropNumber)
     }
 
     /// The number of the set (or warm-up) being built.
-    private var buildingNumber: Int { warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : currentSets.count + 1 }
+    private var buildingNumber: Int {
+        warmupMode ? (warmupEditing ?? currentWarmups.count) + 1 : dropMode ? currentSets.count : currentSets.count + 1
+    }
 
     /// The rest Log set would start now, in seconds.
     var restAfterSet: Double? {
@@ -3542,7 +3716,7 @@ final class AppModel: ObservableObject {
                 receipt = .skipped
                 // A fresh tap sees at once, on the wrist, that the phone was further along.
                 if now.timeIntervalSince(tap.at) > 30 {
-                    let what = "\(ticket.warmup ? "Warm-up" : "Set") \(tap.number) of \(ticket.exercise)"
+                    let what = "\(ticket.drop != nil ? "The drop of set" : ticket.warmup ? "Warm-up" : "Set") \(tap.number) of \(ticket.exercise)"
                     StorageProblem.report("\(what) from your Apple Watch was already in your log, so it wasn’t added again.")
                 }
             case .unusable:
@@ -3591,11 +3765,11 @@ final class AppModel: ObservableObject {
     /// Logs `tap` as Log set on the phone would, when it is for the set being built. False when it is for another one.
     private func logLive(_ tap: WatchSet, _ ticket: WatchTicket) -> Bool {
         guard sessionActive, isUnderway(ticket), let current, key(current) == key(ticket.exercise),
-              ticket.warmup == warmupMode, ticket.replaces == (warmupMode && warmupEditing != nil), tap.number == buildingNumber else { return false }
+              ticket.warmup == warmupMode, ticket.replaces == (warmupMode && warmupEditing != nil), ticket.drop == dropNumber, tap.number == buildingNumber else { return false }
         // What was on the wrist is what was lifted.
         if tap.settled {
             if draft != ticket.set { draft = ticket.set }
-            if draftRPE == nil, prefs.rpeOn { draftRPE = ticket.rpe }
+            if draftRPE == nil, prefs.rpeOn, !dropMode { draftRPE = ticket.rpe }
         }
         guard logRemotely(advancing: true) else { return false }
         let late = now.timeIntervalSince(tap.at)
@@ -4137,7 +4311,7 @@ final class AppModel: ObservableObject {
     /// The best set at the weight on the tiles when that is not the weight of `before`, last time's same set. Nil at that
     /// weight, and for a weight never lifted.
     func bestHere(than before: SetInput) -> SetInput? {
-        guard let current, !warmupMode, let weight = draft.weight?.value else { return nil }
+        guard let current, !tilesAside, let weight = draft.weight?.value else { return nil }
         if before.pair == draft.pair, let then = before.weight?.value, abs(then - weight) < 0.01 { return nil }
         return bestReps(doc, settings, current, at: draft, place: place)
     }
@@ -4273,7 +4447,7 @@ final class AppModel: ObservableObject {
     private func setProgression(_ new: Settings) {
         guard new != settings else { return }
         let old = settings
-        let shown = warmupMode ? workingDraft : draft, asFilled = filled != nil && sameNumbers(shown, filled)
+        let shown = tilesAside ? workingDraft : draft, asFilled = filled != nil && sameNumbers(shown, filled)
         settings = new
         persist("settings", new)
         refreshPlans(from: doc, settings: old)
@@ -4296,7 +4470,7 @@ final class AppModel: ObservableObject {
         let k = key(name)
         let onScreen = current.map(key) == k && cardioSpec(name) == nil && filled != nil
         let done = today.exercises.first { $0.key == k }?.sets.count ?? 0
-        let shown = onScreen ? (warmupMode ? workingDraft ?? draft : draft) : editedDrafts[k]?.draft
+        let shown = onScreen ? (tilesAside ? workingDraft ?? draft : draft) : editedDrafts[k]?.draft
         var start = RangeRun(key: k, day: todayDate, done: done, rule: settings.exercises[k], range: repRange(name),
                              plans: plans.plans, plansAfter: [:], byHand: !onScreen || !sameNumbers(shown, filled),
                              draft: shown, draftAfter: nil, draftRange: repRange(name))
@@ -4357,14 +4531,14 @@ final class AppModel: ObservableObject {
         if onScreen {
             let pair = shown?.pair
             refill()
-            var working = hand ?? (warmupMode ? workingDraft : draft) ?? draft
+            var working = hand ?? (tilesAside ? workingDraft : draft) ?? draft
             if let pair { working.pair = pair }
-            if warmupMode { workingDraft = working } else { draft = working }
+            if tilesAside { workingDraft = working } else { draft = working }
         } else if let hand, editedDrafts[k]?.index == done {
             editedDrafts[k]?.draft = hand
         }
         start.plansAfter = plans.plans
-        start.draftAfter = onScreen ? (warmupMode ? workingDraft : draft) : editedDrafts[k]?.draft
+        start.draftAfter = onScreen ? (tilesAside ? workingDraft : draft) : editedDrafts[k]?.draft
         rangeRun = start
     }
 
@@ -4610,7 +4784,7 @@ final class AppModel: ObservableObject {
         undoOrigin = nil
         // Numbers on the tiles that weren't logged belong to the log that goes. Kept, a warm-up on screen brought its
         // old working weight back over the one the restored log suggests.
-        (warmupMode, warmupEditing, workingDraft, filled) = (false, nil, nil, nil)
+        (warmupMode, warmupEditing, workingDraft, filled, dropHeld) = (false, nil, nil, nil, nil)
         editedDrafts.removeAll()
         apply(new, save: false)
         undoOrigin = nil
@@ -4940,6 +5114,8 @@ final class AppModel: ObservableObject {
         if possible != bodyweightOK { bodyweightOK = possible }
         let before = lastTime(doc, settings, current, now, place: place)
         if before != last { last = before }
+        // The set it goes with is no longer the last one.
+        if let held = dropHeld, held.sets != currentSets.count { endDrop() }
         let count = targetCount(current)
         if count != target { target = count }
         findClosest(current)

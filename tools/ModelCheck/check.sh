@@ -30,6 +30,9 @@ run adding "$work/1.txt" adding
 echo "== Planks from Log cardio"
 run holds "$work/1.txt" holds
 
+echo "== Drop sets"
+run drops "$work/1.txt" drops
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

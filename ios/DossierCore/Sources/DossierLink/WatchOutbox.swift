@@ -54,6 +54,8 @@ public struct WatchOutbox: Codable, Equatable, Sendable {
         for set in ahead(of: phone, leaving: leaving) {
             // The rest on screen follows this set, which the phone can't take back yet.
             out.undo = nil
+            // After a drop comes the next set.
+            out.drop = nil
             if out.warmup != nil { out.warmup = set.number + 1 } else { out.setNumber = set.number + 1 }
             out.restEnd = set.restEnd ?? phone.restAfter.map { set.at.addingTimeInterval($0) }
             out.restTotal = out.restEnd.map { max(phone.restAfter ?? 0, $0.timeIntervalSince(set.at)) } ?? 0
