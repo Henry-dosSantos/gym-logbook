@@ -1,7 +1,7 @@
 import DossierCore
 import SwiftUI
 
-// The Goals section at the top of Progress, and an exercise page's best weight for each rep count.
+// The Goals section at the top of Progress.
 
 /// How a goal stands: worked out once, for the exercise page's card and for the row on Progress.
 struct GoalStanding {
@@ -171,110 +171,5 @@ struct GoalRow: View {
     private var target: some View {
         Text(asked)
             .font(.subheadline.weight(.medium).monospacedDigit())
-    }
-}
-
-/// The heaviest weight done for at least 1 to 10 reps, a tile each. Orange: set in the last 30 days. A tap opens the
-/// day it was done.
-struct RepBestsCard: View {
-    let bests: [RepBest]
-    let scale: WeightScale
-    let units: String
-    let assisted: Bool
-    /// Tiles in a row at the usual text sizes.
-    let columns: Int
-    /// The day a log entry was done.
-    let date: (Int) -> Date?
-    let now: Date
-    let open: (Int) -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private func isNew(_ best: RepBest) -> Bool {
-        guard let day = date(best.entry),
-              let since = Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: now)) else { return false }
-        return day >= since
-    }
-
-    /// "315", or "0" for an assisted exercise done with no help.
-    private func number(_ best: RepBest) -> String { jsNumber(scale.shown(best.set.weight?.value ?? 0)) }
-
-    private var each: Bool { bests.contains { $0.set.pair } }
-
-    /// More than one row's worth is split evenly: six tiles stand three and three, not five and one. With large words a
-    /// number like 156.49 needs a wider tile than a fifth.
-    private var inARow: Int {
-        if typeSize.isAccessibilitySize { return 2 }
-        let most = typeSize > .xLarge && bests.contains { number($0).count > 4 } ? min(columns, 4) : columns
-        guard bests.count > most else { return most }
-        let rows = (bests.count + most - 1) / most
-        return (bests.count + rows - 1) / rows
-    }
-
-    var body: some View {
-        let fresh = Set(bests.filter(isNew).map(\.reps))
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(assisted ? "Least help for each rep count" : "Best for each rep count")
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(each ? "\(units) each" : units)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize()
-            }
-            .padding(.horizontal, 2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: inARow),
-                      spacing: 6) {
-                ForEach(bests, id: \.reps) { best in
-                    Button { open(best.entry) } label: { tile(best, new: fresh.contains(best.reps)) }
-                        .buttonStyle(.fluid)
-                        .accessibilityLabel(spoken(best, new: fresh.contains(best.reps)))
-                        .accessibilityHint("Opens that workout in History")
-                        .accessibilityIdentifier("progress.repbest")
-                        .transition(Theme.grow())
-                }
-            }
-            if !fresh.isEmpty {
-                Text("Orange: set in the last 30 days")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
-                    .transition(Theme.unfold)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: Theme.squircle)
-        .animation(Theme.snappy, value: bests)
-        .animation(Theme.snappy, value: units)
-    }
-
-    private func tile(_ best: RepBest, new: Bool) -> some View {
-        VStack(spacing: 1) {
-            Text(Format.reps(best.reps))
-                .font(.caption.weight(.medium))
-            Text(number(best))
-                .font(.title3.bold())
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .picked(new, in: Theme.squircleSmall, off: Theme.text.opacity(0.1), fill: Theme.restOverFill, ink: Theme.finished)
-        .overlay {
-            if new { Theme.squircleSmall.strokeBorder(Theme.finished, lineWidth: 1.5).transition(Theme.sweep) }
-        }
-        .contentShape(Theme.squircleSmall)
-    }
-
-    private func spoken(_ best: RepBest, new: Bool) -> String {
-        let day = date(best.entry).map { ", \($0.formatted(.dateTime.month(.wide).day().year()))" } ?? ""
-        return "\(Format.reps(best.reps)), \(number(best)) \(units)\(best.set.pair ? " each" : "")\(day)\(new ? ", new" : "")"
     }
 }
