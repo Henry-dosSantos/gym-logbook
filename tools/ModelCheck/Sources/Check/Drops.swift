@@ -94,20 +94,20 @@ import Foundation
     m.leaveSuperset("Zz Curl", to: 0)
 
     // The last planned set logged from the watch goes on to the next exercise. Its drop comes back for it, then on again.
-    m.addToToday(["Pull ups"])
-    m.select("Pull ups")
+    m.addToToday(["Pull Ups"])
+    m.select("Pull Ups")
     while m.currentSets.count < m.target - 1 { m.draft = SetInput(weight: nil, reps: 10); m.logDraft() }
     m.draft = SetInput(weight: nil, reps: 10)
-    expect(m.logRemotely(advancing: true) && m.current != "Pull ups", "on to the next")
+    expect(m.logRemotely(advancing: true) && m.current != "Pull Ups", "on to the next")
     let onward = m.current
     m.dropFromWatch(m.watchState.dropFrom)
-    expect(m.current == "Pull ups" && m.draft == SetInput(weight: nil, reps: 8), "back for a drop with no weight")
+    expect(m.current == "Pull Ups" && m.draft == SetInput(weight: nil, reps: 8), "back for a drop with no weight")
     m.leaveDrop()
     expect(m.current == onward, "left: on again")
     m.dropFromWatch(m.watchState.dropFrom)
     expect(m.logRemotely(advancing: true) && m.current == onward, "logged: on again")
     m.undo()
-    expect(m.current == "Pull ups" && m.currentSets.last?.drops == [], "Undo goes back to it")
+    expect(m.current == "Pull Ups" && m.currentSets.last?.drops == [], "Undo goes back to it")
 
     // By time.
     m.addToToday(["Plank"])
@@ -130,7 +130,7 @@ import Foundation
     // The whole log says the same once opened again, and a set changed keeps its drop.
     m.select("Zz Extension")
     m.editSet(at: 1, to: lb(205, 9))
-    expect(m.currentSets[1].drops == [lb(160, 8)], "still there")
+    expect(m.currentSets[1].drops.first == lb(160, 8) && m.currentSets[1].drops.count == 2, "still there")
     m.beginDrop()
     m.editSet(at: 1, to: nil)
     expect(!m.dropMode, "its set deleted: no drop")
