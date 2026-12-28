@@ -161,6 +161,14 @@ public enum ExerciseRest {
     /// The rest of an exercise with none of its own, where a smaller lift rests `base` seconds.
     public static func usual(_ name: String, base: Int) -> Int { base + (isMainLift(name) ? mainExtra : 0) }
 
+    /// The exercise of `round` with the longest rest (the first of several), and the longest among the others. Nil when
+    /// `round` is empty.
+    public static func longest(_ round: [(name: String, seconds: Int)]) -> (name: String, seconds: Int, others: Int)? {
+        guard let most = round.map(\.seconds).max(), let at = round.firstIndex(where: { $0.seconds == most }) else { return nil }
+        let others = round.indices.filter { $0 != at }.map { round[$0].seconds }.max() ?? 0
+        return (round[at].name, most, others)
+    }
+
     /// To the next quarter minute that way, within `range`.
     public static func stepped(_ seconds: Int, up: Bool) -> Int {
         let next = up ? (seconds / 15 + 1) * 15 : ((seconds + 14) / 15 - 1) * 15

@@ -139,6 +139,21 @@ final class SupersetStepTests: XCTestCase {
         XCTAssertEqual(supersetStep(m, after: "C", s.aliases), .round("A"))
     }
 
+    func testTheRoundARestComesAfter() {
+        typealias Member = (name: String, done: Bool, sets: Int)
+        func round(_ members: [Member], _ current: String) -> [String] { supersetRound(members, after: current, s.aliases) }
+        XCTAssertEqual(round([("A", false, 1), ("B", false, 1)], "B"), ["B", "A"])
+        // The last round: A had its last set in it.
+        XCTAssertEqual(round([("A", true, 3), ("B", true, 3)], "B"), ["B", "A"])
+        // B goes on by itself, with A done a round ago or more.
+        XCTAssertEqual(round([("A", true, 3), ("B", false, 4)], "B"), ["B"])
+        // Done before the two were joined, or marked as one that couldn't be done.
+        XCTAssertEqual(round([("A", true, 3), ("B", false, 1)], "B"), ["B"])
+        XCTAssertEqual(round([("A", true, 0), ("B", false, 1)], "B"), ["B"])
+        XCTAssertEqual(round([("A", false, 2), ("B", true, 1), ("C", false, 2)], "C"), ["C", "A"])
+        XCTAssertEqual(round([], "B"), ["B"])
+    }
+
     func testSwitchingAnExerciseChangesOnlyThatWorkout() {
         let text = past + "\n\n12/2\nPush\nBench (warm-up)-135-5/\nBench-285-4/\nSuperset:\nTricep pushdowns-175-6/\nDb lat raises-35-10/\n"
         let entry = parseDoc(text).entries.count - 1

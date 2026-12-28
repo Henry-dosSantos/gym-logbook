@@ -36,4 +36,15 @@ final class ExerciseRestTests: XCTestCase {
         XCTAssertEqual(ExerciseRest.stepped(15, up: false), 15)
         XCTAssertEqual(ExerciseRest.stepped(1800, up: true), 1800)
     }
+
+    func testTheLongestRestOfARound() {
+        let round = ExerciseRest.longest([(name: "Curls", seconds: 90), (name: "Bench", seconds: 120)])
+        XCTAssertEqual(round?.name, "Bench")
+        XCTAssertEqual(round?.seconds, 120)
+        XCTAssertEqual(round?.others, 90)
+        // As long as each other: the one logged last, which comes first.
+        XCTAssertEqual(ExerciseRest.longest([(name: "Curls", seconds: 90), (name: "Raises", seconds: 90)])?.name, "Curls")
+        XCTAssertEqual(ExerciseRest.longest([(name: "Curls", seconds: 90)])?.others, 0)
+        XCTAssertNil(ExerciseRest.longest([]))
+    }
 }

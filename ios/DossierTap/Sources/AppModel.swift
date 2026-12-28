@@ -2780,6 +2780,8 @@ final class AppModel: ObservableObject {
     private var restSource: RestSource?
     /// The exercise the rest under way comes after a working set of, and whether −15, +15 or the ring changed that rest.
     private var restExercise: String?
+    /// The longest rest of the others in that superset round, 0 without one. A shorter one would never be used.
+    private var restFloor = 0
     private var restChanged = false
     /// How long that rest is from its first second to its last. `restTotal` is the time a full ring stands for, which
     /// turning the ring can leave longer.
@@ -2803,7 +2805,7 @@ final class AppModel: ObservableObject {
     /// warm-up's rest.
     var restOffer: (name: String, seconds: Int)? {
         guard restChanged, restEnds != nil, restSource == .working, let name = restExercise,
-              let seconds = ExerciseRest.offer(restLength, now: workingRest(name)) else { return nil }
+              let seconds = ExerciseRest.offer(restLength, now: workingRest(name)), seconds >= restFloor else { return nil }
         return (name, seconds)
     }
 
@@ -2813,11 +2815,18 @@ final class AppModel: ObservableObject {
         setRest(offer.name, offer.seconds)
     }
 
-    func startRest(source: RestSource = .working, after name: String? = nil, warmup: Int = 0) {
-        let working = name.map(workingRest) ?? prefs.restSeconds
-        guard let duration = source.duration(enabled: prefs.restTimer, working: working, warmup: warmup) else { return }
+    private func longestRest(_ round: [String]) -> (name: String, seconds: Int, others: Int)? {
+        ExerciseRest.longest(round.map { (name: $0, seconds: workingRest($0)) })
+    }
+
+    /// `round`: the exercises this rest comes after, more than one after a superset round. The longest rest among them counts.
+    func startRest(source: RestSource = .working, after round: [String] = [], warmup: Int = 0) {
+        let longest = longestRest(round)
+        guard let duration = source.duration(enabled: prefs.restTimer, working: longest?.seconds ?? prefs.restSeconds,
+                                             warmup: warmup) else { return }
         restSource = source
-        restExercise = name
+        restExercise = longest?.name
+        restFloor = longest?.others ?? 0
         restChanged = false
         endRestOver()
         let seconds = TimeInterval(duration)
@@ -3121,7 +3130,8 @@ final class AppModel: ObservableObject {
         supersetUndo = nil
         // A superset: straight on to the next exercise of the round, and the rest only once the round is over.
         var rests = true
-        switch supersetStep(group.map { (name: $0, done: isDone($0)) }, after: current, settings.aliases) {
+        let members = supersetMembers(group)
+        switch supersetStep(members.map { ($0.name, $0.done) }, after: current, settings.aliases) {
         case let .partner(name):
             rests = false
             skipRest()
@@ -3133,7 +3143,7 @@ final class AppModel: ObservableObject {
         case .alone:
             break
         }
-        if prefs.restTimer && rests { startRest(after: current) }
+        if prefs.restTimer && rests { startRest(after: supersetRound(members, after: current, settings.aliases)) }
     }
 
     // MARK: Drop sets
@@ -3143,7 +3153,7 @@ final class AppModel: ObservableObject {
         /// How many sets the exercise had: with one more or fewer the drop's set is no longer the last.
         let sets: Int
         /// The rest that was running, which goes on when nothing is dropped after all.
-        var rest: (end: Date, total: TimeInterval, length: TimeInterval, source: RestSource?, exercise: String?, changed: Bool)?
+        var rest: (end: Date, total: TimeInterval, length: TimeInterval, source: RestSource?, exercise: String?, floor: Int, changed: Bool)?
         /// The superset exercise that was on screen, and the one its set came from.
         var partner: (name: String, from: String)?
     }
@@ -3206,7 +3216,7 @@ final class AppModel: ObservableObject {
             select(from)
         }
         if let end = restEnds, end > now {
-            held.rest = (end, restTotal, restLength, restSource, restExercise, restChanged)
+            held.rest = (end, restTotal, restLength, restSource, restExercise, restFloor, restChanged)
         }
         skipRest()
         workingDraft = draft
@@ -3246,6 +3256,7 @@ final class AppModel: ObservableObject {
         guard let rest = held.rest, rest.end > now else { return }
         restSource = rest.source
         restExercise = rest.exercise
+        restFloor = rest.floor
         restChanged = rest.changed
         restLength = rest.length
         restTotal = rest.total
@@ -3346,12 +3357,8 @@ final class AppModel: ObservableObject {
         guard let current, cardioSpec(current) == nil else { return nil }
         let group = superset(of: current)
         guard group.count >= 2 else { return nil }
-        let k = key(current)
-        let members = group.map { name -> (name: String, done: Bool) in
-            let count = loggedCount(name) + (key(name) == k && !dropMode ? 1 : 0)
-            return (name, count >= targetCount(name))
-        }
-        switch supersetStep(members, after: current, settings.aliases) {
+        let members = supersetMembers(group, logging: dropMode ? nil : current)
+        switch supersetStep(members.map { ($0.name, $0.done) }, after: current, settings.aliases) {
         case .partner: return true
         case .round: return false
         case .alone: return nil
@@ -3364,6 +3371,17 @@ final class AppModel: ObservableObject {
     }
 
     private func isDone(_ name: String) -> Bool { loggedCount(name) >= targetCount(name) }
+
+    /// The superset `group` with the sets each has now, or will have once a set of `logging` is in. One marked "couldn't
+    /// do it" has nothing left to do, so the round passes over it.
+    private func supersetMembers(_ group: [String], logging: String? = nil) -> [(name: String, done: Bool, sets: Int)] {
+        guard !group.isEmpty else { return [] }
+        let k = logging.map(key), missed = notDoneToday
+        return group.map { name in
+            let count = loggedCount(name) + (key(name) == k ? 1 : 0)
+            return (name, count >= targetCount(name) || (count == 0 && missed[key(name)] != nil), count)
+        }
+    }
 
     /// Today's supersets, by name, each in workout order.
     var supersets: [[String]] {
@@ -3679,7 +3697,10 @@ final class AppModel: ObservableObject {
     var restAfterSet: Double? {
         if warmupMode, warmupEditing != nil { return nil }
         let source: RestSource = warmupMode ? .warmup(current.map(key) ?? "", currentWarmups.count) : .working
-        return source.duration(enabled: prefs.restTimer, working: current.map(workingRest) ?? prefs.restSeconds,
+        let round = current.map {
+            supersetRound(supersetMembers(superset(of: $0), logging: dropMode ? nil : $0), after: $0, settings.aliases)
+        } ?? []
+        return source.duration(enabled: prefs.restTimer, working: longestRest(round)?.seconds ?? prefs.restSeconds,
                                warmup: warmupMode ? prefs.warmupSeconds : 0).map(Double.init)
     }
 

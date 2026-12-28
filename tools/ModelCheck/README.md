@@ -12,6 +12,7 @@ they use of iOS. Nothing here ships.
   or Undo in another way than they should.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
+- **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
