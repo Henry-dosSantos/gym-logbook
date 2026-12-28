@@ -4,7 +4,7 @@ import SwiftUI
 
 // The app's names the model mentions that belong to views or to iOS.
 
-enum Theme { static let quick = Animation() }
+enum Theme { static let quick = Animation(), spring = Animation() }
 enum Device { @MainActor static let name = "iPhone" }
 enum AppearanceFade { @MainActor static func run(to _: String, _ change: () -> Void) { change() } }
 enum ShakeCapture { static var enabled = true }
@@ -28,7 +28,20 @@ enum AppTab: String { case today, workout, history, progress, settings }
     static let shared = AppRoute()
     weak var sample: AppModel?
     var tab: AppTab = .today
+    var progressExercise: String?
+    var historyDay: DayDate?
     func open(_ url: URL) {}
+    func openDay(_ day: DayDate) { historyDay = day; tab = .history }
+}
+/// What the tutorial's steps (`WalkthroughSteps.swift`) use of the part that draws them.
+@MainActor final class Walkthrough {
+    static let shared = Walkthrough()
+    var signals: Set<CoachSignal> = []
+    let coverUp = false
+}
+@MainActor final class CoachMarkView {
+    static var shown: Set<CoachMark> = []
+    static func find(_ mark: CoachMark) -> CoachMarkView? { shown.contains(mark) ? CoachMarkView() : nil }
 }
 
 extension FileManager {

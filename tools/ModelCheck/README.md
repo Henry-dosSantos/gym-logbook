@@ -13,6 +13,7 @@ they use of iOS. Nothing here ships.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
+- **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
 - **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with

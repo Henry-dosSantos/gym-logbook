@@ -777,6 +777,7 @@ struct WorkoutView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.press)
+        .coachMark(.drop, radius: Theme.tap / 2)
         .accessibilityLabel("Drop set")
         .accessibilityHint(model.dropMode ? "Back to the next set" : "Less weight right away, logged with the last set")
         .accessibilityAddTraits(model.dropMode ? .isSelected : [])
@@ -2414,6 +2415,7 @@ struct WorkoutView: View {
                     .accessibilityIdentifier("Warm-up")
                 Button(action: fillRamp) { rampAction(fillWords(sets.count)) }
                     .buttonStyle(.press)
+                    .coachMark(.fillRamp)
                     .accessibilityValue(sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", "))
                     .accessibilityHint(learned ? "Logs them. Learned from the warm-ups you typed before"
                                        : "Logs them. The warm-ups you change are what the next suggestion learns from")

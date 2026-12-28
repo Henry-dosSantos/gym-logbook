@@ -42,6 +42,9 @@ run enough "$work/legs.txt" enough
 echo "== Classes in setup"
 run classes "" classes
 
+echo "== Every step of the tutorial"
+run tutorial "" tutorial
+
 echo "== Drop sets"
 run drops "$work/1.txt" drops
 

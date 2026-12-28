@@ -93,7 +93,7 @@ struct DossierApp: App {
 }
 
 /// The whole app on the user's own log, or on the walkthrough's sample while that runs. A new identity for each, so no
-/// screen ever carries anything over from one to the other.
+/// screen ever carries anything over from one to the other, nor from one topic's sample to the next.
 private struct AppRoot: View {
     @EnvironmentObject private var own: AppModel
 
@@ -101,7 +101,7 @@ private struct AppRoot: View {
         let tour = Walkthrough.shared
         let model = tour.sample ?? own
         RootView(launching: !tour.hasRun)
-            .id(model.isSample)
+            .id(ObjectIdentifier(model))
             .sharing(model)
             .environment(model.route)
     }

@@ -1285,6 +1285,8 @@ final class LookQA: XCTestCase {
         for i in 1...16 {
             shot("tutorial-\(i)")
             if app.buttons["Start logging"].exists { app.buttons["Start logging"].tap(); break }
+            // The list of topics, after the practice workout.
+            if app.buttons["I'm ready to train"].exists { app.buttons["I'm ready to train"].tap(); sleep(2); continue }
             guard app.buttons["Next"].exists else { break }
             app.buttons["Next"].tap(); usleep(900_000)
         }

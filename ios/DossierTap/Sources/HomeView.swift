@@ -2270,7 +2270,7 @@ struct WorkoutList: View {
                                         changed: { moveReorder(key, keys, to: $0.y) },
                                         ended: { endReorder(key, steps, groups, cancelled: $0) }))
                     .offset(y: offset(key, keys))
-                    .modifier(CardLift(key: key, hold: hold))
+                    .modifier(CardLift(key: key, hold: hold, mark: key == keys.first ? .card : nil))
                     // Read after the offset: the reorder maths were tuned on these frames (read before it, drops
                     // overshot by a card). And after the scale: a frame read inside it is 3% too tall, so the others
                     // made too much room and moved 4 or 5 pt once more when the drop was saved.
@@ -2753,12 +2753,15 @@ struct WorkoutList: View {
 private struct CardLift: ViewModifier {
     let key: String
     let hold: CardHold
+    /// The first card is the one the walkthrough points at.
+    let mark: CoachMark?
 
     func body(content: Content) -> some View {
         let raised = hold.raised == key
         content
             .scaleEffect(raised ? 1.03 : 1)
             .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 6)
+            .coachMark(mark)
     }
 }
 

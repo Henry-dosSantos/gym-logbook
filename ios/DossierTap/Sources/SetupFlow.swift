@@ -230,7 +230,7 @@ struct SetupFlow: View {
                           : "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Start the tutorial", symbol: "hand.tap",
-                                detail: "Practice on sample workouts, not your own. Nothing you do in the tutorial is saved to your log. About two minutes."),
+                                detail: "A short practice workout, about a minute. It runs on sample workouts, not your own, and nothing you do in it is saved to your log."),
                     SetupOption(false, "Skip the tutorial", symbol: "forward",
                                 detail: "It's in Settings any time, under Help and tips."),
                 ], suggested: true, selection: $tour)
@@ -418,6 +418,8 @@ struct SetupFlow: View {
             Haptics.success()
             // A new user's week starts colored; run again, or with settings that came back, it stays as it is.
             if !rerun { model.setWeekColors(true) }
+            // Its page here said what the first card says.
+            Walkthrough.shared.invited = tour
             LaunchGate.hold()
             AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
         }
