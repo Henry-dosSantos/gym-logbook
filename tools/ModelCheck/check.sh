@@ -33,6 +33,9 @@ run holds "$work/1.txt" holds
 echo "== Drop sets"
 run drops "$work/1.txt" drops
 
+echo "== Rest after a superset round"
+run supersets "$work/1.txt" supersets
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 
