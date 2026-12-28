@@ -394,15 +394,10 @@ final class LookQA: XCTestCase {
         let goals = app.buttons.matching(identifier: "progress.goal")
         print("QA goals \(goals.allElementsBoundByIndex.map(\.label))")
         if goals.firstMatch.exists { goals.firstMatch.tap(); sleep(2); note("goal-opened") }
-        scroll(up: true); shot("rep-bests")
-        let bests = app.buttons.matching(identifier: "progress.repbest")
-        print("QA bests \(bests.allElementsBoundByIndex.map(\.label))")
+        scroll(up: true); shot("orange-note")
         for _ in 0..<2 { scroll(up: false, fast: true) }
-        if tap(["kg"]) { note("kg"); scroll(up: true); shot("rep-bests-kg"); for _ in 0..<2 { scroll(up: false, fast: true) }; _ = tap(["lb"]) }
-        if tap(["Places", "Place", "Gym"]) { shot("places"); _ = tap(["Home"]); note("place-home"); scroll(up: true); shot("rep-bests-places") }
-        if bests.firstMatch.exists, bests.element(boundBy: min(4, bests.count - 1)).isHittable {
-            bests.element(boundBy: min(4, bests.count - 1)).tap(); shot("rep-best-tap"); sleep(2); note("rep-best-day")
-        }
+        if tap(["kg"]) { note("kg"); scroll(up: true); shot("cards-kg"); for _ in 0..<2 { scroll(up: false, fast: true) }; _ = tap(["lb"]) }
+        if tap(["Places", "Place", "Gym"]) { shot("places"); _ = tap(["Home"]); note("place-home"); scroll(up: true); shot("cards-places") }
         tab("progress"); back(); tab("today")
         app.terminate(); icon("icon-before")
         let begin = home.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start '")).firstMatch
