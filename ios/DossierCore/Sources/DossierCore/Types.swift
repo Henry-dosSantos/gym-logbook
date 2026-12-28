@@ -104,6 +104,8 @@ public struct SetEntry: Equatable, Sendable {
     /// The reps slot was "failure" (or "fail"): taken to failure without a count. `reps` stays nil, so the set
     /// counts as a set and its weight counts, but it never feeds a rep count, a 1RM estimate or volume.
     public var failure: Bool
+    /// The drops done right after it, from its brackets (`DropSet`). Nothing that counts or compares sets looks at them.
+    public var drops: [SetInput] = []
 
     public init(weight: Weight? = nil, pair: Bool = false, reps: Double? = nil, seconds: Double? = nil,
                 failure: Bool = false) {
@@ -208,12 +210,21 @@ public final class Entry {
     private(set) var counting: [Line] = []
     private(set) var tags = DayTags()
     private(set) var trio: String?
+    /// It moves the schedule on, and its exercises are what its day usually holds. Not one with only cardio, nor a
+    /// cardio day or class with nothing but holds in it (a plank from Log cardio).
+    private(set) var trains = false
+
+    /// Something was done in it: a class or cardio counts, where `trains` asks for sets.
+    var hasActivity: Bool { !counting.isEmpty || lines.contains { $0.kind == .cardio } }
 
     /// The last step of reading an entry, after its lines: nothing in it changes any more.
     func settle() {
         counting = lines.filter(\.counts)
         tags = readTags(self)
         trio = readTrio(self)
+        trains = !counting.isEmpty && !(isActivityDay(dayRaw) && counting.allSatisfy { line in
+            line.sets.map { !$0.isEmpty && $0.allSatisfy { $0.seconds != nil } } ?? false
+        })
     }
 
     /// The year written on the date line as four digits ("12/2/26" is 2026), nil for the older "12/2".
@@ -273,6 +284,9 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
     public var each: Bool?
     /// Logged with a resistance band in place of a weight, or not; nil goes by the name. Optional, so older settings load.
     public var band: Bool?
+    /// Counted by time in place of reps, or not; nil goes by the name and the log (`usesTime`). Optional, so older settings
+    /// load.
+    public var timed: Bool?
     /// The last change of the rep range, for as long as nothing was lifted since. Optional, so older settings load.
     public var rangeChange: RangeChange?
     /// The weight picked for the next time it is done. Optional, so older settings load.
@@ -288,7 +302,7 @@ public struct ExerciseSetting: Codable, Equatable, Hashable, Sendable {
         self.each = each
     }
 
-    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && rangeChange == nil && nextPick == nil && bar == nil }
+    var isEmpty: Bool { target == nil && increment == nil && repLow == nil && repHigh == nil && each == nil && band == nil && timed == nil && rangeChange == nil && nextPick == nil && bar == nil }
 
     subscript(field: RuleField) -> Double? {
         get { field == .target ? target : increment }

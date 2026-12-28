@@ -46,10 +46,21 @@ extension AppModel {
 /// One chip per class kind, in Progress's filters: a tap opens the list of every class of that kind.
 struct ClassChips: View {
     let groups: [ClassGroup]
+    /// Among the filters: all of them at once, in lines, like the chips over them.
+    var wraps = false
     let open: (ClassGroup) -> Void
 
     var body: some View {
-        if !groups.isEmpty {
+        if !groups.isEmpty, wraps {
+            PillFlow(spacing: 6, rowSpacing: 0) {
+                ForEach(groups) { group in
+                    Button { open(group) } label: { Text(group.title).filterChip(false) }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel("\(group.title), \(group.items.count) classes")
+                        .accessibilityHint("Shows every \(group.title) class")
+                }
+            }
+        } else if !groups.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(groups) { group in

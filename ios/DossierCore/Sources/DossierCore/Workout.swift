@@ -30,6 +30,15 @@ public struct SetInput: Equatable, Hashable, Sendable {
     /// A time or distance in place of reps (a plank, a carry). `count` is 0 then, and like a failure set it is left
     /// out of rep targets, 1RM estimates and volume. Giving the set a count or failure drops it.
     public var measure: SetMeasure?
+    /// The drops done right after a logged set, for showing it: they are left out of `logText`, plans and every count.
+    public var drops: [SetInput] = []
+
+    /// The set without its drops.
+    public var plain: SetInput {
+        var out = self
+        out.drops = []
+        return out
+    }
 
     public init(weight: Weight?, pair: Bool = false, measure: SetMeasure) {
         self.init(weight: weight, pair: pair, count: 0)
@@ -91,10 +100,12 @@ extension SetInput {
         self.init(weight: set.weight, pair: set.pair, count: halfRounded(reps))
     }
 
-    /// Any set the app can show and edit, a timed or measured one too. For what a workout holds, never for working
+    /// Any set the app can show and edit, a timed or measured one too, with its drops. For what a workout holds, never for working
     /// out the next set.
     static func logged(_ set: SetEntry) -> SetInput? {
-        set.measure.map { SetInput(weight: set.weight, pair: set.pair, measure: $0) } ?? SetInput(set)
+        var out = set.measure.map { SetInput(weight: set.weight, pair: set.pair, measure: $0) } ?? SetInput(set)
+        out?.drops = set.drops
+        return out
     }
 }
 
@@ -363,10 +374,11 @@ public struct LastSessionSummary: Equatable, Sendable {
 }
 
 /// The latest entry before today with `dayKey`: its date and, in order, one item per exercise (aliases merged)
-/// with the first set it had. Nil when that day type was never done (or the entry has no exercises).
+/// with the first set it had. Nil when that day type was never done (or the entry has no exercises,
+/// or only holds on a cardio day).
 public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String, _ now: Date,
                                calendar: Calendar = .log) -> LastSessionSummary? {
-    guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey) else { return nil }
+    guard let entry = latestEntryWithDayKey(doc, beforeIndex(doc, now, calendar), dayKey), entry.trains else { return nil }
     var order: [String] = []
     var names: [String: String] = [:]
     var first: [String: SetInput] = [:]
@@ -385,7 +397,7 @@ public func lastSessionSummary(_ doc: Doc, _ settings: Settings, dayKey: String,
 
 /// The exercises a workout called `day` lists before anything is logged: what the day usually holds at `place`
 /// (`routine`), else the preset's `starter` list, else the list it had before it was renamed (`kept`), so a name never
-/// used before keeps it. A class or sport has no list to keep. A plank or a carry is left out (see `measuredLastTime`).
+/// used before keeps it. A class or sport has no list to keep. A carry is left out (see `measuredLastTime`).
 public func dayTemplate(_ doc: Doc, _ settings: Settings, day: String?, _ now: Date, place: Place = .gym,
                         unavailable: Set<String> = [], starter: [String]?, kept: [String],
                         calendar: Calendar = .log) -> [String] {
@@ -406,22 +418,21 @@ public func dayExtras(_ doc: Doc, _ settings: Settings, day: String?, _ now: Dat
                    unavailable: unavailable)?.extras ?? []
 }
 
-/// Whether every set of the exercise's last session was a time or a distance ("60s", "40m"). A suggestion is a number
-/// of reps, so these are never suggested: a plank was planned as "8 reps". Done for reps again, it is suggested again.
+/// Whether every set of the exercise's last session was measured and not all of them by time ("40m"). A suggestion is a
+/// number of reps or a time, so a carry is never suggested: it was planned as "8 reps". Done for reps again, it is.
 func measuredLastTime(_ doc: Doc, _ key: String, _ before: Int, _ aliases: [[String]]) -> Bool {
-    // From the newest back: asked of every exercise a list offers, after each logged set.
-    for group in (doc.cache.groups(doc, aliases)[key] ?? []).reversed() where group.entry.index < before {
-        let sets = group.lines.filter(isUsable).flatMap { $0.sets ?? [] }
-        if !sets.isEmpty { return sets.allSatisfy { $0.measure != nil } }
-    }
-    return false
+    lastMeasures(doc, key, before, aliases).map(byDistance) ?? false
 }
 
-/// The exercises of a session that count towards what its day usually holds: not the timed and measured ones.
+private func byDistance(_ sets: [SetMeasure?]) -> Bool {
+    sets.allSatisfy { $0 != nil } && sets.contains { if case .distance? = $0 { return true } else { return false } }
+}
+
+/// The exercises of a session that count towards what its day usually holds: not the ones done for a distance.
 private func suggestable(_ entry: Entry, _ settings: Settings) -> [Line] {
     ownLines(entry, settings).filter { line in
         guard let sets = line.sets, !sets.isEmpty else { return true }
-        return !sets.allSatisfy { $0.measure != nil }
+        return !byDistance(sets.map(\.measure))
     }
 }
 
@@ -574,7 +585,7 @@ public func fitsWorkoutDay(_ name: String, dayKey: String?, allowUnsorted: Bool 
 /// whatever else is usually done on this day type, then recent exercises that work the same muscles.
 /// A push day does not pick up leg extensions from other days, but what this day has regularly stays on it whatever
 /// muscle it is filed under (rear delt rows on Pull). Nothing already done today, nor
-/// `current`, nor anything related to them (Chin ups and Weighted chin ups), nor a plank or a carry
+/// `current`, nor anything related to them (Chin ups and Weighted chin ups), nor a carry
 /// (`measuredLastTime`).
 ///
 /// Away from the gym (apartment, home) that place's own history comes first: its last session of this day type in
@@ -631,7 +642,7 @@ public func upNext(_ doc: Doc, _ settings: Settings, _ now: Date, current: Strin
             offer(name[k]!, fromThisDay: fromThisDay, regular: regular(k))
         }
     }
-    func past(_ test: (Entry) -> Bool) -> [Entry] { latestWorkouts(doc, before, 12) { !$0.counting.isEmpty && test($0) } }
+    func past(_ test: (Entry) -> Bool) -> [Entry] { latestWorkouts(doc, before, 12) { $0.trains && test($0) } }
     if place != .gym {
         if let dayKey { offerFrom(past { $0.dayKey == dayKey && $0.tags.place == place }, reference: true, fromThisDay: true) }
         offerFrom(past { $0.tags.place == place }, reference: false, fromThisDay: false)
@@ -673,12 +684,12 @@ public func typicalSessionSize(_ doc: Doc, _ settings: Settings, _ now: Date, da
 /// done most often in its last 12 sessions (ties: the order of `upNext`, so the last session's own order wins),
 /// shown in `upNext`'s order. Everything else `upNext` would offer (rarely done variants, exercises borrowed from
 /// other day names) stays available as Up next during the workout and in the exercise picker. Empty for a day that only
-/// ever has planks or carries, rather than filled with other days' lifts. Today's own sets
+/// ever has carries, rather than filled with other days' lifts. Today's own sets
 /// don't change it.
 public func usualExercises(_ doc: Doc, _ settings: Settings, _ now: Date, dayKey: String, place: Place = .gym,
                            unavailable: Set<String> = [], calendar: Calendar = .log) -> [String] {
     let before = beforeIndex(doc, now, calendar)
-    let sessions = latestWorkouts(doc, before, 12) { $0.dayKey == dayKey && !$0.counting.isEmpty }
+    let sessions = latestWorkouts(doc, before, 12) { $0.dayKey == dayKey && $0.trains }
     if !sessions.isEmpty, sessions.allSatisfy({ suggestable($0, settings).isEmpty }) { return [] }
     let size = typicalSessionSize(doc, settings, now, dayKey: dayKey, calendar: calendar)
     let ordered = upNext(doc, settings, now, dayKey: dayKey, place: place, unavailable: unavailable,
@@ -765,7 +776,10 @@ public func lastTime(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Da
                                     place: place).last else {
         return nil
     }
-    let sets = s.sets.compactMap(SetInput.init)
+    let all = s.sets.compactMap(SetInput.logged)
+    // The sets counted as it is now; all of them when it was counted another way then.
+    let same = usesTime(doc, settings, name) ? all.filter { $0.seconds != nil } : all.filter { $0.measure == nil }
+    let sets = same.isEmpty ? all : same
     return sets.isEmpty ? nil : LastTime(date: "\(s.entry.month)/\(s.entry.day)", sets: sets)
 }
 
@@ -797,9 +811,18 @@ private func parseWeight(_ s: String) -> (Weight, Bool)? {
 public func prefill(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                     fallback: SetInput = SetInput(weight: nil, reps: 8), effort: Effort = .full,
                     place: Place = .gym, units: String = "lb", calendar: Calendar = .log) -> SetInput {
+    let today = today.map(\.plain)
     let key = exerciseKey(name, settings.aliases)
     let sessions = referenceSessions(doc, key, beforeIndex(doc, now, calendar), settings.aliases,
                                      place: place)
+    if usesTime(doc, settings, name) {
+        if let last = timedSets(doc, settings, name, sessions, effort: effort, units: units),
+           let next = nextTimedSet(last, today: today) { return bandFitted(next, doc, settings, name) }
+        // Never timed: the weight as it would be for reps, and a time.
+        if let done = today.last, done.seconds != nil { return done }
+        let set = prefilled(doc, settings, name, sessions, today: today, fallback: fallback, effort: effort, units: units)
+        return timeFitted(bandFitted(set, doc, settings, name), doc, settings, name)
+    }
     var set = prefilled(doc, settings, name, sessions, today: today, fallback: fallback, effort: effort, units: units)
     let range = repRange(settings, name)
     if sessions.isEmpty, today.isEmpty, set.count > 0 {
@@ -1103,7 +1126,7 @@ private func logSet(_ text: String, _ entry: Entry, _ name: String, _ set: SetIn
                     rpe: Double?, superset: [String]) -> String {
     let key = exerciseKey(name, settings.aliases)
     let last = countingLines(entry).last(where: { exerciseKey($0.name!, settings.aliases) == key })
-    let written = set.logText + (RPE.join(rpe, nil).map { " (\($0))" } ?? "") + "/"
+    let written = set.logText + (SetWords(rpe: rpe, drops: set.drops).written.map { " (\($0))" } ?? "") + "/"
     if let line = last, line.shorthand == nil, line.text.jsTrimEnd().hasSuffixUnit(0x2F) {
         let trimmed = line.text.jsTrimEnd()
         return splice(text, line.from, line.to, trimmed + written)

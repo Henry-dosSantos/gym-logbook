@@ -21,6 +21,8 @@ struct HomeView: View {
     /// The Today control whose choices are out (the workout name, the place or the effort), one at a time. Read only
     /// by the menus themselves (see `MenuState`).
     @State private var menus = MenuState<HomeControl>()
+    @State private var placePick = MenuPick<Place>()
+    @State private var effortPick = MenuPick<Effort>()
     @State private var remembered = PreparationMemory()
     @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
@@ -118,13 +120,15 @@ struct HomeView: View {
                         GeometryReader { room in
                             ScrollView {
                                 completedWorkout(tight: tight, page: room.size.height)
+                                    // Inside: a ScrollView cuts at its own edge, and today's check stands out past
+                                    // the week's when today is the last day in it.
+                                    .padding(.horizontal, screen.margin)
                             }
                             .scrollBounceBehavior(.always)
                             .returnToTop(on: .today)
-                            .clearsClock(margin: screen.margin)
+                            .clearsClock()
                         }
-                        .frame(maxWidth: 640)
-                        .padding(.horizontal, screen.margin)
+                        .frame(maxWidth: 640 + 2 * screen.margin)
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -163,6 +167,8 @@ struct HomeView: View {
         .animation(changeOver, value: model.todayDate)
         .showsDayPeek(peek)
         .background(Theme.background)
+        // See SettingsScreen: a large title keeps its room even in a hidden bar.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .cardCover(isPresented: $trainAnyway, tall: true) {
             trainToday.cardCover(isPresented: $naming) { namePrompt }
@@ -191,6 +197,9 @@ struct HomeView: View {
         }
         .onChange(of: plans.plans[model.todayDate]) { _, _ in model.restOverride = nil }
         .onChange(of: route.tab) { _, _ in menus.open = nil }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            finishPicks()
+        }
         .animation(Theme.spring, value: model.place)
         .cardCover(isPresented: Binding(get: { naming && !trainAnyway }, set: { naming = $0 })) { namePrompt }
         .cardCover(isPresented: Binding(get: { editingList && !trainAnyway }, set: { editingList = $0 }), tall: true) {
@@ -270,6 +279,12 @@ struct HomeView: View {
         if menus.open != nil { menus.open = nil }
     }
 
+    /// A place or effort just picked, on the page now.
+    private func finishPicks() {
+        placePick.finish()
+        effortPick.finish()
+    }
+
     /// The name list is back in the name: the next time it opens, it opens fresh. Done as it closed, its rows changed
     /// under it on the way.
     private func nameMenuClosed() {
@@ -278,7 +293,7 @@ struct HomeView: View {
         undo = nil
     }
 
-    /// A choice picked in a menu: the page takes it on, then the menu goes back into its button. Both begun in one
+    /// A name picked in the list: the page takes it on, then the list goes back into the name. Both begun in one
     /// step, the menu's first frames went into laying out the new plan.
     private func pick(_ change: () -> Void) {
         change()
@@ -289,11 +304,14 @@ struct HomeView: View {
     private var placeControl: some View {
         let places = model.places
         return PopOutControl(name: "Place", options: places.map {
-            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.place, menus: menus, control: .place, toggle: { toggle(.place) },
-           face: { place in AnyView(SymbolWheel(symbols: places.map(\.symbol),
+            PopOutOption(value: $0, title: $0.title, symbol: model.symbol($0))
+        }, selection: model.place, picked: placePick, menus: menus, control: .place, toggle: { toggle(.place) },
+           face: { place in AnyView(SymbolWheel(symbols: places.map(model.symbol),
                                                 index: places.firstIndex(of: place) ?? 0)) }) { place in
-            pick { if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } } }
+            placePick.pick(place) {
+                if place != model.place { withAnimation(Theme.spring) { model.setPlace(place) } }
+            }
+            closeControls()
         }
     }
 
@@ -301,9 +319,12 @@ struct HomeView: View {
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
             PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
-        }, selection: model.effort, menus: menus, control: .effort, toggle: { toggle(.effort) },
+        }, selection: model.effort, picked: effortPick, menus: menus, control: .effort, toggle: { toggle(.effort) },
            face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
-            pick { if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } } }
+            effortPick.pick(effort) {
+                if effort != model.effort { withAnimation(Theme.spring) { model.chooseEffort(effort) } }
+            }
+            closeControls()
         }
     }
 
@@ -915,7 +936,7 @@ struct HomeView: View {
             // workout without any: unfolding above the list, they lay over the exercises on their way out.
             SharedStack {
                 if exercises.isEmpty && !plan.isRest {
-                    Text(isClassDay(plan.dayName) ? "Log it when class ends: which one, when, how long."
+                    Text(isClassDay(plan.dayName) ? ClassHeartWords.plan
                          : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
                         .font(.subheadline).padding(.bottom, 10)
                         .transition(Theme.unfold)
@@ -1103,15 +1124,17 @@ struct HomeView: View {
             } else if isCardioDay(choice.name), model.plan(for: choice).isEmpty {
                 showCardio = true
             } else {
-                model.route.toWorkout(.start(choice.name)) { withAnimation(Theme.spring) { model.start(choice.name) } }
+                model.route.toWorkout(.start(choice.name)) {
+                    finishPicks()
+                    withAnimation(Theme.spring) { model.start(choice.name) }
+                }
             }
         } label: {
-            OpeningLabel(words: words, symbol: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
+            Label(words, systemImage: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
-        .opensFromMark(radius: 30)
         .coachMark(rests == nil ? .start : nil, radius: 30)
     }
 
@@ -1238,12 +1261,11 @@ struct HomeView: View {
         Button {
             model.route.toWorkout(.back) { model.atHome = false }
         } label: {
-            OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                         symbol: "play.fill")
+            Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                  systemImage: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
         .onAppear { model.route.opening = .back }
-        .opensFromMark(radius: 30)
     }
 
     // MARK: Two columns (a turned iPhone, an iPad, a foldable open)
@@ -1523,7 +1545,7 @@ struct HomeView: View {
 
     /// The goal the page shows: an open one on today's exercises first, then the open goal due soonest.
     private func shownGoal(_ names: [String]) -> (item: ExerciseProgress, goal: Goal)? {
-        let pending = goals.goals.filter { $0.value.reachedOn == nil }
+        let pending = goals.goals.filter { $0.value.reachedOn == nil && model.openGoal($0.key) != nil }
         guard !pending.isEmpty else { return nil }
         let all = model.progressExercises
         for key in names.map(model.key) {
@@ -1723,12 +1745,14 @@ struct HomeView: View {
 
     private var tightRows: Bool { remainingSteps.count > 5 }
 
-    /// "3 × 12" in the plan's outline when every planned set has the same reps, else the set count.
+    /// "3 × 12" or "3 × 60 sec" in the plan's outline when every planned set has the same reps or time, else the set count.
     private func targetPill(_ step: LeftStep) -> some View {
         let planned = model.plannedSets(step.name) ?? []
-        let reps = planned.first.map(\.count)
-        let same = planned.count == step.target && reps.map { r in r > 0 && planned.allSatisfy { $0.count == r && !$0.failure } } == true
-        return Text(same ? "\(step.target) \u{00D7} \(jsNumber(reps ?? 0))" : Format.setCount(step.target))
+        let first = planned.first
+        let same = planned.count == step.target && first.map { one in
+            (one.count > 0 || one.measure != nil) && planned.allSatisfy { $0.count == one.count && $0.measure == one.measure && !$0.failure }
+        } == true
+        return Text(same ? "\(step.target) \u{00D7} \(first?.repsText ?? "")" : Format.setCount(step.target))
             .font(.subheadline.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
@@ -1819,6 +1843,8 @@ struct HomeView: View {
         if !byRow {
             tries = [FinishedTry(shown: total, roomy: true, close: false), FinishedTry(shown: total, close: false)]
                 + tries + fewer.map { FinishedTry(shown: $0, brief: true) }
+        } else if model.todayCardio.contains(where: { $0.heartRateZones != nil }) {
+            tries.insert(FinishedTry(shown: total, close: false), at: 0)
         }
         return tries + [FinishedTry(shown: 0)]
     }
@@ -1827,7 +1853,7 @@ struct HomeView: View {
     private var recapLineCount: Int {
         model.loggedSteps.reduce(0) { sum, step in
             let lift = step.lift.map { lift in
-                lift.sets.count + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
+                lift.sets.reduce(0) { $0 + 1 + $1.drops.count } + (model.currentEntry.map { model.warmups(entry: $0, lift.name).count } ?? 0)
             } ?? 0
             return sum + lift + step.bouts.count
         }
@@ -1864,7 +1890,7 @@ struct HomeView: View {
             if byRow {
                 let budgets = lineBudgets(steps, shown: shown)
                 ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                    if budgets[index] > 0 { stepRows(step, lines: budgets[index]) }
+                    if budgets[index] > 0 { stepRows(step, lines: budgets[index], close: close) }
                 }
             } else {
                 ForEach(Array(steps.prefix(shown))) { step in stepLine(step, roomy: roomy, close: close, shared: unit != nil, brief: brief) }
@@ -1903,18 +1929,26 @@ struct HomeView: View {
         var left = shown
         return steps.map { step in
             let warm = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name).count } } ?? 0
-            let lines = warm + (step.lift?.sets.count ?? 0) + step.bouts.count
+            let lines = warm + (step.lift?.sets.reduce(0) { $0 + 1 + $1.drops.count } ?? 0) + step.bouts.count
             let take = min(lines, left)
             left -= take
             return take
         }
     }
 
+    /// One line for each set, and one under it for each drop, which has no number of its own.
+    private func setLines(_ exercise: TodayExercise) -> [(number: Int?, text: String)] {
+        let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
+        return exercise.sets.map(scale.set).enumerated().flatMap { index, set in
+            [(index + 1, Format.set(set.plain, units: unit))] + set.drops.map { (nil, Format.set($0, units: unit)) }
+        }
+    }
+
     /// Set by set (option A): the exercise, then one tight numbered line per set, up to `lines` lines.
     @ViewBuilder
-    private func stepRows(_ step: AppModel.LoggedStep, lines: Int) -> some View {
+    private func stepRows(_ step: AppModel.LoggedStep, lines: Int, close: Bool) -> some View {
         let warmups = step.lift.flatMap { lift in model.currentEntry.map { model.warmups(entry: $0, lift.name) } } ?? []
-        let liftLines = step.lift.map { warmups.count + $0.sets.count } ?? 0
+        let liftLines = step.lift.map { warmups.count + $0.sets.reduce(0) { $0 + 1 + $1.drops.count } } ?? 0
         if let exercise = step.lift, liftLines > 0 {
             Button {
                 openCompleted(exercise.key)
@@ -1923,9 +1957,8 @@ struct HomeView: View {
                     recapRow(exercise.name, exercise.sets.isEmpty ? "Warm-up" : Format.setCount(exercise.sets.count), minHeight: 38)
                     WarmupLines(name: exercise.name, sets: Array(warmups.prefix(lines)))
                         .padding(.bottom, warmups.isEmpty ? 0 : 6)
-                    ForEach(Array(exercise.sets.prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { index, set in
-                        SetLine(number: index + 1,
-                                text: Format.set(model.scale(for: exercise.name).set(set), units: model.unit(exercise.name)))
+                    ForEach(Array(setLines(exercise).prefix(max(0, lines - warmups.count)).enumerated()), id: \.offset) { _, line in
+                        SetLine(number: line.number, text: line.text)
                     }
                 }
                 .contentShape(Rectangle())
@@ -1934,7 +1967,7 @@ struct HomeView: View {
             .accessibilityHint("Show sets in History")
         }
         ForEach(Array(step.bouts.prefix(max(0, lines - liftLines)).enumerated()), id: \.offset) { _, entry in
-            boutRow(entry)
+            boutRow(entry, zones: !close)
         }
     }
 
@@ -1983,16 +2016,18 @@ struct HomeView: View {
             .accessibilityLabel(([exercise.name] + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
             .accessibilityHint("Show sets in History")
         }
-        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry) }
+        ForEach(Array(step.bouts.enumerated()), id: \.offset) { _, entry in boutRow(entry, zones: !close) }
     }
 
-    private func boutRow(_ entry: CardioEntry) -> some View {
+    /// `zones`: with the bars of a class's heart rate, where there is room for them.
+    private func boutRow(_ entry: CardioEntry, zones: Bool) -> some View {
         Button { openCompleted() } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
                 Text(entry.name).font(.headline)
                 Text(entry.summary).font(.subheadline.monospacedDigit())
                     .fixedSize(horizontal: false, vertical: true)
+                if zones, let all = entry.heartRateZones { HeartZoneBars(zones: all).padding(.top, 4) }
             }
             .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
             .padding(.vertical, 6).contentShape(Rectangle())
@@ -2007,12 +2042,11 @@ struct HomeView: View {
             Button {
                 model.route.toWorkout(.resume) { withAnimation(Theme.spring) { model.resume() } }
             } label: {
-                OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
-                             symbol: "play.fill")
+                Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
+                      systemImage: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
             .onAppear { model.route.opening = .resume }
-            .opensFromMark(radius: 21)
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize
@@ -2072,6 +2106,7 @@ struct WorkoutList: View {
     /// Holding a card offers these and Delete.
     var onRename: ((String) -> Void)? = nil
     var onSwitch: ((String) -> Void)? = nil
+    var onRest: ((String) -> Void)? = nil
     /// Logs these sets of it, the ones its card shows as still to do.
     var onLogAll: ((String, [SetInput]) -> Void)? = nil
     /// Asks why it couldn't be done; false: it can be after all.
@@ -2340,6 +2375,17 @@ struct WorkoutList: View {
     private func options(_ card: CardHold.Card) -> [MenuOption] {
         var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
+        if cardioSpec(card.name) == nil {
+            let timed = model.usesTime(card.name)
+            options.append(MenuOption(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+                withAnimation(reduceMotion ? nil : Theme.snappy) { model.setUsesTime(card.name, !timed) }
+            })
+            if let onRest, model.prefs.restTimer {
+                options.append(MenuOption(title: "Rest \(RestFormat.clock(model.workingRest(card.name)))", systemImage: "hourglass") {
+                    onRest(card.name)
+                })
+            }
+        }
         let missed = model.notDoneToday[card.id] != nil
         if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {
             options.insert(MenuOption(title: missed ? "Edit reason" : "Couldn\u{2019}t do it", systemImage: "square.and.pencil") {
@@ -2747,7 +2793,8 @@ private extension WorkoutList {
     func setPills(_ name: String, logged: [SetInput], left: [SetInput]) -> some View {
         let scale = model.scale(for: name), units = model.unit(name)
         let warmups = model.currentEntry.map { model.warmups(entry: $0, name) } ?? []
-        let sets = logged + left
+        // The ones left say what was dropped to after them last time.
+        let sets = logged.map(scale.set) + model.remindingDrops(name, left.map(scale.set), from: logged.count)
         // The warm-ups on a line of their own: in one flow, a filled-in ramp sent the sets after it across each other on
         // their way to the next line.
         return VStack(alignment: .leading, spacing: 7) {
@@ -2769,8 +2816,8 @@ private extension WorkoutList {
                 PillFlow(spacing: 7) {
                     ForEach(sets.indices, id: \.self) { i in
                         let planned = i >= logged.count
-                        SetPill(text: Format.short(scale.set(sets[i])), planned: planned, roomy: false)
-                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(scale.set(sets[i]), units: units))
+                        SetPill(text: Format.short(sets[i]), planned: planned, roomy: false)
+                            .accessibilityLabel((planned ? "To do, " : "") + Format.set(sets[i], units: units))
                             .transition(Theme.grow())
                     }
                 }
@@ -2911,6 +2958,7 @@ private struct PopOutControl<Value: Hashable>: View {
     let name: String
     let options: [PopOutOption<Value>]
     let selection: Value
+    let picked: MenuPick<Value>
     let menus: MenuState<HomeControl>
     let control: HomeControl
     let toggle: () -> Void
@@ -2922,10 +2970,11 @@ private struct PopOutControl<Value: Hashable>: View {
     let choose: (Value) -> Void
 
     private let step: CGFloat = 50
+    private var shown: Value { picked.value ?? selection }
 
     var body: some View {
         let isOpen = menus.open == control
-        let current = options.first { $0.value == selection } ?? options[0]
+        let current = options.first { $0.value == shown } ?? options[0]
         Button(action: toggle) {
             Group {
                 if let face { face(current.value) }
@@ -2934,7 +2983,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(isOpen, off: Theme.tile)
-                .animation(MenuMotion.button(isOpen), value: isOpen)
+                .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .contentShape([.interaction, .accessibility], Circle())
         }
         .buttonStyle(.fluid)
@@ -2942,7 +2991,7 @@ private struct PopOutControl<Value: Hashable>: View {
         .accessibilityHint("Shows the choices")
         // Behind the icon, so they come out from under it.
         .background(alignment: .topTrailing) {
-            StateMenu(state: menus, key: control) {
+            StateMenu(state: menus, key: control, calm: true) {
                 VStack(alignment: .trailing, spacing: step - Theme.tap) {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                         mini(option)
@@ -2957,13 +3006,13 @@ private struct PopOutControl<Value: Hashable>: View {
     }
 
     private func mini(_ option: PopOutOption<Value>) -> some View {
-        let selected = option.value == selection
+        let selected = option.value == shown
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
                 NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
                 Group {
                     if let optionFace { optionFace(option.value) }
-                    else { Image(systemName: option.symbol) }
+                    else { FittedSymbol(name: option.symbol, size: 24) }
                 }
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
@@ -3025,6 +3074,7 @@ enum Format {
 
     /// "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps", "10 reps", "315 lb for 1 rep".
     static func set(_ s: SetInput, units: String = "lb") -> String {
+        if !s.drops.isEmpty { return ([s.plain] + s.drops).map { set($0, units: units) }.joined(separator: ", then ") }
         let reps = s.repsPhrase
         // "95 lb to failure", "95 lb for 8 reps".
         let joiner = s.failure ? " " : " for "
@@ -3073,8 +3123,23 @@ enum Format {
     static func setCount(_ n: Int) -> String { n == 1 ? "1 set" : "\(n) sets" }
 
     /// A set in a pill: "185 × 8", "60s × 10" for a pair, "Max × 6", "95 × F" to failure, "12 reps" for bodyweight,
-    /// "25 × 60 sec" for a timed set.
-    static func short(_ s: SetInput) -> String {
+    /// "25 × 60 sec" for a timed set. A set with drops: "230 × 9 ↓ 185 × 7". `after`: more on the set itself, its RPE.
+    static func short(_ s: SetInput, after: String = "") -> String {
+        if !s.drops.isEmpty {
+            // Too long for one line, it breaks between its drops.
+            return (short(s.plain) + after).replacingOccurrences(of: " ", with: "\u{00A0}")
+                + s.drops.map { " " + drop($0) }.joined()
+        }
+        return short(plain: s) + after
+    }
+
+    /// "↓ 185 × 7", a drop where its set stands before it.
+    static func drop(_ s: SetInput) -> String { "\u{2193} \(short(plain: s))".replacingOccurrences(of: " ", with: "\u{00A0}") }
+
+    /// "↓ 185 lb for 7 reps", a drop on a line of its own under its set.
+    static func dropLine(_ s: SetInput, units: String) -> String { "\u{2193} " + set(s, units: units) }
+
+    private static func short(plain s: SetInput) -> String {
         let reps = s.failure ? "F" : s.measure?.phrase ?? s.countText
         guard let weight = s.weightText else { return s.failure ? "Failure" : s.repsPhrase }
         return "\(weight)\(s.pair ? "s" : "") × \(reps)"
@@ -3101,7 +3166,7 @@ struct PillFlow: Layout {
         for row in arrange(width: bounds.width, subviews) {
             var x = bounds.minX + (centered ? max(0, bounds.width - row.width) / 2 : 0)
             for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = Self.size(subviews[index], bounds.width)
                 let width = min(size.width, bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: size.height))
                 x += width + spacing
@@ -3112,11 +3177,17 @@ struct PillFlow: Layout {
 
     private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
+    /// As wide as it likes, up to the whole row.
+    private static func size(_ pill: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let ideal = pill.sizeThatFits(.unspecified)
+        return ideal.width > width ? pill.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+    }
+
     private func arrange(width: CGFloat, _ subviews: Subviews) -> [Row] {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = Self.size(subviews[index], width)
             let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
             if !row.items.isEmpty && needed > width {
                 rows.append(row)
@@ -3148,7 +3219,8 @@ struct SetPill: View {
         Text(text)
             .font((roomy ? Font.body : small ? .footnote : .subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
-            .lineLimit(1)
+            // Only a set with drops can be longer than the row.
+            .lineLimit(text.contains("\u{2193}") ? nil : 1)
             .minimumScaleFactor(0.8)
     }
 
@@ -3166,7 +3238,8 @@ struct SetPill: View {
 
 /// A set on its own numbered line: the number in a filled circle once logged, an outlined one while it is only planned.
 private struct SetLine: View {
-    let number: Int
+    /// Nil for a drop, which has an arrow in its place.
+    let number: Int?
     let text: String
     var planned = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -3174,9 +3247,12 @@ private struct SetLine: View {
     var body: some View {
         // At accessibility sizes the text takes two lines: the number stays beside the first.
         HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 10) {
-            SetNumber(number: number, planned: planned)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            Text(text).font(.subheadline.monospacedDigit())
+            ZStack {
+                SetNumber(number: number ?? 0, planned: planned).opacity(number == nil ? 0 : 1)
+                if number == nil { Image(systemName: "arrow.down").font(.caption2.bold()).foregroundStyle(Theme.mid) }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            Text(text).font(.subheadline.monospacedDigit()).foregroundStyle(number == nil ? Theme.mid : Theme.text)
         }
         .padding(.bottom, 6)
     }
@@ -3271,24 +3347,28 @@ private struct PlanSets: View {
         let unit = model.unit(name)
         let top = topWeight
         let isTop = { (set: SetInput) in top != nil && set.weight?.value == top }
+        let shown = model.remindingDrops(name, sets.map(scale.set))
         Group {
             if byRow {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
                         SetLine(number: index + 1,
-                                text: (isTop(set) ? "Top · " : "") + Format.set(scale.set(set), units: unit), planned: true)
+                                text: (isTop(set) ? "Top · " : "") + Format.set(shown[index].plain, units: unit), planned: true)
+                        ForEach(Array(shown[index].drops.enumerated()), id: \.offset) { _, drop in
+                            SetLine(number: nil, text: Format.set(drop, units: unit), planned: true)
+                        }
                     }
                 }
             } else {
                 PillFlow(spacing: roomy ? 10 : 8) {
-                    ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
-                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(scale.set(set)), planned: true, roomy: roomy)
+                    ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(shown[index]), planned: true, roomy: roomy)
                     }
                 }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sets.map { (isTop($0) ? "top set " : "target ") + Format.set(scale.set($0), units: unit) }.joined(separator: ", "))
+        .accessibilityLabel(zip(sets, shown).map { (isTop($0) ? "top set " : "target ") + Format.set($1, units: unit) }.joined(separator: ", "))
     }
 }
 

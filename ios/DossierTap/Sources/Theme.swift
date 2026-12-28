@@ -51,7 +51,8 @@ enum Theme {
     static var move: Animation { reduceMotion ? fade : .spring(duration: 0.34, bounce: 0.16) }
     /// `pop`: small state changes (a chip, a toggle, a label swap).
     static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.24) }
-    /// `fade`: what `move` and `pop` become under Reduce Motion. Nothing else fades (Moves.swift).
+    /// `fade`: what `move` and `pop` become under Reduce Motion, and the choices in Settings (`choicesFade`).
+    /// Nothing else fades (Moves.swift).
     static let fade = Animation.easeInOut(duration: 0.2)
     /// Older names for `move` and `pop`, kept so existing call sites read the same.
     static var spring: Animation { move }
@@ -362,7 +363,7 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// How the main button sets its words. The opening draws them the same way.
+    /// How the main button sets its words.
     func primaryWords() -> some View {
         font(.title3.weight(.semibold))
             .fontDesign(.rounded)
@@ -541,43 +542,56 @@ extension View {
     }
 }
 
-extension Place {
-    /// The place's icon, the same everywhere it shows (Today's pop-out, the workout title, Progress).
-    var symbol: String {
-        switch self {
-        case .gym: return "dumbbell"
-        case .apartment: return "building.2"
-        case .home: return "house"
-        default: return "mappin"
-        }
-    }
-}
-
 // MARK: - Appearance change
 
-/// Dark, Light and System give way to each other instead of cutting: a picture of the screen as it was sits on top while
-/// the new look is applied underneath, then opens up from the choice that was tapped. Touches pass through it.
+/// Dark, Light and System fade into each other, as Apple's own Settings does (Henry, 2026-12-26: a plain fade): a picture
+/// of the screen as it was sits on top while the new look is applied underneath, then fades out. Touches pass through it.
 enum AppearanceFade {
-    /// Where the choice is on the screen (`appearanceOrigin`).
-    @MainActor static var origin: CGPoint?
+    /// The picture still fading. The next one shows the screen with it in, so it takes over from there.
+    @MainActor private static weak var last: UIView?
 
-    @MainActor static func run(duration: TimeInterval = 0.45, _ change: () -> Void) {
-        guard let window = ScreenPicture.window, let picture = ScreenPicture.take() else {
-            change()
-            return
+    /// `appearance`: the one `change` sets ("dark", "light" or "system").
+    @MainActor static func run(to appearance: String, _ change: () -> Void) {
+        guard let window = ScreenPicture.window else { return change() }
+        let old = look(of: window)
+        let new: UIUserInterfaceStyle
+        switch appearance {
+        case "light": new = .light
+        case "system": new = window.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified
+        default: new = .dark
         }
+        // Auto to Dark on a dark phone: only the choice changes, in its own animation. Under a picture that waited for a
+        // look that never came, nothing moved for 0.2 s after the tap.
+        guard new != old, let picture = ScreenPicture.take() else { return change() }
         picture.isUserInteractionEnabled = false
         window.addSubview(picture)
-        let old = look(of: window)
-        change()
-        let from = origin ?? CGPoint(x: window.bounds.midX, y: window.bounds.midY)
-        afterLook(old, in: window) {
-            if Theme.reduceMotion {
-                fade(picture, 0.35)
-            } else {
-                GiveWay.open(picture, from: from, duration: duration) { picture.removeFromSuperview() }
-            }
+        last?.removeFromSuperview()
+        last = picture
+        // Picked at once under the picture: animated there, the choice showed a colour of neither look.
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { change() }
+        afterLook(old, in: window) { giveWay(picture, toLight: new == .light) }
+    }
+
+    /// Apple's own fade, measured from a recording of iOS Settings: over 0.52 s, the light look's share of the screen is
+    /// the square of the time gone by on its way in, and of the time left on its way out. Core Animation runs it, so it
+    /// goes on while the app is busy.
+    @MainActor private static func giveWay(_ picture: UIView, toLight: Bool) {
+        let steps = 32
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = (0...steps).map { step in
+            let gone = Double(step) / Double(steps)
+            return toLight ? 1 - gone * gone : (1 - gone) * (1 - gone)
         }
+        fade.calculationMode = .linear
+        fade.duration = 0.52
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { picture.removeFromSuperview() } }
+        picture.layer.opacity = 0
+        picture.layer.add(fade, forKey: "fade")
+        CATransaction.commit()
     }
 
     /// The same for a new screen: it is built under the picture, standing still, and shows as the picture slides off to
@@ -628,7 +642,7 @@ enum AppearanceFade {
 
     /// SwiftUI hands the new look to the window a moment after the change, and drawing the whole app again takes
     /// longer still. Fading at once, the old picture was gone before the new look arrived, which then cut in. Waits
-    /// for it, 0.2 s at most (Dark to Auto may change nothing).
+    /// for it, 0.2 s at most.
     @MainActor private static func afterLook(_ old: UIUserInterfaceStyle, in window: UIWindow, tries: Int = 12,
                                              _ fade: @escaping @MainActor () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
@@ -638,16 +652,6 @@ enum AppearanceFade {
                 DispatchQueue.main.async { fade() }
             }
         }
-    }
-}
-
-extension View {
-    /// On the Dark, Light and System choice: the new look opens up from here.
-    func appearanceOrigin() -> some View {
-        onGeometryChange(for: CGPoint.self) { geo in
-            let frame = geo.frame(in: .global)
-            return CGPoint(x: frame.midX, y: frame.midY)
-        } action: { AppearanceFade.origin = $0 }
     }
 }
 

@@ -77,15 +77,19 @@ private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [Str
             let name = d.trimmingCharacters(in: .whitespacesAndNewlines)
             if let k = normalizeDay(name).key, !isRestDay(name), !keys.contains(where: { $0.key == k }) { keys.append((k, name)) }
         }
-        // The last workout of the split, whatever was done after it (a core class is not a step in the split).
+        // The last workout of the split, whatever was done after it (a core class is a step only in a split it is in).
+        let classes = activityKeys(split)
         let start = doc.entries.reversed().lazy
-            .compactMap { e in e.counting.isEmpty ? nil : keys.firstIndex { $0.key == e.dayKey } }.first
+            .compactMap { e in
+                e.trains || (!classes.isEmpty && e.hasActivity && e.dayKey.map(classes.contains) ?? false)
+                    ? keys.firstIndex { $0.key == e.dayKey } : nil
+            }.first
             .map { ($0 + 1) % keys.count } ?? 0
         if !keys.isEmpty { cycle = (rotated ? Array(keys[start...] + keys[..<start]) : keys).map(\.name) }
         return cycle
     }
     var keyed: [String] = []
-    for e in doc.entries.reversed() where keyed.count < 12 && !e.counting.isEmpty {
+    for e in doc.entries.reversed() where keyed.count < 12 && e.trains {
         if let key = e.dayKey, !isRestDay(key) { keyed.append(key) }
     }
     keyed.reverse()
@@ -102,11 +106,19 @@ private func workedOutCycle(_ doc: Doc, split: [String]?, rotated: Bool) -> [Str
 
 /// A day type as it was last written on a workout with something logged in it.
 private func latestName(_ doc: Doc, _ key: String) -> String? {
-    doc.entries.last { $0.dayKey == key && !$0.counting.isEmpty }?.dayRaw
+    doc.entries.last { $0.dayKey == key && $0.trains }?.dayRaw
 }
 
-private func workedDays(_ doc: Doc, _ now: Date, calendar: Calendar) -> WorkedDays {
-    doc.cache.worked(doc, on: DayDate(now, calendar: calendar))
+/// The days with a workout. A class or cardio day counts only when it is in `split`: then it is a step like any other.
+private func workedDays(_ doc: Doc, _ now: Date, split: [String]? = nil, calendar: Calendar) -> WorkedDays {
+    let today = DayDate(now, calendar: calendar)
+    let worked = doc.cache.worked(doc, on: today), classes = activityKeys(split)
+    return classes.isEmpty ? worked : worked.counting(classes, doc.cache.dates(doc, on: today))
+}
+
+/// The classes and cardio days of a split, by key.
+private func activityKeys(_ split: [String]?) -> Set<String> {
+    Set((split ?? []).lazy.filter { isActivityDay($0) }.compactMap { normalizeDay($0).key })
 }
 
 /// What each weekday (Sunday first) usually was over the last four weeks: the most common day type, or Rest when
@@ -187,7 +199,7 @@ public func scheduleSuggestions(_ schedule: Schedule, _ doc: Doc, _ settings: Se
                                 split: [String]? = nil, planned: [DayDate: String] = [:], through: DayDate,
                                 calendar: Calendar = .log) -> [DayDate: String] {
     let today = DayDate(now, calendar: calendar)
-    let worked = workedDays(doc, now, calendar: calendar)
+    let worked = workedDays(doc, now, split: split, calendar: calendar)
     let from = worked.has(today) ? today.adding(days: 1, calendar) : today
     var out: [DayDate: String] = [:]
     var day = from
@@ -287,7 +299,7 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
                                    split: [String]? = nil, displaced: [PlannedWorkout] = [],
                                    calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
     let today = DayDate(now, calendar: calendar)
-    let worked = workedDays(doc, now, calendar: calendar)
+    let worked = workedDays(doc, now, split: split, calendar: calendar)
     let from = worked.has(today) ? today.adding(days: 1, calendar) : today
     guard schedule.mode == .rotation,
           var walk = RotationWalk(schedule, doc, worked, from: from, split: split, calendar) else { return plans }
@@ -475,7 +487,7 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
     let week = (0..<7).map { first.adding(days: $0, calendar) }
 
     var done: [DayDate: String] = [:]
-    let worked = workedDays(doc, now, calendar: calendar)
+    let worked = workedDays(doc, now, split: split, calendar: calendar)
     for day in week where worked.has(day) {
         // A day with two workouts shows the one done most often: Push, with a core class after it.
         let main = worked[day]!.first!
@@ -621,6 +633,7 @@ public struct ProgressionHint: Equatable, Sendable {
 /// last top set was Max. Same rule as `nextSetTarget`.
 public func progressionHint(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date, units: String = "lb",
                             place: Place = .gym, calendar: Calendar = .log) -> ProgressionHint? {
+    if usesTime(doc, settings, name) { return nil }
     let history = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar)
     guard let (sets, day) = history.last else { return nil }
     let key = exerciseKey(name, settings.aliases)
@@ -685,6 +698,11 @@ public func nextSetTarget(_ set: SetInput, previous: SetInput? = nil, range: Clo
 public func predictedSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: Date,
                           effort: Effort = .full, place: Place = .gym, units: String = "lb",
                           calendar: Calendar = .log) -> [SetInput]? {
+    if usesTime(doc, settings, name) {
+        let sessions = referenceSessions(doc, exerciseKey(name, settings.aliases), beforeIndex(doc, now, calendar),
+                                         settings.aliases, place: place)
+        return timedSets(doc, settings, name, sessions, effort: effort, units: units)?.map { bandFitted($0, doc, settings, name) }
+    }
     let usual = usualSets(doc, settings, name, now, effort: effort, place: place, units: units, calendar: calendar)
     return pickedSets(doc, settings, name, now, usual: usual, effort: effort, place: place, units: units,
                       calendar: calendar) ?? usual
@@ -720,8 +738,10 @@ private func usualSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: 
 public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> SetInput? {
+    let today = today.map(\.plain)
     guard let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units,
                                         calendar: calendar), today.count < predicted.count else { return nil }
+    if usesTime(doc, settings, name) { return nextTimedSet(predicted, today: today) }
     let next = predicted[today.count]
     guard let previous = today.last,
           let (last, day) = recentReferenceDays(doc, settings, name, now, place: place, calendar: calendar).last, !last.isEmpty else { return next }

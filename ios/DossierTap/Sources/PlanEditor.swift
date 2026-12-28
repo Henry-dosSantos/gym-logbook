@@ -119,6 +119,8 @@ private struct PlanDraft: Equatable {
     /// Rep ranges and units changed here, by exercise key.
     var ranges: [String: ClosedRange<Int>] = [:]
     var units: [String: String] = [:]
+    /// Exercises switched here to time (true) or to reps.
+    var timed: [String: Bool] = [:]
     /// The day has no plan of its own any more: it follows the schedule again.
     var follows = false
 
@@ -174,6 +176,7 @@ private final class PlanMemo {
     var committed = false
     var units: [String: String] = [:]
     var ranges: [String: ClosedRange<Int>] = [:]
+    var timed: [String: Bool] = [:]
     /// Where the list and its sets are: it changes with every frame of a scroll.
     var page: ScrollGeometry?
     var spots: [UUID: CGRect] = [:]
@@ -587,7 +590,7 @@ struct PlanEditor: View {
         let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !resting else { return nil }
         if isActivityDay(name), draft.rows.isEmpty {
-            return isClassDay(name) ? "Log it when class ends: which one, when, how long."
+            return isClassDay(name) ? ClassHeartWords.plan
                                     : "Choose the activity and duration when you train."
         }
         let basis = memo.fact("basis " + name) { model.suggestionLabel(name) }
@@ -766,8 +769,8 @@ struct PlanEditor: View {
             .accessibilityHidden(true)
             number(weightText(set.value, row.name), numeric: scale(row.name).weight(set.value.weight)?.value ?? 0,
                    label: "Set \(index + 1) weight", one, weight: true)
-            number(set.value.failure ? "Failure" : set.value.repsPhrase, numeric: set.value.count,
-                   label: "Set \(index + 1) reps", one, weight: false)
+            number(set.value.failure ? "Failure" : set.value.repsPhrase, numeric: set.value.measure?.value ?? set.value.count,
+                   label: "Set \(index + 1) \(set.value.measure?.noun ?? "reps")", one, weight: false)
                 .frame(width: repsWidth)
         }
         .anchorPreference(key: PickedFrame.self, value: .bounds) { pick == one ? $0 : nil }
@@ -842,6 +845,7 @@ struct PlanEditor: View {
         let pair = sets.first?.pair ?? false
         let range = range(row.name)
         let weight = boxWeight(sets, row.name), reps = boxReps(sets)
+        let time = sets.first?.measure
         let banded = showsBand(pick)
         // Different bands read "Mixed", as different weights that have no numbers do.
         var band: Band?
@@ -878,12 +882,14 @@ struct PlanEditor: View {
                     band: band
                 )
                 ValueTile(
-                    label: "reps", value: reps.text, numeric: reps.numeric,
-                    labelAction: { rangeFor = RangeEdit(name: row.name) },
+                    label: time.map { reps.same ? $0.face.unit : $0.unit } ?? "reps", value: reps.text, numeric: reps.numeric,
+                    // A time has no range to work through.
+                    labelAction: time == nil ? { rangeFor = RangeEdit(name: row.name) } : nil,
                     tap: { typing = Typing(pick: pick, weight: false) },
                     minus: { step(pick, weight: false, up: false) },
                     plus: { step(pick, weight: false, up: true) },
-                    noun: "reps", spoken: reps.spoken, tapHint: "Type the reps, or choose Failure",
+                    noun: time?.noun ?? "reps", spoken: reps.spoken,
+                    tapHint: time == nil ? "Type the reps, choose Failure, or count time" : "Type the \(time?.noun ?? "time"), or count reps",
                     switchTitle: "Range \(range.lowerBound)\u{2013}\(range.upperBound)",
                     labelHint: "Changes the rep range",
                     labelFill: Theme.text.opacity(0.1),
@@ -987,16 +993,24 @@ struct PlanEditor: View {
                 first.weight == nil && !allowsBodyweight(name) ? "No weight yet" : weightText(first, name))
     }
 
-    private func boxReps(_ sets: [SetInput]) -> (text: String, numeric: Double, spoken: String) {
-        guard let first = sets.first else { return ("\u{2013}", 0, "") }
+    /// `same`: every set has this number.
+    private func boxReps(_ sets: [SetInput]) -> (text: String, numeric: Double, spoken: String, same: Bool) {
+        guard let first = sets.first else { return ("\u{2013}", 0, "", true) }
+        let times = sets.compactMap(\.measure)
+        if let time = times.first {
+            guard times.count == sets.count, Set(times.map(\.unit)).count == 1 else { return ("Mixed", 0, "Different sets", false) }
+            let low = times.map(\.value).min() ?? 0, high = times.map(\.value).max() ?? 0
+            guard low != high else { return (time.face.value, low, time.phrase, true) }
+            return ("\(jsNumber(low))\u{2013}\(jsNumber(high))", low, "\(jsNumber(low)) to \(jsNumber(high)) \(time.unit)", false)
+        }
         if sets.contains(where: { $0.failure }) {
-            return sets.allSatisfy(\.failure) ? ("Fail", 0, "To failure") : ("Mixed", 0, "Different reps")
+            return sets.allSatisfy(\.failure) ? ("Fail", 0, "To failure", true) : ("Mixed", 0, "Different reps", false)
         }
         let counts = sets.map(\.count)
         if let low = counts.min(), let high = counts.max(), low != high {
-            return ("\(jsNumber(low))\u{2013}\(jsNumber(high))", low, "\(jsNumber(low)) to \(jsNumber(high)) reps")
+            return ("\(jsNumber(low))\u{2013}\(jsNumber(high))", low, "\(jsNumber(low)) to \(jsNumber(high)) reps", false)
         }
-        return (first.countText, first.count, first.repsPhrase)
+        return (first.countText, first.count, first.repsPhrase, true)
     }
 
     // MARK: Changing numbers
@@ -1060,7 +1074,9 @@ struct PlanEditor: View {
         let before = draft, name = name(pick), scale = scale(name), size = increment(name)
         set(pick, "\(weight)-\(pick.row)-\(pick.set?.uuidString ?? "all")") { set, _ in
             guard weight else {
-                if set.failure {
+                if let measure = set.measure {
+                    set.measure = measure.stepped(up: up)
+                } else if set.failure {
                     set.failure = false
                     set.count = max(set.count, 1)
                 } else {
@@ -1137,6 +1153,7 @@ struct PlanEditor: View {
             guard let from = memo.held[id] else { return }
             guard steps != 0 else { set = from; return }
             guard weight else {
+                if let measure = from.measure { set.measure = measure.stepped(by: steps); return }
                 set.failure = false
                 set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: 100)
                 return
@@ -1204,6 +1221,17 @@ struct PlanEditor: View {
         set(PlanPick(row: pick.row, set: nil), nil) { set, _ in set = bandFitted(set, model.doc, model.settings, name) }
     }
 
+    /// By time or by reps, for all the exercise's sets in this plan, and from now on once the plan is saved.
+    private func useTime(_ on: Bool, _ pick: PlanPick) {
+        let name = name(pick), settings = settingTime(model.settings, name, on)
+        change(nil, Theme.snappy) { draft in
+            draft.timed[model.key(name)] = on
+            draft.edit(pick.row) { row in
+                for i in row.sets.indices { row.sets[i].value = timeFitted(row.sets[i].value, model.doc, settings, name) }
+            }
+        }
+    }
+
     private func numberCard(_ typing: Typing) -> some View {
         let name = name(typing.pick), row = draft.rows.first { $0.id == typing.pick.row }
         let index = row?.sets.firstIndex { $0.id == typing.pick.set }
@@ -1213,12 +1241,14 @@ struct PlanEditor: View {
                               allowsBodyweight: allowsBodyweight(name), pair: supportsEach(name) ? first.pair : nil,
                               switchUnit: { switchUnit(name) },
                               switchPair: { togglePair(typing.pick.row, to: !first.pair) },
-                              useBand: offersBand(model.settings, name) ? { useBand(true, typing.pick) } : nil) { new in
+                              useBand: offersBand(model.settings, name) ? { useBand(true, typing.pick) } : nil,
+                              useTime: { useTime($0, typing.pick) }) { new in
             let scale = scale(name)
             set(typing.pick, nil) { set, _ in
                 switch new {
                 case let .weight(weight): set.weight = scale.input(weight, original: set.weight)
                 case let .reps(count): set.failure = false; set.count = count
+                case let .measure(measure): set = SetInput(weight: set.weight, pair: set.pair, measure: measure)
                 case .failure: set = SetInput(weight: set.weight, pair: set.pair, count: 0, failure: true)
                 }
             }
@@ -1549,10 +1579,11 @@ struct PlanEditor: View {
     /// Another workout takes the page over. Units and rep ranges belong to the exercises, whatever the workout.
     private func show(_ other: PlanDraft, _ tag: String? = nil) {
         change(tag, glide) { draft in
-            let ranges = draft.ranges, units = draft.units
+            let ranges = draft.ranges, units = draft.units, timed = draft.timed
             draft = other
             draft.ranges.merge(ranges) { _, new in new }
             draft.units.merge(units) { _, new in new }
+            draft.timed.merge(timed) { _, new in new }
         }
         withAnimation(glide) { pick = nil }
     }
@@ -1590,9 +1621,12 @@ struct PlanEditor: View {
     private func unitBefore(_ key: String) -> String { memo.units[key] ?? model.unit(key) }
     private func rangeBefore(_ key: String) -> ClosedRange<Int> { memo.ranges[key] ?? model.repRange(key) }
 
+    private func timedBefore(_ key: String) -> Bool { memo.timed[key] ?? model.usesTime(key) }
+
     private var hasEdits: Bool {
         planEdited || draft.units.contains { $0.value != unitBefore($0.key) }
             || draft.ranges.contains { $0.value != rangeBefore($0.key) }
+            || draft.timed.contains { $0.value != timedBefore($0.key) }
     }
 
     private func keepSoon() {
@@ -1629,8 +1663,10 @@ struct PlanEditor: View {
         let back = !planEdited && memo.committed
         for key in draft.units.keys where memo.units[key] == nil { memo.units[key] = model.unit(key) }
         for key in draft.ranges.keys where memo.ranges[key] == nil { memo.ranges[key] = model.repRange(key) }
+        for key in draft.timed.keys where memo.timed[key] == nil { memo.timed[key] = model.usesTime(key) }
         let units = memo.units.merging(draft.units) { _, new in new }.filter { model.unit($0.key) != $0.value }
         let ranges = memo.ranges.merging(draft.ranges) { _, new in new }.filter { model.repRange($0.key) != $0.value }
+        let timed = memo.timed.merging(draft.timed) { _, new in new }.filter { model.usesTime($0.key) != $0.value }
         let app = model, before = saved, day = date
         return {
             do {
@@ -1638,6 +1674,7 @@ struct PlanEditor: View {
                 else if back { try app.putBackPlan(before, on: day) }
             } catch { StorageProblem.saveFailed("plans", error) }
             if !units.isEmpty { app.saveUnits(units) }
+            for (key, on) in timed { app.setUsesTime(key, on) }
             for (key, range) in ranges { app.setRepRange(key, range, keeping: plan == nil ? nil : day) }
         }
     }
@@ -1679,6 +1716,7 @@ private struct PlanNumberCard: View {
     enum Change {
         case weight(Weight?)
         case reps(Double)
+        case measure(SetMeasure)
         case failure
     }
 
@@ -1696,6 +1734,8 @@ private struct PlanNumberCard: View {
     let switchPair: () -> Void
     /// Turns the weight into a band; nil for an exercise that is never done with one.
     let useBand: (() -> Void)?
+    /// Counts the exercise by time (true) or by reps.
+    let useTime: (Bool) -> Void
     let save: (Change) -> Void
     @CloseCard private var dismiss
     @EnvironmentObject private var model: AppModel
@@ -1707,7 +1747,7 @@ private struct PlanNumberCard: View {
     @State private var bar = LoadedBar()
 
     private var start: String {
-        weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.countText
+        weight ? NumberField.weightText(set.weight) : set.failure ? "" : set.measure?.face.value ?? set.countText
     }
     private var entry: Binding<NumberEntry> {
         Binding(get: { edited ?? NumberEntry(start) }, set: { edited = $0 })
@@ -1737,13 +1777,13 @@ private struct PlanNumberCard: View {
 
     var body: some View {
         let loading = loading
-        SheetCard(title: weight ? "Weight" : "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: confirm) {
+        SheetCard(title: weight ? "Weight" : set.measure?.noun.capitalized ?? "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: confirm) {
             Text("\(properName(name)), \(which)")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NumberField(label: weight ? "Weight" : "Reps", entry: entry.wrappedValue, active: !bar.typing, size: 56)
+                NumberField(label: weight ? "Weight" : set.measure?.noun.capitalized ?? "Reps", entry: entry.wrappedValue, active: !bar.typing, size: 56)
                 if weight {
                     WeightSwitches(unit: unit, pair: pair, switchUnit: {
                         // The weight as it was turns into the other unit; a number typed here stays as typed.
@@ -1751,9 +1791,24 @@ private struct PlanNumberCard: View {
                         switchUnit()
                     }, switchPair: switchPair)
                 } else {
-                    Text("reps")
-                        .font(.title3.weight(.semibold))
-                        .fixedSize()
+                    if let measure = set.measure {
+                        let unit = measure.unit(typed: entry.wrappedValue.text)
+                        Text(unit)
+                            .font(.title3.weight(.semibold))
+                            .rolls(unit)
+                            .fixedSize()
+                            .transition(Theme.grow(.trailing))
+                    }
+                    // A carry's distance stays one.
+                    if set.measure == nil || set.seconds != nil {
+                        CountSwitch(timed: set.measure != nil) {
+                            withAnimation(Theme.snappy) {
+                                // A number typed for the one is not one for the other.
+                                edited = nil
+                                useTime(set.measure == nil)
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -1771,12 +1826,13 @@ private struct PlanNumberCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !weight {
+            if !weight, set.measure == nil {
                 FailureButton(selected: set.failure) { save(set.failure ? .reps(1) : .failure); dismiss() }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(Theme.unfold)
             }
         } pad: {
-            NumberPad(entry: entry, mark: weight ? .point : nil,
+            NumberPad(entry: entry, mark: weight ? .point : set.measure?.mark,
                       max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
                       plates: loading, confirm: .init(title: "Done", action: confirm))
         }
@@ -1786,6 +1842,8 @@ private struct PlanNumberCard: View {
         if weight {
             // 0 means bodyweight, only for an exercise that can be done that way.
             if let new = NumberField.typedWeight(entry.wrappedValue.text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
+        } else if let measure = set.measure {
+            if let typed = measure.typed(entry.wrappedValue.text) { save(.measure(typed)) }
         } else if let reps = NumberField.typedReps(entry.wrappedValue.text) {
             save(.reps(reps))
         }

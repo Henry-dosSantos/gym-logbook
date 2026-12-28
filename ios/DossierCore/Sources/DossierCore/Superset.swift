@@ -195,3 +195,15 @@ public func supersetStep(_ members: [(name: String, done: Bool)], after current:
     if let later = open.first(where: { $0 > at }) { return .partner(members[later].name) }
     return .round(members[open[0]].name)
 }
+
+/// The exercises of the superset round a set of `current` belongs to, `current` first. `members`: the superset in order,
+/// each with whether it has all its sets and how many it has, the set just logged counted. One that had all its sets
+/// before this round, so not as many as `current`, is not in it. `current` alone when it is in no superset.
+public func supersetRound(_ members: [(name: String, done: Bool, sets: Int)], after current: String,
+                          _ aliases: [[String]]) -> [String] {
+    let key = exerciseKey(current, aliases)
+    guard let own = members.first(where: { exerciseKey($0.name, aliases) == key }) else { return [current] }
+    return [current] + members.filter {
+        exerciseKey($0.name, aliases) != key && (!$0.done || $0.sets == own.sets)
+    }.map(\.name)
+}

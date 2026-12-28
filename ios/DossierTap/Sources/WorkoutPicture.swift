@@ -152,10 +152,7 @@ extension AppModel {
                                                                 sets: exercise.sets.map(scale.set), best: best), bouts: [])
         }
         rows += cardio(on: workout.entry).map { bout in
-            var open = bout
-            open.avgHeartRate = nil
-            open.maxHeartRate = nil
-            return WorkoutPicture.Row(lift: nil, bouts: [[bout.name, open.summary]])
+            WorkoutPicture.Row(lift: nil, bouts: [[bout.name, bout.withoutHeart.summary]])
         }
         guard !rows.isEmpty else { return nil }
         return WorkoutPicture(title: workout.dayName ?? "Workout", date: Format.shortDay(workout.date, now: todayDate),

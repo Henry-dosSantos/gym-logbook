@@ -287,7 +287,7 @@ final class LaunchTour: XCTestCase {
             app.launch()
             log(String(format: "second launch() returned after %.1f s", Date().timeIntervalSince(launched)))
         }
-        // The launch intro plays first; the tab bar means the app is up.
+        // The tab bar means the app is up.
         guard app.buttons["tab.today"].waitForExistence(timeout: 30) else {
             alive("launch")
             XCTFail("LAUNCH: no tab bar 30 s after launch")

@@ -3,27 +3,32 @@ import UIKit
 
 // The mini menus: small lists of choices that grow out of the button they belong to and go back into it. Every one of
 // them uses this file: the workout names, Place and Effort on Today, Place on the workout page, the actions under a row
-// and the filters on Progress, and the options of a warm-up, an exercise or a weekday (`optionsMenu`).
+// on Progress, and the options of a warm-up, an exercise or a weekday (`optionsMenu`).
 //
 // How they move: one number per menu, 0 (inside its button) to 1 (open), on one curve. Everything in the menu takes its
 // place from that number, so a menu turned round half way goes back from where it is, and the rows follow each other
-// without delays of their own. Nothing fades, except under Reduce Motion, where the menu stands still and only fades, and
-// in Filters on Progress (`menuDrawer`), where Henry asked for a fade.
+// without delays of their own. Nothing fades, except under Reduce Motion, where the menu stands still and only fades.
+//
+// Filters on Progress is not one of them: see FilterDrawer.swift.
 
 enum MenuMotion {
     static let open = Animation.spring(duration: 0.26, bounce: 0.14)
     /// It has an end: a spring is still a point or two away when it says it is done.
     static let close = Animation.timingCurve(0.3, 0.15, 0.2, 1, duration: 0.18)
 
-    /// A menu that comes down with the page (`menuDrawer`), opening and closing, and its button. In 0.26 s with a bounce
-    /// the page went up to 31 pt from one frame to the next: every frame came on time and it still looked choppy. One
-    /// spring for both ways, so turned round half way it slows down and comes back.
-    static let drawer = Animation.smooth(duration: 0.4)
+    /// For a menu that has far to go: choices that travel from a round button (Place, Effort). When
+    /// Filters was one, in 0.26 s with a bounce the page went up to 31 pt from one frame to the next: every
+    /// frame came on time and it still looked choppy. One spring for both ways, so turned round half way it slows down
+    /// and comes back.
+    static let calm = Animation.smooth(duration: 0.4)
+    /// By then what goes back on `calm` is out of sight in its button.
+    static let calmTime: TimeInterval = 0.42
 
     /// The fill of a menu's own button (`spreads`). It leaves at full speed: slowing down at the end, the last of it
     /// stood as a dot on the icon.
-    static func button(_ isOpen: Bool) -> Animation? {
-        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: 0.18))
+    /// `calm`: it waits for choices that come back on that curve.
+    static func button(_ isOpen: Bool, calm: Bool = false) -> Animation? {
+        isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: calm ? 0.3 : 0.18))
     }
 
     /// What is drawn over a page or a tile: one step lighter than the tile.
@@ -43,6 +48,31 @@ enum MenuMotion {
     @ObservationIgnored var scrolled: CGFloat = 0
 }
 
+/// What was just picked in a menu. Its button and its rows show it at once, and the page takes it on when the menu is back
+/// in its button. Done at the tap, working out the page again held the menu still before it moved.
+@MainActor @Observable final class MenuPick<Value: Equatable> {
+    /// Nil once the page has it. Read only by the menu and its button, as `MenuState` is.
+    private(set) var value: Value?
+    @ObservationIgnored private var change: (() -> Void)?
+    @ObservationIgnored private var turn = 0
+
+    func pick(_ new: Value, _ change: @escaping () -> Void) {
+        turn += 1
+        let this = turn
+        self.change = change
+        withAnimation(Theme.spring) { value = new }
+        DispatchQueue.main.asyncAfter(deadline: .now() + MenuMotion.calmTime) { if self.turn == this { self.finish() } }
+    }
+
+    /// Now, if it still waits: the workout starts or ends, or the app is about to leave the screen.
+    func finish() {
+        guard let now = change else { return }
+        change = nil
+        now()
+        value = nil
+    }
+}
+
 extension EnvironmentValues {
     /// Inside a menu: open, or on its way there. False: in its button, or on its way back.
     @Entry var menuGrown = true
@@ -56,14 +86,12 @@ struct GrowingMenu<Content: View>: View {
     let isOpen: Bool
     /// The page makes room for the menu as it grows. Otherwise it lies over the page.
     var makesRoom = false
-    /// Stays built while it is closed, out of sight: for a menu whose rows take longer than a frame to make.
-    var kept = false
-    /// Its content is a `menuDrawer`, which has a slower movement of its own.
-    var drawer = false
+    /// Moves on `MenuMotion.calm`.
+    var calm = false
     var onClosed: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
-    /// On the page; for one that is kept: in sight.
+    /// On the page.
     @State private var built = false
     @State private var grown = false
     /// Counts openings and closings, so that the end of an earlier closing can't take down a menu opened since.
@@ -72,12 +100,10 @@ struct GrowingMenu<Content: View>: View {
 
     var body: some View {
         MenuRoom(share: makesRoom && !grown ? 0 : 1) {
-            if built || kept {
+            if built {
                 content()
                     .environment(\.menuGrown, grown)
                     .opacity(reduceMotion && !grown ? 0 : 1)
-                    // At once, whatever moves meanwhile: closed, it is a dot in its corner.
-                    .animation(nil) { $0.opacity(built ? 1 : 0) }
                     .allowsHitTesting(grown)
                     .accessibilityHidden(!grown)
                     .transition(.identity)
@@ -87,10 +113,10 @@ struct GrowingMenu<Content: View>: View {
         .onChange(of: isOpen, initial: true) { _, now in
             if !now {
                 shrink()
+            } else if built {
+                grow()
             } else {
-                let there = built || kept
-                if !built { build(true) }
-                if there { grow() }
+                build(true)
             }
         }
     }
@@ -103,16 +129,16 @@ struct GrowingMenu<Content: View>: View {
 
     private func grow() {
         turn += 1
-        withAnimation(reduceMotion ? Theme.fade : drawer ? MenuMotion.drawer : MenuMotion.open) { grown = true }
+        withAnimation(reduceMotion ? Theme.fade : calm ? MenuMotion.calm : MenuMotion.open) { grown = true }
     }
 
     private func shrink() {
         guard built else { return }
         turn += 1
         let this = turn
-        // A spring says it is done a point or two early: a drawer waits until it has come to rest.
-        withAnimation(reduceMotion ? Theme.fade : drawer ? MenuMotion.drawer : MenuMotion.close,
-                      completionCriteria: drawer ? .removed : .logicallyComplete) {
+        // A spring says it is done a point or two early: a calm one waits until it has come to rest.
+        withAnimation(reduceMotion ? Theme.fade : calm ? MenuMotion.calm : MenuMotion.close,
+                      completionCriteria: calm ? .removed : .logicallyComplete) {
             grown = false
         } completion: {
             guard turn == this else { return }
@@ -126,11 +152,12 @@ struct GrowingMenu<Content: View>: View {
 struct StateMenu<Key: Hashable, Content: View>: View {
     let state: MenuState<Key>
     let key: Key
+    var calm = false
     var onClosed: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        GrowingMenu(isOpen: state.open == key, onClosed: onClosed, content: content)
+        GrowingMenu(isOpen: state.open == key, calm: calm, onClosed: onClosed, content: content)
     }
 }
 
@@ -313,49 +340,6 @@ private struct MenuTravel: ViewModifier {
     }
 }
 
-/// Comes down with the page under it, as if fixed to its top edge, and appears softly on the way. Growing out of a corner,
-/// its words went from specks to full size in four frames, while the page moved in another direction.
-private struct MenuDrawer: ViewModifier {
-    @Environment(\.menuGrown) private var grown
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.modifier(DrawerStep(share: grown || reduceMotion ? 1 : 0))
-    }
-}
-
-private struct DrawerStep: ViewModifier, Animatable {
-    var share: CGFloat
-    var animatableData: CGFloat {
-        get { share }
-        set { share = newValue }
-    }
-
-    /// The soft edge it comes out from under. Open, it lies in the gap above the menu and covers nothing.
-    private static let edge: CGFloat = 14
-
-    func body(content: Content) -> some View {
-        let share = share, part = min(1, max(0, share))
-        content
-            .opacity(min(1, max(0, (share - 0.1) / 0.75)))
-            .mask {
-                GeometryReader { geo in
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.edge)
-                        Color.black
-                    }
-                    .padding(.top, geo.size.height * (1 - part) - Self.edge * part)
-                    .padding(.bottom, -20)
-                    // Rows that scroll sideways go on to the edge of the screen.
-                    .padding(.horizontal, -60)
-                }
-            }
-            // The same number that makes the room (`MenuRoom`): the menu and the page never part.
-            .visualEffect { view, geo in view.offset(y: -geo.size.height * (1 - share)) }
-    }
-}
-
 /// One of two labels in the same place: the one that leaves is nearly gone before the other shows, so their words are
 /// never read through each other.
 private struct TakesTurn: ViewModifier, Animatable {
@@ -461,9 +445,6 @@ extension View {
     func menuTravels(from: CGPoint, in space: String? = nil, grows: Bool = false) -> some View {
         modifier(MenuTravel(from: from, space: space, grows: grows))
     }
-
-    /// For a `GrowingMenu` that makes room and is a `drawer`.
-    func menuDrawer() -> some View { modifier(MenuDrawer()) }
 
     /// One of two labels in the same place, seen while `on`.
     func takesTurn(_ on: Bool) -> some View {

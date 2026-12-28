@@ -141,7 +141,8 @@ struct RepRangeList: View {
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
-                ForEach(names, id: \.self) { name in
+                // One counted by time has no range.
+                ForEach(names.filter { !model.usesTime($0) }, id: \.self) { name in
                     let isOpen = open == model.key(name)
                     let range = model.repRange(name)
                     VStack(spacing: 0) {

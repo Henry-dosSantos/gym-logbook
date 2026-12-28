@@ -357,3 +357,17 @@ struct NumberField: View {
         return (n * 100).rounded() / 100
     }
 }
+
+extension SetMeasure {
+    /// The key a time or a distance needs beside the digits.
+    var mark: NumberEntry.Key {
+        if case .seconds = self { return .colon }
+        return .point
+    }
+
+    /// This time or distance with the number in `text`; nil to keep what was there.
+    @MainActor func typed(_ text: String) -> SetMeasure? {
+        if case .seconds = self { return SetMeasure.typedSeconds(text).map(SetMeasure.seconds) }
+        return NumberField.typedAmount(text).map(with)
+    }
+}

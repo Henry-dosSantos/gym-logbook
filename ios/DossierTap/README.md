@@ -104,7 +104,13 @@ card and a glass "Keep going".
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - After the working target, Log set changes to Next when there is another exercise.
-  One more set remains available.
+  One more set remains available ("One more").
+- **Drop sets.** Right after a set, "Drop set" beside Undo stops the rest and puts about 20% less on the
+  tiles (last time's drop at the same weight, when there was one). "Log drop" adds it to that set, and the rest starts.
+  It stays one set for every count, target, record and chart. In the log it is in the set's brackets, which the parser
+  ignores: `Leg extensions-230-9 (@8; drop 185-7, 145-6)/` (`DropSet.swift`). Undo takes back a drop before its set.
+  A bodyweight set drops reps, a timed one time. On the Watch, Drop stands beside Undo during the rest and in the list of
+  today's exercises. In Edit workout, a set's card has "Add a drop set"; tap the drop to change it.
 - Note and Finish sit apart at the top right; Finish is the solid white one. The note button writes one note for the workout, kept in the log as a `Note: ...` line. It shows on
   the workout, the summary and the finished card.
 - Sets read as words everywhere: "290 lb for 4 reps", "60 lb each for 10 reps", "Max for 6 reps" (`Format.set`).
@@ -146,7 +152,8 @@ apartment, All exercises; long-press a row for "Not available here" to hide equi
 
 **Places.** Settings > Places adds the user's own places beside Gym, Apartment and Home (`PlaceList`, core Places.swift).
 One is written on the day line by name after a mark, `(light, place: Iron Temple)`, so the log reads the same whatever
-Settings lists. Removing one only takes it off the lists; renaming one rewrites that tag and nothing else. All but the
+Settings lists. Each place has one row: "I'm here now" on it, the rest in the menu that holding or tapping it opens.
+Removing one takes it off the lists and forgets its spot; renaming one rewrites that tag and nothing else. All but the
 gym follow the same rules as the apartment.
 
 **Splits.** Settings > Split: learn from the log (default), Push / Pull / Legs, Upper / Lower (A/B), Full body, or
@@ -156,6 +163,8 @@ your own ordered list. The day after the one you did most recently comes first.
 the seconds appears at the top left, tap it for the big timer (a 240 pt ring, the next set, and three small glass
 capsules: -15 / Skip / +15). Ticks at 3, 2, 1 and a success
 haptic at zero, and a local notification so it buzzes with the screen off (permission asked when you turn it on).
+Each exercise can have its own rest: hold its card in the workout, Settings > Rest timer > Rest for each exercise, or Keep on
+the rest card. Without one it gets the rest in Settings, 30 seconds more for a main lift (`isMainLift`, by its name).
 
 **Export for AI** (Settings > Your log): a Markdown file (`Dossier log.md`) via the share sheet (which has Copy).
 
@@ -170,17 +179,20 @@ columns with its own weight units and reps. Extra sets and accessibility sizes u
 
 **Progress** (its own tab): every exercise with a trend line; tap for a chart, the goal card (the only way to set
 or edit a goal) and every session as a lazy list of set tables, newest first.
+Hold an exercise and drag it: up to pin it, onto a muscle group or the tray at the bottom to move it there, or onto New
+group to make one (`ProgressDrag.swift`). A group you made can be renamed or deleted by holding its header, and goes with
+its last exercise. Groups live in the settings (`ProgressOrganization`) and never change the log.
 
 **Sets.** `SetTable.swift`: `SessionPills` is one workout under an exercise's chart (date left, day, tags and unit
 right, then the sets as pills, a personal best in orange); `SetRows` is the workout's sets so far, a row per set.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
-plain-words line under it saying what it does. "How Dossier works" replays the walkthrough; then progression (reps to
+plain-words line under it saying what it does. "Tutorial" replays the walkthrough; then progression (reps to
 move up, weight to add), lb/kg, Other training, Split, Rest timer (including "Speak when rest ends" and the phrase), Warm-ups, Feedback (Shake to report, and Feedback reports), Your log (Import, Export, Export for AI, View log;
 Copy log and Copy for AI were dropped because the share sheet already has Copy) and Backups (Earlier versions, which
 are the snapshots; "Show in Files" was dropped since the folder already shows in the Files app).
 
-**Walkthrough.** The real app on a made-up history, one highlighted control at a time, each step done by the user (`Walkthrough.swift`, `WalkthroughOverlay.swift`). Offered on setup's last page ("Show me around", suggested), once for people who set up before it existed (`Prefs.tutorialSeen` is missing in their file), and in Settings > Help and tips. The first card asks which classes the user takes; then Start, the filled-in weight, Log set, rest, swipe to the next exercise, Finish, the summary, History, a day, Progress, a lift, sliding on its chart, zooming, the period bar, goals, the class card for each kind picked, the Apple Watch recommendation, and last a card that asks for feedback: shake the phone on any screen. A shake on that card closes it and opens the report. Skip is on every step; Next appears after 8 seconds, or at once with VoiceOver.
+**Walkthrough.** The real app on a made-up history, one highlighted control at a time, each step done by the user (`Walkthrough.swift`, `WalkthroughOverlay.swift`). Offered on setup's last page ("Start the tutorial", suggested), once for people who set up before it existed (`Prefs.tutorialSeen` is missing in their file), and in Settings > Help and tips. The first card asks which classes the user takes; then Start, the filled-in weight, Log set, rest, swipe to the next exercise, Finish, the summary, History, a day, Progress, a lift, sliding on its chart, zooming, the period bar, goals, the class card for each kind picked, the Apple Watch recommendation, and last a card that asks for feedback: shake the phone on any screen. A shake on that card closes it and opens the report. Skip is on every step; Next appears after 8 seconds, or at once with VoiceOver.
 The history is `SampleLog` (DossierCore) in a second `AppModel` with its own route, plans and goals (`AppModel.isSample`). It lives in memory only: no file, backup, iCloud, Health, Watch, widget, Live Activity or notification. `AppRoot` swaps the whole app over to it and back, so the user's own log is never open to a tap in the walkthrough, and closing the app partway leaves nothing behind. Anything new that saves or publishes from `AppModel` must check `isSample`. A screen's control becomes a step by tagging it with `.coachMark`. `UITests/WalkthroughTour.swift` does every step, closes the app partway and compares every file.
 
 **First launch.** With an empty log, `SetupFlow` comes before Home, in four pages: Welcome with the way in (Import with AI, Import a file, or Start fresh, suggested), How do you train (split), Units and look (appearance applied live), and the tour choice. An import that names no unit is asked about on the units page. Rest (1:30), RPE and 1RM (off) and Home's week colors (on) are not asked about; the last page says how rest, RPE and 1RM are set, and they and Powerlifter are in Settings. Every page has the suggested choice picked (orange edge and a Suggested tag, `SetupChoices`) and Continue in the same place, so tapping Continue walks straight through. Setup has its own flag (`Prefs.setupDone`, defaulting to `onboarded` for older files) because an import during setup marks the log onboarded. Settings > Set up again replays it, starting each page on what is set now. Settings > Your log > Import opens `ImportFlow` on the same two choices: Import with AI (suggested) and Import a file (CSV, Excel, or a Dossier backup). There is no paste-a-log box. Import with AI copies `aiImportPrompt` (the schema, rules that keep remarks out of names, a before/after example that tests parse). The chatbot answers twice: first a numbered list of every change to the person's information (merged spellings, doubtful years, likely typos, unreadable lines), ending with "Reply "Approve all" ..."; after the reply, the log only, changing only what was approved. The app's Paste button takes that log; Review shows sessions, exercises, working sets, new sessions and any lines the parser flagged. Import adds only sessions whose date is not already in the log (`mergeLogs`). A file replaces the log, asking first ("Replace your log?") when it already has workouts. The text is decoded (UTF-8, then
@@ -263,16 +275,18 @@ Black and white only, Dark Mode only (like Apple's Fitness app). SF Pro Rounded 
 | `WorkoutView.swift`     | The workout screen, number tiles, weight keypad, reps wheel             |
 | `ExercisePicker.swift`  | Choose or add an exercise                                               |
 | `ProgressScreen.swift`  | Trends and per-exercise charts (Swift Charts)                           |
+| `ProgressDrag.swift`    | Holding and dragging an exercise to a pin or a group, and Undo          |
 | `SettingsScreen.swift`  | Settings and the log                                                    |
 | `ImportFlow.swift`      | The AI / file / preview import flow                                      |
 | `SetupFlow.swift`       | First-run setup pages and the suggested-choice rows                      |
 | `SummarySheet.swift`    | After Finish                                                            |
 | `Theme.swift`           | Colours (and the one green), radii, springs, button styles, `.fluid` press style, press haptics |
 | `RestTimer.swift`       | Rest ring, big timer sheet, clock format                                |
+| `RestLength.swift`      | One exercise's own rest: the card in the workout, the list in Settings  |
 | `RestNotifications.swift` | The local notification for the end of a rest                          |
 | `RestSpeech.swift`      | The spoken cue when a rest ends, and the silent hold that keeps it on time |
 | `Haptics.swift`         | The finish reward's UIKit haptics                                       |
-| `IntroView.swift`       | Half-plate launch animation and setup mark                              |
+| `LaunchGate.swift`      | What waits until the app is on screen; it opens with no animation       |
 
 The logic lives in `ios/DossierCore/Sources/DossierCore/Workout.swift` with tests in `WorkoutTests.swift`:
 `todayState`, `dayChoices`, `upNext`, `prefill`, `targetSets`, `weightStep`, `newBests`, `effortOf`,

@@ -24,6 +24,24 @@ run() {
 echo "== Taps on a log of 16 years against one of 2"
 run speed "" speed "$work/2.txt" "$work/16.txt"
 
+echo "== Several exercises added at once"
+run adding "$work/1.txt" adding
+
+echo "== Planks from Log cardio"
+run holds "$work/1.txt" holds
+
+echo "== Classes in setup"
+run classes "" classes
+
+echo "== Drop sets"
+run drops "$work/1.txt" drops
+
+echo "== Rest after a superset round"
+run supersets "$work/1.txt" supersets
+
+echo "== The heart rate of a class"
+run hearts "$work/1.txt" hearts
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

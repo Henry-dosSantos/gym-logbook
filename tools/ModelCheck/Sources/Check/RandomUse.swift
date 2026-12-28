@@ -115,7 +115,8 @@ import Foundation
     // MARK: What a person might do
 
     private func anySet() -> SetInput {
-        switch Int.random(in: 0..<9, using: &random) {
+        switch Int.random(in: 0..<10, using: &random) {
+        case 9: return SetInput(weight: nil, measure: .seconds(Double(Int.random(in: 1...40, using: &random)) * 5))
         case 0: return SetInput(weight: nil, reps: Int.random(in: 1...20, using: &random))
         case 1: return SetInput(weight: .number(95), reps: 0, failure: true)
         case 2: return SetInput(weight: .max, reps: 4)
@@ -137,10 +138,11 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<67, using: &random) {
+        switch Int.random(in: 0..<73, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
+            if m.dropMode { m.leaveDrop() }
             if chance(3) { m.draft = anySet() }
             if m.needsWeight { m.draft.weight = .number(50) }
             m.logDraft()
@@ -154,7 +156,39 @@ import Foundation
             m.useClosest()
             m.logDraft()
             return ("log the closest", 1...1)
+        case 67, 68:
+            guard m.sessionActive else { return ("nothing", 0...0) }
+            let some = (0..<3).compactMap { _ in pick(names) } + ["Zz " + pick(["Alpha", "Beta", "Gamma", "Delta"])!]
+            m.addToToday(some)
+            if let step = pick(m.workoutSteps) { m.select(step.name) }
+            let listed = Set(m.workoutSteps.map { m.key($0.name) })
+            if let gone = some.first(where: { !listed.contains(m.key($0)) }) { fail("\(gone) was added and is not on the list: \(m.workoutSteps.map(\.name)), added \(m.prefs.added) in \(m.prefs.addedDate), now \(m.sessionID), started \(m.today.started)") }
+            return ("add several", 0...0)
+        case 69...72:
+            guard lifting, m.canDrop else { return ("nothing", 0...0) }
+            if !m.dropMode { if chance(2) { m.dropFromWatch(m.watchState.dropFrom) } else { m.beginDrop() } }
+            // Whatever happens next happens with a drop on the tiles.
+            guard m.dropMode, !chance(4) else { return ("begin a drop", 0...0) }
+            let had = m.dropCount
+            if chance(3) { m.weightDown() }
+            m.logDraft()
+            guard m.dropCount == had + 1, !m.dropMode else { fail("a drop wasn't logged: \(m.today)") }
+            if chance(4) {
+                m.undo()
+                guard m.dropCount == had else { fail("Undo didn't take back the drop: \(m.today)") }
+            }
+            return ("drop", 0...0)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
+        case 67, 68:
+            guard let n = pick(m.workoutSteps)?.name ?? pick(names), cardioSpec(n) == nil else { return ("nothing", 0...0) }
+            let on = !m.usesTime(n)
+            m.setUsesTime(n, on)
+            // What is on the tiles is what the exercise counts now.
+            if lifting, !m.warmupMode, let c = m.current, m.key(c) == m.key(n), (m.draft.seconds != nil) != on {
+                fatalError("\(n) counts \(on ? "time" : "reps") and the tiles show \(m.draft.logText)")
+            }
+            if on { m.repsUp(); m.repsDown() }
+            return ("count \(on ? "time" : "reps")", 0...0)
         case 27:
             guard lifting, !m.currentAssisted else { return ("nothing", 0...0) }
             m.setWarmupMode(true)
@@ -164,6 +198,7 @@ import Foundation
         case 28: let n = m.fillRamp(); return ("fill ramp", 0...max(0, n))
         case 29: if !m.currentSets.isEmpty { m.editSet(at: 0, to: anySet()) }; return ("edit", 0...0)
         case 30: if m.currentSets.count > 1 { m.editSet(at: 1, to: nil) }; return ("delete set", -1...0)
+        case 31 where chance(3): if let old { m.putDrop(entry: entry, old, to: 0) }; return ("drop in old", 0...0)
         case 31, 32: if let old { m.editSet(entry: entry, old, at: 0, to: anySet()) }; return ("edit old", 0...0)
         case 33: if let old { m.makeWarmup(entry: entry, old, at: 0) }; return ("make warm-up", 0...0)
         case 34: if let old { m.makeWorkingSet(entry: entry, old, warmup: 0) }; return ("make working set", 0...0)
@@ -209,7 +244,8 @@ import Foundation
         case 54: if let n = pick(names) { m.setRepRange(n, 6...10) }; return ("rep range", 0...0)
         case 55:
             if let n = pick(m.progressExercises)?.key {
-                m.goals.set(Goal(weight: 200, reps: 3, date: Date().addingTimeInterval(8_000_000)), for: n)
+                let by = Date().addingTimeInterval(8_000_000)
+                m.goals.set(m.chart(for: n).times.isEmpty ? Goal(weight: 200, reps: 3, date: by) : Goal(reps: 60, of: .time, date: by), for: n)
             }
             return ("goal", 0...0)
         case 56:
@@ -220,6 +256,9 @@ import Foundation
             m.logPastWorkout(on: m.todayDate.adding(days: -Int.random(in: 1...20, using: &random)), dayName: pick(days)!,
                              [PlannedExercise(name: pick(names) ?? "Bench", sets: [anySet(), anySet()])])
             return ("past workout", 2...2)
+        case 58 where chance(2):
+            m.logHold("Plank", [SetInput(weight: nil, measure: .seconds(60)), SetInput(weight: nil, measure: .seconds(45))])
+            return ("hold", 2...2)
         case 58:
             m.logCardio(CardioEntry(activity: .walk, place: .outdoor, minutes: 30))
             return ("cardio", 0...0)
@@ -252,13 +291,14 @@ import Foundation
     /// A set logged on the watch, sent twice.
     private func watch() -> (String, ClosedRange<Int>?) {
         guard m.sessionActive, let ticket = m.watchTicket, !ticket.replaces, let c = m.current, !m.needsWeight else { return ("nothing", 0...0) }
-        let number = (m.warmupMode ? m.currentWarmups.count : m.currentSets.count) + 1
+        let drop = m.dropMode
+        let number = m.warmupMode ? m.currentWarmups.count + 1 : m.currentSets.count + (drop ? 0 : 1)
         let tap = WatchSet(id: UUID().uuidString, at: Date(), exercise: c, number: number, warmup: ticket.warmup,
                            ticket: try! JSONEncoder().encode(ticket), settled: true)
         guard m.receive(tap) == .saved else { fail("the watch's set wasn't saved") }
         let log = ((try? files.load(logFileName)) ?? nil) ?? ""
         guard log == m.persistedText else { fail("the watch was told a set is saved that isn't in the file") }
         guard m.receive(tap) == .saved, m.persistedText == log else { fail("a set the watch sent twice was logged twice") }
-        return ("watch", 1...1)
+        return (drop ? "watch drop" : "watch", drop ? 0...0 : 1...1)
     }
 }

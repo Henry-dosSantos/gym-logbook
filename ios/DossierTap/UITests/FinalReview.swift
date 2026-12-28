@@ -423,7 +423,10 @@ extension LaunchTour {
                 // On a busy Mac iOS asks this late, over the keyboard.
                 allowNotifications()
                 keys("picker new name", "zz")
-                step("exercise added", ["Add zz", "Add exercise", "Add"])
+                // Ticks it; the button at the bottom adds what is ticked.
+                step("exercise ticked", ["Add zz", "Add"])
+                shot("exercise ticked")
+                step("exercise added", ["Add 1 exercise"])
                 shot("exercise added")
             }
             recover("picker")
@@ -673,10 +676,10 @@ extension LaunchTour {
         } else { log("NOT FOUND a row to carry to the pins") }
         guard step("exercise chart", ["Chest Supported Underhand", "Bench", "Squats", "RDLs"], scroll: true) else { return }
         shot("chart")
-        // The period thumb glides to a finger that lands away from it.
-        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
+        // The strip's window glides to a finger that lands away from it.
+        let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         if period.exists {
-            let f = period.frame, y = f.minY + min(34, f.height / 2)
+            let f = period.frame, y = f.midY
             drag("drag period from afar", from: point(f.minX + 24, y), to: point(f.minX + 90, y), velocity: 200)
             shot("period dragged")
         }
@@ -865,7 +868,10 @@ extension LaunchTour {
             step("morph cardio catalog", ["Catalog"])
             if let f = field("Search") { f.tap(); pause(1.2); keys("cardio search", "walk") }
             let walk = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Indoor Walk'")).firstMatch
-            if walk.waitForExistence(timeout: 2) { tapMarked("cardio added", walk) }
+            if walk.waitForExistence(timeout: 2) {
+                tapMarked("cardio ticked", walk)
+                step("cardio added", ["Add 1 exercise"])
+            }
             else { log("NOT FOUND Indoor Walk"); dump("cardio search") }
             recover("picker")
         }
@@ -891,7 +897,10 @@ extension LaunchTour {
         workoutTop()
         if step("exercise picker again", ["Add exercise"], scroll: true) {
             let rows = app.buttons.matching(NSPredicate(format: "NOT (identifier BEGINSWITH 'workoutRow.') AND (label BEGINSWITH 'Chest Supported' OR label BEGINSWITH 'Hammer Curls' OR label BEGINSWITH 'Single Arm' OR label BEGINSWITH 'Face Pulls' OR label BEGINSWITH 'Weighted Chin Ups')"))
-            if let row = reachable(rows).first { tapMarked("close picker by a pick", row) }
+            if let row = reachable(rows).first {
+                tapMarked("ticked without a search", row)
+                step("close picker by a pick", ["Add 1 exercise"])
+            }
             else { log("NOT FOUND a name in the picker"); dump("picker again") }
             recover("picker again")
             shot("picked without a search")

@@ -10,6 +10,12 @@ import Foundation
 // Check answers EXERCISE: what the app shows for the files in its home folder, everything worked out from the start.
 // Check killed TIMES: logs sets as fast as it can and is killed (kill -9) at any moment; the log must be whole and hold
 //   every set but those of the last instant, and every one the app said was saved.
+// Check adding: several exercises put on the list with nothing logged stay on it.
+// Check holds: a plank from Log cardio, with no workout and during one.
+// Check classes: what Today offers after setup's question about classes.
+// Check drops: drop sets from the button, Undo and the watch.
+// Check supersets: the rest after a superset round.
+// Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
 struct SplitMix: RandomNumberGenerator {
@@ -62,6 +68,9 @@ func sets(_ log: String) -> Int {
     let prefs = store.loadJSON("prefs", as: Prefs.self).value ?? Prefs(), settings: Settings? = store.loadJSON("settings").value
     let m = AppModel(sample: log, prefs: prefs, settings: settings ?? defaultSettings)
     try! m.plans.replace(PlanStore.shared.plans)
+    // The app has its plans before it works out the days. That may tidy a plan, and the files' are what is compared.
+    m.refreshAll()
+    try! m.plans.replace(PlanStore.shared.plans)
     m.goals.putBack(GoalStore.shared.goals, celebrated: GoalStore.shared.celebrated)
     if let exercise { m.select(exercise) }
     return answers(m, prefs, exercise: exercise != nil)
@@ -75,6 +84,12 @@ MainActor.assumeIsolated {
     case "random": RandomUse(seed: UInt64(arguments[2])!).run(steps: Int(arguments[3])!)
     case "log": logWithoutPause()
     case "killed": killed(times: Int(arguments[2])!)
+    case "adding": adding()
+    case "holds": holds()
+    case "hearts": hearts()
+    case "drops": drops()
+    case "supersets": supersetRests()
+    case "classes": classes()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])
     default: fail("unknown check")

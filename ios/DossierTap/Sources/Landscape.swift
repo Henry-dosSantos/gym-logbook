@@ -54,7 +54,7 @@ enum OrientationLock {
 
 /// How an exercise's chart is laid out.
 enum ChartLayout {
-    /// Portrait: a fixed height, with the period slider under it.
+    /// Portrait: a fixed height, with the strip and the periods under it.
     case regular
     /// A turned iPhone: the chart fills the left of the page beside a panel of the goal and sessions, with the
     /// periods as a row of pills under it.
@@ -63,11 +63,13 @@ enum ChartLayout {
     case full
 }
 
-/// The periods as a row of pills, for a turned iPhone where the slider would take too much of the height. The
-/// selected pill glides to the one tapped.
+/// The periods as a row of pills. The selected pill glides to the one tapped.
 struct PeriodPills: View {
     let stops: [PeriodStop]
-    let selected: ProgressPeriod
+    /// Nil while the chart shows a stretch of its own.
+    let selected: ProgressPeriod?
+    /// As wide as there is room, every period with the same share.
+    var fills = false
     let onPick: (ProgressPeriod) -> Void
 
     @Namespace private var pill
@@ -83,9 +85,10 @@ struct PeriodPills: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(on ? Theme.onText : Theme.text)
                         .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 34, minHeight: 38)
+                        .minimumScaleFactor(0.6)
+                        .fixedSize(horizontal: !fills, vertical: true)
+                        .padding(.horizontal, fills ? 1 : 9)
+                        .frame(minWidth: fills ? nil : 34, maxWidth: fills ? .infinity : nil, minHeight: 38)
                         .background {
                             if on {
                                 Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: pill)

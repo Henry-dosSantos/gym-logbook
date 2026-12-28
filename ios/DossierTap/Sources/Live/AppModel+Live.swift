@@ -44,10 +44,11 @@ extension AppModel {
     func logRemotely(advancing: Bool) -> Bool {
         guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return false }
         if warmupMode { return logWarmupDraft() }
-        let before = today.setCount
+        // A drop goes with its set, so the count stays.
+        let before = text
         logDraft()
-        guard today.setCount > before else { return false }
-        if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { select(name) }
+        guard text != before else { return false }
+        if advancing, target > 0, currentSets.count >= target, let name = liveUnfinished { goOn(to: name, after: current) }
         return true
     }
 
@@ -67,7 +68,7 @@ extension AppModel {
     /// The set a tap on that button logs: "Chin ups, 180 × 4". Nil when it would open the app instead.
     var controlLine: String? {
         guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return nil }
-        return "\(properName(current)), \(warmupMode ? "warm-up " : "")\(Format.short(displaySet(draft)))"
+        return "\(properName(current)), \(warmupMode ? "warm-up " : dropMode ? "drop set " : "")\(Format.short(displaySet(draft)))"
     }
 
     /// A tap from the watch or a Shortcut can reach an app that last ran yesterday, with yesterday's workout still
@@ -95,7 +96,7 @@ extension AppModel {
         } else {
             // The weight and the reps to aim for, nothing else: "185 lb × 8 reps", "185 lb to failure".
             let text = Format.times(shown, units: liftUnit)
-            weight = warmupMode ? "Warm-up: \(text)" : text
+            weight = warmupMode ? "Warm-up: \(text)" : dropMode ? "Drop set: \(text)" : text
         }
         // Its sets done, the rest is for the next exercise, as the app's rest card and the notification say: the banner
         // at zero named the set just finished.
@@ -103,7 +104,7 @@ extension AppModel {
         let done = ahead.flatMap { next in today.exercises.first { $0.key == key(next.name) } }?.sets.count ?? 0
         return WorkoutActivityAttributes.ContentState(
             exercise: ahead?.name ?? current,
-            setNumber: (ahead == nil ? currentSets.count : done) + 1,
+            setNumber: dropMode ? currentSets.count : (ahead == nil ? currentSets.count : done) + 1,
             targetSets: target,
             weight: ahead.map { $0.set ?? "" } ?? weight,
             reps: draft.reps,

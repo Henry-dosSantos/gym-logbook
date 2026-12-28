@@ -69,7 +69,7 @@ final class BackupQA: XCTestCase {
             app.buttons["Continue"].tap(); usleep(1_500_000)
         }
         shot("setup-4")
-        if env["BACKUP_TOUR"] != "keep" { tap("Skip the tour") }
+        if env["BACKUP_TOUR"] != "keep" { tap("Skip the tutorial") }
         app.buttons["Start"].tap(); sleep(4)
         shot("today")
         XCTAssert(app.buttons["tab.today"].waitForExistence(timeout: 20))

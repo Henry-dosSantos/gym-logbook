@@ -262,10 +262,7 @@ struct RestVoicePicker: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
-                        SettingBlurb("Who says it. Tap to change.")
-                    }
+                    Text("Voice").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(open ? "Done" : current)
                         .font(.subheadline.weight(.semibold))

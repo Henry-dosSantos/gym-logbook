@@ -49,10 +49,10 @@ struct CardStage<Card: View>: View {
     /// transaction), nothing moved: the change didn't carry an animation into the cover, and the owner's completion
     /// fired at once with nothing animating, so the cover came down in one frame and the card just vanished.
     @State private var leaving = false
-    /// How far the finger has pulled the card down. A drag that closes the card leaves it there, and the slide away
-    /// starts from where the finger let go. One value for both: with a drag offset that reset itself and a copy of it
-    /// for the slide, the slide found nothing to move and the card vanished as the finger lifted.
-    @State private var pull: CGFloat = 0
+    /// How far the card is below its place: opening, under the finger and on its way out are all this one number.
+    @State private var glide = CardGlide()
+    /// `onOpened` has run.
+    @State private var landed = false
     /// A finger is on the card. Also ends when the system takes the touch away, which the drag's own end never tells.
     @GestureState private var dragging = false
     /// The drag that just ended closes the card.
@@ -77,13 +77,11 @@ struct CardStage<Card: View>: View {
 
     private var shown: Bool { visible && !leaving }
 
-    /// How far below its place the card waits off screen. One that rises with the keypad waits just under the edge:
-    /// from any further down it ran late and came out over the keypad only once the keypad had landed.
-    private func hiddenOffset(_ geo: GeometryProxy, _ insets: EdgeInsets) -> CGFloat {
-        // The whole screen's height: it doesn't change as the keypad leaves, half way through the slide.
-        guard !leaving else { return geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 60 }
-        guard rides, cardHeight > 0 else { return geo.size.height + 60 }
-        return cardHeight + insets.bottom + 60
+    /// From its place until all of it is under the edge of the screen: the card's own height and what it stands on. By
+    /// the whole screen's height a short card shot past the edge, in or out in three or four frames.
+    private var way: CGFloat {
+        guard !floats, cardHeight > 0 else { return screenHeight + 60 }
+        return min(cardHeight + stands + 12, screenHeight + 60)
     }
     /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
     /// rounded, like Apple's sheets there, instead of running the full height of a big screen. Short cards stay on
@@ -142,25 +140,29 @@ struct CardStage<Card: View>: View {
             let short = height < 700
             let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             ZStack(alignment: floats ? .center : .bottom) {
-                // Lightens with the card, by the same distance as the card's offset below. By the whole screen's height:
-                // the room above a number pad alone grows as the pad leaves, and the page dimmed again with it.
-                Color.black.opacity(shown ? (backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4))
-                                        * (1 - min(1, pull / max(screen, 1))) : 0)
+                // Lightens with the card.
+                CardDim(glide: glide, full: shown || !reduceMotion ? backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { closeByHand() } }
                     .accessibilityLabel("Close")
                     .accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
                     if tall {
-                        grabber
-                            .opacity(dragToClose ? 1 : 0)
-                            .frame(maxWidth: .infinity, minHeight: floats && short ? 26 : 42)
-                            .background {
-                                UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge)
-                                    .fill(Theme.background)
+                        UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge)
+                            .fill(Theme.background)
+                            .frame(height: 20)
+                            // The bar under it stands high in the card, so the finger gets hold of the grabber over the
+                            // bar's title too. Not over its buttons.
+                            .overlay(alignment: .top) {
+                                grabber
+                                    .padding(.top, 8)
+                                    .frame(width: 150, height: 44, alignment: .top)
+                                    .contentShape(Rectangle())
+                                    .gesture(dismissDrag)
+                                    .opacity(dragToClose ? 1 : 0)
+                                    .allowsHitTesting(dragToClose)
                             }
-                            .contentShape(Rectangle())
-                            .gesture(dismissDrag, isEnabled: dragToClose)
+                            .zIndex(1)
                     }
                     // A tall card is a whole screen: always opaque, down to the bottom edge, whatever it holds.
                     card()
@@ -218,7 +220,7 @@ struct CardStage<Card: View>: View {
                 // The card moves as one piece: a text in it with an animation of its own (the bar loader's sum) took
                 // its place on the page by that one, ahead of the card.
                 .geometryGroup()
-                .offset(y: shown ? pull : (reduceMotion ? 0 : hiddenOffset(geo, insets)))
+                .modifier(CardSlide(glide: glide))
                 .frame(maxWidth: .infinity, alignment: .bottom)
                 .padding(insets)
             }
@@ -253,8 +255,8 @@ struct CardStage<Card: View>: View {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : CardMotion.open) {
                     leaving = false
                     held = nil
-                    pull = 0
                 }
+                glide.go(to: 0, in: CardMotion.up)
             }
         }
         .onChange(of: dragging) { _, on in
@@ -263,11 +265,17 @@ struct CardStage<Card: View>: View {
             // itself has decided by the next turn.
             DispatchQueue.main.async { if !dragging, !letGo { springBack() } }
         }
+        .background { KeepsFullRate() }
         .onPreferenceChange(CardRidesKeyboard.self) { rides = $0 }
         .onPreferenceChange(CardSpansFold.self) { spans = $0 }
         .onPreferenceChange(CardMovesForKeypad.self) { movesItself = $0 }
         .onPreferenceChange(CardHasPad.self) { hasPad = $0 }
-        .onAppear { CardStack.up.append(place) }
+        .onAppear {
+            CardStack.up.append(place)
+            guard dragToClose else { return }
+            closeGuard.drag = { value in follow(value) }
+            closeGuard.letGo = { value in if let value { released(value) } else if !letGo { springBack() } }
+        }
         .onDisappear { CardStack.up.removeAll { $0 == place } }
         .onReceive(NotificationCenter.default.publisher(for: .closeTopCard)) { _ in
             if CardStack.up.last == place, dragToClose, closeGuard.allows() { closeByHand() }
@@ -279,18 +287,18 @@ struct CardStage<Card: View>: View {
                 guard rides, !reduceMotion else {
                     // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
                     // stopped the slide half way while it was laid out.
-                    CalmFrame.run { open(reduceMotion ? .easeOut(duration: 0.15) : tall ? CardMotion.openTall : CardMotion.open) }
+                    CalmFrame.run { open(in: tall ? CardMotion.upTall : CardMotion.up) }
                     return
                 }
                 // The keypad says when it starts (below). None comes with a hardware keyboard: the card opens alone.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { open(CardMotion.open) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { open(in: CardMotion.up) }
             }
         }
         // Started before the keypad was ready, the screen dimmed, stood still while the keypad loaded, and the card
         // came after it. Started with it, the keypad, the card on it and the dimming move as one.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
-            if !reduceMotion, end.height > 0 { open(CardMotion.keypad) }
+            if !reduceMotion, end.height > 0 { open(in: CardMotion.withKeypad) }
         }
     }
 
@@ -298,18 +306,37 @@ struct CardStage<Card: View>: View {
         // Reopened in between.
         guard held != nil, !leaving else { return }
         onLeaving()
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15)
-                                   : letGo ? CardMotion.letGo(at: speed, over: screenHeight + 60 - pull)
-                                   : CardMotion.close) {
-            leaving = true
-        } completion: {
-            if leaving { onClosed() }
+        guard !reduceMotion else {
+            withAnimation(.easeOut(duration: 0.15)) { leaving = true } completion: { if leaving { gone() } }
+            return
         }
+        leaving = true
+        glide.leave(by: way, in: CardMotion.down, at: letGo ? speed : nil) { if leaving { gone() } }
     }
 
-    private func open(_ animation: Animation) {
+    private func gone() {
+        land()
+        onClosed()
+    }
+
+    private func open(in seconds: Double) {
         guard !visible else { return }
-        withAnimation(animation) { visible = true } completion: { onOpened() }
+        guard !reduceMotion else {
+            // It fades in, in its place.
+            glide.wait(below: 0)
+            withAnimation(.easeOut(duration: 0.15)) { visible = true } completion: { land() }
+            return
+        }
+        glide.wait(below: way)
+        visible = true
+        glide.go(to: 0, in: seconds) { land() }
+    }
+
+    /// Once, also for a card pulled away before it stood.
+    private func land() {
+        guard !landed else { return }
+        landed = true
+        onOpened()
     }
 
     private var grabber: some View {
@@ -325,23 +352,26 @@ struct CardStage<Card: View>: View {
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($dragging) { _, on, _ in on = true }
-            .onChanged { value in
-                guard !letGo, !closeGuard.pad.contains(value.startLocation) else { return }
-                // In a transaction of its own. In the gesture's, the system tracks the card's speed from one touch to
-                // the next and hands it to the animation after it: two touches in one frame made it ten times the
-                // finger's, and a flicked card was off the screen in one frame.
-                withTransaction(Transaction()) { pull = grip.follow(value) }
-            }
-            .onEnded { value in
-                guard !letGo, !closeGuard.pad.contains(value.startLocation) else { return }
-                let travel = value.translation.height
-                let flick = travel >= 38 && value.velocity.height > 520
-                // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
-                guard !closing, grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack() }
-                letGo = true
-                speed = value.velocity.height
-                closeByHand()
-            }
+            .onChanged { follow($0) }
+            .onEnded { released($0) }
+    }
+
+    private func follow(_ value: DragGesture.Value) {
+        guard !letGo, held == nil, !closeGuard.pad.contains(value.startLocation) else { return }
+        // Taken hold of on its way up, it goes on from there.
+        guard let y = grip.follow(value, from: glide.y) else { return }
+        glide.place(y, of: way)
+    }
+
+    private func released(_ value: DragGesture.Value) {
+        guard !letGo, held == nil, !closeGuard.pad.contains(value.startLocation) else { return }
+        let travel = value.translation.height
+        let flick = travel >= 38 && value.velocity.height > 520
+        // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
+        guard grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack(at: value.velocity.height) }
+        letGo = true
+        speed = value.velocity.height
+        closeByHand()
     }
 
     /// A drag down or a tap outside: what the card has to save is saved as its own Done would.
@@ -349,9 +379,126 @@ struct CardStage<Card: View>: View {
         if let change = closeGuard.change?() { onDismissThen(change) } else { onDismiss() }
     }
 
-    private func springBack() {
-        guard pull > 0 else { return }
-        withAnimation(.smooth(duration: 0.24)) { pull = 0 }
+    private func springBack(at speed: CGFloat = 0) {
+        guard glide.isHeld else { return }
+        glide.go(to: 0, in: CardMotion.back, at: speed) { land() }
+    }
+}
+
+/// Moves a card, one step for each frame of the screen, as `SearchGlide` does the search field.
+///
+/// As a SwiftUI animation the card's slide was drawn at whatever rate iOS chose, and iOS lowers it as a movement slows
+/// down: on an iPhone 16 Pro every card missed its step by half a frame there, forward and back again (recorded December 26,
+/// 2026). A display link asks for 120 from the first frame to the last. Only the two small views below read `y`, so a frame
+/// never works out the card itself again.
+@MainActor @Observable final class CardGlide: NSObject {
+    /// How far below its place the card is. Before it opens, far off the screen.
+    private(set) var y: CGFloat = 4000
+    /// Where all of it is off the screen.
+    private(set) var way: CGFloat = 4000
+    /// The finger has moved it, and it has not been sent anywhere since.
+    @ObservationIgnored private(set) var isHeld = false
+
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval?
+    @ObservationIgnored private var time: TimeInterval = 0
+    @ObservationIgnored private var spring = Spring(duration: 0.4, bounce: 0)
+    @ObservationIgnored private var start: CGFloat = 0
+    @ObservationIgnored private var goal: CGFloat = 0
+    /// Leaving, it is done here.
+    @ObservationIgnored private var edge: CGFloat = 0
+    /// Points a second: as it set out, and now.
+    @ObservationIgnored private var speed: CGFloat = 0
+    @ObservationIgnored private var pace: CGFloat = 0
+    @ObservationIgnored private var done: @MainActor () -> Void = {}
+
+    /// How much of the way it has come.
+    var share: CGFloat { 1 - min(1, y / max(way, 1)) }
+
+    func wait(below way: CGFloat) {
+        self.way = way
+        set(way)
+    }
+
+    /// Under the finger. `way`: it stands higher with a keypad than it did as it opened.
+    func place(_ y: CGFloat, of way: CGFloat) {
+        stop()
+        if self.y == 0 { self.way = way }
+        isHeld = true
+        set(max(0, y))
+    }
+
+    /// Off the screen. It aims past the edge, so that it leaves without slowing down in front of it.
+    func leave(by way: CGFloat, in seconds: Double, at speed: CGFloat?, done: @escaping @MainActor () -> Void) {
+        // On its way or pulled, the page goes on lightening from as it is: another `way` would make it jump.
+        if y == 0 { self.way = way }
+        edge = max(way, self.way)
+        go(to: edge * 1.15, in: seconds, at: speed.map { max(0, $0) }, done: done)
+    }
+
+    /// From wherever it is, at `speed` or the one it has.
+    func go(to goal: CGFloat, in seconds: Double, at speed: CGFloat? = nil, done: @escaping @MainActor () -> Void = {}) {
+        spring = Spring(duration: seconds, bounce: 0)
+        self.goal = goal
+        self.done = done
+        isHeld = false
+        start = y
+        // Up faster than this it would run past its place.
+        self.speed = max(speed ?? pace, goal == 0 ? -y * 2 * .pi / CGFloat(seconds) : -.infinity)
+        pace = self.speed
+        time = 0
+        guard link == nil else { return }
+        last = nil
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        // A late frame holds it up, and never makes it jump.
+        time += min(link.targetTimestamp - (last ?? link.timestamp), 1 / 30)
+        last = link.targetTimestamp
+        let next = start + spring.value(target: goal - start, initialVelocity: speed, time: time)
+        pace = spring.velocity(target: goal - start, initialVelocity: speed, time: time)
+        if goal == 0 ? abs(next) < 0.2 && abs(pace) < 20 : next >= edge {
+            set(goal == 0 ? 0 : edge)
+            stop()
+            let then = done
+            done = {}
+            then()
+        } else {
+            set(max(0, next))
+        }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        pace = 0
+    }
+
+    private func set(_ next: CGFloat) {
+        guard next != y else { return }
+        withTransaction(Transaction(animation: nil)) { y = next }
+    }
+}
+
+private struct CardSlide: ViewModifier {
+    let glide: CardGlide
+    @Environment(\.displayScale) private var scale
+
+    func body(content: Content) -> some View {
+        content.offset(y: (glide.y * scale).rounded() / scale)
+    }
+}
+
+private struct CardDim: View {
+    let glide: CardGlide
+    let full: Double
+
+    var body: some View {
+        Color.black.opacity(full * glide.share)
     }
 }
 
@@ -468,19 +615,23 @@ private final class CardGrip {
     /// The finger's travel when the card took hold; nil while it hasn't. A new touch starts over, so a drag the
     /// system cancelled leaves nothing behind.
     private var from: CGFloat?
+    /// Where the card was then.
+    private var base: CGFloat = 0
     var holds: Bool { from != nil }
 
-    func follow(_ drag: DragGesture.Value) -> CGFloat {
+    /// Nil while the card doesn't follow. `y`: where it is now.
+    func follow(_ drag: DragGesture.Value, from y: CGFloat) -> CGFloat? {
         if drag.startLocation != start {
             start = drag.startLocation
             from = nil
         }
         let down = drag.translation.height
         if from == nil {
-            guard down > abs(drag.translation.width) else { return 0 }
+            guard down > abs(drag.translation.width) else { return nil }
             from = down
+            base = y
         }
-        return max(0, down - (from ?? 0))
+        return max(0, base + down - (from ?? 0))
     }
 }
 
@@ -506,6 +657,10 @@ final class CardCloseGuard {
     /// What closing the card changes on the page behind it, for once it is gone. Nil for nothing.
     var change: (() -> (() -> Void)?)?
     func allows() -> Bool { check?() ?? true }
+    /// A drag on a tall card's bar moves the card as one on its grabber does. `letGo` gets nil when the system took the
+    /// touch away.
+    @MainActor var drag: ((DragGesture.Value) -> Void)?
+    @MainActor var letGo: ((DragGesture.Value?) -> Void)?
 }
 
 private struct CardCloseGuardKey: EnvironmentKey {
@@ -699,23 +854,20 @@ private struct OpensKeypad: ViewModifier {
 }
 
 enum CardMotion {
+    /// Seconds for a card's own slide (`CardGlide`).
+    static let up = 0.36
+    /// A tall card has the whole screen to cross.
+    static let upTall = 0.42
+    /// The keypad's own.
+    static let withKeypad = 0.28
+    static let down = 0.4
+    /// Pulled a little and let go.
+    static let back = 0.28
+
     static let open = Animation.spring(duration: 0.3, bounce: 0.06)
-    /// A tall card has the whole screen to cross, and no room to spring past its place.
-    static let openTall = Animation.smooth(duration: 0.34)
-    /// The keypad's own curve.
-    static let keypad = Animation.smooth(duration: 0.28)
     static let close = Animation.smooth(duration: 0.24)
     /// A card's number pad coming up in it, or giving its room back.
     static var pad: Animation { Theme.reduceMotion ? Theme.fade : .smooth(duration: 0.28) }
-
-    /// `close` for a card let go at `speed` with `distance` still to go: it goes on at the finger's speed and gathers
-    /// pace. A curve, because a spring takes over whatever speed the system has tracked.
-    static func letGo(at speed: CGFloat, over distance: CGFloat) -> Animation {
-        let duration = 0.26
-        // The curve's slope at its start, where 1 is the whole distance in the whole time.
-        let slope = min(1, max(0, speed) * duration / max(distance, 200))
-        return .timingCurve(0.3, 0.3 * slope, 0.4, 1, duration: duration)
-    }
 }
 
 /// Presents a card and owns its closing. The cover itself appears and disappears without the system's
@@ -895,6 +1047,10 @@ struct CardBar: View {
     var confirmTitle = "Done"
     var confirmEnabled = true
     var confirm: (() -> Void)?
+    @Environment(\.cardTall) private var tall
+    @Environment(\.cardCloseGuard) private var card
+    /// Also ends when the system takes the touch away.
+    @GestureState private var dragging = false
 
     var body: some View {
         ZStack {
@@ -934,6 +1090,22 @@ struct CardBar: View {
         }
         // The title and its buttons share a line: larger text covered the one and ran behind the other.
         .dynamicTypeSize(...(confirm == nil ? DynamicTypeSize.xxxLarge : .xLarge))
+        .contentShape(Rectangle())
+        .simultaneousGesture(drag, isEnabled: tall)
+        .onChange(of: dragging) { _, on in
+            guard !on, tall else { return }
+            // A drag that ended by itself has been told by the next turn.
+            DispatchQueue.main.async { if !dragging { card?.letGo?(nil) } }
+        }
+        // A tall card has its grabber over the bar: the bar moves up beside it, whatever room the card leaves above.
+        .padding(.top, tall ? -12 : 0)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($dragging) { _, on, _ in on = true }
+            .onChanged { card?.drag?($0) }
+            .onEnded { card?.letGo?($0) }
     }
 }
 

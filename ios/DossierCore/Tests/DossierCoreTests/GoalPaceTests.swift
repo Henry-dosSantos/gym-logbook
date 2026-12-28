@@ -64,4 +64,63 @@ final class GoalPaceTests: XCTestCase {
         let less = Goal(weight: 20, reps: 8, date: day(50), mode: .actual)
         XCTAssertEqual(pacePoints([assisted], less), goalPoints([assisted], less))
     }
+
+    // MARK: The bar's own numbers
+
+    private func bar(_ goal: Goal, _ points: [ProgressPoint]) -> GoalSteps {
+        let (sessions, target) = goalMoments(goal, points, now: now)
+        return GoalSteps(sessions: sessions, goal: target, by: goal.date, today: now, units: "lb")
+    }
+
+    /// The bar said "290 for 4 is about 290 for 1" and "Needs 30 lb a week" while the status was right.
+    func testBarStandsWhereTheSetIsWorth() throws {
+        let goal = Goal(weight: 320, reps: 1, date: day(5), mode: .actual)
+        let bench = bar(goal, [point(-28, 280, 4), point(-14, 285, 4), point(-1, 290, 4)])
+        XCTAssertEqual(bench.now, 316)
+        XCTAssertEqual(bench.goal, 320)
+        XCTAssertEqual(try XCTUnwrap(bench.perWeek), 3.6, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(bench.start), 305, accuracy: 1)
+        XCTAssertEqual(bench.stops.last?.done, false)
+
+        let triple = bar(Goal(weight: 205, reps: 1, date: day(168), mode: .actual), [point(-14, 180, 3), point(-1, 185, 3)])
+        XCTAssertEqual(triple.now, 196)
+        XCTAssertLessThan(try XCTUnwrap(triple.perWeek), 1)
+        // Worked out, so never a weight like 190.59.
+        XCTAssertEqual(triple.start, 191)
+        XCTAssertEqual(bar(Goal(weight: 240, reps: 1, date: day(168), mode: .actual), [point(-1, 200, 3)]).now, 212)
+        // The real single stands at its own weight.
+        XCTAssertEqual(bar(goal, [point(-1, 300, 1)]).now, 300)
+    }
+
+    /// Past the goal on paper: nothing left to add, and still not done.
+    func testBarOnPaperIsNotDone() {
+        let steps = bar(Goal(weight: 320, reps: 1, date: day(5), mode: .actual), [point(-14, 285, 4), point(-1, 300, 4)])
+        XCTAssertNil(steps.perWeek)
+        XCTAssertEqual(steps.stops.last, .init(weight: 320, date: Calendar.log.startOfDay(for: day(5)), done: false))
+    }
+
+    /// An estimated goal ends at its own weight, and a set of other reps stands at its estimate there.
+    func testEstimatedBar() throws {
+        let goal = Goal(weight: 225, reps: 5, date: day(84))
+        let same = bar(goal, [point(-14, 200, 5), point(-1, 205, 5)])
+        XCTAssertEqual(same.goal, 225)
+        XCTAssertEqual(same.now, 205)
+        let path = GoalPath(goal, [point(-1, 205, 6)], now: now)
+        let more = goalMoments(goal, [point(-1, 205, 6)], now: now)
+        XCTAssertEqual(try XCTUnwrap(more.sessions.last).value, try XCTUnwrap(path.steps.last).value, accuracy: 0.001)
+        XCTAssertGreaterThan(try XCTUnwrap(more.sessions.last).value, 205)
+    }
+
+    func testAssistedAndRepsBars() {
+        let help = SetInput(weight: .number(35), reps: 8)
+        let assisted = ProgressPoint(date: day(-1), oneRm: -35, best: help, setsText: "", dayLabel: "", sets: [help], assisted: true)
+        let less = goalMoments(Goal(weight: 20, reps: 8, date: day(50), mode: .actual), [assisted], now: now)
+        XCTAssertEqual(less.sessions.map(\.value), [-35])
+        XCTAssertEqual(less.target, -20)
+        let ups = SetInput(weight: nil, count: 9)
+        let pullUps = ProgressPoint(date: day(-1), oneRm: 9, best: ups, setsText: "", dayLabel: "", sets: [ups])
+        let reps = goalMoments(Goal(reps: 12, of: .bodyweight, date: day(50)), [pullUps], now: now)
+        XCTAssertEqual(reps.sessions.map(\.value), [9])
+        XCTAssertEqual(reps.target, 12)
+    }
 }

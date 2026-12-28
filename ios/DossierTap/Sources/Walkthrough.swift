@@ -178,7 +178,7 @@ struct CoachStep: Identifiable, Equatable {
 
     /// The walkthrough is on screen.
     private(set) var isRunning = false
-    /// It has run since the app opened: the launch intro never plays again after it.
+    /// It has run since the app opened.
     private(set) var hasRun = false
     /// The made-up history the app shows instead of the user's own. Nil outside the walkthrough and on its first card.
     private(set) var sample: AppModel?
@@ -198,6 +198,8 @@ struct CoachStep: Identifiable, Equatable {
     private(set) var handsOn = false
     /// The class kinds picked on the first card.
     var classes: Set<CardioActivity> = []
+    /// Whether the first card asks for them: not right after setup, which just did.
+    private(set) var asksClasses = true
     /// The highlight as drawn, stepped once a frame.
     private(set) var hole = CGRect.zero
     private(set) var holeRadius: CGFloat = 0
@@ -271,7 +273,8 @@ struct CoachStep: Identifiable, Equatable {
         ending = false
         own = model
         self.main = main
-        classes = Set(model.classGroups.map(\.activity))
+        classes = model.classesTaken
+        asksClasses = model.prefs.tutorialSeen || model.prefs.classes == nil
         steps = []
         index = 0
         phase = .idle
@@ -282,7 +285,7 @@ struct CoachStep: Identifiable, Equatable {
         window.windowLevel = .normal + 1
         window.backgroundColor = .clear
         window.overrideUserInterfaceStyle = main.traitCollection.userInterfaceStyle
-        let host = UIHostingController(rootView: CoachOverlay().tint(Theme.text))
+        let host = UIHostingController(rootView: CoachOverlay().tint(Theme.text).background { KeepsFullRate() })
         host.view.backgroundColor = .clear
         // Drawn in the window's own coordinates, the ones the highlighted controls are measured in.
         host.safeAreaRegions = []
@@ -529,6 +532,7 @@ struct CoachStep: Identifiable, Equatable {
         p.restHeadsUp = own.restHeadsUp
         p.showRPE = own.showRPE
         p.showOneRM = own.showOneRM
+        p.chartsEstimate = own.chartsEstimate
         p.powerlifter = own.powerlifter
         p.speedUnit = own.speedUnit
         p.showSummary = own.showSummary
@@ -1047,12 +1051,12 @@ struct CoachStep: Identifiable, Equatable {
                       done: { _, _ in shared.signals.contains(.slidChart) },
                       perform: { _ in }),
             CoachStep(id: "zoom", target: .marks([.readout, .plot]), touches: .plot, title: "Zoom in",
-                      text: "Spread two fingers apart, or hold one still for two seconds. Two fingers side to side move you along.",
+                      text: "Spread two fingers apart, or hold until you feel a tap, then swipe up. Slide both fingers to move along.",
                       gesture: .pinch, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.zoomedChart) },
                       perform: { _ in }),
-            CoachStep(id: "period", target: .marks([.plot, .period]), touches: .period, title: "Slide to go further back",
-                      text: "See one week, or your whole log.",
+            CoachStep(id: "period", target: .marks([.plot, .period]), touches: .period, title: "Go further back",
+                      text: "Drag the strip to move through time and pull its ends to zoom, or tap a period.",
                       gesture: .slide, tab: .progress, glides: true, pause: 0.45,
                       done: { _, _ in shared.signals.contains(.changedPeriod) },
                       perform: { _ in }),

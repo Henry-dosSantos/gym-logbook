@@ -5,7 +5,7 @@ for the earlier typed-text app and does not describe this one. Lengths are check
 
 Decided (Henry, 2026-12-18, updated 2026-12-21): 1.0 runs on iPhone only, iPhone Duo included, with landscape only on the Duo's open screen; iPad comes in a later version (Henry, 2026-12-21), iCloud sync is off (the iCloud
 backup added 2026-12-20 only copies the log up; it never merges two phones), and the spoken rest cue
-plays only while the app is open. Heart rate is left out of 1.0 (Henry, 2026-12-20). Store name "Dossier: Gym Log", Home
+plays only while the app is open. Heart rate in classes is in since build 43 (Henry, 2026-12-28). Store name "Dossier: Gym Log", Home
 Screen name "Dossier", and 4.99 USD once with no subscription, not sold in the EU at first (Henry, 2026-12-22).
 
 ## App information
@@ -50,7 +50,7 @@ Precise Location is asked for, When In Use only, with the text in `project.yml`.
 A shared note (Share > Dossier, 2026-12-26) is read on the phone and added to the log there: also nothing collected.
 
 Apple Health and iCloud backup (added 2026-12-20) do not change this answer: the app writes workouts to Health
-on the device and copies the log, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
+on the device, reads cardio and the heart rate during classes there, and copies the log without them, plans, goals and settings to the user's own iCloud Drive; nothing reaches the developer. Guideline 2.5.1:
 the description must say the app works with Apple Health (see the line in the description below), and
 `privacy.html` has Health and iCloud sections.
 
@@ -85,6 +85,7 @@ A few other things it does:
 - Different weights for the gym and for home
 - Imports your history from a CSV or Excel file
 - Saves finished workouts to Apple Health, if you turn that on
+- Shows your heart rate and time in each zone after a class, from your Apple Watch, if you turn that on
 
 Your log is a normal text file. You can open it in the Files app, copy it or take it somewhere else whenever you want. If you use iCloud Drive, a backup goes there too, so you can get everything back on a new iPhone. There are no analytics, and I never see your workouts unless you send me a report with one in the picture.
 
@@ -120,13 +121,15 @@ No iPad set: 1.0 is iPhone only. iPhone Duo pictures (1398 x 2034 outer, 2007 x 
 ## Notes for the reviewer
 
 Dossier needs no account. On first launch, tap Continue through the short setup (you can keep the suggested
-choices). The guided tour can be skipped at any time. Then tap Start on Today, pick an exercise and tap Log set.
+choices). The tutorial can be skipped at any time. Then tap Start on Today, pick an exercise and tap Log set.
 The rest timer starts. History and Progress fill in as sets are logged.
 
 Apple Health is optional and off by default. Settings > Apple Health > Save workouts to Health writes each finished
 workout. Cardio from Apple Watch reads walks, runs and other cardio recorded by the Watch in the last week and
 offers them on the Cardio card. Nothing is logged until the user taps Add, and cardio added this way is left out of
-the iCloud backup.
+the iCloud backup. Heart rate in classes reads the heart rate and heart rate zones of a workout recorded by the Watch
+during a logged Pilates or core class (tap Start on a day named Pilates), and shows them with that class. They are kept
+on the iPhone and left out of the iCloud backup. They are shown for information only, with no health advice.
 
 The Apple Watch app needs the iPhone app nearby. It shows the rest timer and logs the next set.
 

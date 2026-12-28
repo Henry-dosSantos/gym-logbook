@@ -65,12 +65,15 @@ struct DossierApp: App {
                 opened = true
                 RestNotifications.appOpened(model)
                 Task {
-                    // Both read files, so not while the opening moves.
+                    // Both read files, so not while the app comes up.
                     await LaunchGate.calm()
                     PlaceFinder.shared.look(model)
                     NoteInbox.takeIn(model)
                 }
-                Task { await HealthSync.shared.refreshRecorded() }
+                Task {
+                    await HealthSync.shared.refreshRecorded()
+                    await HealthSync.shared.fillClasses()
+                }
             }
         }
     }
@@ -84,7 +87,7 @@ private struct AppRoot: View {
     var body: some View {
         let tour = Walkthrough.shared
         let model = tour.sample ?? own
-        RootView(intro: !tour.hasRun)
+        RootView(launching: !tour.hasRun)
             .id(model.isSample)
             .sharing(model)
             .environment(model.route)
@@ -94,7 +97,8 @@ private struct AppRoot: View {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(AppRoute.self) private var route
-    @State private var showIntro: Bool
+    /// The app was only just opened: nothing comes up by itself yet.
+    @State private var launching: Bool
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSummary = false
     /// The lifting basics may open: what was on screen before has gone.
@@ -107,7 +111,7 @@ struct RootView: View {
     @State private var tabsBeside = false
     @State private var showSaveProblem = false
 
-    init(intro: Bool) { _showIntro = State(initialValue: intro) }
+    init(launching: Bool) { _launching = State(initialValue: launching) }
 
     var body: some View {
         ZStack {
@@ -142,13 +146,9 @@ struct RootView: View {
                     // Down behind the summary, which covers all but a dimmed strip of it.
                     .transition(Theme.slide(.bottom))
             }
-
-            if showIntro {
-                // Never blocks taps: the app underneath can be used straight away.
-                IntroView { showIntro = false }
-                    .allowsHitTesting(false)
-            }
         }
+        .background { KeepsFullRate() }
+        .modifier(OpensGate(launching: $launching))
         // Only the narrow outer screen: open, the two halves of a page fade out at their own bottom edges.
         .onGeometryChange(for: Bool.self) {
             $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 && $0.size.width < 500
@@ -287,7 +287,7 @@ struct RootView: View {
             ShakeReportSheet(draft: draft)
                 .environmentObject(model)
         }
-        .modifier(AgeCheck(ready: !showIntro && !model.isSample))
+        .modifier(AgeCheck(ready: !launching && !model.isSample))
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA: a simulator has no motion sensor, so this opens the report sheet a shake would.
@@ -321,10 +321,10 @@ struct RootView: View {
     }
 
     private var basicsAreDue: Bool {
-        model.showBeginnerIntro && !Walkthrough.shared.isRunning && !showIntro && model.logProblem == nil
+        model.showBeginnerIntro && !Walkthrough.shared.isRunning && !launching && model.logProblem == nil
     }
 
-    private var tourIsDue: Bool { model.showTutorial && !model.isSample && !showIntro && !model.hasUnreadFiles }
+    private var tourIsDue: Bool { model.showTutorial && !model.isSample && !launching && !model.hasUnreadFiles }
 
     private func finishWorkout() {
         // Settings > Today's workout > Summary after Finish. Off: Finish lands straight on Today.
@@ -573,6 +573,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             .scrollEdgeEffectHidden(true, for: .top)
             .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar())
+            .background { KeepsFullRate() }
     }
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
@@ -1006,8 +1007,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         guard !prepared else { return }
         prepared = true
         // Building the History, Progress and Settings pages (and the log indexes behind them) blocks the main
-        // thread for a moment. Done during the launch intro it froze the mark mid-glide, so it waits until the
-        // intro has gone, then goes one piece per run-loop turn so a first scroll or tap is never held up long.
+        // thread for a moment. So it waits until the app is on screen, then goes one piece per run-loop turn so a
+        // first scroll or tap is never held up long.
         LaunchGate.whenCalm { [weak self] in
             self?.prepareInTurns([.history, .progress, .settings], content: true)
         }

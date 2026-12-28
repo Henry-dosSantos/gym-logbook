@@ -6,6 +6,8 @@ import SwiftUI
 /// you have. Under that, the same text filters your exercises (up next first) or a catalog of common ones.
 /// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalog or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
+/// During a workout a tap ticks an exercise, as many as wanted, and the button at the bottom puts them all on today's
+/// list with nothing logged. One that is on the list already comes on screen at once.
 struct ExercisePicker: View {
     /// When set (planning a day on the calendar), a pick goes here instead of onto the workout screen.
     var onPick: ((String) -> Void)? = nil
@@ -19,11 +21,14 @@ struct ExercisePicker: View {
     var offersCardio = true
     /// Switch exercise: the one to replace. The user's own for the same muscle come first, in case its machine is taken.
     var insteadOf: String? = nil
-    /// Just before a pick changes the workout screen.
-    var willPick: ((String) -> Void)? = nil
+    /// Another exercise is on the workout screen, behind this card.
+    var willShow: (() -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var search = ""
+    /// The names ticked, in order.
+    @State private var picked: [String] = []
+    @State private var chips = ScrollPosition(edge: .trailing)
     @State private var tab: Tab = .yours
     @State private var renamingFrom: String?
     @State private var renameText = ""
@@ -41,6 +46,8 @@ struct ExercisePicker: View {
     @State private var position = ScrollPosition()
     @FocusState private var searching: Bool
     @State private var typed = TypedName()
+    /// Time or Reps tapped for the new exercise being typed; nil goes by its name.
+    @State private var newTimed: Bool?
     @State private var swaps = SwapList()
     @State private var dayList = UsualList()
     /// Add beside the field: 1 once it is out.
@@ -61,10 +68,20 @@ struct ExercisePicker: View {
     private struct Shown {
         let now: String?
         let next: [String]
+        let listed: Set<String>
     }
 
     private var now: String? { atClose == nil ? model.current : atClose?.now }
-    private var next: [String] { atClose?.next ?? model.next }
+    private var next: [String] { atClose?.next ?? model.upcoming }
+
+    /// Several can be ticked: on the workout screen, where nothing else takes the pick.
+    private var ticks: Bool { onPick == nil && !inline }
+    /// What today's list has already.
+    private var listedToday: Set<String> { atClose?.listed ?? Set(model.workoutSteps.map { model.key($0.name) }) }
+
+    private func isPicked(_ name: String) -> Bool {
+        !picked.isEmpty && picked.contains { model.key($0) == model.key(name) }
+    }
 
     private enum Tab { case yours, catalog }
 
@@ -148,6 +165,9 @@ struct ExercisePicker: View {
             searchField
             let usual = self.usual
             VStack(alignment: .leading, spacing: 8) {
+                if let countedName {
+                    countChoice(countedName).slidesOver(gap: 8)
+                }
                 if let day, !usual.isEmpty {
                     inlineTitle("Usually on \(day)")
                     ForEach(usual, id: \.name) { item in
@@ -176,7 +196,10 @@ struct ExercisePicker: View {
     /// What is usually done on `day` and not in its plan yet. A search goes through everything at once.
     private var usual: [Substitute] {
         guard let day, query.isEmpty else { return [] }
-        return dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+        let open = dayList.list(of: day, model).filter { !excludedKeys.contains(model.key($0.name)) && listed($0.name) }
+        // Nor what the plan has in another way: that is under it, with everything else.
+        let fits = Set(leavingOutAlike(open.map(\.name), listed: Array(excludedKeys), model.settings.aliases))
+        return open.filter { fits.contains($0.name) }
     }
 
     private func inlineMatches(after usual: [Substitute] = []) -> [String] {
@@ -201,6 +224,11 @@ struct ExercisePicker: View {
                 LazyVStack(alignment: .leading, spacing: Theme.section) {
                     if onPick == nil, let current = now, query.isEmpty {
                         currentCard(current)
+                            .padding(.horizontal, Theme.margin)
+                            .slidesOver(gap: Theme.section)
+                    }
+                    if let countedName {
+                        countChoice(countedName)
                             .padding(.horizontal, Theme.margin)
                             .slidesOver(gap: Theme.section)
                     }
@@ -245,6 +273,10 @@ struct ExercisePicker: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !picked.isEmpty { addBar.transition(Theme.rise) }
+        }
+        .sensoryFeedback(.selection, trigger: picked)
         // The keyboard stays down until the field is tapped, so the whole list shows. With none of your own lifts
         // yet ("Yours" would hold only cardio), the picker opens on the catalog.
         .onAppear { if instead.isEmpty && suggested.isEmpty && atApartment.isEmpty && rest.isEmpty { tab = .catalog } }
@@ -267,7 +299,7 @@ struct ExercisePicker: View {
             ConfirmCard(title: "Merge \(merge.from) into \(merge.into)?",
                         message: mergeMessage,
                         confirmTitle: "Merge", confirm: {
-                withAnimation(Theme.spring) { model.renameWithUndo(merge.from, to: merge.into, merged: true) }
+                withAnimation(Theme.spring) { renamed(merge.from, to: merge.into, merged: true) }
                 merging = nil
             }, cancel: { merging = nil })
         }
@@ -285,8 +317,79 @@ struct ExercisePicker: View {
                 merging = Merge(from: from, into: other)
             }
         } else {
-            withAnimation(Theme.spring) { model.renameWithUndo(from, to: name, merged: false) }
+            withAnimation(Theme.spring) { renamed(from, to: name, merged: false) }
         }
+    }
+
+    /// A ticked one stays ticked under its new name.
+    private func renamed(_ from: String, to name: String, merged: Bool) {
+        let old = model.key(from), new = model.key(name)
+        model.renameWithUndo(from, to: name, merged: merged)
+        var seen = Set<String>()
+        picked = picked.map { [old, new].contains(model.key($0)) ? name : $0 }.filter { seen.insert(model.key($0)).inserted }
+    }
+
+    // MARK: Adding what is ticked
+
+    private var addBar: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(picked, id: \.self) { name in
+                        Button { tick(name) } label: {
+                            HStack(spacing: 8) {
+                                Text(name).fixedSize()
+                                Image(systemName: "xmark").font(.footnote.weight(.bold))
+                            }
+                            .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: Theme.tap)
+                            .background(Theme.tile, in: Capsule())
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Remove \(name)")
+                        .transition(Theme.grow(.leading))
+                    }
+                }
+                .padding(.horizontal, Theme.margin)
+            }
+            .scrollPosition($chips)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            let words = picked.count == 1 ? "Add 1 exercise" : "Add \(picked.count) exercises"
+            Button { addPicked() } label: {
+                Text(words).rolls(words, alignment: .center, room: 8)
+            }
+            .buttonStyle(.primary)
+            .padding(.horizontal, Theme.margin)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, Theme.group)
+        .background(Theme.background)
+    }
+
+    /// Ticks `name`, or takes the tick back.
+    private func tick(_ name: String) {
+        let k = model.key(name), more = !isPicked(name)
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            if more { picked.append(properName(name)) } else { picked.removeAll { model.key($0) == k } }
+            if more { chips.scrollTo(edge: .trailing) }
+        }
+    }
+
+    /// Everything ticked goes on today's list. `shown`: one that was on it already, to go to.
+    private func addPicked(showing shown: String? = nil) {
+        guard atClose == nil else { return }
+        let before = model.current
+        atClose = Shown(now: before, next: model.upcoming, listed: listedToday)
+        // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
+        // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
+        var change = Transaction(animation: seenBehind ? Theme.spring : nil)
+        change.disablesAnimations = !seenBehind
+        withTransaction(change) { model.addToToday(picked, showing: shown) }
+        if model.current != before { willShow?() }
+        dismiss()
     }
 
     // MARK: Header
@@ -352,11 +455,52 @@ struct ExercisePicker: View {
                 .allowsHitTesting(adds)
                 .accessibilityHidden(!adds)
         }
+        .onChange(of: search.isEmpty) { _, empty in if empty { newTimed = nil } }
         .onChange(of: adds) { _, out in addGlide.go(folded: out, atOnce: reduceMotion) }
     }
 
     private func add() {
-        if canAddTypedName { choose(cleanExerciseName(search)) }
+        guard canAddTypedName else { return }
+        // Only what differs from its name is kept.
+        if let new = countedName, let newTimed, newTimed != namesTime(new) { model.setUsesTime(new, newTimed) }
+        chooseTyped(cleanExerciseName(search))
+    }
+
+    /// The new name being typed, when it is a lift, so it can be counted by reps or time.
+    private var countedName: String? { newName.flatMap { cardioSpec($0) == nil && canAddTypedName ? $0 : nil } }
+
+    /// Under the name of a new exercise: what its sets count. Goes by the name ("Plank" counts time) until one is tapped.
+    private func countChoice(_ name: String) -> some View {
+        let timed = newTimed ?? namesTime(name)
+        return HStack(spacing: 8) {
+            Text("Count").font(.headline).fixedSize()
+            Spacer(minLength: 0)
+            countButton("Reps", false, on: !timed)
+            countButton("Time", true, on: timed)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .background(Theme.tile, in: Theme.squircleSmall)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("What \(name) counts")
+    }
+
+    private func countButton(_ title: String, _ value: Bool, on: Bool) -> some View {
+        Button {
+            withAnimation(Theme.snappy) { newTimed = value }
+        } label: {
+            Text(title)
+                .font(.headline)
+                .fontDesign(.rounded)
+                .frame(minWidth: 84, minHeight: Theme.tap)
+                .contentShape(Capsule())
+                .picked(on, in: Capsule())
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Return on the keyboard: the top match in the list on screen when there is one ("ben" picks Bench Press),
@@ -364,10 +508,18 @@ struct ExercisePicker: View {
     private func submit() {
         guard !cleanExerciseName(search).isEmpty else { return }
         if newName != nil, let top = topMatch {
-            choose(top)
+            chooseTyped(top)
         } else if canAddTypedName {
             add()  // an exact name you have, one from the catalog, or nothing matches
         }
+    }
+
+    /// A ticked name leaves the field empty for the next one, with the keyboard still up.
+    private func chooseTyped(_ name: String) {
+        guard ticks, !listedToday.contains(model.key(name)) else { return choose(name) }
+        if !isPicked(name) { tick(model.canonicalName(name)) }
+        search = ""
+        searching = true
     }
 
     /// The first row of the list on screen for the typed text.
@@ -606,7 +758,8 @@ struct ExercisePicker: View {
 
     private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false, inGroup: Bool = false,
                      last: Substitute? = nil) -> some View {
-        Button {
+        let listed = ticks && listedToday.contains(model.key(name)), on = ticks && isPicked(name)
+        return Button {
             if !HoldGate.justHeld { choose(name) }
         } label: {
             HStack(spacing: Theme.group) {
@@ -626,8 +779,13 @@ struct ExercisePicker: View {
                 }
                 Spacer(minLength: 8)
                 if let last, !typeSize.isAccessibilitySize { lastTime(last) }
-                if onPick == nil, let current = now, model.key(current) == model.key(name) {
-                    Image(systemName: "checkmark").fontWeight(.semibold)
+                if listed {
+                    Text("In workout").font(.footnote.weight(.semibold)).fixedSize()
+                } else if ticks {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .contentTransition(.symbolEffect(.replace))
+                        .accessibilityHidden(true)
                 }
             }
             .foregroundStyle(Theme.text)
@@ -639,6 +797,8 @@ struct ExercisePicker: View {
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint(listed ? "Goes to it" : "")
         // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
         .menuSource(name, in: menuSources)
@@ -652,6 +812,12 @@ struct ExercisePicker: View {
         options.append(.init(title: hidden ? "Show in list" : "Hide from list", systemImage: hidden ? "eye" : "eye.slash") {
             withAnimation(Theme.spring) { model.setHidden(name, !hidden) }
         })
+        if cardioSpec(name) == nil {
+            let timed = model.usesTime(name)
+            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+                withAnimation(Theme.spring) { model.setUsesTime(name, !timed) }
+            })
+        }
         if model.place != .gym {
             let gone = unavailable(name)
             options.append(.init(title: gone ? "Available here" : "Not available here",
@@ -680,14 +846,8 @@ struct ExercisePicker: View {
             onPick(pick)
             if dismissesOnPick { dismiss() }
         } else {
-            atClose = Shown(now: model.current, next: model.next)
-            willPick?(pick)
-            // The workout screen changes in one go, unseen behind the card, and stands still as the card goes down. With
-            // both at once a large iPhone could not keep up: the card stood still, then left in a few steps.
-            var change = Transaction(animation: seenBehind ? Theme.spring : nil)
-            change.disablesAnimations = !seenBehind
-            withTransaction(change) { model.select(pick) }
-            dismiss()
+            // Already on the list: straight to it, and nothing ticked is lost.
+            if listedToday.contains(model.key(pick)) { addPicked(showing: pick) } else { tick(pick) }
         }
     }
 }

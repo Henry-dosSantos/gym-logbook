@@ -135,7 +135,7 @@ final class DocCache: @unchecked Sendable {
     /// `date` is when the last of the workouts was: a date without a year is read from the one after it, so the dates
     /// of all of them follow from that one.
     struct Chart: Hashable {
-        enum Kind: Hashable { case points(max: Bool, Place?), reps, history, progress(name: String) }
+        enum Kind: Hashable { case points(max: Bool, everywhere: Bool, Place?), reps, history, progress(name: String, estimated: Bool) }
         let kind: Kind
         let key: String
         let aliases: AliasIndex
@@ -407,7 +407,7 @@ final class DocCache: @unchecked Sendable {
         }
         if keep == entries.count, old.dates.count == keep, old.shared == keep { return }
         var new = keep > 0 ? old : Calendared()
-        for i in stride(from: new.entries.count - 1, through: keep, by: -1) where !new.entries[i].counting.isEmpty {
+        for i in stride(from: new.entries.count - 1, through: keep, by: -1) where new.entries[i].trains {
             func drop<Key, Item>(_ key: Key, _ from: inout [Key: [Item]]) {
                 from[key]!.removeLast()
                 if from[key]!.isEmpty { from[key] = nil }
@@ -417,7 +417,7 @@ final class DocCache: @unchecked Sendable {
         }
         new.dates.removeSubrange(keep...)
         new.dates += fresh.reversed()
-        for i in keep..<entries.count where !entries[i].counting.isEmpty {
+        for i in keep..<entries.count where entries[i].trains {
             new.byDate[new.dates[i], default: []].append(i)
             if let key = entries[i].dayKey { new.byKey[key, default: []].append(new.dates[i]) }
         }
@@ -527,6 +527,22 @@ struct WorkedDays {
     func any(where test: (DayDate) -> Bool) -> Bool { byDate.keys.contains(where: test) }
 
     func entries(on day: DayDate) -> [Entry] { (byDate[day] ?? []).map { entries[$0] } }
+
+    /// These and the classes and cardio days called `keys`, which have no sets and are left out otherwise.
+    /// `dates` is the date of every workout.
+    func counting(_ keys: Set<String>, _ dates: [DayDate]) -> WorkedDays {
+        var byDate = self.byDate, byKey = self.byKey
+        var changed = Set<String>()
+        for (i, entry) in entries.enumerated() {
+            guard let key = entry.dayKey, keys.contains(key), !entry.trains, entry.hasActivity else { continue }
+            byDate[dates[i], default: []].append(i)
+            byDate[dates[i]]!.sort()
+            byKey[key, default: []].append(dates[i])
+            changed.insert(key)
+        }
+        for key in changed { byKey[key]!.sort() }
+        return WorkedDays(entries: entries, byDate: byDate, byKey: byKey)
+    }
 
     /// The day types done that day, the one done most often in the log first: a second workout on a day (a core class
     /// after Push) must not hide the first one from the schedule. "" is a workout without one. Nil without a workout.

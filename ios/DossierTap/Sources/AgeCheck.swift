@@ -8,7 +8,7 @@ import SwiftUI
 /// Needs the Declared Age Range capability, which Apple gives to paid developer teams only (see the entitlements in
 /// project.yml). Without it iOS refuses the question and the app carries on.
 struct AgeCheck: ViewModifier {
-    /// The app is on screen, past the opening animation.
+    /// The app is on screen.
     let ready: Bool
     /// Once per launch: the walkthrough swaps the app for its sample and back, which would ask twice more.
     @MainActor private static var asked = false

@@ -81,6 +81,8 @@ struct HistoryScreen: View {
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .overlay(alignment: .bottom) { DeletedWorkoutBar(state: undo, margin: screen.margin, undo: undoDelete) }
+            // See SettingsScreen: a large title keeps its room even in a hidden bar.
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 start(today)
@@ -610,10 +612,10 @@ struct HistoryScreen: View {
                     // Over the ring, which goes around today when it is the day picked.
                     if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
                         let color = model.dayColorsShown?.color(done.dayName ?? "") ?? .plainDay
-                        // Off the number, and inside the row: the days are cut off at the last one.
+                        // Off the number, inside the row, and inside the calendar's edge on a Saturday on a small iPhone.
                         let edge = min(cellSize, 36) / 2
                         DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
-                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 5,
+                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 1,
                                       y: (CGFloat(i / 7) + 0.5) * rowHeight + min(edge - 3, rowHeight / 2 - 9))
                             .allowsHitTesting(false)
                             .transition(Theme.grow())
@@ -660,6 +662,9 @@ struct HistoryScreen: View {
         let color = model.dayColorsShown?.color(name ?? "")
         let fill = color ?? .plainDay
         let size = min(cellSize, 36)
+        let line = color?.readable(on: Theme.tile) ?? Theme.mid
+        // Today with a workout wears its color as a ring, and its own circle draws in to make room.
+        let ringed = isToday && (mark == .done || mark == .coming)
         return Button {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
@@ -669,16 +674,24 @@ struct HistoryScreen: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
-                .frame(maxWidth: size)
+                .frame(maxWidth: ringed ? size - 11 : size)
+                .scaleEffect(ringed ? 0.91 : 1)
                 .frame(height: size)
                 .background {
                     // Today stays today; its check once logged is drawn over the ring (`grid`).
                     if isToday {
-                        Circle().fill(Theme.text)
+                        ZStack {
+                            if ringed {
+                                Circle().strokeBorder(mark == .done ? fill : line, lineWidth: 3.5)
+                                    .transition(Theme.grow())
+                            }
+                            Circle().fill(Theme.text).padding(ringed ? 4.5 : 0)
+                        }
+                        .frame(width: size, height: size)
                     } else if mark == .done || mark == .coming {
                         // A little smaller than the ring, which stays clear around it.
                         DayMark(shape: Circle(), done: mark == .done, fill: fill,
-                                line: color?.readable(on: Theme.tile) ?? Theme.mid, behind: Theme.tile)
+                                line: line, behind: Theme.tile)
                             .frame(width: size - 2, height: size - 2)
                             .transition(Theme.grow())
                     }
@@ -1011,7 +1024,7 @@ struct HistoryScreen: View {
                 .accessibilityHint("Edit this workout")
             }
             ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
-                cardioRow(bout.name, detail: bout.summary)
+                cardioRow(bout.name, detail: bout.summary, zones: bout.heartRateZones ?? [])
             }
             ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
                 exerciseRow(PeekDay.Row(notDone: missed, id: 0), done: true)
@@ -1090,7 +1103,7 @@ struct HistoryScreen: View {
     }
 
     /// Cardio has no sets: what was done stands beside the name, or under it.
-    private func cardioRow(_ name: String, detail: String) -> some View {
+    private func cardioRow(_ name: String, detail: String, zones: [HeartZone]) -> some View {
         VStack(spacing: 0) {
             Divider()
             ViewThatFits(in: .horizontal) {
@@ -1110,6 +1123,7 @@ struct HistoryScreen: View {
             .multilineTextAlignment(.leading)
             .padding(.vertical, 12)
             .frame(minHeight: Theme.tap)
+            if !zones.isEmpty { HeartZoneBars(zones: zones).padding(.bottom, 14) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)

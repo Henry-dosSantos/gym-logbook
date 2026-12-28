@@ -30,11 +30,30 @@ RULES = [
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
     ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
-     "is only for Reduce Motion, which Theme.transition sees to",
+     "is only for Reduce Motion, which Theme.transition sees to. Two exceptions, not transitions: Dark and Light "
+     "(AppearanceFade) and the choices in Settings (choicesFade)",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
+    ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
+     "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
+     r"\bmodel\.(setPlace|chooseEffort)\((?!entry)",
+     {"HomeView.swift": 2, "WorkoutView.swift": 1, "PlaceFinder.swift": 1}),  # in MenuPick.pick; no menu in PlaceFinder
 ]
+
+# Dark/Light and the choices in Settings do fade: Henry's pick on 2026-12-26, over the rule above. No circle that opens,
+# no pill that slides.
+def body(name, start, end):
+    text = (root / name).read_text(encoding="utf-8")
+    at = text.find(start)
+    return text[at:text.find(end, at)] if at >= 0 else ""
+
+if not body("Theme.swift", "enum AppearanceFade", "\n}\n") or "GiveWay" in body("Theme.swift", "enum AppearanceFade", "\n}\n"):
+    found.append("Theme.swift: Dark and Light fade into each other, as Apple's own Settings does: no circle that opens")
+for name, start in (("Controls.swift", "struct SettingsCard<"), ("SettingsScreen.swift", "struct QuickTile<")):
+    if ".environment(\\.choicesFade, true)" not in body(name, start, "\n}\n"):
+        found.append(f"{name}: the choices in Settings fade: {start[7:-1]} needs .environment(\\.choicesFade, true)")
 
 # Views on the pages of Today, History, Progress and Settings. Those pages stay alive behind the Workout tab.
 PAGES = ["HomeView", "DayPeek", "HistoryScreen", "HistorySearch", "ProgressScreen", "SettingsScreen"]
@@ -45,15 +64,14 @@ for name in PAGES:
                          "use @PageModel (PageModel.swift)")
 
 # Where a button stands, kept as a page's own state: as the button moved, the whole page was worked out again for every
-# frame (Progress, its pin button beside the search that folds). Keep it in a class nobody observes. Allowed: the box of a
-# dragged row, which has to be seen as it opens.
+# frame (Progress, its pin button beside the search that folds). Keep it in a class nobody observes.
 for name in PAGES:
     text = (root / f"{name}.swift").read_text(encoding="utf-8")
     for i, l in enumerate(text.splitlines(), 1):
         hit = re.search(r"onGeometryChange\(for: CG\w+\??\.self\).*\.frame\(in:.*action: \{ (\w+) = ", l)
-        if hit and hit[1] != "dropFrame" and re.search(rf"@State[^\n]*\bvar {hit[1]}\b", text):
+        if hit and re.search(rf"@State[^\n]*\bvar {hit[1]}\b", text):
             found.append(f"{name}.swift:{i}: `{hit[1]}` is state of the page and changes with every frame its view moves: "
-                         "keep it in a class that is not observed (see PinSpot)")
+                         "keep it in a class that is not observed (see ProgressDrag)")
 
 for path in sorted(root.rglob("*.swift")):
     lines = [re.sub(r"(^|\s)//.*", "", l) for l in path.read_text(encoding="utf-8").splitlines()]
@@ -62,6 +80,13 @@ for path in sorted(root.rglob("*.swift")):
         if len(hits) > allowed.get(path.name, 0):
             found.append(f"{path.name}:{','.join(map(str, hits))}: {len(hits)} found, "
                          f"{allowed.get(path.name, 0)} allowed: {why}")
+    # A page that hides the system bar and leaves its title large (the default): pulled down at the top and let go,
+    # Settings came to rest 52 pt too low, the height of that title, and then jumped up in one frame.
+    for i, l in enumerate(lines):
+        if re.search(r"\.toolbar(Visibility)?\(.*\.hidden.*for: \.navigationBar\)", l) and not re.search(
+                r"\.navigationBarTitleDisplayMode\(\.inline\)", "\n".join(lines[max(0, i - 4):i + 5])):
+            found.append(f"{path.name}:{i + 1}: a hidden bar with a large title still keeps the title's room when the page "
+                         "is pulled down: add .navigationBarTitleDisplayMode(.inline) beside it")
     # A lifted row's frame read inside its own scaleEffect comes out scaled: the rows made 3% too much room for it and
     # moved again once the drop was saved.
     for i, l in enumerate(lines):
@@ -127,6 +152,19 @@ for path in sorted(root.rglob("*.swift")):
         if m and re.search(r"\b" + re.escape(m[1].split(".")[-1]) + r"\b[?!]?\.", m[2]):
             found.append(f"{path.name}:{i}: reads `{m[1]}` inside its own change, which stops the app: work it out on the "
                          "line before")
+
+# Today's check stands out past the week's last day, and a ScrollView cuts at its own edge (Henry's Saturday, 2026-12-26).
+for i, l in enumerate((root / "HomeView.swift").read_text(encoding="utf-8").splitlines(), 1):
+    if re.match(r"\s*completedWorkout\(", l):
+        after = "\n".join((root / "HomeView.swift").read_text(encoding="utf-8").splitlines()[i:i + 4])
+        if ".padding(.horizontal, screen.margin)" not in after:
+            found.append(f"HomeView.swift:{i}: the page's margin goes inside its ScrollView, or Saturday's check is cut off")
+
+# Henry, 2026-12-26: the guided walkthrough is called a tutorial wherever it is named.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b(?!\.\w)[^"\\]*"', l):
+            found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
 
 for f in found:
     print("UI RULE " + f)

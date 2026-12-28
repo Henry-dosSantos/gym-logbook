@@ -71,7 +71,9 @@ struct WorkoutEditor: View {
         let index: Int
         let set: SetInput
         var warmup = false
-        var id: String { "\(name)-\(warmup ? "w" : "")\(index)" }
+        /// `set` is this drop of the set at `index`.
+        var drop: Int?
+        var id: String { "\(name)-\(warmup ? "w" : "")\(index)\(drop.map { "d\($0)" } ?? "")" }
     }
 
     /// The workout is on its way out with this card: nothing else is changed any more. The card keeps showing it, and
@@ -209,7 +211,7 @@ struct WorkoutEditor: View {
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
-                             isWarmup: edit.warmup, offersBand: offersBand(model.settings, edit.name), onSwitch: {
+                             isWarmup: edit.warmup, drop: edit.drop, offersBand: offersBand(model.settings, edit.name), onSwitch: edit.drop != nil ? nil : {
                     withAnimation(animation) {
                         if edit.warmup {
                             model.makeWorkingSet(entry: at.entry, edit.name, warmup: edit.index)
@@ -217,10 +219,14 @@ struct WorkoutEditor: View {
                             model.makeWarmup(entry: at.entry, edit.name, at: edit.index)
                         }
                     }
+                }, onDrop: edit.warmup || edit.drop != nil ? nil : {
+                    withAnimation(animation) { model.putDrop(entry: at.entry, edit.name, to: edit.index) }
                 }) { set in
                     withAnimation(animation) {
                         let revised = model.scale(for: edit.name).edit(set, original: edit.set)
-                        if edit.warmup {
+                        if let drop = edit.drop {
+                            model.editDrop(entry: at.entry, edit.name, at: edit.index, drop, to: revised)
+                        } else if edit.warmup {
                             model.editWarmup(entry: at.entry, edit.name, at: edit.index, to: revised)
                         } else {
                             model.editSet(entry: at.entry, edit.name, at: edit.index, to: revised)
@@ -240,7 +246,9 @@ struct WorkoutEditor: View {
 
     private var hasEdits: Bool {
         guard let original else { return false }
-        return model.text != original || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
+        // A class's heart rate can come in from the Watch while this is open. That is no change of the user's.
+        let changed = model.text != original && CardioEntry.withoutHeartRate(model.text) != CardioEntry.withoutHeartRate(original)
+        return changed || day != at.date || (renaming && nameDraft != (workout?.dayName ?? ""))
     }
 
     /// X: puts the log back as it was when the screen opened, and closes without keeping a half-typed name.
@@ -325,7 +333,7 @@ struct WorkoutEditor: View {
                     Text(dayText).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                         .frame(minHeight: Theme.tap)
                 }
-                if let spot { choice(.place, spot.title, spot.symbol).accessibilityHint("Changes where it was done") }
+                if let spot { choice(.place, spot.title, model.symbol(spot)).accessibilityHint("Changes where it was done") }
             }
             if choosing == .day, let latest {
                 WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
@@ -340,7 +348,7 @@ struct WorkoutEditor: View {
                                 if place != spot { model.setPlace(entry: at.entry, place) }
                             }
                         } label: {
-                            Label(place.title, systemImage: place.symbol)
+                            Label(place.title, systemImage: model.symbol(place))
                         }
                         .buttonStyle(ChoiceStyle(on: place == spot))
                         .accessibilityAddTraits(place == spot ? .isSelected : [])
@@ -440,6 +448,8 @@ struct WorkoutEditor: View {
                       showsOneRM: model.showsOneRM(exercise.name), onTap: { index, warmup in
                 editing = LoggedSet(name: exercise.name, index: index,
                                     set: warmup ? warmups[index] : exercise.sets[index], warmup: warmup)
+            }, onDrop: { index, drop in
+                editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index].drops[drop], drop: drop)
             }, onAdd: {
                 let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
                 withAnimation(animation) {

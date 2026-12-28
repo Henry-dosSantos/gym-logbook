@@ -290,11 +290,11 @@ final class LookQA: XCTestCase {
         if find.exists { find.tap(); sleep(1); enter("leg curl"); sleep(1); app.keyboards.buttons["search"].firstMatch.tap(); sleep(1) }
         if tap(["Leg curls"]) {
             sleep(1); shot("max-chart")
-            // One control to the system, not a button for each period: touched where the period's name stands.
-            let slider = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Period'")).firstMatch
-            for (period, x) in [("1Y", 0.5), ("All", 0.96), ("3M", 0.19)] {
-                if slider.exists { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.8)).tap(); sleep(1) }
-                print("QA period \(period) \(slider.exists ? "\(slider.value ?? "none")" : "no slider")")
+            let strip = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
+            for period in ["1Y", "All", "3M"] {
+                let pill = app.buttons[period].firstMatch
+                if pill.exists { pill.tap(); sleep(1) }
+                print("QA period \(period) \(strip.exists ? "\(strip.value ?? "none")" : "no strip")")
                 shot("max-chart-\(period)")
             }
             let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42))
@@ -629,7 +629,7 @@ final class LookQA: XCTestCase {
         if tap(["Change workout"]) { _ = tap(["Push"]) }
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         _ = tap(["Skip warm", "Done warming up", "Working sets"], wait: 1)
-        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("to beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
+        func line() { print("QA LINE \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("To beat") || $0.contains("Best at") || $0.contains("\u{00D7}") })") }
         shot("set-1"); line()
         for i in 1...6 { _ = tap(["Decrease weight"], wait: 1); if i < 4 || i == 6 { shot("less-\(i)") }; line() }
         for i in 1...10 { _ = tap(["Increase weight"], wait: 1); line(); if i > 6 { shot("more-\(i)") } }

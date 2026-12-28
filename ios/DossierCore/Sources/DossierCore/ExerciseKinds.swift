@@ -93,6 +93,7 @@ final class NameFacts<Fact>: @unchecked Sendable {
 private let knownParts = NameFacts<BodyPart>()
 private let knownEquipment = NameFacts<Equipment?>()
 private let knownAssisted = NameFacts<Bool>()
+private let knownMain = NameFacts<Bool>()
 
 /// What the exercise mainly works, from its name ("WP weighted pull ups" is back, "Leg curl" legs).
 public func bodyPart(_ name: String) -> BodyPart { knownParts.fact(name, findBodyPart) }
@@ -150,6 +151,28 @@ public func offersMax(_ name: String) -> Bool {
     case .machine, .cable, nil: return true
     case .barbell, .dumbbell, .bodyweight: return false
     }
+}
+
+/// A main lift works several joints at once (a squat, a press, a row, a pull-up) and takes more out of you than a curl, a
+/// raise or a machine for one muscle. Judged by the name; one that says neither counts as a smaller lift.
+public func isMainLift(_ name: String) -> Bool { knownMain.fact(name, findMainLift) }
+
+private func findMainLift(_ name: String) -> Bool {
+    let n = padded(name)
+    func has(_ words: [String]) -> Bool { words.contains { n.contains(" " + $0) } }
+    if n == " incline db " || n == " close grip incline db " { return true }
+    // A squat held for time is no heavy set.
+    if namesTime(name) { return false }
+    // First what a smaller lift is called, since many share a word with a main one: "Bench curl", "French press".
+    if has(["curl", "raise", "fly", "flies", "ext ", "extension", "kickback", "pushdown", "push down", "pressdown", "press down",
+            "french press", "skull", "pullover", "straight arm", "stiff arm", "face pull", "rear delt", "shrug", "calf",
+            "calves", "toe press", "wrist", "abduct", "adduct", "crunch", "sit up", "situp", "pallof", "svend", "plank",
+            "rotation", "twist", "jump"]) { return false }
+    if has(["tricep"]) { return has(["dip", "bench"]) }
+    return has(["squat", "deadlift", "rdl", "sldl", "romanian", "good morning", "lunge", "step up", "hip thrust", "glute bridge",
+                "bench", "press ", "presses", "ohp", "military", "push up", "pushup", "dip ", "dips", "row ", "rows ",
+                "pull up", "pullup", "chin up", "chinup", "chins ", "pulldown", "pull down", "muscle up", "rack pull",
+                "block pull", "high pull", "clean", "snatch", "jerk", "thruster"])
 }
 
 /// Assisted pull-ups, dips and the like: the weight is the help the machine (or band) gives, so less of it is
@@ -213,11 +236,36 @@ public func ungroupExercise(_ s: Settings, _ member: String) -> Settings {
 
 /// Progress preferences are keyed by the canonical exercise key. Group changes never edit the log.
 public struct ProgressOrganization: Equatable, Codable, Sendable {
+    /// The app's own groups.
     public static let groups = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Full body", "Other"]
+    /// The most characters the name of a group takes.
+    public static let nameLimit = 30
     public private(set) var pins: [String] = []
     private var overrides: [String: Set<String>] = [:]
+    /// Groups the user made, in the order they were made. One is there for as long as an exercise is in it.
+    public private(set) var custom: [String] = []
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case pins, overrides, custom }
+
+    /// `custom` is missing in files from before it. A group nobody knows would hide its exercises: it is left out.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
+        for name in try c.decodeIfPresent([String].self, forKey: .custom) ?? [] where existing(name) == nil {
+            custom.append(name)
+        }
+        let known = Set(allGroups)
+        overrides = (try c.decodeIfPresent([String: Set<String>].self, forKey: .overrides) ?? [:])
+            .mapValues { $0.intersection(known) }.filter { !$0.value.isEmpty }
+        dropEmpty()
+    }
+
+    /// The app's groups, then the user's own.
+    public var allGroups: [String] { Self.groups + custom }
+
+    public func isCustom(_ group: String) -> Bool { custom.contains(group) }
 
     public static func original(_ item: ExerciseProgress) -> String {
         switch bodyPart(item.name) {
@@ -228,6 +276,79 @@ public struct ProgressOrganization: Equatable, Codable, Sendable {
 
     public func groups(for item: ExerciseProgress) -> Set<String> {
         overrides[item.key] ?? [Self.original(item)]
+    }
+
+    /// What it works. An exercise only in groups the user made still works what its name says.
+    public func muscles(for item: ExerciseProgress) -> Set<String> {
+        let own = groups(for: item).subtracting(custom)
+        return own.isEmpty ? [Self.original(item)] : own
+    }
+
+    /// The group that goes by this name, however it is typed.
+    public func existing(_ typed: String) -> String? {
+        allGroups.first { normName($0) == normName(typed) }
+    }
+
+    private static func clean(_ typed: String) -> String {
+        let words = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(words.prefix(nameLimit)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The groups an exercise is in once it is taken from `source` to `group`. The others it is in stay. Without a
+    /// source (a search's results) it leaves the one group it is in, or is added to the several.
+    private func moved(_ item: ExerciseProgress, from source: String?, to group: String) -> Set<String> {
+        var now = groups(for: item)
+        if let source { now.remove(source) } else if now.count == 1 { now = [] }
+        return now.union([group])
+    }
+
+    /// Whether a move there would change anything.
+    public func canMove(_ item: ExerciseProgress, from source: String?, to group: String) -> Bool {
+        moved(item, from: source, to: group) != groups(for: item)
+    }
+
+    /// Takes an exercise from one group to another, a new one when none goes by that name. The name of the group it went
+    /// to; nil when nothing was typed.
+    @discardableResult
+    public mutating func move(_ item: ExerciseProgress, from source: String?, to typed: String) -> String? {
+        let name = existing(typed) ?? Self.clean(typed)
+        guard !name.isEmpty else { return nil }
+        if existing(name) == nil { custom.append(name) }
+        assign(moved(item, from: source, to: name), to: item)
+        return name
+    }
+
+    /// Another name for a group the user made. The name of a group there already makes the two one. The name it now goes
+    /// by; nil when nothing changed.
+    @discardableResult
+    public mutating func renameGroup(_ group: String, to typed: String) -> String? {
+        guard let i = custom.firstIndex(of: group) else { return nil }
+        let clean = Self.clean(typed)
+        let same = existing(clean)
+        let name = same == group ? clean : same ?? clean
+        guard !name.isEmpty, name != group else { return nil }
+        if same == nil || same == group { custom[i] = name } else { custom.remove(at: i) }
+        overrides = overrides.mapValues { $0.contains(group) ? $0.subtracting([group]).union([name]) : $0 }
+        return name
+    }
+
+    /// Takes away a group the user made. An exercise in no other goes back to the group of what it works.
+    public mutating func deleteGroup(_ group: String) {
+        guard isCustom(group) else { return }
+        overrides = overrides.mapValues { $0.subtracting([group]) }.filter { !$0.value.isEmpty }
+        dropEmpty()
+    }
+
+    /// The groups as they were in `other`. The pins stay.
+    public mutating func restoreGroups(of other: ProgressOrganization) {
+        custom = other.custom
+        overrides = other.overrides
+    }
+
+    private mutating func dropEmpty() {
+        guard !custom.isEmpty else { return }
+        let used = overrides.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        custom.removeAll { !used.contains($0) }
     }
 
     public mutating func togglePin(_ key: String) {
@@ -247,15 +368,17 @@ public struct ProgressOrganization: Equatable, Codable, Sendable {
         guard old != new else { return }
         if pins.contains(new) { pins.removeAll { $0 == old } } else { pins = pins.map { $0 == old ? new : $0 } }
         if let groups = overrides.removeValue(forKey: old), overrides[new] == nil { overrides[new] = groups }
+        dropEmpty()
     }
 
     public mutating func assign(_ groups: Set<String>, to item: ExerciseProgress) {
-        let selected = groups.intersection(Self.groups)
+        let selected = groups.intersection(allGroups)
         overrides[item.key] = selected.isEmpty || selected == [Self.original(item)] ? nil : selected
+        dropEmpty()
     }
 
     public mutating func reset(_ group: String?, in items: [ExerciseProgress]) {
-        guard let group else { overrides.removeAll(); return }
+        guard let group else { overrides.removeAll(); custom.removeAll(); return }
         for item in items where overrides[item.key] != nil {
             var selected = groups(for: item)
             if Self.original(item) == group { selected.insert(group) }

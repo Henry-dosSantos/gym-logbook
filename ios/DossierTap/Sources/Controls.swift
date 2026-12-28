@@ -46,6 +46,12 @@ extension ToggleStyle where Self == DossierToggleStyle {
 
 // MARK: - Choice bar
 
+extension EnvironmentValues {
+    /// In Settings, a choice picked fades in as the one before fades out (Henry, 2026-12-26). Everywhere else one pill
+    /// travels between them, or spreads over the one picked (`picked`).
+    @Entry var choicesFade = false
+}
+
 /// A row of glass capsules, one selected: the app's segmented control.
 struct ChoiceBar<Value: Hashable>: View {
     /// Each choice's label and value.
@@ -56,6 +62,7 @@ struct ChoiceBar<Value: Hashable>: View {
     /// Choices the user can add to: two to a line once they are more than three, or one has a long name.
     var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.choicesFade) private var fades
 
     var body: some View {
         GlassEffectContainer(spacing: 6) {
@@ -74,10 +81,20 @@ struct ChoiceBar<Value: Hashable>: View {
                 .anchorPreference(key: ChoicePlaces.self, value: .bounds) { [i: $0] }
             }
         }
-        // One solid pill that travels to the choice picked, and shows the words it passes in the other color.
+        // One solid pill that travels to the choice picked, and shows the words it passes in the other color. Where
+        // choices fade, each has its own.
         .overlayPreferenceValue(ChoicePlaces.self) { places in
             GeometryReader { bar in
-                if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
+                if fades {
+                    row { i, scale in
+                        label(i, scale)
+                            .foregroundStyle(Theme.onText)
+                            .background(Theme.text)
+                            .clipShape(Capsule())
+                            .opacity(options[i].1 == selection ? 1 : 0)
+                    }
+                    .animation(Theme.fade, value: selection)
+                } else if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
                     row { label($0, $1).foregroundStyle(Theme.onText) }
                         .background(Theme.text)
                         .clipShape(PickedWindow(place: bar[place]))
@@ -270,9 +287,9 @@ struct SymbolWheel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // By position: the user's own places share one icon.
+            // By position: two places can have the same icon.
             ForEach(symbols.indices, id: \.self) { i in
-                Image(systemName: symbols[i]).frame(width: size, height: size)
+                FittedSymbol(name: symbols[i], size: size)
             }
         }
         // The window keeps its size: grown with the text, the icons ran into each other in it.
@@ -286,6 +303,23 @@ struct SymbolWheel: View {
         .contentShape([.interaction, .accessibility], Rectangle())
         .animation(reduceMotion ? nil : Theme.spring, value: index)
         .accessibilityHidden(true)
+    }
+}
+
+/// An icon in a square of its own, drawn smaller when it is wider than that (a tent, two people): at full size it ran
+/// into the name beside it, and the place button cut off its sides. The 2 pt are the empty edges of an icon.
+struct FittedSymbol: View {
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        let room = size + 2
+        Image(systemName: name)
+            .fixedSize()
+            .visualEffect { icon, at in
+                icon.scaleEffect(min(1, room / max(at.size.width, 1), room / max(at.size.height, 1)))
+            }
+            .frame(width: size, height: size)
     }
 }
 
@@ -417,8 +451,6 @@ struct StepButtonStyle: ButtonStyle {
 /// A label, its value, and big − / + glass buttons: the app's stepper.
 struct StepperRow: View {
     let title: String
-    /// What the setting does, under its title.
-    var blurb: String? = nil
     let value: String
     /// These four are called over and over by one hold or drag, while the row is not drawn again: each has to read the
     /// value as it is then. With one read as the row was drawn, holding moved a single step (rules.py looks for it).
@@ -439,7 +471,6 @@ struct StepperRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.body.weight(.semibold))
-                if let blurb { SettingBlurb(blurb) }
                 Text(value)
                     .font(.title3.bold())
                     .fontDesign(.rounded)
@@ -517,35 +548,76 @@ struct SettledValue<Number: Equatable & Sendable, Content: View>: View {
 
 // MARK: - Settings card
 
-/// One settings group: a title, its controls on a tile, and a plain-words line under it saying what it does.
+extension EnvironmentValues {
+    /// The name of the Settings page this is on. A card or section called the same leaves its title out: the bar says it.
+    @Entry var settingsPage: String? = nil
+}
+
+/// Controls on a tile, and under the tile, in gray, what they do: as in Apple's Settings (Henry, 2026-12-27).
 ///
-/// `explain`: what the whole card is about, right under its title. It says the same whatever is picked in the card: a
-/// line that changed its length with a tap would move the control under the finger.
+/// `explain` says the same whatever is picked in the card, so nothing below it moves with a tap.
 struct SettingsCard<Content: View>: View {
-    let title: String
+    var title: String?
     var explain: String?
+    /// Rows that bring their own height (a switch, a link) instead of controls that need room around them.
+    var rows = false
+    /// Shown even when the page has the same name: among other titled cards, one without its title looks like part of the
+    /// card above it.
+    var alwaysTitled = false
     @ViewBuilder let content: Content
+    @Environment(\.settingsPage) private var page
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                if let explain { SettingBlurb(explain) }
-            }
-            .padding(.horizontal, 4)
-            VStack(alignment: .leading, spacing: Theme.group) {
+            if let title, alwaysTitled || title != page { SettingsTitle(title) }
+            VStack(alignment: .leading, spacing: rows ? 0 : Theme.group) {
                 content
             }
-            .padding(16)
+            .environment(\.choicesFade, true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, rows ? 4 : 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
             .clipped()
             .background(Theme.tile, in: Theme.squircle)
+            if let explain { SettingBlurb(explain).padding(.horizontal, 16) }
         }
     }
 }
 
-/// The short line under a setting's title that says what it does (Henry, 2026-12-23: every setting has one).
+/// Several cards about one subject, under its title.
+///
+/// Type-erased on purpose, like the pages (`destination`): the search lists every section on the Settings home, and its
+/// type must not grow with what is in them.
+struct SettingsSection: View {
+    let title: String
+    private let cards: AnyView
+    @Environment(\.settingsPage) private var page
+
+    init<Content: View>(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        cards = AnyView(VStack(alignment: .leading, spacing: Theme.section) { content() })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if title != page { SettingsTitle(title) }
+            cards
+        }
+    }
+}
+
+/// The name over a card or a section.
+private struct SettingsTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.headline).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The gray line that says what a setting does (Henry, 2026-12-23: every setting has one).
 struct SettingBlurb: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -559,7 +631,30 @@ struct SettingBlurb: View {
     }
 }
 
-/// A switch with its blurb.
+/// What happens with something private, said where it is turned on. Every word has to be true of the code, and of the
+/// privacy policy (site/privacy.html).
+struct PrivacyNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.group) {
+            Image(systemName: "lock.fill")
+                .font(.footnote.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Completely private").font(.subheadline.weight(.semibold))
+                SettingBlurb(text)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A switch on its own card, with what it does under it.
 struct SettingToggle: View {
     let title: String
     let blurb: String
@@ -572,37 +667,45 @@ struct SettingToggle: View {
     }
 
     var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fixedSize(horizontal: false, vertical: true)
-                SettingBlurb(blurb)
-            }
-            .padding(.vertical, 6)
-        }
-        .toggleStyle(.dossier)
-        .accessibilityLabel(title)
-        .accessibilityHint(blurb)
+        SettingsCard(explain: blurb, rows: true) { SettingSwitch(title, isOn: $isOn) }
     }
 }
 
-/// A tappable row inside a settings card: icon, title and its blurb. No chevron: rows are
+/// The switch alone, for a card that holds more than it.
+struct SettingSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
+        .toggleStyle(.dossier)
+        .accessibilityLabel(title)
+    }
+}
+
+/// A tappable row inside a settings card: icon and title; the card says under it what it does. No chevron: rows are
 /// taken to be tappable.
 struct SettingsRowLabel: View {
     let title: String
     let systemImage: String
-    var detail: String?
 
     var body: some View {
         HStack(spacing: Theme.group) {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                if let detail { SettingBlurb(detail) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(title)
+                .font(.body.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Theme.text)
         .frame(minHeight: Theme.tap)
@@ -610,7 +713,8 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// A row of the Settings list: an icon, the name, its current value, and what the page is for. No chevron: rows are taken to be tappable.
+/// A row of the Settings list: an icon, the name and its current value. What the page is for is said on the page, not here
+/// (Henry, 2026-12-27); VoiceOver still says it. No chevron: rows are taken to be tappable.
 struct SettingsListRow: View {
     let title: String
     let systemImage: String
@@ -651,7 +755,6 @@ struct SettingsListRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let blurb { SettingBlurb(blurb) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -659,6 +762,7 @@ struct SettingsListRow: View {
         .foregroundStyle(Theme.text)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
+        .accessibilityHint(blurb ?? "")
     }
 }
 

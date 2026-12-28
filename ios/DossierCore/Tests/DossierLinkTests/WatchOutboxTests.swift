@@ -182,6 +182,20 @@ final class WatchOutboxTests: XCTestCase {
         XCTAssertEqual(phone.text, after)
     }
 
+    func testStartingADrop() throws {
+        var now = state(2)
+        now.exercises = [WatchExercise(name: "Bench Press", left: 3)]
+        XCTAssertFalse(now.opensList)
+        now.dropFrom = "s|bench press|0|0"
+        XCTAssertTrue(now.opensList)
+        XCTAssertFalse(now.canPick)
+        XCTAssertEqual(try JSONDecoder().decode(WatchState.self, from: JSONEncoder().encode(now)), now)
+        // A set the phone has not got yet has no drop to begin.
+        var box = WatchOutbox()
+        box.add(now, settled: true, at: t0)
+        XCTAssertNil(box.shown(now).dropFrom)
+    }
+
     func testPickingAnotherExercise() throws {
         var now = state(2)
         // From an older iPhone app: no list, and nothing to open.

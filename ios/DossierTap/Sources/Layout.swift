@@ -131,9 +131,11 @@ struct FillOrScroll<Content: View>: View {
             content(true)
                 .frame(maxHeight: .infinity, alignment: alignment)
             ScrollView {
-                content(false)
+                // Cut off a little further out, clear of today's check on the week's last day.
+                content(false).padding(.horizontal, 8)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, -8)
         }
     }
 }
@@ -242,7 +244,10 @@ extension View {
     /// Give both panes a 20 pt gutter and keep scrollable content within its pane.
     func paneInset() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Cut off a little further out at the sides, clear of today's check on the week's last day.
+            .padding(.horizontal, 8)
             .clipped()
-            .padding(10)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 10)
     }
 }

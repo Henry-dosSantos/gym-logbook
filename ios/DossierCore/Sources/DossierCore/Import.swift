@@ -217,6 +217,7 @@ private let csvOrderAliases = ["set order", "set_index", "set"]
 private let csvTypeAliases = ["set_type", "set type"]
 private let csvNotesAliases = ["workout notes", "description", "workout_notes"]
 private let csvWarmups: Set<String> = ["warmup", "warm up", "warm-up", "w"]
+private let csvDrops: Set<String> = ["drop set", "dropset", "drop-set", "drop", "d"]
 
 private let isoDate = Re(#"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[ T]([0-9]{1,2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?\s*(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?$"#)
 private let dayFirstDate = Re(#"^([0-9]{1,2}) ([A-Za-z]{3,9}),? ([0-9]{4})(?:,? ([0-9]{1,2}):([0-9]{2}))?$"#)
@@ -476,6 +477,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         if name.isEmpty { continue }
         let warm = csvWarmups.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "w"
         let exercise = warm ? name + " (warm-up)" : name
+        let drop = csvDrops.contains(cell(row, typeColumn).lowercased()) || cell(row, orderColumn).lowercased() == "d"
         // Strong writes its rest timers and notes as rows of their own; those are not sets.
         if ["rest timer", "note"].contains(cell(row, orderColumn).lowercased()) { continue }
         func amount(_ column: Int?) -> Double? {
@@ -515,6 +517,15 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             return ImportedDistance(value: value, unit: value >= 100 ? "m" : metric ? "km" : "mi")
         }
         var written = ""
+        // A drop goes with the set above it; with none there it is a set.
+        if let reps, drop, let position = workouts[i].positions[exercise.lowercased()],
+           let set = workouts[i].exercises[position].sets.last,
+           let less = DropSet.write([SetInput(weight: load, reps: Int(reps.rounded()))]) {
+            let last = workouts[i].exercises[position].sets.count - 1
+            workouts[i].exercises[position].sets[last] = set.hasSuffix(")")
+                ? String(set.dropLast()) + "; " + less + ")" : set + " (" + less + ")"
+            continue
+        }
         if let reps {
             written = SetInput(weight: load, reps: Int(reps.rounded())).logText
         } else {
@@ -649,6 +660,7 @@ Exercises
 - Every exercise line starts with its name. If the log puts the name on one line and the sets on the next, join them. Write out set counts: 3x8 at 135 is 135-8/135-8/135-8/.
 - An exercise name is the movement only. Use one spelling for each exercise across the whole log (RDLs, never RDLS or Rdls in other sessions). Keep words that make it a different movement: Neutral pull ups and Pull ups are two exercises.
 - A remark about the whole exercise goes in parentheses right after the name: Bench (felt heavy)-225-5/225-4/. A remark about one set goes in parentheses right after that set, before its slash: RDLs-315-5 (grip gave out)/295-6/. Parentheses inside a remark become square brackets.
+- A drop set (less weight right after a set, with no rest) stays with its set, in brackets: Leg extensions-230-9 (drop 185-7)/ or, dropped twice, 230-9 (drop 185-7, 145-6)/
 - A warm-up is its own line and is not a working set: Name (warm-up)-95-5/135-3/
 - For a superset, write a line Superset: and then each exercise on its own line below it.
 - Drop rest times.
@@ -664,7 +676,7 @@ Step 2, convert. Write the log in the format above, using one spelling per name.
 Step 3, lint. Check every line of your draft against this list and write down each line that fails:
 - Each date line is month/day/year and nothing else (apart from #2 or #3). Dates never go backwards. No two sessions share a date unless the later one has #2.
 - The line after each date is a workout name of one to three words from your list. It holds no feelings, sleep, people, times or places other than the (light), (home) and (place: ...) tags.
-- Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. No set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers, failure, a time (60s) or a distance (40m).
+- Every exercise line is Name-weight-reps/ with a dash after the name and a slash after every set. The name never ends in a number. Outside brackets no set has more than one weight and one reps value. Weights are numbers, Ns, max, or left out for bodyweight; reps are whole numbers, failure, a time (60s) or a distance (40m).
 - No exercise is named after a workout day (Legs, Push, Pull) and no workout is named after an exercise.
 - Every exercise name is spelled the same as in your list.
 - Count the sets of each exercise in the original and in your draft. They must match, except warm-ups, which are on their own (warm-up) line.

@@ -56,13 +56,19 @@ public struct WatchState: Codable, Equatable, Sendable {
     /// The workout's name, and its lifts in order, to pick another one from. Nil from an older iPhone app.
     public var day: String?
     public var exercises: [WatchExercise]?
+    /// `reps` is a time: "sec" ("45") or "min" ("2:30"). Nil for reps, and from an older iPhone app.
+    public var timeUnit: String?
+    /// The phone is on a drop of set `setNumber`: which one. Nil for a set, and from an older iPhone app.
+    public var drop: Int?
+    /// Names the set a drop would go with, the one logged last. Nil when there is none, and from an older iPhone app.
+    public var dropFrom: String?
 
     public init(active: Bool, exercise: String, setNumber: Int, targetSets: Int, weight: String, unit: String,
                 reps: String, failure: Bool, restEnd: Date?, restTotal: Double, needsWeight: Bool, cardio: Bool,
                 warmup: Int? = nil, layout: String = WatchLayout.one, ticket: Data? = nil, restAfter: Double? = nil,
                 movesOn: Bool = false, othersLeft: Bool = false, upNext: String? = nil, undo: String? = nil,
                 held: Bool = false, plan: WatchPlan? = nil, headsUp: Bool? = nil, day: String? = nil,
-                exercises: [WatchExercise]? = nil) {
+                exercises: [WatchExercise]? = nil, timeUnit: String? = nil, drop: Int? = nil, dropFrom: String? = nil) {
         self.active = active
         self.exercise = exercise
         self.setNumber = setNumber
@@ -88,6 +94,9 @@ public struct WatchState: Codable, Equatable, Sendable {
         self.headsUp = headsUp
         self.day = day
         self.exercises = exercises
+        self.timeUnit = timeUnit
+        self.drop = drop
+        self.dropFrom = dropFrom
     }
 
     public static let idle = WatchState(active: false, exercise: "", setNumber: 1, targetSets: 0, weight: "", unit: "",
@@ -105,12 +114,15 @@ public struct WatchState: Codable, Equatable, Sendable {
     public var number: Int { warmup ?? setNumber }
 
     /// Names the set on screen.
-    public var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")" }
+    public var token: String { "\(exercise)|\(warmup.map { "w\($0)" } ?? "\(setNumber)")\(drop.map { "d\($0)" } ?? "")" }
 
     public var resting: Bool { restEnd.map { $0.timeIntervalSinceNow > 0 } ?? false }
 
     /// Another lift can be picked: there is one, and it is known what is on screen now.
     public var canPick: Bool { active && !cardio && !held && (exercises?.count ?? 0) > 1 }
+
+    /// The list has something to go to: another lift, or a drop of the set logged last.
+    public var opensList: Bool { canPick || (active && !cardio && !held && dropFrom != nil) }
 }
 
 /// A lift of the workout under way, in the watch's list of them.
@@ -229,6 +241,10 @@ public enum WatchCommand: String, Codable, Sendable {
     case start
     /// Take back the set the rest follows. Carries its name (`WatchKeys.undo`): any other set stays.
     case undo
+    /// A drop set of the set logged last. Carries its name (`WatchKeys.drop`): after any other set, nothing.
+    case drop
+    /// Back out of a drop that isn't logged.
+    case leaveDrop
     /// Go to another exercise of today's workout. Carries its name (`WatchKeys.exercise`).
     case pick
     /// Ask for the current state (the watch app just opened).
@@ -246,6 +262,8 @@ public enum WatchKeys {
     public static let plan = "plan"
     /// With `WatchCommand.undo`: `WatchState.undo` as it was on screen.
     public static let undo = "undo"
+    /// With `WatchCommand.drop`: `WatchState.dropFrom` as it was on screen.
+    public static let drop = "drop"
     /// With `WatchCommand.pick`: the exercise's name, as `WatchState.exercises` has it.
     public static let exercise = "exercise"
     /// With every state: the ids of the last sets the phone has dealt with. The watch stops keeping those.

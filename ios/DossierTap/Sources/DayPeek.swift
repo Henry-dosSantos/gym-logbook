@@ -251,6 +251,8 @@ struct PeekDay: Equatable {
         let long: String
         /// Nil for a warm-up.
         let number: Int?
+        /// "↓ 185 lb for 7 reps", each on a line under the set.
+        var drops: [String] = []
     }
 
     struct Row: Equatable, Identifiable {
@@ -335,7 +337,7 @@ struct PeekDay: Equatable {
         title = workout.dayName.isEmpty ? "Workout" : workout.dayName
         rows = workout.exercises.enumerated().map { Row(planned: $1, id: $0, model) }
         if rows.isEmpty {
-            text = isClassDay(workout.dayName) ? "Log it when class ends: which one, when, how long."
+            text = isClassDay(workout.dayName) ? ClassHeartWords.plan
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
         }
     }
@@ -363,8 +365,9 @@ extension PeekDay.Row {
         }
         lines += exercise.sets.enumerated().map { index, set in
             let rpe = model.prefs.rpeOn ? exercise.rpe(index).map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
-            return PeekDay.Line(short: Format.short(scale.set(set)) + rpe,
-                                long: Format.set(scale.set(set), units: unit) + rpe, number: index + 1)
+            return PeekDay.Line(short: Format.short(scale.set(set), after: rpe),
+                                long: Format.set(scale.set(set.plain), units: unit) + rpe, number: index + 1,
+                                drops: set.drops.map { Format.dropLine(scale.set($0), units: unit) })
         }
         count = exercise.sets.isEmpty ? "Warm-up"
             : Format.setCount(exercise.sets.count) + (Self.weighed(warmups + exercise.sets) ? " · \(unit)" : "")
@@ -896,7 +899,8 @@ struct PeekRow: View {
     /// The sets, or what stands in their place ("Not done").
     private var spokenLines: [String] {
         if row.lines.isEmpty { return row.count.map { [$0] } ?? [] }
-        return row.lines.map { ($0.number == nil ? "warm-up " : "") + $0.long }
+        return row.lines.map { ([($0.number == nil ? "warm-up " : "") + $0.long]
+            + $0.drops.map { $0.replacingOccurrences(of: "\u{2193}", with: "then") }).joined(separator: ", ") }
     }
 
     var body: some View {
@@ -921,6 +925,12 @@ struct PeekRow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
+                        ForEach(line.drops, id: \.self) { drop in
+                            Text(drop).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
+                                .foregroundStyle(Theme.mid)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.leading, 32)
+                        }
                     }
                 }
                 .padding(.top, 6)
@@ -930,7 +940,7 @@ struct PeekRow: View {
                         Text(line.number == nil ? "W " + line.short : line.short)
                             .font((roomy ? Font.subheadline : .footnote).weight(.medium).monospacedDigit())
                             .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
-                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .lineLimit(line.drops.isEmpty ? 1 : nil).minimumScaleFactor(0.8)
                             .padding(.horizontal, roomy ? 11 : 8).padding(.vertical, roomy ? 4 : 2)
                             .background { if done { Capsule().fill(Theme.text.opacity(0.1)) } }
                             .overlay { if !done { PlannedEdge() } }

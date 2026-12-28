@@ -44,11 +44,16 @@ extension AppModel {
         return atPicks(planned, place: place)
     }
 
-    /// `plan` with each exercise at the weight picked for it last time: the plan holds the numbers from the day it was made.
+    /// `plan` with each exercise at the weight picked for it last time, and counted by time where it is now: the plan
+    /// holds the numbers from the day it was made.
     private func atPicks(_ plan: PlannedWorkout, place: Place) -> PlannedWorkout {
         var out = plan
         for (i, ex) in plan.exercises.enumerated() where settings.exercises[key(ex.name)]?.nextPick != nil {
             out.exercises[i].sets = atPickedWeight(ex.sets, doc, settings, ex.name, now, place: place, units: prefs.logUnit)
+        }
+        // Asked by name and by what was picked: reading the log for every exercise here would be felt.
+        for (i, ex) in out.exercises.enumerated() where settings.exercises[key(ex.name)]?.timed != nil || namesTime(ex.name) {
+            out.exercises[i].sets = ex.sets.map { timeFitted($0, doc, settings, ex.name) }
         }
         return out
     }

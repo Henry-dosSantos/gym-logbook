@@ -102,7 +102,8 @@ public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
 
     public init(name: String, sets: [SetInput]) {
         self.name = name
-        self.sets = sets
+        // What was dropped to last time is no part of a plan.
+        self.sets = sets.map(\.plain)
     }
 }
 
@@ -326,7 +327,7 @@ public func suggestedDays(_ pattern: TrainingPattern, through: DayDate,
 
 /// What a day of type `dayName` would hold if it were done now: the exercises it usually has (`routine`; six
 /// when it has never been done), each with as many sets as last time, every set as the workout screen would
-/// prefill it at full effort. A plank or a carry is left out (see `measuredLastTime`).
+/// prefill it at full effort. A carry is left out (see `measuredLastTime`).
 public func suggestedWorkout(_ doc: Doc, _ settings: Settings, dayName: String, on date: DayDate, _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> PlannedWorkout {
