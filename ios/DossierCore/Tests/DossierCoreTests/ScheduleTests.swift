@@ -164,6 +164,39 @@ final class ScheduleSuggestionTests: XCTestCase {
         XCTAssertEqual(both[today], "Legs")
     }
 
+    /// Someone who takes classes and no lifting: classes in the split come round, count as done and earn a rest day.
+    func testClassesInTheSplitComeRound() {
+        func attended(_ days: [(DayDate, String)]) -> Doc {
+            parseDoc(days.map { day, name in
+                let bout = CardioEntry(activity: classActivity(name)!, place: .indoor, minutes: 50)
+                return "\(day.logText)\n\(name)\n\(bout.logText)"
+            }.joined(separator: "\n"))
+        }
+        let split = ["Core class", "Pilates"], every = Schedule(mode: .rotation, restEvery: 3)
+        func next(_ doc: Doc, _ split: [String]?) -> [DayDate: String] {
+            scheduleSuggestions(every, doc, s, now, split: split, through: today.adding(days: 2))
+        }
+        XCTAssertEqual(next(parseDoc(""), split)[today], "Core class")
+        XCTAssertEqual(next(parseDoc(""), ["Pilates"])[today], "Pilates")
+
+        let one = attended([(today.adding(days: -1), "Core class")])
+        XCTAssertEqual(next(one, split)[today], "Pilates")
+        XCTAssertEqual(next(one, split)[today.adding(days: 1)], "Core class")
+        XCTAssertEqual(rotationCycle(one, split: split).first, "Pilates")
+        let week = weekStrip(one, s, every, now, split: split).first { $0.date == today.adding(days: -1) }
+        XCTAssertEqual(week?.state, .done("Core class"))
+        // Done today: the next one is tomorrow's.
+        let both = attended([(today.adding(days: -1), "Core class"), (today, "Pilates")])
+        XCTAssertNil(next(both, split)[today])
+        XCTAssertEqual(next(both, split)[today.adding(days: 1)], "Core class")
+        let three = attended((1...3).reversed().map { (today.adding(days: -$0), "Pilates") })
+        XCTAssertEqual(next(three, ["Pilates"])[today], "Rest")
+        XCTAssertEqual(next(three, ["Pilates"])[today.adding(days: 1)], "Pilates")
+
+        // A class outside the split still doesn't move the lifting on.
+        XCTAssertEqual(next(one, ["Push", "Pull", "Legs"])[today], "Push")
+    }
+
     /// Lifting with a class after it, every week: the weekday is still that lifting day.
     func testASecondWorkoutDoesNotChangeTheWeek() {
         var log: [(DayDate, String)] = []
