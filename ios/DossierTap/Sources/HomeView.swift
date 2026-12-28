@@ -1130,12 +1130,11 @@ struct HomeView: View {
                 }
             }
         } label: {
-            OpeningLabel(words: words, symbol: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
+            Label(words, systemImage: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center, past: 32, room: 8)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
-        .opensFromMark(radius: 30)
         .coachMark(rests == nil ? .start : nil, radius: 30)
     }
 
@@ -1262,12 +1261,11 @@ struct HomeView: View {
         Button {
             model.route.toWorkout(.back) { model.atHome = false }
         } label: {
-            OpeningLabel(words: previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
-                         symbol: "play.fill")
+            Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
+                  systemImage: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
         .onAppear { model.route.opening = .back }
-        .opensFromMark(radius: 30)
     }
 
     // MARK: Two columns (a turned iPhone, an iPad, a foldable open)
@@ -2033,12 +2031,11 @@ struct HomeView: View {
             Button {
                 model.route.toWorkout(.resume) { withAnimation(Theme.spring) { model.resume() } }
             } label: {
-                OpeningLabel(words: previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
-                             symbol: "play.fill")
+                Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
+                      systemImage: "play.fill")
             }
             .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
             .onAppear { model.route.opening = .resume }
-            .opensFromMark(radius: 21)
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize

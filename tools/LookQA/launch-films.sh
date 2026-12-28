@@ -19,8 +19,8 @@ mkdir -p "$qa/shots"
 cd "$root/ios/DossierTap"
 slow="${SLOW:-1}"
 if [ "$slow" != 1 ]; then  # only in this checkout
-  grep -q "linear(duration: OpeningMoment.end)" Sources/IntroView.swift || { echo "QA cannot slow the opening down"; exit 1; }
-  sed -i '' "s/linear(duration: OpeningMoment.end)/linear(duration: OpeningMoment.end * $slow)/" Sources/IntroView.swift
+  grep -q "linear(duration: Opening.end)" Sources/IntroView.swift || { echo "QA cannot slow the opening down"; exit 1; }
+  sed -i '' "s/linear(duration: Opening.end)/linear(duration: Opening.end * $slow)/" Sources/IntroView.swift
 fi
 echo "QA cores $(sysctl -n hw.ncpu) $(xcodebuild -version | tr '\n' ' ')"
 xcodegen generate > /dev/null || exit 1
