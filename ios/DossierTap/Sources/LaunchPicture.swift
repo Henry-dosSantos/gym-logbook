@@ -96,11 +96,11 @@ enum LaunchPicture {
 
         init?(_ source: CGImageSource) {
             guard let type = CGImageSourceGetType(source), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  let level = Self.plain(image) else { return nil }
+                  let level = Self.level(of: image) else { return nil }
             (self.level, width, height, self.type) = (level, image.width, image.height, type)
         }
 
-        /// The same size and kind of file in another grey; a PNG where the kind can't be written or comes out wrong.
+        /// The same size and kind of file in another grey; a PNG where the kind can't be written, or reads or draws wrong.
         func painted(_ level: Int) -> Data? {
             guard let canvas = Self.canvas(width, height) else { return nil }
             canvas.setFillColor(red: CGFloat(level) / 255, green: CGFloat(level) / 255, blue: CGFloat(level) / 255, alpha: 1)
@@ -111,24 +111,59 @@ enum LaunchPicture {
                 guard let file = CGImageDestinationCreateWithData(data, kind, 1, nil) else { continue }
                 CGImageDestinationAddImage(file, image, nil)
                 guard CGImageDestinationFinalize(file), let source = CGImageSourceCreateWithData(data as CFData, nil),
-                      let back = Picture(source), back.level == level, back.width == width, back.height == height
+                      let back = Picture(source), back.level == level, back.width == width, back.height == height,
+                      let shown = CGImageSourceCreateImageAtIndex(source, 0, nil), Self.drawn(shown) == level
                 else { continue }
                 return data as Data
             }
             return nil
         }
 
-        /// The one grey the picture is filled with.
-        private static func plain(_ image: CGImage) -> Int? {
-            let side = 8
-            guard let canvas = canvas(side, side) else { return nil }
-            canvas.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-            guard let bytes = canvas.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        /// The one grey the picture is filled with. Read from its own pixels: drawn, a KTX can come out black whatever is
+        /// in it (seen on a Mac, 2026-12-28).
+        private static func level(of image: CGImage) -> Int? {
+            let alpha = image.alphaInfo, order = image.bitmapInfo.intersection(.byteOrderMask)
+            let parts = image.bitsPerPixel / 8
+            guard image.bitsPerComponent == 8, !image.bitmapInfo.contains(.floatComponents), alpha != .alphaOnly,
+                  parts == 4 ? order == .byteOrder32Little || order == .byteOrder32Big || order == []
+                             : (parts == 1 || parts == 3) && order == [] && alpha == .none
+            else { return drawn(image) }
+            var colors = Array(0..<parts)
+            if parts == 4 {
+                guard alpha != .none else { return drawn(image) }
+                let first = alpha == .first || alpha == .premultipliedFirst || alpha == .noneSkipFirst
+                colors.remove(at: first == (order == .byteOrder32Little) ? 3 : 0)
+            }
+            guard let data = image.dataProvider?.data as Data?,
+                  data.count >= (image.height - 1) * image.bytesPerRow + image.width * parts else { return nil }
+            return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Int? in
+                plain(image.width, image.height, colors) { x, y, part in Int(bytes[y * image.bytesPerRow + x * parts + part] as UInt8) }
+            }
+        }
+
+        /// The grey it shows as. Drawn over black and over white: one that lets either through isn't a plain picture.
+        static func drawn(_ image: CGImage) -> Int? {
+            let side = 24
+            let levels = [CGFloat(0), 1].map { under -> Int? in
+                guard let canvas = canvas(side, side) else { return nil }
+                let whole = CGRect(x: 0, y: 0, width: side, height: side)
+                canvas.setFillColor(red: under, green: under, blue: under, alpha: 1)
+                canvas.fill(whole)
+                canvas.draw(image, in: whole)
+                guard let bytes = canvas.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+                return plain(side, side, [0, 1, 2]) { x, y, part in Int(bytes[y * canvas.bytesPerRow + x * 4 + part]) }
+            }
+            return levels[0] == levels[1] ? levels[0] : nil
+        }
+
+        /// The grey at points all over a picture, if they agree and it is near black or near white.
+        private static func plain(_ width: Int, _ height: Int, _ parts: [Int], _ grey: (Int, Int, Int) -> Int) -> Int? {
+            let points = 24
             var low = 255, high = 0
-            for y in 0..<side {
-                for x in 0..<side {
-                    for part in 0..<3 {
-                        let value = Int(bytes[y * canvas.bytesPerRow + x * 4 + part])
+            for row in 0..<points {
+                for column in 0..<points {
+                    for part in parts {
+                        let value = grey(column * (width - 1) / (points - 1), row * (height - 1) / (points - 1), part)
                         (low, high) = (min(low, value), max(high, value))
                     }
                 }
@@ -136,10 +171,11 @@ enum LaunchPicture {
             return high - low <= 1 && (high <= 12 || low >= 246) ? high : nil
         }
 
+        /// With alpha, so that what is painted is written as solid: a skipped byte can be read back as see-through.
         private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
             guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
             return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }
     }
 }
