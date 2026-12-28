@@ -57,10 +57,12 @@ public enum RPE {
 // MARK: - Edits
 
 /// Sets the RPE on set `index` (0-based, in that workout's order for `name`); nil removes it. The set's own note
-/// stays. Returns the text unchanged when the set cannot be rewritten (see `editSet`).
+/// and drops stay. Returns the text unchanged when the set cannot be rewritten (see `editSet`).
 public func setSetRPE(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ rpe: Double?,
                       _ settings: Settings) -> String {
     rewriteSetNote(text, entry: entryIndex, name, index, settings) { old in
-        RPE.join(rpe, RPE.split(old).note)
+        var words = SetWords(old)
+        words.rpe = rpe
+        return words.written
     }
 }

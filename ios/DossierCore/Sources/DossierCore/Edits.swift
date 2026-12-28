@@ -28,9 +28,11 @@ public func editSet(_ text: String, entry entryIndex: Int, _ name: String, _ ind
 public func setSetNote(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int, _ note: String,
                        _ settings: Settings) -> String {
     let clean = cleanNote(note)
-    // The set's RPE is kept in the same brackets ("@8; paused"); writing the note never drops it.
+    // The set's RPE and drops are kept in the same brackets ("@8; drop 185-7; paused"); writing the note keeps them.
     return rewriteSetNote(text, entry: entryIndex, name, index, settings) { old in
-        RPE.join(RPE.split(old).rpe, clean.isEmpty ? nil : clean)
+        var words = SetWords(old)
+        words.note = clean.isEmpty ? nil : clean
+        return words.written
     }
 }
 
@@ -60,7 +62,7 @@ private func setTexts(_ line: Line, _ old: [SetInput], _ new: [SetInput], at ind
     if new.count < old.count { raw.remove(at: index) }
     if new.count > old.count { raw.insert("", at: index) }
     return new.indices.map { i in
-        i == index && (new.count > old.count || (new.count == old.count && new[i] != old[i])) ? new[i].logText : raw[i]
+        i == index && (new.count > old.count || (new.count == old.count && new[i].plain != old[i].plain)) ? new[i].logText : raw[i]
     }
 }
 
@@ -290,7 +292,7 @@ func readExercises(_ entry: Entry, _ aliases: AliasIndex, includeWarmups: Bool) 
         notes[key, default: []] += read?.exercise ?? []
         let own = read?.sets ?? []
         for (i, set) in raw.enumerated() where SetInput.logged(set) != nil {
-            let split = RPE.split(i < own.count ? own[i] : nil)
+            let split = SetWords(i < own.count ? own[i] : nil)
             setNotes[key, default: []].append(split.note)
             rpes[key, default: []].append(split.rpe)
         }
@@ -320,8 +322,8 @@ func readExercises(_ entry: Entry, _ aliases: AliasIndex, includeWarmups: Bool) 
 // MARK: - Warm-up <-> working set
 
 /// Turns working set `index` of `name` in workout `entry` into a warm-up: it leaves the working sets (and stops
-/// counting) and becomes the last warm-up of that exercise. The set's own note and RPE stay behind, since warm-ups
-/// carry neither. With no warm-up line yet, a new one goes just above the exercise's first line. Returns the text
+/// counting) and becomes the last warm-up of that exercise. The set's own note, RPE and drops stay behind, since
+/// warm-ups carry none. With no warm-up line yet, a new one goes just above the exercise's first line. Returns the text
 /// unchanged when there is no such set or its line can't be rewritten (shorthand like "3x8").
 public func makeWarmup(_ text: String, entry entryIndex: Int, _ name: String, _ index: Int,
                        _ settings: Settings) -> String {

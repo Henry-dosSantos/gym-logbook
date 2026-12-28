@@ -726,6 +726,7 @@ private func usualSets(_ doc: Doc, _ settings: Settings, _ name: String, _ now: 
 public func predictedNextSet(_ doc: Doc, _ settings: Settings, _ name: String, today: [SetInput], _ now: Date,
                              effort: Effort = .full, place: Place = .gym, units: String = "lb",
                              calendar: Calendar = .log) -> SetInput? {
+    let today = today.map(\.plain)
     guard let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place, units: units,
                                         calendar: calendar), today.count < predicted.count else { return nil }
     if usesTime(doc, settings, name) { return nextTimedSet(predicted, today: today) }

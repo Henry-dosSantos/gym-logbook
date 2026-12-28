@@ -15,7 +15,7 @@ public func spreadsheetExport(_ doc: Doc, _ settings: Settings, _ now: Date, uni
     }, rows: rows).workbook()
 }
 
-/// One set, or one cardio bout.
+/// One set, one drop of it, or one cardio bout.
 struct SheetRow {
     var day: Date
     var workout: String?
@@ -92,6 +92,12 @@ func spreadsheetRows(_ doc: Doc, _ settings: Settings, _ now: Date, scale: Weigh
                 work.rpe = exercise.rpe(i)
                 work.notes = exercise.setNote(i)
                 rows.append(work)
+                // Rows of their own under their set, with its number.
+                for drop in set.drops {
+                    var less = filled(name, i + 1, drop)
+                    less.type = "Drop set"
+                    rows.append(less)
+                }
             }
             // The exercise's own note, on its first set.
             if let note = exercise.note, rows.indices.contains(first) {

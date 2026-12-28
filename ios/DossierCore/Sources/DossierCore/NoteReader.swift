@@ -323,7 +323,9 @@ private struct NoteReader {
         let sets = zip(inputs, notes.sets).map { set, note -> String in
             var set = set
             set.weight = to.input(set.weight)
-            return set.logText + (note.map { " (\($0))" } ?? "")
+            var words = SetWords(note)
+            for i in words.drops.indices { words.drops[i].weight = to.input(words.drops[i].weight) }
+            return set.logText + (words.written.map { " (\($0))" } ?? "")
         }
         let said = notes.exercise.filter { !N.warm.test($0) }.map { " (\($0))" }.joined()
         return name + (read.warmup ? " (warm-up)" : "") + "-" + sets.joined(separator: "/") + "/" + said
@@ -725,9 +727,15 @@ extension NoteReading {
         switch line.kind {
         case .exercise:
             let notes = lineNotes(line.text)
+            // A drop stands with its set.
+            let said = (notes?.sets ?? []).map { note -> String? in
+                var words = SetWords(note)
+                words.drops = []
+                return words.written
+            }
             return .exercise(name: properName(line.name ?? "") + (line.warmup ? " (warm-up)" : ""),
                              sets: (line.sets ?? []).compactMap(SetInput.logged).map(pill),
-                             notes: ((notes?.exercise ?? []) + (notes?.sets ?? []).compactMap { $0 }).filter { !N.warm.test($0) })
+                             notes: ((notes?.exercise ?? []) + said.compactMap { $0 }).filter { !N.warm.test($0) })
         case .cardio:
             return line.cardio.map { .cardio(name: $0.name, detail: $0.summary) }
         case .note:
@@ -740,6 +748,7 @@ extension NoteReading {
     }
 
     private func pill(_ set: SetInput) -> String {
+        if !set.drops.isEmpty { return ([set.plain] + set.drops).map(pill).joined(separator: " \u{2193} ") }
         guard case let .number(n)? = set.weight else {
             return set.weightText.map { $0 + " \u{00D7} " + set.repsText } ?? set.repsPhrase
         }

@@ -104,6 +104,8 @@ public struct SetEntry: Equatable, Sendable {
     /// The reps slot was "failure" (or "fail"): taken to failure without a count. `reps` stays nil, so the set
     /// counts as a set and its weight counts, but it never feeds a rep count, a 1RM estimate or volume.
     public var failure: Bool
+    /// The drops done right after it, from its brackets (`DropSet`). Nothing that counts or compares sets looks at them.
+    public var drops: [SetInput] = []
 
     public init(weight: Weight? = nil, pair: Bool = false, reps: Double? = nil, seconds: Double? = nil,
                 failure: Bool = false) {
