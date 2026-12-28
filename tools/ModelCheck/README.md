@@ -11,6 +11,7 @@ they use of iOS. Nothing here ships.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
+- **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
