@@ -767,10 +767,10 @@ extension LaunchTour {
         }
         recover("colors page")
         if step("Settings Help", ["Help and tips"], scroll: true) {
-            if step("tutorial opens", ["How Dossier works"]) {
+            // Its topics are in WalkthroughTour.
+            if step("tutorial opens", ["Tutorial"]) {
                 shot("tutorial")
-                for i in 1...4 where exact("Next", wait: 1) != nil { step("swipe tutorial \(i)", ["Next"]); shot("tutorial \(i)") }
-                step("close tutorial", ["Start logging", "Skip"])
+                step("close tutorial", ["Close"])
             }
             if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Close"]) }
             if step("morph setup again", ["Set up again"]) {
@@ -778,7 +778,7 @@ extension LaunchTour {
                 for i in 1...3 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
                 step("setup back", ["Back"])
                 step("setup page again", ["Continue"])
-                step("morph setup skip tour", ["Skip the tour"])
+                step("morph setup skip tour", ["Skip the tutorial"])
                 step("morph setup finished", ["Start"])
                 pause(1)
                 shot("after setup")

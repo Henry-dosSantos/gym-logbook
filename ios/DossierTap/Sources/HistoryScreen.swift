@@ -868,6 +868,7 @@ struct HistoryScreen: View {
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                 }
+                .coachMark(.comingDay)
                 .padding(.bottom, 6)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
                 if switchingName == day {
@@ -1087,6 +1088,7 @@ struct HistoryScreen: View {
         }
         // Larger than this the words were wider than the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .coachMark(.editDay, radius: Theme.radiusButton)
     }
 
     /// An exercise as on Today: its name, how many sets, and the sets under it as pills or a line each

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The guided walkthrough (Sources/Walkthrough.swift), run by `tools/LaunchTour/run-ci.sh walk` on a large seeded log
-/// that has never seen it. In order: closed partway, skipped partway, every step done by hand, every step with Next, and
+/// that has never seen it. In order: closed partway, skipped partway, every topic done by hand, every topic with Next, and
 /// from setup on a phone with nothing on it.
 ///
 /// Around each it reads every file the app keeps (the log, its backups, settings, plans, goals, the widgets' copy) and
@@ -25,6 +25,7 @@ final class WalkthroughTour: XCTestCase {
         let before = files()
         XCTAssertFalse(before.isEmpty, "found none of the app's files")
         log("files watched: \(before.keys.sorted().joined(separator: ", "))")
+        pickClass("Pilates")
         begin()
         doStep("start") { self.tap(self.button("Start Push")) }
         doStep("plus") { self.tap(self.button("Increase weight")) }
@@ -34,7 +35,7 @@ final class WalkthroughTour: XCTestCase {
         same(before, "closing the app partway")
 
         launch()
-        XCTAssertTrue(card("coach.start"), "a walkthrough cut short is offered again")
+        XCTAssertTrue(card("coach.start"), "a practice workout cut short is offered again")
         same(before, "opening it again")
         app.terminate()
     }
@@ -62,60 +63,60 @@ final class WalkthroughTour: XCTestCase {
         same(before, "opening it after Skip")
     }
 
-    /// From Settings, with both kinds of class, doing what each step says.
-    func test3EveryStep() {
+    /// From Settings: the list of topics, each of them doing what its steps say.
+    func test3EveryTopic() {
         launch()
         let before = files()
         openFromSettings()
-        guard card("coach.start") else { return fail("Settings did not open the walkthrough") }
-        shot("welcome again")
-        for kind in ["Core class", "Pilates"] {
-            let chip = button(kind)
-            guard chip.exists else { fail("no \(kind) on the first card"); continue }
-            // At the largest text sizes the card's words scroll above its buttons, and the choices are at their end.
-            for _ in 0..<6 where chip.frame.midY > app.buttons["coach.start"].frame.minY - 20 {
-                app.swipeUp(velocity: .slow)
-                pause(0.4)
-            }
-            if !chip.isSelected { mark("class \(kind)"); tap(chip); pause(0.8) }
-            XCTAssertTrue(chip.isSelected, "\(kind) is not picked")
+        guard card("coach.ready") else { return fail("Settings did not open the list of topics") }
+        shot("topics")
+
+        topic("basics") {
+            workout()
         }
-        shot("classes picked")
-        begin()
-        doStep("start") { self.tap(self.button("Start Push")) }
-        doStep("plus") { self.tap(self.button("Increase weight")) }
-        doStep("log") { self.tap(self.button("Log set")) }
-        look("rest", optional: true)
-        doStep("swipe") { self.drag(self.any("workout.exercise"), from: 0.75, by: -170) }
-        look("place")
-        doStep("finish") { self.tap(self.button("Finish workout")) }
-        doStep("summary") { self.tap(self.small("Close")) }
-        doStep("history") { self.tap(self.app.buttons["tab.history"]) }
-        doStep("days") { self.tap(self.loggedDay()) }
-        doStep("progress") { self.tap(self.app.buttons["tab.progress"]) }
-        doStep("lift") { self.tapTile("lift") }
-        doStep("slide") { self.drag(self.chart, from: 0.8, by: -160, velocity: 260) }
-        doStep("zoom") { self.pinch(self.chart) }
-        doStep("period") { self.drag(self.any("Period"), from: 0.4, by: 165, velocity: 300) }
-        look("goal")
-        for (step, type) in [("class.solidCore", "S 50"), ("class.pilates", "Reformer")] {
-            doStep(step) {
-                XCTAssertTrue(self.button(type).exists, "\(step) shows another class's card")
+        topic("workout") {
+            doStep("warmup") { self.tap(self.any("Fill warm-up ramp")) }
+            // A step that only shows something goes on from a tap anywhere, too.
+            look("number", anywhere: true)
+            look("place")
+            look("rest", optional: true)
+            doStep("drop") { self.tap(self.button("Drop set")) }
+            look("card")
+        }
+        topic("history") {
+            doStep("history") { self.tap(self.app.buttons["tab.history"]) }
+            doStep("days") { self.tap(self.loggedDay()) }
+            look("edit")
+            look("plan")
+        }
+        topic("progress") {
+            doStep("progress") { self.tap(self.app.buttons["tab.progress"]) }
+            doStep("lift") { self.tapTile("lift") }
+            doStep("slide") { self.drag(self.chart, from: 0.8, by: -160, velocity: 260) }
+            doStep("period") { self.drag(self.any("Period"), from: 0.4, by: 165, velocity: 300) }
+            look("goal")
+        }
+        // The seeded log has core classes in it, so the list offers them.
+        topic("classes") {
+            doStep("class.solidCore") {
+                XCTAssertTrue(self.button("S 50").exists, "class.solidCore shows another class's card")
                 self.tap(self.button("Log class"))
             }
         }
-        guard card("coach.watch.next") else { return fail("no Apple Watch card") }
-        shot("watch")
-        mark("walk watch next")
-        tap(app.buttons["coach.watch.next"])
-        guard card("coach.done") else { return fail("no last card") }
-        shot("done")
-        mark("walk done")
-        tap(app.buttons["coach.done"])
-        pause(2.2)
-        shot("back in the app")
-        gone()
-        XCTAssertTrue(app.buttons["tab.today"].isSelected, "the walkthrough did not end on Today")
+        // Skip in a topic goes back to the list.
+        mark("walk skip a topic")
+        tap(app.buttons["coach.topic.history"])
+        if at("history") { tap(app.buttons["coach.skip"]) }
+        guard card("coach.ready") else { return fail("Skip in a topic did not go back to the list") }
+        mark("walk topic beyond")
+        tap(app.buttons["coach.topic.beyond"])
+        guard card("coach.beyond.next") else { return fail("no card about the Apple Watch and widgets") }
+        shot("beyond")
+        tap(app.buttons["coach.beyond.next"])
+        guard card("coach.ready") else { return fail("no list after the Apple Watch card") }
+        shot("all topics done")
+
+        leaveFromTopics()
         same(before, "the whole walkthrough")
         // The user's own pinned tile answers the same tap.
         tap(app.buttons["tab.progress"])
@@ -125,44 +126,45 @@ final class WalkthroughTour: XCTestCase {
         app.terminate()
     }
 
-    /// Someone who only ever presses Next still gets through all of it.
+    /// Someone who only ever presses Next still gets through every topic.
     func test4NextOnly() {
         launch()
         let before = files()
         openFromSettings()
-        guard card("coach.start") else { return fail("Settings did not open the walkthrough") }
-        begin()
-        var seen: [String] = []
-        let end = Date().addingTimeInterval(420)
-        while Date() < end, !app.buttons["coach.watch.next"].exists {
-            let next = app.buttons["coach.next"]
-            guard next.waitForExistence(timeout: 14) else {
-                if app.buttons["coach.watch.next"].exists { break }
-                fail("no Next after \(seen.last ?? "the start")"); break
+        for (name, least) in [("basics", 5), ("workout", 5), ("history", 4), ("progress", 4), ("classes", 1)] {
+            guard card("coach.ready") else { return fail("no list of topics before \(name)") }
+            mark("next topic \(name)")
+            tap(app.buttons["coach.topic.\(name)"])
+            var seen: [String] = []
+            let end = Date().addingTimeInterval(150)
+            while Date() < end, !app.buttons["coach.ready"].exists {
+                let next = app.buttons["coach.next"]
+                guard next.waitForExistence(timeout: 14) else {
+                    if app.buttons["coach.ready"].exists { break }
+                    fail("no Next after \(seen.last ?? "the start of \(name)")"); break
+                }
+                let id = stepShown() ?? "?"
+                seen.append(id)
+                shot("next \(id)")
+                bubble(id)
+                mark("next \(id)")
+                tap(next)
+                // The next step's title takes its place.
+                let deadline = Date().addingTimeInterval(8)
+                while Date() < deadline, stepShown() == id { pause(0.2) }
+                if stepShown() == id { fail("Next did nothing on \(id)"); break }
             }
-            let id = stepShown() ?? "?"
-            seen.append(id)
-            shot("next \(id)")
-            bubble(id)
-            mark("next \(id)")
-            tap(next)
-            // The next step's title takes its place.
-            let deadline = Date().addingTimeInterval(8)
-            while Date() < deadline, stepShown() == id { pause(0.2) }
-            if stepShown() == id { fail("Next did nothing on \(id)"); break }
+            log("steps of \(name) passed with Next: \(seen.joined(separator: ", "))")
+            XCTAssertGreaterThanOrEqual(seen.count, least, "Next went through too few steps of \(name)")
         }
-        log("steps passed with Next: \(seen.joined(separator: ", "))")
-        XCTAssertGreaterThanOrEqual(seen.count, 12, "Next went through too few steps")
-        guard card("coach.watch.next") else { return fail("Next never reached the Apple Watch card") }
-        tap(app.buttons["coach.watch.next"])
-        if card("coach.done") { tap(app.buttons["coach.done"]) }
-        pause(2.2)
-        gone()
+        guard card("coach.ready") else { return fail("Next never got back to the list") }
+        leaveFromTopics()
         same(before, "the walkthrough with Next alone")
         app.terminate()
     }
 
-    /// A new phone: setup tapped through with Continue, its last page starts the walkthrough, over an empty app.
+    /// A new phone: setup tapped through with Continue, its last page starts the practice workout, and after that it is
+    /// two taps to the user's own empty app.
     func test5FromSetup() {
         app.terminate()
         guard let home = self.home() else { return fail("found none of the app's files") }
@@ -175,19 +177,15 @@ final class WalkthroughTour: XCTestCase {
         shot("setup last page")
         mark("walk from setup")
         tap(app.buttons["Start"])
-        guard card("coach.start") else { return fail("setup did not start the walkthrough") }
-        shot("welcome on a new phone")
+        guard title("start").waitForExistence(timeout: 12) else { return fail("setup did not start the practice workout") }
         let before = files(home)
-        begin()
-        doStep("start") { self.tap(self.button("Start Push")) }
-        doStep("plus") { self.tap(self.button("Increase weight")) }
-        guard at("log") else { return }
-        mark("skip on a new phone")
-        tap(app.buttons["coach.skip"])
-        pause(2)
-        shot("new phone after skip")
-        XCTAssertFalse(app.buttons["tab.workout"].exists, "the sample's workout is still going after Skip")
-        same(before, "Skip on a new phone", home)
+        workout()
+        guard card("coach.ready") else { return fail("no list of topics after the practice workout") }
+        shot("topics on a new phone")
+        XCTAssertFalse(app.buttons["coach.topic.basics"].exists, "the list offers the workout that was just done")
+        leaveFromTopics()
+        XCTAssertFalse(app.buttons["tab.workout"].exists, "the sample's workout is still going after the tutorial")
+        same(before, "the tutorial on a new phone", home)
         app.terminate()
     }
 
@@ -230,7 +228,7 @@ final class WalkthroughTour: XCTestCase {
         press("Back", "back to split")
         press("Continue", "on to units and look")
         press("Continue", "to the last page")
-        press("Skip the tour", "skips the tour")
+        press("Skip the tutorial", "skips the tutorial")
         press("Start", "ends")
         XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 10), "setup did not end on Today")
         pause(2)
@@ -248,7 +246,7 @@ final class WalkthroughTour: XCTestCase {
             pause(1)
         }
         press("Start", "ends in the walkthrough")
-        XCTAssertTrue(app.buttons["coach.start"].waitForExistence(timeout: 10), "the walkthrough did not start after setup")
+        XCTAssertTrue(title("start").waitForExistence(timeout: 12), "the practice workout did not start after setup")
         pause(2)
         app.terminate()
     }
@@ -293,7 +291,57 @@ final class WalkthroughTour: XCTestCase {
         pause(1.2)
         shot("help and tips")
         mark("walk open from settings")
-        tap(button("How Dossier works"))
+        tap(button("Tutorial"))
+    }
+
+    /// A class on the first card.
+    private func pickClass(_ kind: String) {
+        let chip = button(kind)
+        guard chip.exists else { return fail("no \(kind) on the first card") }
+        // At the largest text sizes the card's words scroll above its buttons, and the choices are at their end.
+        for _ in 0..<6 where chip.frame.midY > app.buttons["coach.start"].frame.minY - 20 {
+            app.swipeUp(velocity: .slow)
+            pause(0.4)
+        }
+        if !chip.isSelected { mark("class \(kind)"); tap(chip); pause(0.8) }
+        XCTAssertTrue(chip.isSelected, "\(kind) is not picked")
+        shot("class picked")
+    }
+
+    /// The practice workout, from Start to its summary.
+    private func workout() {
+        doStep("start") { self.tap(self.button("Start Push")) }
+        doStep("plus") { self.tap(self.button("Increase weight")) }
+        doStep("log") { self.tap(self.button("Log set")) }
+        doStep("swipe") { self.drag(self.any("workout.exercise"), from: 0.75, by: -170) }
+        doStep("finish") { self.tap(self.button("Finish workout")) }
+        doStep("summary") { self.tap(self.small("Close")) }
+    }
+
+    /// One topic off the list, its steps, and the list again with that topic ticked.
+    private func topic(_ name: String, _ steps: () -> Void) {
+        let row = app.buttons["coach.topic.\(name)"]
+        guard card("coach.ready"), row.exists else { return fail("\(name) is not on the list of topics") }
+        mark("walk topic \(name)")
+        tap(row)
+        steps()
+        guard card("coach.ready") else { return fail("no list of topics after \(name)") }
+        XCTAssertEqual(row.value as? String, "Done", "\(name) has no tick after it was done")
+        shot("list after \(name)")
+    }
+
+    /// Off the list, past the last card, and back in the user's own app.
+    private func leaveFromTopics() {
+        mark("walk ready")
+        tap(app.buttons["coach.ready"])
+        guard card("coach.done") else { return fail("no last card") }
+        shot("done")
+        mark("walk done")
+        tap(app.buttons["coach.done"])
+        pause(2.2)
+        shot("back in the app")
+        gone()
+        XCTAssertTrue(app.buttons["tab.today"].isSelected, "the walkthrough did not end on Today")
     }
 
     private func begin() {
@@ -344,12 +392,15 @@ final class WalkthroughTour: XCTestCase {
         }
     }
 
-    /// A step that only shows something.
-    private func look(_ id: String, optional: Bool = false) {
+    /// A step that only shows something: Next, or a tap `anywhere` (here on its own words).
+    private func look(_ id: String, optional: Bool = false, anywhere: Bool = false) {
         if optional, !title(id).waitForExistence(timeout: 6) { return log("step \(id) left out") }
         guard at(id) else { return }
         mark("walk \(id)")
-        tap(app.buttons["coach.next"])
+        guard anywhere else { return tap(app.buttons["coach.next"]) }
+        tap(title(id))
+        pause(1.5)
+        XCTAssertFalse(title(id).exists, "a tap on the words of \(id) did not go on")
     }
 
     /// The whole bubble is on screen, buttons included.
@@ -363,7 +414,7 @@ final class WalkthroughTour: XCTestCase {
 
     /// Nothing of the walkthrough is left on screen.
     private func gone() {
-        for id in ["coach.start", "coach.skip", "coach.next", "coach.done"] {
+        for id in ["coach.start", "coach.ready", "coach.skip", "coach.next", "coach.done"] {
             XCTAssertFalse(app.buttons[id].exists, "\(id) is still there after the walkthrough")
         }
         XCTAssertTrue(app.buttons["tab.today"].exists, "no tab bar after the walkthrough")
@@ -437,11 +488,6 @@ final class WalkthroughTour: XCTestCase {
         let start = e.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: by, dy: 0)),
                     withVelocity: XCUIGestureVelocity(rawValue: velocity), thenHoldForDuration: 0.05)
-    }
-
-    private func pinch(_ e: XCUIElement) {
-        guard e.exists else { return fail("nothing to pinch") }
-        e.pinch(withScale: 2.2, velocity: 1.6)
     }
 
     // MARK: Files

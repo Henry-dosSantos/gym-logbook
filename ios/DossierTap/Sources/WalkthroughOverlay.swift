@@ -3,8 +3,8 @@ import DossierLink
 import SwiftUI
 
 /// What the walkthrough draws over the app: the dimming with a hole on the highlighted control, a dot that shows the
-/// gesture, a bubble that says what to do, and the cards it opens and ends with. It lives in its own window (see
-/// `Walkthrough`), laid out in that window's coordinates.
+/// gesture, a bubble that says what to do, and the cards: the first one, the list of topics, and the last. It lives in its
+/// own window (see `Walkthrough`), laid out in that window's coordinates.
 struct CoachOverlay: View {
     private var tour: Walkthrough { .shared }
 
@@ -12,6 +12,7 @@ struct CoachOverlay: View {
         ZStack {
             // Takes every touch the highlight doesn't let through.
             Color.clear.contentShape(Rectangle())
+                .onTapGesture { tour.tapped() }
             CoachSpotlight()
             if let step = tour.step {
                 CoachPlacement(focus: tour.focus, touch: tour.touch, insets: tour.insets) {
@@ -56,8 +57,8 @@ private struct CoachSpotlight: View {
                     .offset(x: hole.minX, y: hole.minY)
             }
             .overlay(alignment: .topLeading) {
-                if let step = tour.step, step.waits, !tour.handsOn, tour.touch.width > 1 {
-                    GestureDot(gesture: step.gesture, area: tour.touch)
+                if let step = tour.step, step.waits, !tour.handsOn, tour.dot.width > 1 {
+                    GestureDot(gesture: step.gesture, area: tour.dot)
                         .id(step.id)
                         // It shrinks away by itself (`Spot`).
                         .transition(.identity)
@@ -83,7 +84,7 @@ private struct DimmedAround: Shape {
 }
 
 /// A dot that does the gesture over and over where the finger should: a tap, a swipe to the left, a slide back and
-/// forth, two fingers spreading. Under Reduce Motion the bubble's icon says it alone.
+/// forth. Under Reduce Motion the bubble's icon says it alone.
 private struct GestureDot: View {
     let gesture: CoachStep.Gesture
     let area: CGRect
@@ -95,7 +96,6 @@ private struct GestureDot: View {
         case .tap: 1.7
         case .swipe: 2.0
         case .slide: 3.2
-        case .pinch: 2.4
         case .look: 1
         }
     }
@@ -149,12 +149,6 @@ private struct GestureDot: View {
             let reach = area.width * 0.3
             let x = middle.x + reach * cos(t * 2 * .pi)
             return [Spot(point: CGPoint(x: x, y: middle.y), scale: 1, shown: 1)]
-        case .pinch:
-            let apart = 22 + min(70, area.width * 0.2) * Self.ease(t, 0.18, 0.66)
-            let shown = Self.shown(t, 0, 0.16, 0.72, 0.88)
-            return [-1.0, 1.0].map { side in
-                Spot(point: CGPoint(x: middle.x + side * apart, y: middle.y - side * apart * 0.45), scale: 1, shown: shown)
-            }
         case .look:
             return []
         }
@@ -235,12 +229,14 @@ private struct CoachBubble: View {
                 words
                 ScrollView { words }.scrollBounceBehavior(.basedOnSize)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { Walkthrough.shared.tapped() }
             HStack(spacing: 12) {
                 CoachProgress(value: progress)
-                Button("Skip") { Walkthrough.shared.end() }
+                Button("Skip") { Walkthrough.shared.skip() }
                     .buttonStyle(GlassCapsuleStyle())
                     .fixedSize()
-                    .accessibilityHint("Ends the tutorial")
+                    .accessibilityHint(Walkthrough.shared.skipEnds ? "Ends the tutorial" : "Back to the list of topics")
                     .accessibilityIdentifier("coach.skip")
                 if offersNext {
                     Button("Next") { Walkthrough.shared.next() }
@@ -287,7 +283,7 @@ private struct CoachBubble: View {
     }
 }
 
-/// How much of the tour is behind you.
+/// How much of the topic is behind you.
 private struct CoachProgress: View {
     let value: Double
 
@@ -309,7 +305,44 @@ private struct CoachProgress: View {
 
 // MARK: - Cards
 
-/// The first card, the Apple Watch card and the last one: the app's own short card, on the bottom edge.
+private extension Walkthrough.Topic {
+    var title: String {
+        switch self {
+        case .basics: "Your first workout"
+        case .workout: "More in a workout"
+        case .history: "Look back, plan ahead"
+        case .progress: "Charts and goals"
+        case .classes: "Your classes"
+        case .beyond: "Watch, widgets and Siri"
+        }
+    }
+
+    /// Names what is in it, so the list alone says what the app can do.
+    var detail: String {
+        switch self {
+        case .basics: "Start, log a set, finish"
+        case .workout: "Warm-ups, drop sets, rest, supersets"
+        case .history: "Fix or move a workout, change your plan"
+        case .progress: "Read a lift's line, zoom in, set a goal"
+        case .classes: "Log a class after it"
+        case .beyond: "Log sets without opening the app"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .basics: "play.fill"
+        case .workout: "dumbbell.fill"
+        case .history: "calendar"
+        case .progress: "chart.line.uptrend.xyaxis"
+        case .classes: "figure.pilates"
+        case .beyond: "applewatch"
+        }
+    }
+}
+
+/// The first card, the list of topics, the one about the Apple Watch and the rest outside the app, and the last one: the
+/// app's own short card, on the bottom edge.
 private struct CoachCard: View {
     let card: Walkthrough.Card
     let insets: UIEdgeInsets
@@ -347,7 +380,7 @@ private struct CoachCard: View {
             switch card {
             case .welcome:
                 words("This is a tutorial",
-                      "Do a practice workout, look back at it and watch a lift climb, right in the app. It takes about two minutes.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
+                      "Do a short practice workout, right in the app. It takes about a minute, and then you pick what else to see.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
                 if tour.asksClasses {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Do you take classes too?").font(.headline)
@@ -359,20 +392,46 @@ private struct CoachCard: View {
                         }
                     }
                 }
-            case .watch:
+            case .topics:
+                if tour.finished.isEmpty {
+                    words("Tutorial", "Pick what to see. It runs on sample workouts, so your own log stays as it is.")
+                } else if tour.finished == [.basics] {
+                    words("That's a workout", "You're ready for your own. Want to see more first? Each takes under a minute.")
+                } else if tour.finished.isSuperset(of: tour.topics) {
+                    words("That's all of it", "You've seen everything here. Time for your own workout.")
+                } else {
+                    words("What's next?", "Pick another, or go and train.")
+                }
+                topicList
+                if tour.firstTime {
+                    Text("They stay in Settings, under Help and tips.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.mid)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .beyond:
                 HStack {
                     Spacer(minLength: 0)
-                    WatchLayoutPreview(layout: tour.sample?.prefs.watchLayout ?? WatchLayout.one, width: 132)
-                        .padding(7)
+                    WatchLayoutPreview(layout: tour.sample?.prefs.watchLayout ?? WatchLayout.one, width: 100)
+                        .padding(6)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 37, style: .continuous)
+                            RoundedRectangle(cornerRadius: 29, style: .continuous)
                                 .strokeBorder(Theme.text.opacity(0.3), lineWidth: 2)
                         }
                         .accessibilityHidden(true)
                     Spacer(minLength: 0)
                 }
-                words("Wear your Apple Watch",
-                      "Log sets and see your rest from your wrist, with the phone in your bag. If Dossier isn't on your watch yet, add it in the Watch app on this iPhone.")
+                Text("Phone in your bag?")
+                    .font(.title.bold())
+                    .fontDesign(.rounded)
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 14) {
+                    outside("applewatch", "Apple Watch", "Log sets and see your rest on your wrist. Not there yet? Add Dossier in the Watch app on this iPhone.")
+                    outside("lock.fill", "Lock Screen", "Shows your rest and the next set. Log set can be one of its corner buttons too.")
+                    outside("square.grid.2x2.fill", "Widgets", "Today's workout on your Home Screen. Hold an empty spot, tap Edit, then Add Widget.")
+                    outside("mic.fill", "Siri", "\u{201C}Log my set in Dossier.\u{201D} It says back what it logged.")
+                }
             case .done:
                 HStack {
                     Spacer(minLength: 0)
@@ -397,10 +456,74 @@ private struct CoachCard: View {
 
     @ViewBuilder private var buttons: some View {
         switch card {
-        case .welcome: action("Start tutorial", id: "coach.start", skip: true) { tour.start() }
-        case .watch: action("Next", id: "coach.watch.next", skip: false) { tour.closeCard() }
+        case .welcome: action("Start tutorial", id: "coach.start", skip: true) { tour.choose(.basics) }
+        case .topics:
+            action(tour.firstTime ? "I'm ready to train" : tour.finished.isEmpty ? "Close" : "Done", id: "coach.ready", skip: false) { tour.closeCard() }
+        case .beyond: action("Got it", id: "coach.beyond.next", skip: false) { tour.closeCard() }
         case .done: action("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
         }
+    }
+
+    /// The topics, one tap each. One that is done is ticked, and can be done again.
+    private var topicList: some View {
+        VStack(spacing: 0) {
+            ForEach(tour.topics, id: \.self) { topic in
+                let done = tour.finished.contains(topic)
+                if topic != tour.topics.first { Divider().padding(.leading, typeSize.isAccessibilitySize ? 16 : 56) }
+                Button { tour.choose(topic) } label: {
+                    HStack(spacing: 12) {
+                        // At the largest text sizes the words need the picture's room.
+                        if !typeSize.isAccessibilitySize {
+                            Image(systemName: topic.symbol)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 28)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(topic.title).font(.headline).fontDesign(.rounded)
+                            Text(topic.detail).font(.footnote).foregroundStyle(Theme.mid)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if done {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(Theme.success)
+                        }
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .accessibilityValue(done ? "Done" : "")
+                .accessibilityIdentifier("coach.topic.\(topic)")
+            }
+        }
+        .background(Theme.tile, in: Theme.squircle)
+    }
+
+    /// One way to use the app from outside it.
+    private func outside(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).fontDesign(.rounded)
+                Text(text).font(.subheadline)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func words(_ title: String, _ text: String) -> some View {

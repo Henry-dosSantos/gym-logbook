@@ -572,7 +572,7 @@ extension SettingsScreen {
 
     fileprivate var tutorialRow: some View {
         VStack(alignment: .leading, spacing: Theme.section) {
-            SettingsCard(explain: "Learn the app on sample workouts. Your own log stays as it is.", rows: true) {
+            SettingsCard(explain: "A practice workout and short topics to pick from: warm-ups, drop sets, plans, charts and more. It runs on sample workouts, so your own log stays as it is.", rows: true) {
                 Button { Walkthrough.shared.begin(model) } label: {
                     SettingsRowLabel(title: "Tutorial", systemImage: "play.circle")
                 }

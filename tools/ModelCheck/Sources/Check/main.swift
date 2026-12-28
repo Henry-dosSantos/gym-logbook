@@ -13,6 +13,7 @@ import Foundation
 // Check adding: several exercises put on the list with nothing logged stay on it.
 // Check holds: a plank from Log cardio, with no workout and during one.
 // Check classes: what Today offers after setup's question about classes.
+// Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
@@ -90,6 +91,7 @@ MainActor.assumeIsolated {
     case "drops": drops()
     case "supersets": supersetRests()
     case "classes": classes()
+    case "tutorial": tutorial()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])
     default: fail("unknown check")
