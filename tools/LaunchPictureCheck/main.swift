@@ -38,6 +38,9 @@ write(6, ktx, to: light[0]); write(6, png, to: light[1])
 write(0, ktx, to: dark[0]); write(0, png, to: dark[1])
 write(0, png, to: other, mark: true)
 try! Data("not a picture".utf8).write(to: text)
+let otherKTX = folder.appendingPathComponent("G@3x.ktx")
+write(0, ktx, to: otherKTX, mark: true)
+let otherKTXBefore = try! Data(contentsOf: otherKTX)
 let otherBefore = try! Data(contentsOf: other)
 
 func level(_ file: URL) -> Int { LaunchPicture.Picture(file)?.level ?? -1 }
@@ -61,6 +64,11 @@ Thread.sleep(forTimeInterval: 0.05)
 write(6, ktx, to: light[0])
 check(LaunchPicture.paint(folder, "light", phoneIsLight: false) == 1 && level(light[0]) == 255, "a picture drawn again is painted again")
 check(try! Data(contentsOf: other) == otherBefore, "a picture that isn't plain is left alone")
+check(try! Data(contentsOf: otherKTX) == otherKTXBefore, "a KTX that isn't plain is left alone")
+let shown = (light + dark).map { file in
+    CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(LaunchPicture.Picture.drawn)
+}
+check(shown == [255, 255, 252, 252], "what was painted also draws white, over anything: \(shown)")
 check(try! String(contentsOf: text, encoding: .utf8) == "not a picture", "another file is left alone")
 check(LaunchPicture.paint(folder.appendingPathComponent("missing"), "light", phoneIsLight: true) == 0, "no folder, no harm")
 
