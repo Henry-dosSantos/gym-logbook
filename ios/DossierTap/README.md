@@ -184,7 +184,7 @@ group to make one (`ProgressDrag.swift`). A group you made can be renamed or del
 its last exercise. Groups live in the settings (`ProgressOrganization`) and never change the log.
 
 **Sets.** `SetTable.swift`: `SessionPills` is one workout under an exercise's chart (date left, day, tags and unit
-right, then the sets as pills, a personal best in orange); `SetRows` is the workout's sets so far, a row per set.
+right, then the sets as pills, a personal best in orange, which a line above the cards explains); `SetRows` is the workout's sets so far, a row per set.
 
 **Settings**: the app's own cards (`SettingsCard`, `Controls.swift`), not a stock `Form`. Every card has a
 plain-words line under it saying what it does. "Tutorial" replays the walkthrough; then progression (reps to

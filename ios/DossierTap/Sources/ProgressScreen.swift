@@ -1918,7 +1918,6 @@ struct ExerciseDetail: View {
                             VStack(alignment: .leading, spacing: Theme.group) {
                                 if model.showsOneRM(key) { oneRMSummary }
                                 if offersGoal { goalSection }
-                                repBestsCard(columns: 5)
                                 recentTile(columns: 1)
                                 if showsCombine { combineButton }
                             }
@@ -2029,7 +2028,6 @@ struct ExerciseDetail: View {
                             .zIndex(1)
                         if model.showsOneRM(key) { oneRMSummary }
                         if offersGoal { goalSection }
-                        repBestsCard(columns: columns > 1 ? 10 : 5)
                         recentTile(columns: columns)
                     } else {
                         if !reps.isEmpty {
@@ -2280,20 +2278,11 @@ struct ExerciseDetail: View {
 
     // MARK: 1RM
 
-    /// 1RM switch on: the best estimated 1RM of all time and the heaviest single actually lifted.
+    /// 1RM switch on: the best estimated 1RM of all time.
     @ViewBuilder
     private var oneRMSummary: some View {
-        let series = displayedWeighed
-        if let best = series.max(by: { $0.oneRm < $1.oneRm }) {
-            let single = series.flatMap { point in
-                point.sets.filter { $0.count == 1 }.compactMap { set in set.weight?.value.map { (weight: $0, label: point.date.dayAndYear) } }
-            }.max { $0.weight < $1.weight }
-            HStack(alignment: .top, spacing: Theme.group) {
-                oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.date.dayAndYear)
-                if let single {
-                    oneRMTile("Heaviest single", "\(jsNumber(single.weight)) \(units)", single.label)
-                }
-            }
+        if let best = displayedWeighed.max(by: { $0.oneRm < $1.oneRm }) {
+            oneRMTile("Best est. 1RM", "\(jsNumber(best.oneRm.rounded())) \(units)", best.date.dayAndYear)
         }
     }
 
@@ -2311,21 +2300,6 @@ struct ExerciseDetail: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Rep bests
-
-    /// Every place counts, as it does for a record, until places are picked over the chart. With one workout they would
-    /// only repeat its card.
-    @ViewBuilder
-    private func repBestsCard(columns: Int) -> some View {
-        let sessions = placeFilter == nil ? recent : recent.filter { shownPlaces.contains($0.tags.place) }
-        let bests = recent.count > 1 ? repBests(sessions, assisted: assisted) : []
-        if !bests.isEmpty {
-            RepBestsCard(bests: bests, scale: model.progressScale(for: key), units: units, assisted: assisted, columns: columns,
-                         date: { model.entryDate($0) }, now: now, open: { openWorkout(entry: $0) })
-                .transition(Theme.unfold)
-        }
-    }
-
     // MARK: Recent
 
     @ViewBuilder
@@ -2339,14 +2313,31 @@ struct ExerciseDetail: View {
                 .foregroundStyle(Theme.mid)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
-        } else if columns > 1 {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.group, alignment: .top), count: columns),
-                      alignment: .leading, spacing: Theme.group) {
-                sessionCards(sessions, focused: focused)
-            }
         } else {
-            LazyVStack(alignment: .leading, spacing: Theme.group) { sessionCards(sessions, focused: focused) }
+            VStack(alignment: .leading, spacing: Theme.group) {
+                // By every workout, not the ones in the period: another period doesn't move the cards.
+                if recent.contains(where: { model.recordIndex(entry: $0.entryIndex, key) != nil }) { orangeNote }
+                if columns > 1 {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.group, alignment: .top), count: columns),
+                              alignment: .leading, spacing: Theme.group) {
+                        sessionCards(sessions, focused: focused)
+                    }
+                } else {
+                    LazyVStack(alignment: .leading, spacing: Theme.group) { sessionCards(sessions, focused: focused) }
+                }
+            }
         }
+    }
+
+    /// What an orange set in the cards under it is (`recordStars`).
+    private var orangeNote: some View {
+        Text("\(Text("Orange").fontWeight(.semibold).foregroundStyle(Theme.finished)): a new personal best that day, by \(assisted ? "least help" : "weight and reps together")")
+            .font(.subheadline)
+            .foregroundStyle(Theme.mid)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier("progress.orangeNote")
     }
 
     private func sessionCards(_ sessions: [RecentSession], focused: Int?) -> some View {
