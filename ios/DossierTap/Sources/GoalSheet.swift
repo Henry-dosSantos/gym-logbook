@@ -33,6 +33,8 @@ struct GoalSheet: View {
     @State private var confirmRemove = false
     /// The number pad is up for the weight.
     @State private var typing = false
+    /// The goal the card opened with.
+    @State private var start: KeptGoal
 
     /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
     init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], times: [ProgressPoint], model: AppModel) {
@@ -86,6 +88,24 @@ struct GoalSheet: View {
         _reps = State(initialValue: min(30, max(1, reps)))
         _date = State(initialValue: date)
         _month = State(initialValue: date)
+        let start = KeptGoal(key: key, name: name, weight: weight, reps: min(30, max(1, reps)), most: _most.wrappedValue,
+                             repsOf: kind, mode: _mode.wrappedValue, date: date)
+        _start = State(initialValue: start)
+        // Being set when iOS closed the app.
+        guard let kept = Unsaved.value(.goal, as: KeptGoal.self), kept.key == key else { return }
+        _weight = State(initialValue: kept.weight)
+        _entry = State(initialValue: NumberEntry(jsNumber(kept.weight)))
+        _reps = State(initialValue: kept.reps)
+        _most = State(initialValue: kept.most)
+        _repsOf = State(initialValue: kept.repsOf)
+        _mode = State(initialValue: kept.mode)
+        _date = State(initialValue: max(kept.date, tomorrow))
+        _month = State(initialValue: max(kept.date, tomorrow))
+    }
+
+    private var kept: KeptGoal? {
+        let now = KeptGoal(key: key, name: name, weight: weight, reps: reps, most: most, repsOf: repsOf, mode: mode, date: date)
+        return now == start ? nil : now
     }
 
     /// 5 lb or 2.5 kg, the same step as the workout's − and +.
@@ -144,6 +164,7 @@ struct GoalSheet: View {
             }
         }
         .background(Theme.background)
+        .keepsUnsaved(.goal, kept)
         .presentationDetents([.large])
         .presentationSizing(.form)
     }

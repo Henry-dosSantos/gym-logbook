@@ -66,6 +66,7 @@ struct DossierApp: App {
             Disk.waits = phase != .active
             if phase != .active {
                 model.saveNow()
+                model.keepUnlogged(typing: Unsaved.isOverWorkout)
                 WidgetPublisher.shared.publish(model)
             }
             // iOS may have drawn new ones since: after an update, or for another size of the screen.
@@ -305,8 +306,8 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .modifier(AgeCheck(ready: !launching && !model.isSample))
-        // The plan that was being changed when iOS closed the app.
-        .task { await route.reopenPlan() }
+        // What was being filled in when iOS closed the app.
+        .task { await route.reopen() }
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA: a simulator has no motion sensor, so this opens the report sheet a shake would.

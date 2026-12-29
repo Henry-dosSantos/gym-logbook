@@ -188,11 +188,15 @@ struct WorkoutEditor: View {
                 ConfirmCard(title: "Discard changes?", confirmTitle: "Discard changes",
                             confirm: { discarding = false; discard() }, cancel: { discarding = false })
             }
-            .onAppear { if original == nil { (original, opened, marks) = (model.text, Date(), model.workoutMarks) } }
+            .onAppear(perform: begin)
+            .task {
+                await Unsaved.settled()
+                if !Task.isCancelled { openCard() }
+            }
             .cardCover(isPresented: $picking, tall: true, pageStays: true) {
                 ZStack {
                     if let cardioPick {
-                        CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
+                        CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick), host: .editWorkout) { entry in
                             withAnimation(animation) { model.addToWorkout(entry: at.entry, [], cardio: [entry]) }
                             picking = false
                         }
@@ -211,7 +215,10 @@ struct WorkoutEditor: View {
                 SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                              allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name),
                              displayUnit: model.unit(edit.name), allowsMax: offersMax(edit.name),
-                             isWarmup: edit.warmup, drop: edit.drop, offersBand: offersBand(model.settings, edit.name), onSwitch: edit.drop != nil ? nil : {
+                             isWarmup: edit.warmup, drop: edit.drop,
+                             keptAs: KeptSet.Spot(host: .editWorkout, name: edit.name, index: edit.index, warmup: edit.warmup,
+                                                  drop: edit.drop, set: edit.set.plain),
+                             offersBand: offersBand(model.settings, edit.name), onSwitch: edit.drop != nil ? nil : {
                     withAnimation(animation) {
                         if edit.warmup {
                             model.makeWorkingSet(entry: at.entry, edit.name, warmup: edit.index)
@@ -237,6 +244,51 @@ struct WorkoutEditor: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, new in new != nil }
         }
+    }
+
+    /// Remembers the log for X: as it is, or as it was when this opened before iOS closed the app.
+    private func begin() {
+        guard original == nil else { return }
+        if let kept = KeptEdit.before(model), kept.entry == target.entry, let log = Unsaved.value(.editOriginal, as: String.self) {
+            (original, opened, marks) = (log, kept.opened, kept.marks)
+            if kept.moved { place = target }
+            if let name = kept.name { (nameDraft, renaming) = (name, true) }
+        } else {
+            (original, opened, marks) = (model.text, Date(), model.workoutMarks)
+        }
+    }
+
+    /// The card that was open over this one, with something typed on it.
+    private func openCard() {
+        guard editing == nil, !picking else { return }
+        if let spot = Unsaved.value(.set, as: KeptSet.self)?.spot, spot.host == .editWorkout {
+            guard let exercise = workout?.exercises.first(where: { $0.name == spot.name }) else { return }
+            let sets = spot.warmup ? warmups(exercise) : exercise.sets
+            guard sets.indices.contains(spot.index) else { return }
+            var set = sets[spot.index]
+            if let drop = spot.drop {
+                guard set.drops.indices.contains(drop) else { return }
+                set = set.drops[drop]
+            }
+            guard set.plain == spot.set else { return }
+            editing = LoggedSet(name: exercise.name, index: spot.index, set: set, warmup: spot.warmup, drop: spot.drop)
+        } else if let cardio = Unsaved.value(.cardio, as: KeptCardio.self), cardio.host == .editWorkout {
+            cardioPick = cardio.name
+            picking = true
+        }
+    }
+
+    /// The app is being left: with a change made or something typed, this opens again after iOS closed the app, X included.
+    private func keepOpen() {
+        guard !deleting, !model.isStaged, let original, hasEdits || editing != nil || cardioPick != nil else { return letGo() }
+        Unsaved.keep(.editOriginal, original)
+        Unsaved.keep(.editWorkout, KeptEdit(entry: at.entry, date: at.date, opened: opened, marks: marks, moved: place != nil,
+                                            name: renaming ? nameDraft : nil, log: KeptEdit.mark(model.text)))
+    }
+
+    private func letGo() {
+        Unsaved.drop(.editWorkout)
+        Unsaved.drop(.editOriginal)
     }
 
     private func hideTrash() {
@@ -314,9 +366,11 @@ struct WorkoutEditor: View {
         .onDisappear {
             if renaming { commitName(nameDraft) }
             if !deleting { settle() }
+            if UIApplication.shared.applicationState != .background { letGo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if !deleting { settle() }
+            keepOpen()
         }
     }
 

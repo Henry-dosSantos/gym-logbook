@@ -131,11 +131,24 @@ struct HistoryScreen: View {
                             confirmTitle: "Replace", confirm: { dismiss { repeatWorkout(past.entry) } }, cancel: { dismiss() })
             }
         }
+        .comesBack(on: .history, comeBack)
         // Once it closes: until then exercises can still be added, or X puts back what was taken out.
         .onChange(of: editingWorkout == nil) { _, closed in if closed { model.endIfNothingLeft() } }
     }
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
+
+    /// The workout that was being changed, or the past day being filled in, when iOS closed the app.
+    private func comeBack() {
+        guard editor == nil, editingWorkout == nil, route.historyPlan == nil else { return }
+        if let kept = KeptEdit.before(model) {
+            openFound(kept.date, kept.entry)
+            editingWorkout = WorkoutEditTarget(entry: kept.entry, date: kept.date)
+        } else if let target = DayEditorTarget.before, target.date < model.todayDate, model.historyByDate[target.date] == nil {
+            route.historyDay = target.date
+            editor = target
+        }
+    }
 
     /// Portrait: the month and the day under it, one scroll. Wide or short (a turned iPhone, an iPad): the month
     /// on the left, the day beside it, each scrolling on its own.

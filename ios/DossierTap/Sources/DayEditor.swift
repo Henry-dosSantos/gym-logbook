@@ -14,6 +14,19 @@ struct DayEditorTarget: Identifiable {
     /// What the editor opens with (the day's usual workout, or nothing).
     let start: PlannedWorkout
     var id: String { "\(date.logText)-\(mode)" }
+
+    /// The past day that was being filled in, and what it opened with.
+    struct Kept: Codable, Equatable {
+        let date: DayDate
+        let start: PlannedWorkout
+    }
+
+    /// Still open when iOS closed the app. Any later day it is still there: a workout half typed in is a lot to lose.
+    static var before: DayEditorTarget? {
+        struct Open: Decodable { let target: Kept }
+        guard let kept = Unsaved.value(.pastDay, as: Open.self)?.target else { return nil }
+        return DayEditorTarget(mode: .past, date: kept.date, start: kept.start)
+    }
 }
 
 /// Build a day from the predicted sets and edit its exercises before saving.
@@ -37,8 +50,8 @@ struct DayEditor: View {
     @State private var cardioPick: String?
     @State private var discarding = false
 
-    private struct DraftExercise: Identifiable {
-        let id = UUID()
+    private struct DraftExercise: Identifiable, Codable {
+        private(set) var id = UUID()
         let name: String
         var sets: [SetInput]
 
@@ -46,6 +59,15 @@ struct DayEditor: View {
             name = exercise.name
             sets = exercise.sets
         }
+    }
+
+    /// A past day that isn't saved yet, for when iOS closes the app.
+    private struct Kept: Codable {
+        let target: DayEditorTarget.Kept
+        let dayName: String
+        let exercises: [DraftExercise]
+        let bouts: [CardioEntry]
+        let filled: [PlannedExercise]
     }
 
     private struct RangeEdit: Identifiable {
@@ -73,6 +95,32 @@ struct DayEditor: View {
         _dayName = State(initialValue: target.start.dayName)
         _exercises = State(initialValue: target.start.exercises.map(DraftExercise.init))
         _filled = State(initialValue: target.start.exercises)
+        guard target.mode == .past, let kept = Unsaved.value(.pastDay, as: Kept.self), kept.target.date == target.date else { return }
+        _dayName = State(initialValue: kept.dayName)
+        _exercises = State(initialValue: kept.exercises)
+        _bouts = State(initialValue: kept.bouts)
+        _filled = State(initialValue: kept.filled)
+    }
+
+    /// A name alone counts too: it was typed.
+    private var kept: Kept? {
+        guard target.mode == .past, losesWork || !exercises.isEmpty || dayName != target.start.dayName || editingSet != nil || cardioPick != nil
+        else { return nil }
+        return Kept(target: .init(date: target.date, start: target.start), dayName: dayName, exercises: exercises, bouts: bouts,
+                    filled: filled)
+    }
+
+    /// The card that was open over this one, with something typed on it.
+    private func openCard() {
+        guard editingSet == nil, !picking, target.mode == .past else { return }
+        if let spot = Unsaved.value(.set, as: KeptSet.self)?.spot, spot.host == .pastDay {
+            guard let exercise = exercises.first(where: { $0.name == spot.name }), exercise.sets.indices.contains(spot.index),
+                  exercise.sets[spot.index].plain == spot.set else { return }
+            editingSet = EditorSet(exerciseID: exercise.id, name: exercise.name, index: spot.index, set: exercise.sets[spot.index])
+        } else if let cardio = Unsaved.value(.cardio, as: KeptCardio.self), cardio.host == .pastDay {
+            cardioPick = cardio.name
+            picking = true
+        }
     }
 
     private var addsToWorkout: Bool {
@@ -120,7 +168,10 @@ struct DayEditor: View {
                 .cardCover(item: $editingSet, pageStays: true) { edit in
                     SetEditSheet(index: edit.index, original: model.scale(for: edit.name).set(edit.set),
                                  allowsBodyweight: bodyweightPossible(model.doc, model.settings, edit.name), displayUnit: model.unit(edit.name),
-                                 allowsMax: offersMax(edit.name), offersBand: offersBand(model.settings, edit.name)) { set in
+                                 allowsMax: offersMax(edit.name),
+                                 keptAs: target.mode != .past ? nil
+                                     : KeptSet.Spot(host: .pastDay, name: edit.name, index: edit.index, set: edit.set.plain),
+                                 offersBand: offersBand(model.settings, edit.name)) { set in
                         update(edit, model.scale(for: edit.name).edit(set, original: edit.set))
                     }
                     .environmentObject(model)
@@ -138,12 +189,17 @@ struct DayEditor: View {
             Keypad.away { discarding = true }
             return false
         }
+        .keepsUnsaved(.pastDay, kept)
+        .task {
+            await Unsaved.settled()
+            if !Task.isCancelled { openCard() }
+        }
     }
 
     private var picker: some View {
         ZStack {
             if let cardioPick {
-                CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick)) { entry in
+                CardioForm(name: cardioPick, standalone: true, last: model.lastBout(cardioPick), host: .pastDay) { entry in
                     withAnimation(Theme.spring) {
                         bouts.append(entry)
                         if dayName.isEmpty || resting { dayName = "Cardio" }

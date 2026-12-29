@@ -134,6 +134,39 @@ enum WorkoutOpening: Equatable {
         todayPlan = PlanTarget(date: was.plan.plan.date, key: was.key)
     }
 
+    /// The app as it stood when iOS closed it behind another one: back on the screen something was being filled in on, and
+    /// that screen opens its card (`Unsaved`). A past day waits for its tab while a workout is going.
+    func reopen() async {
+        guard sample == nil else { return }
+        await reopenPlan()
+        await LaunchGate.opened()
+        let model = self.model
+        guard model.prefs.setupDone, !model.hasUnreadFiles, model.logProblem == nil, tab == .today || tab == .workout,
+              !Task.isCancelled else { return }
+        if tab == .today, withAnimation(Theme.spring, { model.beginUnlogged() }) { return }
+        if tab == .today, KeptEdit.before(model) != nil || DayEditorTarget.before != nil {
+            tab = .history
+            return
+        }
+        if let goal = Unsaved.value(.goal, as: KeptGoal.self) {
+            if tab == .today { tab = .progress }
+            let page = tab
+            await Unsaved.settled()
+            guard tab == page, !CardStack.isUp, !Task.isCancelled else { return }
+            progressExercise = goal.name
+            return
+        }
+        let host = Unsaved.value(.cardio, as: KeptCardio.self)?.host
+        guard host != nil || Unsaved.has(.hold) else { return }
+        await Unsaved.settled()
+        guard !CardStack.isUp, !Task.isCancelled else { return }
+        if case let .classLog(name)? = host {
+            if tab == .today { model.classToLog = ClassToLog(name: name) }
+        } else if host == .card || Unsaved.has(.hold) {
+            logsCardio = true
+        }
+    }
+
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
     var progressExercise: String?
     /// The cardio card over the whole app, on whatever tab is showing: asked for from the Home Screen icon.

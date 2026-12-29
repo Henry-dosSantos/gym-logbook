@@ -53,12 +53,15 @@ private enum WorkoutCover: Identifiable {
 private struct CoverHost: ViewModifier {
     @Bindable var covers: WorkoutCovers
     let opens: () -> Void
+    /// The card that was open when iOS closed the app.
+    let before: () -> WorkoutCover?
     let card: (WorkoutCover) -> AnyView
 
     func body(content: Content) -> some View {
         content
             .cardCover(item: $covers.up, tall: { $0.tall }, swipeAnywhere: { $0.id != "calculator" }, card: card)
             .onChange(of: covers.up?.id) { _, new in if new != nil { opens() } }
+            .comesBack(on: .workout) { if covers.up == nil, let card = before() { covers.up = card } }
     }
 }
 
@@ -221,7 +224,7 @@ struct WorkoutView: View {
 
     private var coveredPage: some View {
         AnyView(barredPage)
-            .modifier(CoverHost(covers: covers, opens: hideTrash) { AnyView(coverBody($0)) })
+            .modifier(CoverHost(covers: covers, opens: hideTrash, before: cardBefore) { AnyView(coverBody($0)) })
     }
 
     private var content: some View {
@@ -849,7 +852,7 @@ struct WorkoutView: View {
         switch item {
         case .calculator:
             let set = model.displaySet(model.draft)
-            OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit)
+            OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit, overWorkout: true)
                 .environmentObject(model)
         case .options:
             WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
@@ -864,6 +867,9 @@ struct WorkoutView: View {
                          rpe: edit.drop == nil ? model.currentExercise?.rpe(edit.index) : nil,
                          onRPE: model.prefs.rpeOn && edit.drop == nil ? { model.setSetRPE(at: edit.index, $0) } : nil,
                          drop: edit.drop,
+                         keptAs: model.current.map {
+                             KeptSet.Spot(host: .workout, name: $0, index: edit.index, drop: edit.drop, set: edit.set.plain)
+                         },
                          platesFor: loadsPlates(model.current) ? model.current : nil,
                          offersBand: model.current.map { offersBand(model.settings, $0) } ?? false,
                          onSwitch: edit.drop != nil ? nil : {
@@ -953,6 +959,43 @@ struct WorkoutView: View {
                 }, cancel: { dismiss() })
             }
         }
+    }
+
+    /// The card with something typed on it when iOS closed the app, while its exercise is on screen and its set is as it was.
+    private func cardBefore() -> WorkoutCover? {
+        guard !model.isSample, model.inWorkout else { return nil }
+        let lift = model.current.map(model.key)
+        if let spot = Unsaved.value(.set, as: KeptSet.self)?.spot, spot.host == .workout {
+            guard lift == model.key(spot.name), model.currentSets.indices.contains(spot.index) else { return nil }
+            var set = model.currentSets[spot.index]
+            if let drop = spot.drop {
+                guard set.drops.indices.contains(drop) else { return nil }
+                set = set.drops[drop]
+            }
+            return set.plain == spot.set ? .edit(SetEdit(index: spot.index, set: set, drop: spot.drop)) : nil
+        }
+        switch Unsaved.value(.card, as: KeptCard.self) {
+        case let .weight(name, thenLogs, _)?:
+            return name == lift && !model.showsBand ? .wheel(thenLogs ? .weightThenLog : .weight) : nil
+        case let .band(name, thenLogs, _, _)?:
+            return name == lift && model.showsBand ? .wheel(thenLogs ? .weightThenLog : .weight) : nil
+        case let .reps(name, timed, _)?:
+            return name == lift && timed == (model.draft.measure != nil) ? .wheel(.reps) : nil
+        case .note?: return .note
+        case let .liftNote(name, _, _)?:
+            let exercise = model.today.exercises.first { $0.key == model.key(name) }
+            return exercise != nil || model.workoutSteps.contains { model.key($0.name) == model.key(name) }
+                ? .writeNote(.exercise(name, exercise?.note)) : nil
+        case let .notDone(name, _)?: return .notDone(name)
+        case .oneRM?: return .calculator
+        case nil: break
+        }
+        if Unsaved.has(Unsaved.prompt("Rename day")) {
+            newDay = model.today.day ?? ""
+            return .rename
+        }
+        if Unsaved.has(Unsaved.prompt("Add another workout today")) { return .session }
+        return Unsaved.value(Unsaved.prompt("Edit name"), as: KeptName.self)?.about.map { .editName($0) }
     }
 
     /// No "are you sure": finishing is never final, Continue workout on Today goes straight back in.
@@ -1291,7 +1334,8 @@ struct WorkoutView: View {
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
                        skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
                        last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name), timed: !model.isSample,
-                       saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2) { entry in
+                       saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2,
+                       host: .workout, session: model.sessionID) { entry in
                 withAnimation(Theme.spring) { model.logCardio(entry) }
             }
         }
@@ -3074,6 +3118,17 @@ struct WeightEntrySheet: View {
                 dismiss()
             } : nil, plates: loading, confirm: .init(title: logAfter ? "Log set" : "Done", action: save))
         }
+        .onAppear {
+            guard edited == nil, case let .weight(lift, _, text)? = Unsaved.value(.card, as: KeptCard.self),
+                  lift == model.current.map(model.key) else { return }
+            edited = NumberEntry(start, typed: text)
+        }
+        .keepsUnsaved(.card, kept)
+    }
+
+    private var kept: KeptCard? {
+        guard let lift = model.current, let text = edited?.text, text != start else { return nil }
+        return .weight(lift: model.key(lift), thenLogs: logAfter, text: text)
     }
 
     /// The number is tapped: the keys are its own again, and the next one replaces it.
@@ -3113,6 +3168,7 @@ private struct BandEntryCard: View {
 
     var body: some View {
         BandCard(band: model.draftBand, confirmTitle: logAfter ? "Log set" : "Done",
+                 workout: model.current.map { (model.key($0), logAfter) },
                  useWeight: { model.setUsesBand(false) }) { band in
             withAnimation(Theme.quick) { model.setBand(band) }
             guard logAfter else { return }
@@ -3221,8 +3277,9 @@ struct RepsEntrySheet: View {
     @CloseCard private var dismiss
     @State private var edited: NumberEntry?
 
+    private var start: String { model.draft.failure ? "" : measure?.face.value ?? model.draft.countText }
     private var entry: Binding<NumberEntry> {
-        Binding(get: { edited ?? NumberEntry(model.draft.failure ? "" : measure?.face.value ?? model.draft.countText) }, set: { edited = $0 })
+        Binding(get: { edited ?? NumberEntry(start) }, set: { edited = $0 })
     }
 
     private var measure: SetMeasure? { model.draft.measure }
@@ -3270,6 +3327,17 @@ struct RepsEntrySheet: View {
         } pad: {
             NumberPad(entry: entry, mark: measure?.mark, confirm: .init(title: "Done", action: save))
         }
+        .onAppear {
+            guard edited == nil, case let .reps(lift, timed, text)? = Unsaved.value(.card, as: KeptCard.self),
+                  lift == model.current.map(model.key), timed == (measure != nil) else { return }
+            edited = NumberEntry(start, typed: text)
+        }
+        .keepsUnsaved(.card, kept)
+    }
+
+    private var kept: KeptCard? {
+        guard let lift = model.current, let text = edited?.text, text != start else { return nil }
+        return .reps(lift: model.key(lift), timed: measure != nil, text: text)
     }
 
     private func save() {
@@ -3413,6 +3481,8 @@ struct SetEditSheet: View {
     var isWarmup = false
     /// It is this drop of set `index`, not the set.
     var drop: Int? = nil
+    /// Where the set is, for what is typed here to come back after iOS closed the app.
+    var keptAs: KeptSet.Spot? = nil
     /// The exercise, for the bar loader of the weight being typed (barbell lifts); nil for none.
     var platesFor: String? = nil
     /// The exercise can be done with a band: a pill in Max's place turns the weight into one.
@@ -3459,9 +3529,45 @@ struct SetEditSheet: View {
     private var weight: Binding<NumberEntry> {
         Binding(get: { weightEdited ?? NumberEntry(NumberField.weightText(original.weight)) }, set: { weightEdited = $0 })
     }
+    private var repsStart: String { flipped || original.failure ? "" : original.measure?.face.value ?? original.countText }
     private var reps: Binding<NumberEntry> {
-        let start = flipped || original.failure ? "" : original.measure?.face.value ?? original.countText
-        return Binding(get: { repsEdited ?? NumberEntry(start) }, set: { repsEdited = $0 })
+        Binding(get: { repsEdited ?? NumberEntry(repsStart) }, set: { repsEdited = $0 })
+    }
+
+    /// What stands on the card and isn't saved.
+    private var kept: KeptSet? {
+        guard let keptAs else { return nil }
+        var typed = KeptSet.Typed()
+        typed.weight = weightEdited.flatMap { $0.text == NumberField.weightText(original.weight) ? nil : $0.text }
+        typed.reps = repsEdited.flatMap { $0.text == repsStart ? nil : $0.text }
+        typed.note = noteText == (note ?? "") ? nil : noteText
+        if rpeValue != rpe { (typed.rpe, typed.changedRPE) = (rpeValue, true) }
+        typed.band = bandPicked
+        if bandColor != originalBand?.color || bandThickness != originalBand?.thickness {
+            (typed.color, typed.thickness) = (bandColor?.rawValue, bandThickness?.rawValue)
+        }
+        typed.flipped = flipped
+        return typed == KeptSet.Typed() ? nil : KeptSet(spot: keptAs, typed: typed)
+    }
+
+    private func comeBack() {
+        guard let keptAs, let kept = Unsaved.value(.set, as: KeptSet.self), kept.spot == keptAs else { return }
+        let typed = kept.typed
+        flipped = typed.flipped
+        if let text = typed.weight { weightEdited = NumberEntry(NumberField.weightText(original.weight), typed: text) }
+        if let text = typed.reps {
+            repsEdited = NumberEntry(repsStart, typed: text)
+            if typed.weight == nil { field = .reps }
+        }
+        if let text = typed.note { noteText = text }
+        if typed.changedRPE { rpeValue = typed.rpe }
+        if let band = typed.band {
+            bandPicked = band
+            field = band ? nil : .weight
+        }
+        if typed.color != nil || typed.thickness != nil {
+            (bandColor, bandThickness) = (typed.color.flatMap(BandColor.init), typed.thickness.flatMap(BandThickness.init))
+        }
     }
 
     /// What the set counts now: its time or distance, nil for reps. Turned over by the switch in its box.
@@ -3576,7 +3682,9 @@ struct SetEditSheet: View {
             bandThickness = originalBand?.thickness
             // A band is picked, not typed: no pad until the reps are tapped.
             if originalBand != nil { field = nil }
+            comeBack()
         }
+        .modifier(KeepsSet(isOn: keptAs != nil, kept: kept))
         // The note is written on the system's keyboard, which takes the pad's place. A tap on it may have come before the
         // pad was gone; the two are never up together.
         .onChange(of: noting) { _, now in if now { showPad(nil) } }
@@ -3717,6 +3825,7 @@ struct NoteSheet: View {
     /// What to do with the words once the card is gone, in place of saving them here.
     var onSave: ((String) -> Void)?
     @EnvironmentObject private var model: AppModel
+    private var saved: String { model.waitingNote ?? model.note ?? "" }
     @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -3734,7 +3843,11 @@ struct NoteSheet: View {
                 .padding(16)
                 .background(Theme.tile, in: Theme.squircle)
         }
-        .onAppear { text = model.waitingNote ?? model.note ?? "" }
+        .onAppear {
+            text = saved
+            if onSave == nil, case let .note(typed)? = Unsaved.value(.card, as: KeptCard.self) { text = typed }
+        }
+        .modifier(KeepsCard(isOn: onSave == nil, kept: text == saved ? nil : .note(text)))
         .opensKeypad($focused)
         .ridesKeyboard()
     }
@@ -3783,7 +3896,11 @@ struct TextNoteSheet: View {
         .onAppear {
             text = initial
             picked = nextTime?.picked
+            guard case let .liftNote(name, typed, next)? = Unsaved.value(.card, as: KeptCard.self), name == title else { return }
+            text = typed
+            if nextTime != nil { picked = next }
         }
+        .keepsUnsaved(.card, text == initial && picked == nextTime?.picked ? nil : KeptCard.liftNote(name: title, text: text, next: picked))
         .opensKeypad($focused)
         .ridesKeyboard()
     }
@@ -3904,7 +4021,11 @@ private struct NotDoneCard: View {
                 }
             }
         }
-        .onAppear { text = initial }
+        .onAppear {
+            text = initial
+            if case let .notDone(kept, why)? = Unsaved.value(.card, as: KeptCard.self), kept == name { text = why }
+        }
+        .keepsUnsaved(.card, text == initial ? nil : KeptCard.notDone(name: name, why: text))
         .opensKeypad($focused)
         .ridesKeyboard()
     }
@@ -3947,7 +4068,7 @@ private struct EditNameCard: View {
                    placeholder: "Name", text: $text, actionTitle: "Save",
                    suggestions: text.isEmpty ? [] : (model.next + model.allNames + exerciseCatalog).filter {
                        model.key($0) != model.key(name)
-                   }, action: {
+                   }, about: name, action: {
             let typed = text
             dismiss { save(typed) }
         }, cancel: { dismiss() })

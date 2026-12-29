@@ -80,6 +80,10 @@ struct CardioForm: View {
     @State private var typedName = ""
     /// Its heart rate from the Watch, and the time and length it was read for.
     @State private var heart: ClassHeartTile.Found?
+    /// Where this form stands, and the numbers it opened with, for what comes back after iOS closed the app.
+    private let host: KeptCardio.Host
+    private let session: String?
+    @State private var opened: KeptCardio.Numbers
 
     enum Field: String, Identifiable, CaseIterable {
         case start, minutes, incline, speed, distance, pace, resistance, cadence
@@ -88,7 +92,8 @@ struct CardioForm: View {
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
          skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
-         last: LastBout? = nil, timed: Bool = false, saysLast: Bool = true, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
+         last: LastBout? = nil, timed: Bool = false, saysLast: Bool = true,
+         host: KeptCardio.Host = .card, session: String? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.other, .indoor)
         // Not a sport of the log yet the first time.
         let sport = isSport(name) || cardioSpec(name) == nil ? name : nil
@@ -108,6 +113,8 @@ struct CardioForm: View {
         _last = State(initialValue: last)
         self.saysLast = saysLast
         self.timed = timed
+        self.host = host
+        self.session = session
         let before = last?.entry
         _incline = State(initialValue: before?.incline ?? (treadmill ? 1 : 0))
         _speed = State(initialValue: before.flatMap(Self.speed))
@@ -146,6 +153,44 @@ struct CardioForm: View {
         _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
+        _opened = State(initialValue: KeptCardio.Numbers(
+            minutes: length, incline: _incline.wrappedValue, distance: _distance.wrappedValue, rowPace: _rowPace.wrappedValue,
+            resistance: _resistance.wrappedValue, cadence: _cadence.wrappedValue, startClock: _startClock.wrappedValue,
+            speed: _speed.wrappedValue, pace: _pace.wrappedValue, touched: start.map(\.rawValue).sorted(),
+            reach: Self.named(_reach.wrappedValue), classType: _classType.wrappedValue, level: _level.wrappedValue))
+        guard let kept = Unsaved.value(.cardio, as: KeptCardio.self), kept.host == host, kept.session == session,
+              kept.name == self.name else { return }
+        let was = kept.numbers
+        _minutes = State(initialValue: was.minutes)
+        _incline = State(initialValue: was.incline)
+        _distance = State(initialValue: was.distance)
+        _rowPace = State(initialValue: was.rowPace)
+        _resistance = State(initialValue: was.resistance)
+        _cadence = State(initialValue: was.cadence)
+        _startClock = State(initialValue: was.startClock)
+        _speed = State(initialValue: was.speed)
+        _pace = State(initialValue: was.pace)
+        _touched = State(initialValue: Set(was.touched.compactMap(Field.init)))
+        _reach = State(initialValue: Dictionary(uniqueKeysWithValues: was.reach.compactMap { name, top in
+            Field(rawValue: name).map { ($0, top) }
+        }))
+        if classes.contains(where: { $0.name == was.classType }) { _classType = State(initialValue: was.classType) }
+        if pilatesLevels.contains(was.level) { _level = State(initialValue: was.level) }
+    }
+
+    private static func named(_ reach: [Field: Double]) -> [String: Double] {
+        Dictionary(uniqueKeysWithValues: reach.map { ($0.rawValue, $1) })
+    }
+
+    /// The numbers on the form while they aren't the ones it opened with.
+    private var kept: KeptCardio? {
+        let now = KeptCardio.Numbers(minutes: minutes, incline: incline, distance: distance, rowPace: rowPace,
+                                     resistance: resistance, cadence: cadence, startClock: startClock, speed: speed, pace: pace,
+                                     touched: touched.map(\.rawValue).sorted(), reach: Self.named(reach), classType: classType,
+                                     level: level)
+        // With a number being typed over it the form is needed too.
+        guard now != opened || typing != nil else { return nil }
+        return KeptCardio(host: host, session: session, name: name, numbers: now)
     }
 
     /// A bout's speed in its own unit, worked out from its pace when that is what was logged; and the other way round.
@@ -215,7 +260,17 @@ struct CardioForm: View {
         .clipShape(Rectangle().inset(by: standalone ? 0 : -Theme.margin))
         .animation(reduceMotion ? nil : Theme.snappy, value: timing)
         .sensoryFeedback(.impact(weight: .medium), trigger: timing)
+        .keepsUnsaved(.cardio, stays: host == .workout, kept)
+        .task {
+            // The number that was being typed.
+            guard let about = Unsaved.value(.number, as: KeptNumber.self)?.about,
+                  let field = Field.allCases.first(where: { numberName($0) == about }) else { return }
+            await Unsaved.settled()
+            if !Task.isCancelled, typing == nil, !timing { typing = field }
+        }
     }
+
+    private func numberName(_ field: Field) -> String { "\(name).\(field.rawValue)" }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
@@ -646,7 +701,8 @@ struct CardioForm: View {
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon) { raw in
+        TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon,
+                      keptAs: numberName(field)) { raw in
             if field == .minutes {
                 // Up to a day.
                 if let n = Double(raw), n.isFinite, n > 0 {
@@ -752,14 +808,19 @@ struct TypeValueCard: View {
     let mark: NumberEntry.Key
     let save: (String) -> Void
     let cancel: () -> Void
+    /// What the number is, for one still being typed to come back after iOS closed the app.
+    private let keptAs: String
     @State private var entry: NumberEntry
 
-    init(title: String, start: String, mark: NumberEntry.Key, save: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+    init(title: String, start: String, mark: NumberEntry.Key, keptAs: String, save: @escaping (String) -> Void,
+         cancel: @escaping () -> Void) {
+        self.keptAs = keptAs
         self.title = title
         self.mark = mark
         self.save = save
         self.cancel = cancel
-        _entry = State(initialValue: NumberEntry(start))
+        let kept = Unsaved.value(.number, as: KeptNumber.self)
+        _entry = State(initialValue: kept?.about == keptAs ? NumberEntry(start, typed: kept?.text ?? start) : NumberEntry(start))
     }
 
     var body: some View {
@@ -773,6 +834,7 @@ struct TypeValueCard: View {
         } pad: {
             NumberPad(entry: $entry, mark: mark, confirm: .init(title: "Done", action: { save(entry.text) }))
         }
+        .keepsUnsaved(.number, entry.text == entry.start ? nil : KeptNumber(about: keptAs, text: entry.text))
     }
 }
 
@@ -794,8 +856,9 @@ struct CardioCard: View {
 
     init(onLog: @escaping (CardioEntry) -> Void) {
         self.onLog = onLog
-        // Back to what is being timed.
-        _pick = State(initialValue: CardioClock.shared.run?.name)
+        // Back to what is being timed, or was being filled in when iOS closed the app.
+        let cardio = Unsaved.value(.cardio, as: KeptCardio.self).flatMap { $0.host == .card ? $0.name : nil }
+        _pick = State(initialValue: CardioClock.shared.run?.name ?? Unsaved.value(.hold, as: KeptHold.self)?.name ?? cardio)
     }
 
     /// The three cardio bouts you logged most recently, newest first, without the ones in `training`. Classes are
@@ -1202,7 +1265,7 @@ struct ClassLogCard: View {
                 CooldownCard()
                     .transition(Theme.slide(.trailing))
             } else {
-                CardioForm(name: name, title: name, standalone: true, onCooldown: { entry in
+                CardioForm(name: name, title: name, standalone: true, host: .classLog(name), onCooldown: { entry in
                     log(entry)
                     withAnimation(reduceMotion ? nil : Theme.snappy) { cooling = true }
                 }) { entry in

@@ -155,15 +155,29 @@ struct BandCard: View {
     @CloseCard private var dismiss
     @State private var color: BandColor?
     @State private var thickness: BandThickness?
+    private let band: Band?
+    /// The exercise on the workout screen it is for, by key, and whether its button logs the set.
+    private let workout: (lift: String, thenLogs: Bool)?
 
-    init(band: Band?, confirmTitle: String = "Done", subtitle: String? = nil, useWeight: @escaping () -> Void,
-         save: @escaping (Band) -> Void) {
+    init(band: Band?, confirmTitle: String = "Done", subtitle: String? = nil, workout: (lift: String, thenLogs: Bool)? = nil,
+         useWeight: @escaping () -> Void, save: @escaping (Band) -> Void) {
+        self.band = band
+        self.workout = workout
         self.confirmTitle = confirmTitle
         self.subtitle = subtitle
         self.useWeight = useWeight
         self.save = save
-        _color = State(initialValue: band?.color)
-        _thickness = State(initialValue: band?.thickness)
+        var (color, thickness) = (band?.color, band?.thickness)
+        if let workout, case let .band(lift, _, oldColor, oldThickness)? = Unsaved.value(.card, as: KeptCard.self), lift == workout.lift {
+            (color, thickness) = (oldColor.flatMap(BandColor.init), oldThickness.flatMap(BandThickness.init))
+        }
+        _color = State(initialValue: color)
+        _thickness = State(initialValue: thickness)
+    }
+
+    private var kept: KeptCard? {
+        guard let workout, color != band?.color || thickness != band?.thickness else { return nil }
+        return .band(lift: workout.lift, thenLogs: workout.thenLogs, color: color?.rawValue, thickness: thickness?.rawValue)
     }
 
     var body: some View {
@@ -181,6 +195,7 @@ struct BandCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .modifier(KeepsCard(isOn: workout != nil, kept: kept))
     }
 
     /// Nothing picked keeps what was there.
