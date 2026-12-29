@@ -1183,7 +1183,7 @@ struct PlanEditor: View {
                     set.failure = false
                     set.count = max(set.count, 1)
                 } else {
-                    set.count = up ? min(set.count.rounded(.down) + 1, max(100, set.count)) : max(set.count.rounded(.up) - 1, 1)
+                    set.count = up ? min(set.count.rounded(.down) + 1, max(mostReps, set.count)) : max(set.count.rounded(.up) - 1, 1)
                 }
                 return
             }
@@ -1258,7 +1258,7 @@ struct PlanEditor: View {
             guard weight else {
                 if let measure = from.measure { set.measure = measure.stepped(by: steps); return }
                 set.failure = false
-                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: max(100, from.count))
+                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: max(mostReps, from.count))
                 return
             }
             guard from.weight != .max else { return }
