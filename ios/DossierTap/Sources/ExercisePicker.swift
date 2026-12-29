@@ -853,7 +853,10 @@ struct ExercisePicker: View {
             if dismissesOnPick { dismiss() }
         } else {
             // Already on the list: straight to it, and nothing ticked is lost.
-            if listedToday.contains(model.key(pick)) { addPicked(showing: pick) } else { tick(pick) }
+            if listedToday.contains(model.key(pick)) { return addPicked(showing: pick) }
+            // Ticked: the field is empty for the next name, as after Return.
+            if !isPicked(pick) { search = "" }
+            tick(pick)
         }
     }
 }

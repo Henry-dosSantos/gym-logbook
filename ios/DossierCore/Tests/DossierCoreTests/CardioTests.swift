@@ -262,4 +262,22 @@ final class CardioTests: XCTestCase {
         let plain = "12/15/26\nLegs\nSquat-405-5/\n"
         XCTAssertEqual(CardioEntry.withoutHeartRate(plain), plain)
     }
+
+    func testAPaceIsReadWithOrWithoutItsColon() {
+        for (text, seconds) in [("8:30", 510), ("830", 510), ("1015", 615), ("8", 480), ("12", 720), ("8:", 480), ("8:05", 485),
+                                ("805", 485), ("0830", 510), ("100", 60), ("575", 575), ("90", 90), ("12345", 3600)] {
+            XCTAssertEqual(CardioEntry.typedPace(text, most: 3600), seconds, text)
+        }
+        // The split of a rower: 500 m in about two minutes.
+        for (text, seconds) in [("2:00", 120), ("200", 120), ("2", 120), ("145", 105), ("120", 80), ("55", 55), ("3000", 600)] {
+            XCTAssertEqual(CardioEntry.typedPace(text, most: 600), seconds, text)
+        }
+        for text in ["", "0", "0:00", "000", "1:75", ":", ":30", "abc"] { XCTAssertNil(CardioEntry.typedPace(text, most: 3600), text) }
+        // The number on the tile typed over with itself changes nothing, colon or not.
+        for seconds in stride(from: 60, through: 1800, by: 1) {
+            let text = CardioEntry.paceText(seconds)
+            XCTAssertEqual(CardioEntry.typedPace(text, most: 3600), seconds, text)
+            XCTAssertEqual(CardioEntry.typedPace(text.replacingOccurrences(of: ":", with: ""), most: 3600), seconds, text)
+        }
+    }
 }

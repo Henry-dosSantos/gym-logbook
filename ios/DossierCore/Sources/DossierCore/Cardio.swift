@@ -138,6 +138,28 @@ public struct CardioEntry: Codable, Equatable, Sendable {
         return "\(s / 60):" + String(format: "%02d", s % 60)
     }
 
+    /// The seconds of a pace typed on the number pad, never more than `most`. "8:30" and "830" are the same, and "8" is
+    /// eight minutes. What makes no such time is seconds: "90" where 90 minutes is too much, or "575". Nil for nothing
+    /// usable.
+    public static func typedPace(_ text: String, most: Int) -> Int? {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        let seconds: Int
+        if parts.count == 2 {
+            // "8:" on its way to "8:30" is eight minutes.
+            guard let m = Int(parts[0]), let s = parts[1].isEmpty ? 0 : Int(parts[1]), (0..<60).contains(s) else { return nil }
+            seconds = m * 60 + s
+        } else if let n = Int(text) {
+            if text.count > 2, n % 100 < 60 {
+                seconds = n / 100 * 60 + n % 100
+            } else {
+                seconds = text.count < 3 && n * 60 <= most ? n * 60 : n
+            }
+        } else {
+            return nil
+        }
+        return seconds > 0 ? min(most, seconds) : nil
+    }
+
     /// The log line. A leading mark the exercise parser does not treat as a set.
     public var logText: String {
         let encoder = JSONEncoder()

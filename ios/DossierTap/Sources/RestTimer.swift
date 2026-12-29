@@ -42,7 +42,8 @@ extension AppModel {
     /// What the voice says at the end of a rest: "Time's up. Bench. 275 for 5." (`RestSpeech.opening` first).
     var restSpeech: String {
         let opening = RestSpeech.opening
-        guard sessionActive, let current else { return restLine(opening: opening, exercise: nil, set: nil) }
+        // A drop on the tiles is no set to rest for.
+        guard sessionActive, !dropMode, let current else { return restLine(opening: opening, exercise: nil, set: nil) }
         if let next = comingUpSet { return restLine(opening: opening, exercise: next.name, set: next.set) }
         let set = cardioSpec(current) != nil || needsWeight ? nil : displaySet(draft)
         return restLine(opening: opening, exercise: current, set: set, warmup: warmupMode)
@@ -55,7 +56,7 @@ extension AppModel {
         if let next = comingUp {
             return RestAlert(title: next.name, body: "Next exercise" + (next.set.map { " \u{00B7} \($0)" } ?? ""))
         }
-        if cardioSpec(current) != nil { return RestAlert(title: current, body: "Rest over") }
+        if cardioSpec(current) != nil || dropMode { return RestAlert(title: current, body: "Rest over") }
         let place = warmupMode ? "Warm-up \(currentWarmups.count + 1)" : "Set \(currentSets.count + 1)"
         return RestAlert(title: current, body: "\(Format.times(displaySet(draft), units: liftUnit)) \u{00B7} \(place)")
     }
