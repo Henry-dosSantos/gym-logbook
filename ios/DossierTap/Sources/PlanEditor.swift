@@ -1183,7 +1183,7 @@ struct PlanEditor: View {
                     set.failure = false
                     set.count = max(set.count, 1)
                 } else {
-                    set.count = up ? min(set.count.rounded(.down) + 1, 100) : max(set.count.rounded(.up) - 1, 1)
+                    set.count = up ? min(set.count.rounded(.down) + 1, max(100, set.count)) : max(set.count.rounded(.up) - 1, 1)
                 }
                 return
             }
@@ -1258,7 +1258,7 @@ struct PlanEditor: View {
             guard weight else {
                 if let measure = from.measure { set.measure = measure.stepped(by: steps); return }
                 set.failure = false
-                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: 100)
+                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: max(100, from.count))
                 return
             }
             guard from.weight != .max else { return }
@@ -2032,13 +2032,17 @@ private struct PlanNumberCard: View {
         .onAppear { if opened == nil { opened = start } }
         .onChange(of: edited) { put() }
         // Typed in the one unit, it is meant in the other now.
-        .onChange(of: unit) { put() }
+        .onChange(of: unit) { if edited == nil { opened = start } else { put() } }
     }
 
     /// What is typed so far goes in the plan. An empty field, or nothing usable in it, is what was there.
     private func put() {
-        guard let text = edited?.text else { return }
-        if weight {
+        guard let edited else { return }
+        let text = edited.text
+        // Tapped, with nothing typed in it yet: the sets may differ, and only the first one's number shows.
+        if edited.fresh, text == edited.start {
+            save(nil)
+        } else if weight {
             // 0 means bodyweight, only for an exercise that can be done that way.
             let new = NumberField.typedWeight(text)
             if let new, new != nil || allowsBodyweight { save(.weight(new)) } else { save(nil) }

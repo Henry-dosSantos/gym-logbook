@@ -19,6 +19,8 @@ they use of iOS. Nothing here ships.
 - **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with
   them, or don't come back as they were.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
+- **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
+  changed or RPE is turned off.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
