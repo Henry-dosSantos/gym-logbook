@@ -2329,12 +2329,12 @@ struct WorkoutView: View {
     /// `leaving`: from changing that warm-up on the tiles, which is over with it.
     private func deleteWarmup(_ index: Int, _ set: SetInput, leaving: Bool = false) {
         guard let name = model.current else { return }
-        // Deleting the warm-up being changed: back to logging a new one.
         // Animated here, not only on the rows, so the tile and everything under it close up with them.
         let deleted = DeletedWarmup(name: name, index: index, sets: [set],
                                     rampWaits: model.warmupMode || model.rampToFill.isEmpty, fromTiles: leaving)
         withAnimation(Theme.spring) {
-            if model.warmupEditing != nil { model.setWarmupMode(!leaving) }
+            // The numbers of the warm-up being changed go too: back to where it was tapped.
+            if leaving { model.setWarmupMode(false) } else { model.stopEditingWarmup() }
             model.deleteWarmup(index, of: name)
             deletedWarmup = deleted
         }
@@ -2348,8 +2348,8 @@ struct WorkoutView: View {
         let deleted = DeletedWarmup(name: name, index: 0, sets: model.currentWarmups,
                                     rampWaits: model.warmupMode || model.rampToFill.isEmpty, fromTiles: false)
         withAnimation(reduceMotion ? nil : Theme.spring) {
-            // The one being changed goes too: back to logging a new one.
-            if model.warmupEditing != nil { model.setWarmupMode(true) }
+            // The one being changed goes too: back to where it was tapped.
+            model.stopEditingWarmup()
             model.deleteWarmups(of: name)
             filledRamp = nil
             deletedWarmup = deleted

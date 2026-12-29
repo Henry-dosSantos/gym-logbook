@@ -2505,9 +2505,9 @@ final class AppModel: ObservableObject {
             if position == index { restSource = .working }
             else if position > index { restSource = .warmup(id, position - 1) }
         }
-        if entry == todayIndex, let current, key(current) == key(name), warmupEditing != nil {
-            // The warm-up being changed on the tiles is gone: back to logging a new one.
-            warmupEditing = index == warmupEditing ? nil : warmupEditing.map { $0 > index ? $0 - 1 : $0 }
+        if entry == todayIndex, let current, key(current) == key(name), let editing = warmupEditing {
+            // The warm-up being changed on the tiles is gone with it.
+            if editing == index { stopEditingWarmup() } else if editing > index { warmupEditing = editing - 1 }
         }
         let before = text
         apply(revised)
@@ -2575,6 +2575,12 @@ final class AppModel: ObservableObject {
         warmupMode = true
         warmupEditing = index
         draft = currentWarmups[index]
+    }
+
+    /// The warm-up on the tiles is no longer being changed: back to where it was tapped, the working sets or warm-up mode.
+    func stopEditingWarmup() {
+        guard warmupEditing != nil else { return }
+        setWarmupMode(!editsOneWarmup)
     }
 
     /// Logs (or saves the warm-up being changed) from the tiles. Warm-up mode stays on for the next warm-up, unless it
@@ -2661,6 +2667,8 @@ final class AppModel: ObservableObject {
             revised = DossierCore.deleteWarmup(revised, entry: entry.index, current, n - 1, settings)
         }
         applyRemoval(revised)
+        // One of them was on the tiles.
+        if let editing = warmupEditing, !currentWarmups.indices.contains(editing) { stopEditingWarmup() }
         touch(current)
     }
 
