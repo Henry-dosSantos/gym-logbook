@@ -45,7 +45,6 @@ struct RestDayDoodle: View {
 /// layers' pixels, without a display link or a SwiftUI update.
 private final class DoodleView: UIView {
     private static let sheet = UIImage(named: "RestDayDoodle")?.cgImage
-    private static let dogRows = 6...19
     private let backdrop = CALayer()
     private var motions = RestDayScene.motions()
     private lazy var parts = motions.map { _ in CALayer() }
@@ -87,10 +86,9 @@ private final class DoodleView: UIView {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             backdrop.contents = image(2 * scene.setting.rawValue + (dark ? 0 : 1))
-            if day != date {
-                frames = Self.dogRows.compactMap(image)
-                reset()
-            }
+            // Recolor the Z without interrupting the current breath.
+            frames = RestDayScene.frameRows.compactMap { image(RestDayScene.sheetRow($0, dark: dark)) }
+            if day != date { reset() } else { drawAll() }
             CATransaction.commit()
             day = date
             self.dark = dark
@@ -114,15 +112,19 @@ private final class DoodleView: UIView {
     private func reset() {
         stop()
         motions = RestDayScene.motions()
-        guard frames.count == Self.dogRows.count else { return }
+        drawAll()
+    }
+
+    private func drawAll() {
+        guard frames.count == RestDayScene.frameRows.count else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for i in motions.indices { parts[i].contents = frames[motions[i].rest - Self.dogRows.lowerBound] }
+        for i in motions.indices { parts[i].contents = frames[motions[i].row - RestDayScene.frameRows.lowerBound] }
         CATransaction.commit()
     }
 
     private func schedule() {
-        guard playing, window != nil, frames.count == Self.dogRows.count else { stop(); return }
+        guard playing, window != nil, frames.count == RestDayScene.frameRows.count else { stop(); return }
         guard timer == nil, let delay = motions.map(\.remaining).min() else { return }
         // Default run-loop mode leaves scrolling alone. No catch-up burst after a pause.
         let seconds = TimeInterval(delay) / 1000
@@ -141,7 +143,7 @@ private final class DoodleView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for i in motions.indices where motions[i].advance(by: milliseconds) {
-            parts[i].contents = frames[motions[i].row - Self.dogRows.lowerBound]
+            parts[i].contents = frames[motions[i].row - RestDayScene.frameRows.lowerBound]
         }
         CATransaction.commit()
     }
