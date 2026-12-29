@@ -144,7 +144,7 @@ struct HistoryScreen: View {
         if let kept = KeptEdit.before(model) {
             openFound(kept.date, kept.entry)
             editingWorkout = WorkoutEditTarget(entry: kept.entry, date: kept.date)
-        } else if let target = DayEditorTarget.before, target.date < model.todayDate, model.historyByDate[target.date] == nil {
+        } else if let target = DayEditorTarget.before(model) {
             route.historyDay = target.date
             editor = target
         }

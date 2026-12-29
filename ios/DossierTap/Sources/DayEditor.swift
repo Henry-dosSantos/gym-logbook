@@ -22,9 +22,11 @@ struct DayEditorTarget: Identifiable {
     }
 
     /// Still open when iOS closed the app. Any later day it is still there: a workout half typed in is a lot to lose.
-    static var before: DayEditorTarget? {
+    /// Nil once that day has a workout.
+    @MainActor static func before(_ model: AppModel) -> DayEditorTarget? {
         struct Open: Decodable { let target: Kept }
-        guard let kept = Unsaved.value(.pastDay, as: Open.self)?.target else { return nil }
+        guard let kept = Unsaved.value(.pastDay, as: Open.self)?.target, kept.date < model.todayDate,
+              model.historyByDate[kept.date] == nil else { return nil }
         return DayEditorTarget(mode: .past, date: kept.date, start: kept.start)
     }
 }

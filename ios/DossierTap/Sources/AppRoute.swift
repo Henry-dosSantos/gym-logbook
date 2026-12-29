@@ -144,11 +144,11 @@ enum WorkoutOpening: Equatable {
         guard model.prefs.setupDone, !model.hasUnreadFiles, model.logProblem == nil, tab == .today || tab == .workout,
               !Task.isCancelled else { return }
         if tab == .today, withAnimation(Theme.spring, { model.beginUnlogged() }) { return }
-        if tab == .today, KeptEdit.before(model) != nil || DayEditorTarget.before != nil {
+        if tab == .today, KeptEdit.before(model) != nil || DayEditorTarget.before(model) != nil {
             tab = .history
             return
         }
-        if let goal = Unsaved.value(.goal, as: KeptGoal.self) {
+        if let goal = Unsaved.value(.goal, as: KeptGoal.self), model.progressExercises.contains(where: { $0.key == goal.key }) {
             if tab == .today { tab = .progress }
             let page = tab
             await Unsaved.settled()
