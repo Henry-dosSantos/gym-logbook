@@ -24,6 +24,8 @@ struct CardStage<Card: View>: View {
     /// A tall card that stops short of the top of the screen by this much, so the page shows dimmed above it: a
     /// very large card rather than a whole screen (the plan editor).
     var topGap: CGFloat = 0
+    /// The card stands on one of the tabs' pages, under the tab bar, and goes with it (`pageCard`).
+    var inPage = false
     let onDismiss: () -> Void
     /// Closes the card and runs this once it is gone (`dismiss { … }`).
     var onDismissThen: (@escaping () -> Void) -> Void = { $0() }
@@ -182,6 +184,7 @@ struct CardStage<Card: View>: View {
                         .environment(\.cardShort,
                                      screen < 720 || (!spans && Fold.of(geo).above != nil))
                         .environment(\.cardScreen, screen)
+                        .environment(\.cardFoot, inPage ? geo.safeAreaInsets.bottom : nil)
                         .environment(\.padFold, padFold(geo))
                 }
                 // Floating on an iPad, the card needs the hairline the short cards have and a shadow, or its edge is
@@ -271,7 +274,8 @@ struct CardStage<Card: View>: View {
         .onPreferenceChange(CardMovesForKeypad.self) { movesItself = $0 }
         .onPreferenceChange(CardHasPad.self) { hasPad = $0 }
         .onAppear {
-            CardStack.up.append(place)
+            // Over one page only, it is in nobody's way.
+            if !inPage { CardStack.up.append(place) }
             guard dragToClose else { return }
             closeGuard.drag = { value in follow(value) }
             closeGuard.letGo = { value in if let value { released(value) } else if !letGo { springBack() } }
@@ -714,6 +718,9 @@ extension EnvironmentValues {
     @Entry var cardScreen: CGFloat = 0
     /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
     @Entry var cardTall = false
+    /// Inside a card that stands on one of the tabs' pages: how far up from the bottom of the screen the tab bar reaches.
+    /// The card runs on down behind the bar, and what must be tapped stands above it.
+    @Entry var cardFoot: CGFloat? = nil
     /// On a half-open Duo stood on a table, for a card with a number pad.
     @Entry var padFold: PadFold? = nil
 }
@@ -886,6 +893,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     var onOpened: () -> Void = {}
     /// The page makes no room for a keypad while the card is up (`pageStays`).
     var pageStays = false
+    /// Drawn on the page itself, under the tab bar, in place of a cover over the whole app (`pageCard`). Never changes.
+    var inPage = false
     /// Clears the owner's state.
     let clear: () -> Void
     @ViewBuilder let card: (Item) -> Card
@@ -902,25 +911,43 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content
-            .ignoresSafeArea(pageStays && presented ? .keyboard : [], edges: .bottom)
-            .fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) {
-                if let value = item ?? shown {
-                    CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
-                              swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, onDismiss: close,
-                              onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
-                        card(value)
-                            .id(shownID)
-                            .transition(Theme.rise)
-                    }
-                }
-            }
+        place(content.ignoresSafeArea(pageStays && presented ? .keyboard : [], edges: .bottom))
             .transaction(value: presented) { $0.disablesAnimations = true }
             .onChange(of: id, initial: true) { _, new in sync(new) }
             // Leaving the app right after Save: saved now, not when the slide is over.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 change?.run()
             }
+    }
+
+    @ViewBuilder private func place(_ page: some View) -> some View {
+        if inPage {
+            page
+                .accessibilityHidden(presented)
+                .overlay {
+                    if presented {
+                        stage
+                            // A swipe across the card is not one to the next tab.
+                            .reservesHorizontalDrag()
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                    }
+                }
+        } else {
+            page.fullScreenCover(isPresented: Binding(get: { presented }, set: { if !$0 { close() } })) { stage }
+        }
+    }
+
+    @ViewBuilder private var stage: some View {
+        if let value = item ?? shown {
+            CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
+                      swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, inPage: inPage,
+                      onDismiss: close, onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) },
+                      onClosed: finishClosing) {
+                card(value)
+                    .id(shownID)
+                    .transition(Theme.rise)
+            }
+        }
     }
 
     /// The owner's state changed.
@@ -1016,7 +1043,16 @@ extension View {
                                                clear: { item.wrappedValue = nil }, card: card))
     }
 
-    /// As above, for an owner whose cards differ in height.
+    /// A tall card on one of the tabs' pages: the tab bar stays over it, and it stays open on its own tab while another one
+    /// is on screen.
+    func pageCard<Item: Identifiable, Card: View>(item: Binding<Item?>, topGap: CGFloat = 0,
+                                                  @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+        modifier(CardCoverModifier<Item, Card>(item: item.wrappedValue, id: item.wrappedValue.map { AnyHashable($0.id) },
+                                               tall: { _ in true }, topGap: topGap, inPage: true,
+                                               clear: { item.wrappedValue = nil }, card: card))
+    }
+
+    /// `cardCover` for an owner whose cards differ in height.
     func cardCover<Item: Identifiable, Card: View>(item: Binding<Item?>, tall: @escaping (Item) -> Bool,
                                                    swipeAnywhere: @escaping (Item) -> Bool = { _ in true },
                                                    @ViewBuilder card: @escaping (Item) -> Card) -> some View {

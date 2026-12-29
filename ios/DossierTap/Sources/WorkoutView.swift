@@ -1957,7 +1957,7 @@ struct WorkoutView: View {
     @ViewBuilder
     private var rpeRow: some View {
         if model.prefs.rpeOn && !model.warmupMode {
-            RPEStrip(selection: $model.draftRPE)
+            RPEStrip(selection: $model.draftRPE, target: model.current.flatMap(model.targetRPE))
                 .dynamicTypeSize(...(snug ? DynamicTypeSize.large : .accessibility5))
                 // Its room stays, so Drop set and Undo are where they were. The rating is the set's.
                 .grown(!model.dropMode)

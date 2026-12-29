@@ -14,7 +14,6 @@ struct HomeView: View {
     @State private var newDay = ""
     @State private var namingSession = false
     @State private var sessionName = ""
-    @State private var planTarget: PlanTarget?
     @State private var showCardio = false
     @State private var showCooldown = false
     /// A class workout being logged from Home ("Solid Core", "Pilates"): its type, time and level card.
@@ -188,7 +187,6 @@ struct HomeView: View {
             CooldownCard().environmentObject(model)
         }
         .cardCover(item: $model.classToLog, tall: true) { ClassLogCard(name: $0.name).environmentObject(model) }
-        .planEditor($planTarget)
         .toolbar(model.inWorkout ? .hidden : .visible, for: .tabBar)
         .onChange(of: model.todayDate) { _, _ in
             trainAnyway = false
@@ -385,6 +383,9 @@ struct HomeView: View {
                                   exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
         if let saved = model.plans.plan(on: model.todayDate), normalizeDay(saved.dayName).key == choice?.key {
             plan.carried = saved.carried
+            for i in plan.exercises.indices {
+                plan.exercises[i].aim(at: saved.exercise(plan.exercises[i].name, model.settings.aliases)?.targets ?? [])
+            }
         }
         return plan
     }
@@ -883,7 +884,7 @@ struct HomeView: View {
     }
 
     private func editPlan(_ plan: PlannedWorkout, focus: String? = nil) {
-        planTarget = PlanTarget(date: plan.date, preview: plan, focus: focus)
+        route.todayPlan = PlanTarget(date: plan.date, preview: plan, focus: focus)
     }
 
     /// `editable`: tapping the heading opens the plan editor, tapping an exercise opens it on that exercise.
@@ -943,6 +944,7 @@ struct HomeView: View {
                 }
                 ForEach(numbered(exercises, by: { $0.name })) { row in
                     let exercise = row.value
+                    let rpes = model.prefs.rpeOn ? exercise.targets : []
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
                         // Tap an exercise to edit it directly: the plan editor opens with it expanded.
@@ -982,14 +984,14 @@ struct HomeView: View {
                                     }
                                     if !exercise.sets.isEmpty {
                                         if gives { Give(4, 9) }
-                                        PlanSets(name: exercise.name, sets: exercise.sets, byRow: byRow, roomy: big)
+                                        PlanSets(name: exercise.name, sets: exercise.sets, rpes: rpes, byRow: byRow, roomy: big)
                                             .fixedSize(horizontal: false, vertical: true)
                                             .padding(.top, gives ? 0 : big ? 13 : 9)
                                     }
                                     // The Completed card's spacing: a numbered line ends in 6 pt of its own.
                                     if gives { Give(byRow ? 6 : 8, byRow && !exercise.sets.isEmpty ? 8 : 14) }
                                 }
-                                .id([AnyHashable(exercise.sets), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
+                                .id([AnyHashable(exercise.sets), AnyHashable(rpes), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
                                 .transition(Theme.sweep)
                             }
                             .foregroundStyle(Theme.text)
@@ -3332,6 +3334,8 @@ private struct PlanSets: View {
     @PageModel private var model: AppModel
     let name: String
     let sets: [SetInput]
+    /// The RPE each set is meant to be; empty with none, or with RPE turned off.
+    let rpes: [Double?]
     let byRow: Bool
     let roomy: Bool
 
@@ -3356,7 +3360,7 @@ private struct PlanSets: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
                         SetLine(number: index + 1,
-                                text: (isTop(set) ? "Top · " : "") + Format.set(shown[index].plain, units: unit), planned: true)
+                                text: (isTop(set) ? "Top · " : "") + Format.set(shown[index].plain, units: unit) + rated(index), planned: true)
                         ForEach(Array(shown[index].drops.enumerated()), id: \.offset) { _, drop in
                             SetLine(number: nil, text: Format.set(drop, units: unit), planned: true)
                         }
@@ -3365,13 +3369,19 @@ private struct PlanSets: View {
             } else {
                 PillFlow(spacing: roomy ? 10 : 8) {
                     ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
-                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(shown[index]), planned: true, roomy: roomy)
+                        SetPill(text: (isTop(set) ? "Top " : "") + Format.short(shown[index], after: rated(index)), planned: true, roomy: roomy)
                     }
                 }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(zip(sets, shown).map { (isTop($0) ? "top set " : "target ") + Format.set($1, units: unit) }.joined(separator: ", "))
+        .accessibilityLabel(zip(sets, shown).enumerated().map { index, set in
+            (isTop(set.0) ? "top set " : "target ") + Format.set(set.1, units: unit) + rated(index)
+        }.joined(separator: ", "))
+    }
+
+    private func rated(_ index: Int) -> String {
+        rpes.indices.contains(index) ? rpes[index].map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
     }
 }
 

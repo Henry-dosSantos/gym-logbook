@@ -23,7 +23,6 @@ struct HistoryScreen: View {
     @State private var scrollPosition = ScrollPosition(idType: DayDate.self)
     @State private var editing: PastEdit?
     @State private var editor: DayEditorTarget?
-    @State private var planTarget: PlanTarget?
     /// The upcoming day whose workout-name list is open under its title.
     @State private var switchingName: DayDate?
     @State private var spots = SwitcherSpots()
@@ -120,7 +119,6 @@ struct HistoryScreen: View {
             DayEditor(target: target)
                 .environmentObject(model)
         }
-        .planEditor($planTarget)
         // The app's own card, not a system cover: it slides up and slides away however it is closed. Only its
         // own buttons close it, so its Discard changes? question can't be skipped.
         .cardCover(item: $editingWorkout, tall: true, dragToClose: false) { target in
@@ -236,7 +234,7 @@ struct HistoryScreen: View {
     /// The small Edit plan button on an upcoming day's title row, so the plan
     /// opens without scrolling to the button under its exercises.
     private func planShortcut(_ day: DayDate) -> some View {
-        Button { planTarget = PlanTarget(date: day) } label: {
+        Button { route.historyPlan = PlanTarget(date: day) } label: {
             Label("Edit plan", systemImage: "pencil")
                 .font(.footnote.weight(.semibold))
                 .fontDesign(.rounded)
@@ -887,7 +885,7 @@ struct HistoryScreen: View {
                         ForEach(numbered(workout.exercises, by: { $0.name })) { row in
                             let exercise = row.value
                             // Tap an exercise to edit it directly: the editor opens with it expanded.
-                            Button { planTarget = PlanTarget(date: day, focus: exercise.name) } label: {
+                            Button { route.historyPlan = PlanTarget(date: day, focus: exercise.name) } label: {
                                 exerciseRow(PeekDay.Row(planned: exercise, id: 0, model), done: false)
                             }
                             .buttonStyle(.fluid)
@@ -901,7 +899,7 @@ struct HistoryScreen: View {
             } else {
                 Text("No workout planned").font(.headline)
             }
-            Button(name == nil ? "Plan day" : "Edit plan") { planTarget = PlanTarget(date: day) }
+            Button(name == nil ? "Plan day" : "Edit plan") { route.historyPlan = PlanTarget(date: day) }
                 .buttonStyle(.glassSquircle)
                 .padding(.top, Theme.group)
         }

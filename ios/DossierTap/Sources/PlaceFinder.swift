@@ -123,7 +123,7 @@ import UIKit
             guard let here = await locator.find(kCLLocationAccuracyHundredMeters, newerThan: 120) else { return }
             // Not over the opening, or with a card up: Today changes in view, at rest.
             await LaunchGate.calm()
-            guard wants(model), !CardStack.isUp else { return }
+            guard wants(model), !CardStack.isUp, !model.route.isPlanOpen(on: .today) else { return }
             let spots = saved.spots.filter { spot in model.places.contains { $0.key == spot.key } }
             guard let key = placeHere(spots, PlaceSpot(here), accuracy: here.horizontalAccuracy),
                   let place = model.places.first(where: { $0.key == key }), place != model.place else { return }

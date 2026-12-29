@@ -26,7 +26,10 @@ enum WorkoutOpening: Equatable {
     private var model: AppModel { sample ?? AppModel.shared }
     var tab: AppTab = .today {
         didSet {
-            if oldValue != tab { noteToday() }
+            if oldValue != tab {
+                noteToday()
+                leavePlan(on: oldValue)
+            }
             // Leaving the Workout tab with nothing logged ends the provisional workout (its changes become today's plan).
             guard oldValue == .workout, tab != .workout else { return }
             Task { @MainActor in
@@ -75,6 +78,7 @@ enum WorkoutOpening: Equatable {
     func openDay(_ date: DayDate) {
         historyEntry = nil
         historyExercise = nil
+        historyPlan = nil
         historyDay = date
         tab = .history
     }
@@ -82,9 +86,54 @@ enum WorkoutOpening: Equatable {
     func showWorkout(_ day: WorkoutDay, exercise: String? = nil) {
         historyEntry = day.entry
         historyExercise = exercise.map { "\(day.entry)-\($0)" }
+        historyPlan = nil
         historyDay = day.date
         tab = .history
     }
+    /// Edit plan, on the tab it was opened on. It stays open there while another tab is on screen.
+    var todayPlan: PlanTarget? { didSet { planChanged(from: oldValue, to: todayPlan, on: .today) } }
+    var historyPlan: PlanTarget? { didSet { planChanged(from: oldValue, to: historyPlan, on: .history) } }
+    /// Set by each open Edit plan: saves what was changed there for the rest of the app.
+    @ObservationIgnored var savesPlan: [AppTab: () -> Void] = [:]
+
+    func isPlanOpen(on tab: AppTab) -> Bool {
+        tab == .today ? todayPlan != nil : tab == .history && historyPlan != nil
+    }
+
+    /// The tab is left, or about to be: every other one shows the plan as it is now.
+    func leavePlan(on old: AppTab) {
+        savesPlan[old]?()
+        // Work on today's plan is over once the workout is on screen. (With none open the model is left alone: it is only
+        // being made when the app opens in a workout.)
+        guard tab == .workout, todayPlan != nil || historyPlan != nil else { return }
+        let today = model.todayDate
+        if todayPlan?.date == today { todayPlan = nil }
+        if historyPlan?.date == today { historyPlan = nil }
+    }
+
+    private func planChanged(from old: PlanTarget?, to new: PlanTarget?, on page: AppTab) {
+        guard old?.key != new?.key else { return }
+        savesPlan[page] = nil
+        if let old { PlanDesk.clear(by: old.key) }
+        guard let new else { return }
+        // One day is only ever open once.
+        if page == .today, historyPlan?.date == new.date { historyPlan = nil }
+        if page == .history, todayPlan?.date == new.date { todayPlan = nil }
+    }
+
+    /// Edit plan again, as it stood when iOS closed the app behind another one.
+    func reopenPlan() async {
+        guard sample == nil, let was = PlanDesk.last() else { return }
+        await LaunchGate.opened()
+        let model = self.model
+        guard was.plan.comesBack(on: model.todayDate), model.prefs.setupDone, !model.hasUnreadFiles, model.logProblem == nil,
+              !model.sessionActive, !model.workoutFinished || was.plan.plan.date > model.todayDate,
+              tab == .today, todayPlan == nil, historyPlan == nil, !CardStack.isUp, !Task.isCancelled else {
+            return PlanDesk.clear(by: was.key)
+        }
+        todayPlan = PlanTarget(date: was.plan.plan.date, key: was.key)
+    }
+
     /// The exercise whose progress card is drawn over the whole app, above the tab bar. Nil hides it.
     var progressExercise: String?
     /// The cardio card over the whole app, on whatever tab is showing: asked for from the Home Screen icon.

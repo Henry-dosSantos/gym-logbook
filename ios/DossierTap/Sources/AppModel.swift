@@ -1796,6 +1796,7 @@ final class AppModel: ObservableObject {
         guard !steps.isEmpty else { return nil }
         // An exercise was dragged, deleted or added: a change worth keeping.
         var changed = !stagedPins.isEmpty || !removedToday.isEmpty || !addedToday.isEmpty
+        let planned = todayPlan
         let exercises = steps.map { step -> PlannedExercise in
             let name = step.name
             if cardioSpec(name) != nil { return PlannedExercise(name: name, sets: plannedSets(name) ?? []) }
@@ -1816,7 +1817,7 @@ final class AppModel: ObservableObject {
                     i == 0 || (set.weight == suggested.weight && set.count == suggested.count && set.measure == suggested.measure) ? working : set
                 }
             }
-            return PlannedExercise(name: name, sets: sets)
+            return PlannedExercise(name: name, sets: sets, rpes: planned?.exercise(name, settings.aliases)?.targets ?? [])
         }
         guard changed else { return nil }
         var plan = PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets)

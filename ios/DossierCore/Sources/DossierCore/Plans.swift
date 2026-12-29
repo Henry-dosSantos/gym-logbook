@@ -99,11 +99,30 @@ extension SetInput: Codable {
 public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
     public var name: String
     public var sets: [SetInput]
+    /// The RPE each set is meant to be, one per set. Nil when none of them has one, and in older plans. Kept with RPE
+    /// turned off, and shown only with it on. Never written to the log: that says how hard a set was.
+    public private(set) var rpes: [Double?]?
 
-    public init(name: String, sets: [SetInput]) {
+    public init(name: String, sets: [SetInput], rpes: [Double?] = []) {
         self.name = name
         // What was dropped to last time is no part of a plan.
         self.sets = sets.map(\.plain)
+        aim(at: rpes)
+    }
+
+    /// The RPE set `index` is meant to be, if any.
+    public func rpe(_ index: Int) -> Double? {
+        guard let rpes, rpes.indices.contains(index), sets.indices.contains(index) else { return nil }
+        return rpes[index]
+    }
+
+    /// The RPE of every set, empty when none has one.
+    public var targets: [Double?] { rpes == nil ? [] : sets.indices.map(rpe) }
+
+    /// Gives the sets these RPEs, in order.
+    public mutating func aim(at rpes: [Double?]) {
+        let own = sets.indices.map { rpes.indices.contains($0) ? rpes[$0] : nil }
+        self.rpes = own.contains { $0 != nil } ? own : nil
     }
 }
 
@@ -395,7 +414,7 @@ public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ set
 }
 
 extension PlannedExercise {
-    private enum LegacyKeys: String, CodingKey { case name, sets, set, count, weight, reps, pair, max }
+    private enum LegacyKeys: String, CodingKey { case name, sets, rpes, set, count, weight, reps, pair, max }
 
     /// Reads the per-set list. A plan saved in an older single-target shape (one "set", or "weight"/"reps", plus a
     /// "count") becomes that many identical sets, so old plans keep working.
@@ -404,6 +423,8 @@ extension PlannedExercise {
         name = try c.decode(String.self, forKey: .name)
         if let list = try c.decodeIfPresent([SetInput].self, forKey: .sets) {
             sets = list
+            // Never worth losing a plan over.
+            aim(at: (try? c.decodeIfPresent([Double?].self, forKey: .rpes)) ?? [])
             return
         }
         let count = max(1, try c.decodeIfPresent(Int.self, forKey: .count) ?? 1)
@@ -430,6 +451,7 @@ extension PlannedExercise {
         var c = encoder.container(keyedBy: LegacyKeys.self)
         try c.encode(name, forKey: .name)
         try c.encode(sets, forKey: .sets)
+        try c.encodeIfPresent(rpes, forKey: .rpes)
     }
 }
 

@@ -301,6 +301,8 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .modifier(AgeCheck(ready: !launching && !model.isSample))
+        // The plan that was being changed when iOS closed the app.
+        .task { await route.reopenPlan() }
         .qaCooldownHook()
         #if DEBUG
         // Simulator QA: a simulator has no motion sensor, so this opens the report sheet a shake would.
@@ -579,19 +581,23 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
     @ViewBuilder let today: () -> Today
     @ViewBuilder let workout: () -> Workout
 
-    private static func dressed<V: View>(_ view: V, _ model: AppModel, _ route: AppRoute, life: PageLife?) -> some View {
-        view.sharing(model, life: life).environment(route)
-            .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
+    private static func dressed<V: View>(_ view: V, _ tab: AppTab, _ model: AppModel, _ route: AppRoute,
+                                         life: PageLife?) -> some View {
+        view
             // No dark band at the top of any page: bars float as glass items over the content.
             .scrollEdgeEffectHidden(true, for: .top)
             .modifier(SoftPageEnd())
             .modifier(ClearOfTabBar())
+            // Over the page and its soft end, under the tab bar.
+            .modifier(PlanOnPage(tab: tab))
+            .tint(Theme.text).scrollIndicators(.hidden, axes: .vertical)
+            .sharing(model, life: life).environment(route)
             .background { KeepsFullRate() }
     }
 
     private func host<V: View>(_ view: V, _ tab: AppTab, _ title: String, _ icon: String) -> UIViewController {
         let life = tab == .workout ? nil : PageLife(model, shown: tab == .today)
-        let page = PageController(rootView: Self.dressed(view, model, route, life: life))
+        let page = PageController(rootView: Self.dressed(view, tab, model, route, life: life))
         page.life = life
         page.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         page.tabBarItem.accessibilityIdentifier = "tab.\(tab.rawValue)"
@@ -622,7 +628,7 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
             return AppModel(rehearsing: model)
         }
         tabs.stagePage = { [workout] copy in
-            PageController(rootView: Self.dressed(PageHost(content: workout), copy, copy.route, life: nil))
+            PageController(rootView: Self.dressed(PageHost(content: workout), .workout, copy, copy.route, life: nil))
         }
         tabs.makeWorkout = { [workout] in
             host(PageHost(content: workout), .workout, RestTab.title, RestTab.symbol)
@@ -1289,7 +1295,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// Today is on screen and nothing moves or waits for the finger.
     private var isCalm: Bool {
         prepared && LaunchGate.isCalm && viewIfLoaded?.window != nil && selectedViewController === page(for: .today)
-            && !covered && !typing && presentedViewController == nil && !CardStack.isUp && !Walkthrough.shared.isRunning
+            && !covered && !typing && presentedViewController == nil && !CardStack.isUp && !route.isPlanOpen(on: .today) && !Walkthrough.shared.isRunning
             && transition == nil && !settling && !barChanging && !workoutLeaving && tapSlide == nil && catchUp == nil
             && ahead == nil && transitionCoordinator == nil && UIApplication.shared.applicationState == .active
             && ProcessInfo.processInfo.systemUptime - FullRate.lastTouch > 1
@@ -1476,9 +1482,12 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
         guard let tab = self.tab(of: page) else { return true }
         if selectedViewController === page {
-            if !busy { NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue) }
+            // Not the page behind an open Edit plan.
+            if !busy, !route.isPlanOpen(on: tab) { NotificationCenter.default.post(name: .repeatTab, object: tab.rawValue) }
             return true
         }
+        // Before the other page slides in: it shows the plan as it is now.
+        route.leavePlan(on: route.tab)
         // Switch here rather than letting UIKit run a transition that would swallow the next taps.
         slide(to: page, tapped: true) { route.tab = tab }
         return false
