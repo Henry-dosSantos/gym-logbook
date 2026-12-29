@@ -557,6 +557,7 @@ private final class PageController<Content: View>: UIHostingController<Content>,
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         holdSides()
+        (tabBarController as? PhoneTabs)?.holdBottom(of: self)
     }
 
     func holdSides() {
@@ -993,7 +994,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let pages = viewControllers ?? []
         let compact = traitCollection.verticalSizeClass == .compact
         guard compact, !isTabBarHidden, let shown = selectedViewController else {
-            for page in pages where page.additionalSafeAreaInsets.bottom != 0 { page.additionalSafeAreaInsets.bottom = 0 }
+            for page in pages {
+                if heldBottom != nil, page === selectedViewController {
+                    holdBottom(of: page)
+                } else if page.additionalSafeAreaInsets.bottom != 0 {
+                    page.additionalSafeAreaInsets.bottom = 0
+                }
+            }
             return
         }
         let barTop = tabBar.convert(tabBar.bounds, to: view).minY
@@ -1006,8 +1013,28 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
     }
 
+    /// Where the page on screen ends while the bar makes way for the keyboard: where it ended with the bar there. The bar
+    /// takes its room at the end of the page with it, so a page scrolled to its very end slipped down by that much as
+    /// its search opened, and stayed there once the bar was back. All of this happens behind the keyboard.
+    private var heldBottom: CGFloat?
+
+    fileprivate func holdBottom(of page: UIViewController) {
+        guard let held = heldBottom, page === selectedViewController, page.viewIfLoaded?.window != nil else { return }
+        // Turned, `fitPagesAboveBar` places the pages as soon as the bar is back.
+        if !isTabBarHidden, traitCollection.verticalSizeClass == .compact {
+            heldBottom = nil
+            return
+        }
+        let base = page.view.safeAreaInsets.bottom - page.additionalSafeAreaInsets.bottom
+        let missing = max(0, held - base)
+        // The bar gives its room back a moment after it is asked to return.
+        if !isTabBarHidden, missing < 0.5 { heldBottom = nil }
+        if abs(page.additionalSafeAreaInsets.bottom - missing) > 0.01 { page.additionalSafeAreaInsets.bottom = missing }
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
+        heldBottom = nil
         // The pages' fit above the bar moves with the rotation.
         coordinator.animate(alongsideTransition: { _ in
             self.view.setNeedsLayout()
@@ -1092,7 +1119,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // The bar stays visible while logging; it hides only for the keyboard.
         // Typing on a card leaves it alone: the card is already over it.
         let hideBar = typing && presentedViewController == nil
-        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled) }
+        if isTabBarHidden != hideBar {
+            if hideBar { heldBottom = selectedViewController?.viewIfLoaded?.safeAreaInsets.bottom }
+            setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
     }
 
     /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a
