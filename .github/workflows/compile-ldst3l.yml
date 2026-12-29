@@ -1,4 +1,4 @@
-# Temporary: compiles once, no simulator. Taken out again before merging.
+# Temporary: compiles all the fixes once, no simulator. Taken out again before merging.
 name: Compile only
 on:
   push:
