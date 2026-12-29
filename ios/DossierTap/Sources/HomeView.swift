@@ -353,8 +353,23 @@ struct HomeView: View {
             .background { MenuBackdrop(state: menus, close: closeControls) }
             // Its lists open over what is around it.
             .zIndex(1)
+            if resting && model.idleRestDay {
+                RestDayPhrase(day: model.todayDate)
+                    .transition(planChange)
+            }
         }
         .zIndex(1)
+    }
+
+    private struct RestDayPhrase: View {
+        let day: DayDate
+
+        var body: some View {
+            Text(RestDayScene.phrase(for: day))
+                .font(.body)
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: Before a workout
