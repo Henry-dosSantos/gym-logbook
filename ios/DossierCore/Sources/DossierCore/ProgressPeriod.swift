@@ -306,20 +306,114 @@ public enum StripGrip: Sendable {
     case start, middle, end
 }
 
-/// `base` after the finger holding it by `grip` went `time` across the strip.
-public func pulledWindow(_ base: ClosedRange<Date>, by grip: StripGrip, _ time: TimeInterval,
-                         within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
-    let base = base.clamped(to: bounds)
-    switch grip {
-    case .middle:
-        return slidWindow(base, by: -time / max(1, base.upperBound.timeIntervalSince(base.lowerBound)), within: bounds)
-    case .start:
-        let most = max(bounds.lowerBound, base.upperBound.addingTimeInterval(-closestZoom))
-        return max(bounds.lowerBound, min(most, base.lowerBound.addingTimeInterval(time)))...base.upperBound
-    case .end:
-        let least = min(bounds.upperBound, base.lowerBound.addingTimeInterval(closestZoom))
-        return base.lowerBound...min(bounds.upperBound, max(least, base.upperBound.addingTimeInterval(time)))
+/// A finger on the strip, in points across it: where it came down, and where it is.
+public struct StripFinger: Equatable, Sendable {
+    public let id: Int
+    public let landed: Double
+    public let x: Double
+
+    public init(id: Int, landed: Double, x: Double) {
+        self.id = id
+        self.landed = landed
+        self.x = x
     }
+}
+
+/// The strip's window in one or two fingers, from the first that takes it until the last lifts. One holds an end (zooms) or
+/// the middle (moves). Two hold an end each, the left one the start: together or apart they zoom, side by side they move.
+/// What a finger holds stays under it. One that joins or lifts moves nothing: the others go on from what is shown then.
+public struct StripPull: Equatable, Sendable {
+    /// How far a finger goes across before it is a drag.
+    public static let reach = 8.0
+
+    private struct Hold: Equatable, Sendable {
+        let id: Int
+        let grip: StripGrip
+        /// Where the finger took it, and the stretch shown then.
+        let from: Double
+        let window: ClosedRange<Date>
+        /// What it had gone by the time it was a drag. Taken in one go that was a jump, so it is made up for over the next
+        /// points: `made` of it so far, 0 to 1.
+        var late = 0.0
+        var made = 0.0
+
+        /// How far the finger has pulled what it holds, now that it is at `x`.
+        mutating func pulled(to x: Double) -> Double {
+            let since = x - from - late
+            if late != 0 { made = max(made, min(1, abs(since) / abs(late * 2))) }
+            return since + late * made
+        }
+    }
+
+    /// The stretch shown now.
+    public private(set) var window: ClosedRange<Date>
+    private let scale: StripScale
+    private var holds: [Hold] = []
+    /// The stretch shown when the fingers last changed: an end nobody holds stays there.
+    private var rest: ClosedRange<Date>
+
+    public init(_ window: ClosedRange<Date>, on scale: StripScale) {
+        self.window = window.clamped(to: scale.bounds)
+        self.scale = scale
+        rest = self.window
+    }
+
+    /// The stretch shown with the fingers where they are now, the first to land first. More than two don't count.
+    public mutating func move(_ fingers: [StripFinger]) -> ClosedRange<Date> {
+        let fingers = Array(fingers.prefix(2))
+        if fingers.map(\.id) != holds.map(\.id) { take(fingers) }
+        guard !holds.isEmpty else { return window }
+        let bounds = scale.bounds
+        var start = rest.lowerBound, end = rest.upperBound
+        for i in holds.indices {
+            let time = scale.time(holds[i].pulled(to: fingers[i].x)), from = holds[i].window
+            switch holds[i].grip {
+            case .start: start = max(bounds.lowerBound, min(from.lowerBound.addingTimeInterval(time), bounds.upperBound))
+            case .end: end = max(bounds.lowerBound, min(from.upperBound.addingTimeInterval(time), bounds.upperBound))
+            case .middle:
+                window = movedWindow(from, by: time, within: bounds)
+                return window
+            }
+        }
+        // Never closer than the closest zoom, or than it already was.
+        let closest = min(closestZoom, rest.upperBound.timeIntervalSince(rest.lowerBound))
+        if end.timeIntervalSince(start) >= closest {
+            window = start...end
+        } else if holds.count == 2 {
+            window = placed(start.addingTimeInterval((end.timeIntervalSince(start) - closest) / 2), closest, within: bounds)
+        } else if holds[0].grip == .start {
+            window = end.addingTimeInterval(-closest)...end
+        } else {
+            window = start...start.addingTimeInterval(closest)
+        }
+        return window
+    }
+
+    /// Other fingers than before: who holds what from here on.
+    private mutating func take(_ fingers: [StripFinger]) {
+        let before = holds, left = fingers.min { $0.x < $1.x }?.id
+        rest = window
+        holds = fingers.map { finger in
+            let grip: StripGrip = fingers.count == 2 ? (finger.id == left ? .start : .end)
+                : scale.grip(at: before.isEmpty ? finger.landed : finger.x, window)
+            // It keeps the end it has, unless it had gone on without it (past the closest zoom): the end would jump to it.
+            if var was = before.first(where: { $0.id == finger.id }), was.grip == grip, grip != .middle {
+                let time = scale.time(was.pulled(to: finger.x))
+                let wanted = (grip == .start ? was.window.lowerBound : was.window.upperBound).addingTimeInterval(time)
+                let shown = grip == .start ? window.lowerBound : window.upperBound
+                if abs(min(max(wanted, scale.bounds.lowerBound), scale.bounds.upperBound).timeIntervalSince(shown)) < 1 { return was }
+            }
+            guard before.isEmpty, fingers.count == 1 else { return Hold(id: finger.id, grip: grip, from: finger.x, window: window) }
+            return Hold(id: finger.id, grip: grip, from: finger.landed, window: window,
+                        late: max(-Self.reach, min(Self.reach, finger.x - finger.landed)))
+        }
+    }
+}
+
+/// `base` moved `time` later (earlier: negative), as long as it is, inside `bounds`.
+public func movedWindow(_ base: ClosedRange<Date>, by time: TimeInterval, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
+    let base = base.clamped(to: bounds)
+    return slidWindow(base, by: -time / max(1, base.upperBound.timeIntervalSince(base.lowerBound)), within: bounds)
 }
 
 /// How long a stretch of `span` is after the finger zooming it went `dy` points down (up: negative): twice as long every
