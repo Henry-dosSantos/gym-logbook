@@ -428,7 +428,7 @@ struct HomeView: View {
         // The artwork takes the space left by the controls and never sizes the page.
         Color.clear
             .overlay {
-                RestDayDoodle(day: model.todayDate, covered: trainAnyway || planTarget != nil || showCardio)
+                RestDayDoodle(day: model.todayDate, covered: trainAnyway || route.todayPlan != nil || showCardio)
             }
             .transition(planChange)
     }
