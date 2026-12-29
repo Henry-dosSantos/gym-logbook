@@ -259,9 +259,13 @@ final class ChartLineTests: XCTestCase {
                 XCTAssertLessThanOrEqual(left, from.timeIntervalSince(bounds.lowerBound) / length * width + 0.001)
                 XCTAssertGreaterThanOrEqual(right, to.timeIntervalSince(bounds.lowerBound) / length * width - 0.001)
                 // What is held stays under the finger: 20 points across are 20 points on the strip.
-                for grip in [StripGrip.start, .middle, .end] {
+                for (grip, at) in [(StripGrip.start, left + 2), (.middle, (left + right) / 2), (.end, right - 2)] {
+                    XCTAssertEqual(strip.grip(at: at, window), grip)
                     for way in [-20.0, 20] {
-                        let next = pulledWindow(window, by: grip, strip.time(way), within: bounds), now = strip.edges(next)
+                        var pull = StripPull(window, on: strip)
+                        _ = pull.move([StripFinger(id: 1, landed: at, x: at + way * 0.4)])
+                        let next = pull.move([StripFinger(id: 1, landed: at, x: at + way * 1.5)]), now = strip.edges(next)
+                        let way = way * 1.5
                         let free = grip == .start ? next.lowerBound > bounds.lowerBound && next.upperBound.timeIntervalSince(next.lowerBound) > closestZoom + 1
                             : grip == .end ? next.upperBound < bounds.upperBound && next.upperBound.timeIntervalSince(next.lowerBound) > closestZoom + 1
                             : next.lowerBound > bounds.lowerBound && next.upperBound < bounds.upperBound
@@ -282,6 +286,178 @@ final class ChartLineTests: XCTestCase {
         }
     }
 
+    /// The ends of the window on a strip of four years, in points across it.
+    private let years = StripScale(bounds: local(2022, 9, 1)...local(2026, 12, 20), width: 343)
+    private func finger(_ id: Int, _ landed: Double, _ x: Double) -> StripFinger { StripFinger(id: id, landed: landed, x: x) }
+
+    func testAnEndMovesFromTheFirstPointAndCatchesUpWithTheFinger() {
+        let window = local(2024, 1, 1)...local(2025, 1, 1), (left, right) = years.edges(window)
+        for way in [1.0, -1] {
+            var pull = StripPull(window, on: years), last = left
+            // It is a drag 8 points in: that is no jump, and from there no step is much more than the finger's own.
+            for x in stride(from: 8.0, through: 60, by: 0.5) {
+                let now = years.edges(pull.move([finger(1, left, left + way * x)]))
+                if x == 8 { XCTAssertEqual(now.left, left, accuracy: 0.001) }
+                XCTAssertGreaterThanOrEqual((now.left - last) * way, -0.001)
+                XCTAssertLessThanOrEqual((now.left - last) * way, 0.76)
+                XCTAssertEqual(now.right, right, accuracy: 0.001)
+                if x >= 24 { XCTAssertEqual(now.left, left + way * x, accuracy: 0.001) }
+                last = now.left
+            }
+        }
+    }
+
+    func testTwoFingersHoldAnEndEach() {
+        let window = local(2024, 1, 1)...local(2025, 7, 1), (left, right) = years.edges(window)
+        // Both land at once: nothing has moved yet.
+        var pull = StripPull(window, on: years)
+        XCTAssertEqual(pull.move([finger(1, right + 5, right + 5), finger(2, left - 5, left - 5)]), window)
+        // Inwards: each end under its own finger.
+        var now = years.edges(pull.move([finger(1, right + 5, right - 15), finger(2, left - 5, left + 7)]))
+        XCTAssertEqual(now.left, left + 12, accuracy: 0.001); XCTAssertEqual(now.right, right - 20, accuracy: 0.001)
+        // Both the same way: the window moves, as long as it was.
+        let long = pull.window.upperBound.timeIntervalSince(pull.window.lowerBound)
+        now = years.edges(pull.move([finger(1, right + 5, right - 45), finger(2, left - 5, left - 23)]))
+        XCTAssertEqual(now.left, left - 18, accuracy: 0.001); XCTAssertEqual(now.right, right - 50, accuracy: 0.001)
+        XCTAssertEqual(pull.window.upperBound.timeIntervalSince(pull.window.lowerBound), long, accuracy: 1)
+        // Apart, past both sides of the strip: all of it.
+        XCTAssertEqual(pull.move([finger(1, right + 5, 400), finger(2, left - 5, -40)]), years.bounds)
+        // Together: ten days, between the fingers.
+        let close = pull.move([finger(1, right + 5, 200), finger(2, left - 5, 200)])
+        XCTAssertEqual(close.upperBound.timeIntervalSince(close.lowerBound), closestZoom, accuracy: 1)
+        XCTAssertTrue(window.contains(close.lowerBound))
+    }
+
+    func testAFingerThatJoinsOrLiftsMovesNothing() {
+        let window = local(2024, 1, 1)...local(2025, 7, 1), (left, right) = years.edges(window)
+        // The first holds the left end, a second takes the right one, wherever beside it that lands.
+        for second in [right, right - 40, right + 60] {
+            var pull = StripPull(window, on: years)
+            _ = pull.move([finger(1, left, left + 8)])
+            let alone = pull.move([finger(1, left, left + 30)])
+            XCTAssertEqual(pull.move([finger(1, left, left + 30), finger(2, second, second)]), alone)
+            let both = pull.move([finger(1, left, left + 40), finger(2, second, second - 10)]), now = years.edges(both)
+            XCTAssertEqual(now.left, left + 40, accuracy: 0.001); XCTAssertEqual(now.right, right - 10, accuracy: 0.001)
+            // The first lifts, and later the other.
+            XCTAssertEqual(pull.move([finger(2, second, second - 10)]), both)
+        }
+        // From the middle: both ends, and the middle again once the other is gone.
+        var pull = StripPull(window, on: years)
+        let middle = (left + right) / 2
+        _ = pull.move([finger(1, middle, middle + 8)])
+        let moved = pull.move([finger(1, middle, middle + 24)])
+        XCTAssertEqual(years.edges(moved).left, left + 24, accuracy: 0.001)
+        XCTAssertEqual(pull.move([finger(1, middle, middle + 24), finger(2, right + 30, right + 30)]), moved)
+        let wider = pull.move([finger(1, middle, middle + 24), finger(2, right + 30, right + 40)])
+        XCTAssertEqual(wider.lowerBound, moved.lowerBound)
+        XCTAssertEqual(years.edges(wider).right, right + 34, accuracy: 0.001)
+        XCTAssertEqual(pull.move([finger(1, middle, middle + 24)]), wider)
+        let on = pull.move([finger(1, middle, middle + 14)])
+        XCTAssertEqual(on.upperBound.timeIntervalSince(on.lowerBound), wider.upperBound.timeIntervalSince(wider.lowerBound), accuracy: 1)
+        XCTAssertEqual(years.edges(on).left, years.edges(wider).left - 10, accuracy: 0.001)
+    }
+
+    /// Any fingers at all, many times over: what is shown stays inside the strip, no closer than ten days, and never changes
+    /// with a finger that joins or lifts, only with one that moves, and no further than that did.
+    func testNothingJumpsUnderAnyFingers() {
+        var random = Seeded(state: 11)
+        for round in 0..<400 {
+            let span: TimeInterval = [10, 40, 400, 1200][round % 4] * 86400
+            let start = years.bounds.lowerBound.addingTimeInterval(Double.random(in: 0...300, using: &random) * 86400)
+            var pull = StripPull(start...start.addingTimeInterval(span), on: years)
+            var down: [StripFinger] = [], next = 0
+            for _ in 0..<60 {
+                let before = years.edges(pull.window)
+                switch Int.random(in: 0..<6, using: &random) {
+                case 0 where down.count < 2 && next > 0:
+                    next += 1
+                    let x = Double.random(in: 0...343, using: &random)
+                    down.append(finger(next, x, x))
+                case 1 where down.count == 2: down.remove(at: Int.random(in: 0..<2, using: &random))
+                default:
+                    if down.isEmpty {
+                        next += 1
+                        let x = Double.random(in: 0...343, using: &random)
+                        down = [finger(next, x, x + 8)]
+                        XCTAssertEqual(years.edges(pull.move(down)).left, before.left, accuracy: 0.001)
+                        continue
+                    }
+                    var most = 0.0
+                    down = down.map {
+                        let by = Double.random(in: -12...12, using: &random)
+                        most = max(most, abs(by))
+                        return finger($0.id, $0.landed, $0.x + by)
+                    }
+                    let now = years.edges(pull.move(down))
+                    XCTAssertLessThanOrEqual(max(abs(now.left - before.left), abs(now.right - before.right)), most * 1.5 + 0.001)
+                    let shown = pull.window.upperBound.timeIntervalSince(pull.window.lowerBound)
+                    XCTAssertGreaterThanOrEqual(shown, closestZoom - 1)
+                    XCTAssertEqual(pull.window.clamped(to: years.bounds), pull.window)
+                    continue
+                }
+                let now = years.edges(pull.move(down))
+                XCTAssertEqual(now.left, before.left, accuracy: 0.01); XCTAssertEqual(now.right, before.right, accuracy: 0.01)
+            }
+        }
+    }
+
+    func testAStretchUnderTenDaysDoesNotJumpToTen() {
+        let strip = StripScale(bounds: local(2026, 11, 1)...local(2026, 12, 20), width: 343)
+        let week = local(2026, 12, 13)...local(2026, 12, 20), left = strip.edges(week).left
+        var pull = StripPull(week, on: strip)
+        XCTAssertEqual(pull.move([finger(1, left, left + 8)]), week)
+        XCTAssertEqual(pull.move([finger(1, left, left + 30)]), week)
+        XCTAssertEqual(strip.edges(pull.move([finger(1, left, left - 30)])).left, left - 30, accuracy: 0.001)
+    }
+
+    // MARK: How far up and down the chart reaches
+
+    func testTheChartFitsWhatIsOnIt() {
+        let loads = [100.0, 200, 150, 160, 90], places = [-1.0, -0.5, 0.2, 0.8, 1.6], none = Array(repeating: false, count: 5)
+        let reach = chartReach(loads, at: places, easier: none)
+        // The sessions, and the line where it leaves through a side: not the sessions it comes from.
+        let enters = chartLine(at: 0, from: (-0.5, 200), to: (0.2, 150)), leaves = chartLine(at: 1, from: (0.8, 160), to: (1.6, 90))
+        XCTAssertEqual(reach.high, enters, accuracy: 0.001); XCTAssertEqual(reach.low, leaves, accuracy: 0.001)
+        XCTAssertLessThan(enters, 200); XCTAssertGreaterThan(leaves, 90)
+        // The goal, as far as its line has come out.
+        let goal = chartReach([100, 110], at: [0.2, 0.6], easier: [false, false], goal: (150, 0.5))
+        XCTAssertEqual(goal.low, 100); XCTAssertEqual(goal.high, 130)
+        // The last session long gone by: the goal's line still comes out of it.
+        XCTAssertEqual(chartReach([100, 110], at: [-3, -2], easier: [false, false], goal: (150, 1)).high, 150)
+        XCTAssertEqual(chartReach([100, 110], at: [2, 3], easier: [false, false]).low, 100)
+        XCTAssertEqual(chartReach([], at: [], easier: []).high, 0)
+        // Between two sessions far apart: only the line there, not the one before it.
+        let gap = chartReach([100, 200, 300], at: [-4, 5, 9], easier: [false, false, false])
+        XCTAssertGreaterThan(gap.low, 110); XCTAssertLessThan(gap.high, 190)
+    }
+
+    /// A light day and an easier one leave through the left side as the chart zooms: the reach follows a little at a time.
+    /// Until December 28, 2026 it went from one to the other between two frames.
+    func testTheChartsReachNeverJumps() {
+        var random = Seeded(state: 5)
+        var days: [Double] = [0], loads: [Double] = [100], easier = [false]
+        while days.last! < 900 {
+            days.append(days.last! + Double.random(in: 2...9, using: &random))
+            loads.append(100 + days.last! / 10 + Double.random(in: -30...30, using: &random))
+            easier.append(Int.random(in: 0..<8, using: &random) == 0)
+        }
+        var last: (low: Double, high: Double)?, start = 0.0
+        while start < 600 {
+            let places = days.map { ($0 - start) / (900 - start) }, reach = chartReach(loads, at: places, easier: easier, margin: reachMargin)
+            // Never less than the chart needs standing still.
+            let still = chartReach(loads, at: places, easier: easier)
+            XCTAssertLessThanOrEqual(reach.low, still.low + 1e-9); XCTAssertGreaterThanOrEqual(reach.high, still.high - 1e-9)
+            for i in days.indices where places[i] >= 0 && places[i] <= 1 {
+                XCTAssertLessThanOrEqual(reach.low, loads[i] + 1e-9); XCTAssertGreaterThanOrEqual(reach.high, loads[i] - 1e-9)
+            }
+            if let last {
+                XCTAssertLessThan(abs(reach.low - last.low), 0.6); XCTAssertLessThan(abs(reach.high - last.high), 0.6)
+            }
+            last = reach
+            start += 0.5
+        }
+    }
+
     func testTwoFingersPinchAndSlideAtOnce() {
         let bounds = local(2022, 9, 1)...local(2026, 12, 20), base = local(2025, 1, 1)...local(2025, 7, 1)
         let length = base.upperBound.timeIntervalSince(base.lowerBound)
@@ -295,5 +471,17 @@ final class ChartLineTests: XCTestCase {
         // At the closest it only slides.
         let close = local(2025, 1, 1)...local(2025, 1, 1).addingTimeInterval(closestZoom)
         XCTAssertEqual(heldWindow(close, to: 3600, from: 0.5, at: 0.5, within: bounds), close)
+    }
+}
+
+/// The same numbers every run.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

@@ -1,5 +1,6 @@
 import DossierCore
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 
 /// One session on the strip, or the goal.
 struct StripPoint: Equatable {
@@ -13,10 +14,28 @@ struct StripPoint: Equatable {
 @MainActor @Observable final class LiveWindow {
     /// Nil when no finger is on it: the chart's own zoom, or its period, is shown.
     var shown: ClosedRange<Date>?
+    /// How many fingers hold the window on the strip. Only that window reads it.
+    private(set) var fingers = 0
+    /// What they hold. Nothing is drawn from it.
+    @ObservationIgnored var pull: StripPull?
+    /// They came down while others had the chart: they hold nothing until they have all lifted.
+    @ObservationIgnored var idle = false
+
+    func hold(_ count: Int) {
+        if fingers != count { withAnimation(Theme.quick) { fingers = count } }
+    }
+
+    /// The fingers on the strip are gone.
+    func letGo() {
+        pull = nil
+        idle = false
+        hold(0)
+    }
 }
 
 /// The whole line, small, under the chart (Henry's pick, 2026-12-27): a window on it is what the chart shows. Its middle
-/// moves it through time, its ends zoom, and no finger is ever on the part being looked at.
+/// moves it through time, its ends zoom, one finger on each if you like (`StripPull`), and no finger is ever on the part
+/// being looked at.
 struct HistoryStrip: View {
     let line: [StripPoint]
     let goal: StripPoint?
@@ -24,14 +43,11 @@ struct HistoryStrip: View {
     let whole: ClosedRange<Date>
     let window: ClosedRange<Date>
     let live: LiveWindow
-    /// What the finger holds, and how far it has gone across, in time.
-    let pulled: (StripGrip, TimeInterval) -> Void
+    /// The fingers on it have moved, or are others than before.
+    let pulled: ([StripFinger], StripScale) -> Void
     let ended: () -> Void
     /// A tap beside the window: it comes there, this much later or earlier.
     let moved: (TimeInterval) -> Void
-
-    /// What the finger holds, and its place when it took hold.
-    @State private var held: (grip: StripGrip, x: CGFloat)?
 
     static let height: CGFloat = 52
 
@@ -41,27 +57,20 @@ struct HistoryStrip: View {
             StripLine(line: line, goal: goal, whole: whole).equatable()
                 .background(Theme.tile)
                 .clipShape(StripWindow.shape)
-                .overlay { LiveStripWindow(live: live, window: window, scale: scale, held: held != nil) }
+                .overlay { LiveStripWindow(live: live, window: window, scale: scale) }
                 // A little past its edges: at either end of the strip half of a fingertip is outside it.
                 .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture { point in
+                    // Not a second finger's, while the first holds the window.
+                    guard live.pull == nil else { return }
                     let (left, right) = scale.edges(window)
                     if point.x < left || point.x > right { moved(scale.time(point.x - (left + right) / 2)) }
                 }
                 // A drag up or down that starts here scrolls the page.
-                .gesture(SidewaysScrub(changed: { point, across in
-                    let from = point.x - across
-                    let now = held ?? (scale.grip(at: from, window), from)
-                    if held == nil { held = now }
-                    pulled(now.grip, scale.time(point.x - now.x))
-                }, ended: { _ in
-                    held = nil
-                    ended()
-                }, rest: 0.2))
+                .gesture(StripTouch(changed: { pulled($0, scale) }, ended: ended))
         }
         .frame(height: Self.height)
         .reservesHorizontalDrag()
-        .sensoryFeedback(.selection, trigger: held != nil) { _, now in now }
         .accessibilityElement()
         .accessibilityLabel("Time shown")
         .accessibilityValue("\(window.lowerBound.dayAndYear) to \(window.upperBound.dayAndYear)")
@@ -72,19 +81,34 @@ struct HistoryStrip: View {
     }
 }
 
-/// Reads the finger's window, and nothing else does on the strip.
+/// Reads the fingers' window, and nothing else does on the strip.
 private struct LiveStripWindow: View {
     let live: LiveWindow
     let window: ClosedRange<Date>
     let scale: StripScale
-    let held: Bool
 
     var body: some View {
         let (left, right) = scale.edges(live.shown ?? window)
-        StripWindow(left: left, right: right, lift: held ? 1 : 0)
-            .animation(Theme.quick, value: held)
+        HeldWindow(lift: live.fingers > 0 ? 1 : 0, left: left, right: right)
             .allowsHitTesting(false)
+            .sensoryFeedback(.selection, trigger: live.fingers) { old, new in new > old }
     }
+}
+
+/// The edge gets thicker by itself: the window is under the fingers from the first point, with no animation of its own, and
+/// both in one would cut that short.
+private struct HeldWindow: View, Animatable {
+    /// 1 under a finger.
+    var lift: Double
+    let left: Double
+    let right: Double
+
+    var animatableData: Double {
+        get { lift }
+        set { lift = newValue }
+    }
+
+    var body: some View { StripWindow(left: left, right: right, lift: lift) }
 }
 
 /// The window and what stands back beside it, in one drawing: nothing is laid out again while it moves.
@@ -94,14 +118,13 @@ private struct StripWindow: View, Animatable {
     var left: Double
     var right: Double
     /// 1 under a finger: the edge is thicker.
-    var lift: Double
+    let lift: Double
 
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
-        get { AnimatablePair(AnimatablePair(left, right), lift) }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(left, right) }
         set {
-            left = newValue.first.first
-            right = newValue.first.second
-            lift = newValue.second
+            left = newValue.first
+            right = newValue.second
         }
     }
 
@@ -163,6 +186,135 @@ private struct StripLine: View, Equatable {
                 context.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 context.fill(Path(ellipseIn: CGRect(x: spot.x - 5, y: spot.y - 2.5, width: 5, height: 5)), with: .color(Theme.accent))
             }
+        }
+    }
+}
+
+/// One or two fingers on the strip. The first is a drag once it goes sideways or rests a moment; one that goes up or down
+/// first scrolls the page (as in `SidewaysDrag`). A second beside it takes hold as it lands, and so do two landing together.
+final class StripDrag: UIGestureRecognizer {
+    private struct Finger {
+        let touch: UITouch
+        let id: Int
+        let landed: CGPoint
+    }
+
+    /// The fingers down, the first to land first.
+    private var down: [Finger] = []
+    private var landings = 0
+    /// From the window's points to the strip's own, once it has begun. The strip does not move sideways under the fingers.
+    fileprivate var offset: CGFloat?
+
+    fileprivate func fingers(_ offset: CGFloat) -> [StripFinger] {
+        down.map { StripFinger(id: $0.id, landed: $0.landed.x + offset, x: Self.place($0.touch).x + offset) }
+    }
+
+    /// Halfway between the fingers, in the window.
+    fileprivate var middle: CGFloat { down.map { Self.place($0.touch).x }.reduce(0, +) / CGFloat(max(1, down.count)) }
+
+    /// Where a finger is in the window. Zoomed in, a third of a point on the strip is days on the chart, so not rounded to
+    /// the screen's pixels where the iPhone knows better.
+    private static func place(_ touch: UITouch) -> CGPoint { touch.preciseLocation(in: nil) }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        // The last fingers can still be here: `reset()` does not always come before the next one lands.
+        down.removeAll { $0.touch.phase == .ended || $0.touch.phase == .cancelled }
+        for touch in touches {
+            guard down.count < 2 else {
+                ignore(touch, for: event)
+                continue
+            }
+            landings += 1
+            down.append(Finger(touch: touch, id: landings, landed: Self.place(touch)))
+        }
+        NSObject.cancelPreviousPerformRequests(withTarget: self)
+        if down.count == 2 {
+            if state == .possible { state = .began } else if state == .began || state == .changed { state = .changed }
+        } else {
+            perform(#selector(rested), with: nil, afterDelay: 0.2, inModes: [.common])
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let first = down.first, down.contains(where: { touches.contains($0.touch) }) else { return }
+        guard state == .possible else {
+            if state == .began || state == .changed { state = .changed }
+            return
+        }
+        let now = Self.place(first.touch)
+        switch dragWay(dx: now.x - first.landed.x, dy: now.y - first.landed.y, reach: StripPull.reach, slack: 6, ratio: 1.5) {
+        case .undecided: break
+        case .upright: state = .failed
+        case .sideways: state = .began
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches, .ended) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches, .cancelled) }
+
+    private func lifted(_ touches: Set<UITouch>, _ end: UIGestureRecognizer.State) {
+        let before = down.count
+        down.removeAll { touches.contains($0.touch) }
+        guard down.count < before else { return }
+        guard state == .began || state == .changed else {
+            state = .failed
+            return
+        }
+        // The one still down goes on.
+        state = down.isEmpty ? end : .changed
+    }
+
+    override func reset() {
+        super.reset()
+        NSObject.cancelPreviousPerformRequests(withTarget: self)
+        down = []
+        offset = nil
+    }
+
+    @objc private func rested() {
+        if state == .possible, !down.isEmpty { state = .began }
+    }
+
+    override func location(in view: UIView?) -> CGPoint {
+        guard !down.isEmpty else { return super.location(in: view) }
+        let places = down.map { $0.touch.preciseLocation(in: view) }, count = CGFloat(places.count)
+        return CGPoint(x: places.map(\.x).reduce(0, +) / count, y: places.map(\.y).reduce(0, +) / count)
+    }
+}
+
+private struct StripTouch: UIGestureRecognizerRepresentable {
+    let changed: ([StripFinger]) -> Void
+    let ended: () -> Void
+
+    /// The page's scroll and going back wait until the first finger has decided.
+    @MainActor final class Rules: NSObject, UIGestureRecognizerDelegate {
+        private func oneFinger(_ other: UIGestureRecognizer) -> Bool {
+            (other as? UIPanGestureRecognizer).map { $0.minimumNumberOfTouches < 2 } ?? false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { oneFinger(other) }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !oneFinger(other) }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Rules { Rules() }
+
+    func makeUIGestureRecognizer(context: Context) -> StripDrag {
+        let drag = StripDrag()
+        drag.delegate = context.coordinator
+        return drag
+    }
+
+    func handleUIGestureRecognizerAction(_ drag: StripDrag, context: Context) {
+        switch drag.state {
+        case .began, .changed:
+            let offset = drag.offset ?? context.converter.localLocation.x - drag.middle
+            drag.offset = offset
+            changed(drag.fingers(offset))
+        case .ended, .cancelled, .failed: ended()
+        default: break
         }
     }
 }
