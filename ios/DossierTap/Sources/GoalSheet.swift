@@ -55,26 +55,27 @@ struct GoalSheet: View {
         let kind: RepsOf? = saved != nil ? saved?.repsOf
             : !times.isEmpty ? .time : charted.last?.isMax == true ? .max : points.isEmpty && charted.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
         _repsOf = State(initialValue: kind)
+        let most: Int, mode: GoalMode
         if let saved, saved.repsOf != nil {
-            _most = State(initialValue: saved.reps)
+            most = saved.reps
         } else if kind == .time {
-            _most = State(initialValue: Goal.firstTime(after: times.last?.best.seconds))
+            most = Goal.firstTime(after: times.last?.best.seconds)
         } else {
             // Half as many again, 2 to 5 more.
             let done = kind == .bodyweight ? bodyweight.last?.best.reps : charted.last(where: \.isMax)?.best.reps
-            _most = State(initialValue: done.map { min(Goal.mostReps, $0 + min(5, max(2, $0 / 2))) } ?? 10)
+            most = done.map { min(Goal.mostReps, $0 + min(5, max(2, $0 / 2))) } ?? 10
         }
         if let goal = saved, goal.repsOf == nil {
             weight = scale.shown(goal.weight)
             reps = goal.reps
-            _mode = State(initialValue: goal.mode)
+            mode = goal.mode
         } else {
             let latest = points.last
             let shown = scale.shown(latest?.best.weight?.value ?? 0)
             let step = Self.step(model.unit(key))
             weight = isAssisted(key) ? Self.down(shown, step) : Self.up(shown, step)
             reps = latest?.best.reps ?? 5
-            _mode = State(initialValue: .estimated)
+            mode = .estimated
         }
         if let goal = saved {
             // Overdue: four more weeks, like the button beside this card's; tomorrow asked for all of it in a day.
@@ -86,10 +87,12 @@ struct GoalSheet: View {
         _weight = State(initialValue: weight)
         _entry = State(initialValue: NumberEntry(jsNumber(weight)))
         _reps = State(initialValue: min(30, max(1, reps)))
+        _most = State(initialValue: most)
+        _mode = State(initialValue: mode)
         _date = State(initialValue: date)
         _month = State(initialValue: date)
-        let start = KeptGoal(key: key, name: name, weight: weight, reps: min(30, max(1, reps)), most: _most.wrappedValue,
-                             repsOf: kind, mode: _mode.wrappedValue, date: date)
+        let start = KeptGoal(key: key, name: name, weight: weight, reps: min(30, max(1, reps)), most: most,
+                             repsOf: kind, mode: mode, date: date)
         _start = State(initialValue: start)
         // Being set when iOS closed the app.
         guard let kept = Unsaved.value(.goal, as: KeptGoal.self), kept.key == key else { return }

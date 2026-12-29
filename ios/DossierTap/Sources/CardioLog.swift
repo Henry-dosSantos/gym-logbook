@@ -116,13 +116,6 @@ struct CardioForm: View {
         self.host = host
         self.session = session
         let before = last?.entry
-        _incline = State(initialValue: before?.incline ?? (treadmill ? 1 : 0))
-        _speed = State(initialValue: before.flatMap(Self.speed))
-        _pace = State(initialValue: before.flatMap(Self.pace))
-        _distance = State(initialValue: before?.distance ?? 0)
-        _rowPace = State(initialValue: before?.paceSeconds.map(Double.init) ?? 120)
-        _resistance = State(initialValue: before?.resistance.map(Double.init) ?? 5)
-        _cadence = State(initialValue: before?.cadence.map(Double.init) ?? 80)
         var start: Set<Field> = [.minutes]
         if treadmill { start.formUnion([.incline, .speed]) }
         if spec.activity == .row { start.insert(.pace) }
@@ -133,7 +126,6 @@ struct CardioForm: View {
             if Self.speed(before) != nil { start.insert(.speed) }
             if before.distance != nil { start.insert(.distance) }
         }
-        _touched = State(initialValue: start)
         let typeKey = "class.\(spec.activity.rawValue).type"
         let levelKey = "class.\(spec.activity.rawValue).level"
         _lastClassType = AppStorage(wrappedValue: "", typeKey)
@@ -144,38 +136,41 @@ struct CardioForm: View {
         let saved = UserDefaults.standard.string(forKey: typeKey) ?? ""
         let picked = classes.first { $0.name == saved }
             ?? classes.first { $0.name.hasPrefix("S 50") } ?? classes.first
-        _classType = State(initialValue: picked?.name ?? "")
         var length: Double = before?.minutes ?? (sport == nil ? 20 : 60)
         if let picked, spec.activity.isClass { length = picked.minutes }
         if let startMinutes { length = startMinutes }
-        _minutes = State(initialValue: length)
-        _reach = State(initialValue: [.minutes: length, .distance: before?.distance ?? 0])
-        _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
-        _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
-        _opened = State(initialValue: KeptCardio.Numbers(
-            minutes: length, incline: _incline.wrappedValue, distance: _distance.wrappedValue, rowPace: _rowPace.wrappedValue,
-            resistance: _resistance.wrappedValue, cadence: _cadence.wrappedValue, startClock: _startClock.wrappedValue,
-            speed: _speed.wrappedValue, pace: _pace.wrappedValue, touched: start.map(\.rawValue).sorted(),
-            reach: Self.named(_reach.wrappedValue), classType: _classType.wrappedValue, level: _level.wrappedValue))
-        guard let kept = Unsaved.value(.cardio, as: KeptCardio.self), kept.host == host, kept.session == session,
-              kept.name == self.name else { return }
-        let was = kept.numbers
-        _minutes = State(initialValue: was.minutes)
-        _incline = State(initialValue: was.incline)
-        _distance = State(initialValue: was.distance)
-        _rowPace = State(initialValue: was.rowPace)
-        _resistance = State(initialValue: was.resistance)
-        _cadence = State(initialValue: was.cadence)
-        _startClock = State(initialValue: was.startClock)
-        _speed = State(initialValue: was.speed)
-        _pace = State(initialValue: was.pace)
-        _touched = State(initialValue: Set(was.touched.compactMap(Field.init)))
-        _reach = State(initialValue: Dictionary(uniqueKeysWithValues: was.reach.compactMap { name, top in
+        let speed = before.flatMap(Self.speed)
+        let opened = KeptCardio.Numbers(
+            minutes: length, incline: before?.incline ?? (treadmill ? 1 : 0), distance: before?.distance ?? 0,
+            rowPace: before?.paceSeconds.map(Double.init) ?? 120, resistance: before?.resistance.map(Double.init) ?? 5,
+            cadence: before?.cadence.map(Double.init) ?? 80, startClock: CardioForm.startGuess(minutes: length),
+            speed: speed, pace: before.flatMap(Self.pace), touched: start.map(\.rawValue).sorted(),
+            reach: Self.named([.minutes: length, .distance: before?.distance ?? 0, .speed: speed ?? 0]),
+            classType: picked?.name ?? "", level: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
+        _opened = State(initialValue: opened)
+        // As it was left when iOS closed the app, if it was this one.
+        var now = opened
+        if let kept = Unsaved.value(.cardio, as: KeptCardio.self), kept.host == host, kept.session == session, kept.name == self.name {
+            now = kept.numbers
+            // The list of classes was changed since.
+            if !classes.contains(where: { $0.name == now.classType }) { now.classType = opened.classType }
+        }
+        _minutes = State(initialValue: now.minutes)
+        _incline = State(initialValue: now.incline)
+        _distance = State(initialValue: now.distance)
+        _rowPace = State(initialValue: now.rowPace)
+        _resistance = State(initialValue: now.resistance)
+        _cadence = State(initialValue: now.cadence)
+        _startClock = State(initialValue: now.startClock)
+        _speed = State(initialValue: now.speed)
+        _pace = State(initialValue: now.pace)
+        _touched = State(initialValue: Set(now.touched.compactMap(Field.init)))
+        _reach = State(initialValue: Dictionary(uniqueKeysWithValues: now.reach.compactMap { name, top in
             Field(rawValue: name).map { ($0, top) }
         }))
-        if classes.contains(where: { $0.name == was.classType }) { _classType = State(initialValue: was.classType) }
-        if pilatesLevels.contains(was.level) { _level = State(initialValue: was.level) }
+        _classType = State(initialValue: now.classType)
+        _level = State(initialValue: now.level)
     }
 
     private static func named(_ reach: [Field: Double]) -> [String: Double] {
@@ -526,7 +521,7 @@ struct CardioForm: View {
                         .lineLimit(1).minimumScaleFactor(0.55)
                         .frame(maxWidth: .infinity, minHeight: tight ? 36 : 48)
                         .contentShape(Rectangle())
-                        .onTapGesture { if field == .minutes || field == .pace || (field == .speed && paceMode) { typing = field } }
+                        .onTapGesture { if typable(field) { typing = field } }
                 }
                 stepButton("plus") { step(field, by: 1) }
             }
@@ -571,6 +566,13 @@ struct CardioForm: View {
         }
     }
 
+    private func typable(_ field: Field) -> Bool {
+        switch field {
+        case .minutes, .speed, .distance, .pace: return true
+        case .start, .incline, .resistance, .cadence: return false
+        }
+    }
+
     private func label(_ field: Field) -> String {
         switch field {
         case .start: return "Started"
@@ -610,7 +612,8 @@ struct CardioForm: View {
             return metric ? (1...20, 0.1) : (0.5...12, 0.1)
         case .distance: return metric ? (0...40, 0.1) : (0...25, 0.1)
         case .pace: return (60...240, 1)
-        case .resistance: return (1...30, 1)
+        // Many bikes count to 100.
+        case .resistance: return (1...(activity == .cycling ? 100 : 30), 1)
         case .cadence: return (20...160, 1)
         }
     }
@@ -628,10 +631,11 @@ struct CardioForm: View {
         }
     }
 
-    private func set(_ field: Field, _ raw: Double) {
-        let spec = range(field)
-        let v = min(spec.bounds.upperBound, max(spec.bounds.lowerBound, (raw / spec.step).rounded() * spec.step))
-        let clean = (v * 10).rounded() / 10
+    /// `typed`: to the hundredth, as 5 km is 3.11 mi, where the slider and its buttons go by tenths.
+    private func set(_ field: Field, _ raw: Double, typed: Bool = false) {
+        let spec = range(field), step = typed ? 0.01 : spec.step
+        let v = min(spec.bounds.upperBound, max(spec.bounds.lowerBound, (raw / step).rounded() * step))
+        let clean = (v * 100).rounded() / 100
         touched.insert(field)
         switch field {
         case .start: startClock = v.rounded()
@@ -701,30 +705,31 @@ struct CardioForm: View {
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon,
-                      keptAs: numberName(field)) { raw in
-            if field == .minutes {
-                // Up to a day.
-                if let n = Double(raw), n.isFinite, n > 0 {
-                    withAnimation(Theme.quick) {
-                        reach[.minutes] = max(reach[.minutes] ?? 0, min(n, 1440))
-                        set(.minutes, n)
-                    }
+        let paces = field == .pace || (field == .speed && paceMode)
+        // Nothing there yet: Done with nothing typed leaves it so.
+        let empty = !touched.contains(field) && isOptional(field)
+        let title = switch field {
+        case .distance: "Distance (\(distanceUnit))"
+        case .speed: (paceMode ? "Pace" : "Speed") + " (\(label(field)))"
+        default: label(field)
+        }
+        return TypeValueCard(title: title, start: empty ? "" : valueText(field), mark: paces ? .colon : .point,
+                             keptAs: numberName(field)) { raw in
+            if paces {
+                if let seconds = CardioEntry.typedPace(raw, most: field == .pace ? 600 : 3600) {
+                    withAnimation(Theme.quick) { set(field, Double(seconds)) }
                 }
-            } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
-                withAnimation(Theme.quick) { set(field, Double(seconds)) }
+            } else if let n = Double(raw), n.isFinite, n > 0 || (n == 0 && field == .distance) {
+                // Minutes up to a day.
+                let most: Double = field == .minutes ? 1440 : field == .distance ? 999 : 99
+                withAnimation(Theme.quick) {
+                    // No further than last time's mark needs, so a slip typed over again leaves the slider as it was.
+                    reach[field] = max(before(field) ?? 0, min(n, most))
+                    set(field, n, typed: field != .minutes)
+                }
             }
             typing = nil
         } cancel: { typing = nil }
-    }
-
-    static func parsePace(_ text: String, max limit: Int = 600) -> Int? {
-        let parts = text.split(separator: ":").map(String.init)
-        if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]), s < 60 {
-            return min(limit, max(0, m * 60 + s))
-        }
-        if let seconds = Int(text) { return min(limit, max(0, seconds)) }
-        return nil
     }
 }
 

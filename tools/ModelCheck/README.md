@@ -22,6 +22,8 @@ they use of iOS. Nothing here ships.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
   changed or RPE is turned off.
+- **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
+  app, turn up for another set, or got into the log.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
