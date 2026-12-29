@@ -451,6 +451,15 @@ func splice(_ text: String, _ from: Int, _ to: Int, _ with: String) -> String {
     return out
 }
 
+/// `text` between two UTF-16 offsets, cut by its bytes like `splice`.
+func cut(_ text: String, _ from: Int, _ to: Int) -> String {
+    guard let doc = parsedLast.find(text).known, let a = byte(at: from, in: doc), let b = byte(at: to, in: doc), a <= b else {
+        return text.jsSlice(from, to)
+    }
+    let start = doc.text.utf8.index(doc.text.startIndex, offsetBy: a), end = doc.text.utf8.index(doc.text.startIndex, offsetBy: b)
+    return String(doc.text[start..<end])
+}
+
 /// Nil inside a line whose units are not all one byte.
 private func byte(at offset: Int, in doc: Doc) -> Int? {
     guard offset >= 0, offset <= doc.length else { return nil }

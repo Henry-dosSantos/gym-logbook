@@ -7,7 +7,8 @@ they use of iOS. Nothing here ships.
 `./check.sh` uses the model the way a person would and fails when:
 
 - **speed**: a tap on a log of 16 years takes much longer than on one of 2. Both are timed side by side, so a slow machine
-  gives the same answer. `GrowthTests` in DossierCore does the same for each answer on its own.
+  gives the same answer, and three times over with the quickest counting, so a busy moment does too. `GrowthTests` in
+  DossierCore does the same for each answer on its own.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the

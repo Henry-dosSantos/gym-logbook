@@ -99,13 +99,17 @@ import Foundation
         guard m.history.reduce(0, { $0 + $1.exercises.reduce(0) { $0 + $1.sets.count } }) == sets,
               m.history.contains(where: { $0.date == day && $0.exercises == old.exercises }) else { fail("a moved workout lost something") }
     }
-    let still = m.history[m.history.count - 40]
-    time("a moved workout, at once") { _ = m.moveWorkout(entry: still.entry, to: still.date.adding(days: 1)) }
+    // The app leaves the screen before that is done: all of it in one go.
+    for back in [5, 40, 90] where back < m.history.count {
+        let old = m.history[m.history.count - back]
+        time("a moved workout, at once", after: {}) { _ = m.moveWorkout(entry: old.entry, to: old.date.adding(days: 1)) }
+    }
     return best
 }
 
 /// A tap touches one workout, so eight times as many of them may not make it much slower. Both logs are timed here and
-/// now, so it says the same on any machine.
+/// now, so it says the same on any machine. Each in three processes, one after the other in turn, and the quickest counts:
+/// another program busy for a moment slows one of them, a slower app slows all three.
 @MainActor func speed(short: String, long: String) {
     func times(_ log: String, _ name: String) -> [String: Double] {
         let place = home + "-" + name, documents = place + "/Documents"
@@ -118,7 +122,12 @@ import Foundation
         guard let found = try? JSONDecoder().decode([String: Double].self, from: data) else { fail("no times for the \(name) log") }
         return found
     }
-    let a = times(short, "short"), b = times(long, "long"), whole = b["opening the app"]!
+    var a: [String: Double] = [:], b: [String: Double] = [:]
+    for _ in 0..<3 {
+        a.merge(times(short, "short"), uniquingKeysWith: min)
+        b.merge(times(long, "long"), uniquingKeysWith: min)
+    }
+    let whole = b["opening the app"]!
     var slow: [String] = []
     for (what, ms) in b.sorted(by: { $0.value > $1.value }) where what != "opening the app" {
         // Up to three times as long, or next to nothing beside working everything out as on opening the app.

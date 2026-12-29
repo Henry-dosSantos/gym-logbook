@@ -54,7 +54,7 @@ final class HealthSync: ObservableObject {
     var reads: Bool { UserDefaults.standard.bool(forKey: Self.readsKey) }
 
     /// The switch for the heart rate of classes.
-    static let classesKey = "healthReadsClasses"
+    nonisolated static let classesKey = "healthReadsClasses"
     var readsClasses: Bool { UserDefaults.standard.bool(forKey: Self.classesKey) && HKHealthStore.isHealthDataAvailable() }
 
     private let store = HKHealthStore()
