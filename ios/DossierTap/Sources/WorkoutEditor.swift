@@ -40,6 +40,10 @@ struct WorkoutEditor: View {
     /// The day just tapped: the card shows it at once, and the log follows when the card stands still (`settle`).
     @State private var going: DayDate?
     @State private var settling: Task<Void, Never>?
+    /// The move to that day while it is worked out beside the main thread.
+    @State private var readying: Task<Void, Never>?
+    /// Save was tapped before that was done: the card closes as soon as it is.
+    @State private var saving = false
     /// What goes by its date outside the log, put back by X with it.
     @State private var marks: AppModel.WorkoutMarks?
     /// The day or the place is being picked, under its button.
@@ -142,12 +146,7 @@ struct WorkoutEditor: View {
             .scrollIndicators(.hidden)
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button("Save changes", systemImage: "checkmark") {
-                    if !deleting { settle() }
-                    // History turns to the new day under the card.
-                    if !deleting, at.date != target.date { moved(at) }
-                    dismiss()
-                }
+                Button("Save changes", systemImage: "checkmark", action: save)
                     .buttonStyle(.primary)
                     .padding(.horizontal, Theme.margin)
                     .readableColumn()
@@ -159,7 +158,7 @@ struct WorkoutEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
-                        guard !deleting else { return }
+                        guard !deleting, !saving else { return }
                         if hasEdits { discarding = true } else { dismiss() }
                     }
                     .accessibilityHint("Discards the changes made here")
@@ -383,22 +382,54 @@ struct WorkoutEditor: View {
     /// Everything in the workout goes to `new` with it. The card moves first: the log and the pages behind it follow once
     /// it stands still, worked out meanwhile beside the main thread. The card stays on the workout.
     private func move(to new: DayDate) {
-        guard !deleting, new != day else { return }
-        settling?.cancel()
+        guard !deleting, !saving, new != day else { return }
+        halt()
         withAnimation(animation) { going = new }
+        let ready = new == at.date ? nil : Task { await model.readyMove(entry: at.entry, to: new) }
+        readying = ready
         settling = Task {
             async let still: Void? = try? Task.sleep(for: .milliseconds(450))
-            if new != at.date { await model.readyMove(entry: at.entry, to: new) }
+            await ready?.value
+            // Another day may have been tapped since: what is being worked out now is that one's.
+            if !Task.isCancelled { readying = nil }
             _ = await still
             guard !Task.isCancelled else { return }
             settle()
         }
     }
 
+    /// Nothing waits to be written any more.
+    private func halt() {
+        settling?.cancel()
+        readying?.cancel()
+        readying = nil
+    }
+
+    /// Save changes: the log is written, then the card closes. A move still being worked out is waited for, a few
+    /// milliseconds, or all of it would be worked out again in the tap. Should the app leave the screen meanwhile, `settle`
+    /// writes it there.
+    private func save() {
+        guard !saving else { return }
+        guard !deleting, let readying else { return close() }
+        saving = true
+        settling?.cancel()
+        Task {
+            await readying.value
+            close()
+        }
+    }
+
+    private func close() {
+        if !deleting { settle() }
+        // History turns to the new day under the card.
+        if !deleting, at.date != target.date { moved(at) }
+        dismiss()
+    }
+
     /// Writes the day tapped last into the log. Also before anything that needs it there: saving, leaving the app.
     private func settle() {
         guard let new = going else { return }
-        settling?.cancel()
+        halt()
         if new != at.date, let entry = model.moveWorkout(entry: at.entry, to: new) {
             place = WorkoutEditTarget(entry: entry, date: new)
         }
@@ -407,7 +438,7 @@ struct WorkoutEditor: View {
 
     /// The day tapped last is not to be written.
     private func stay() {
-        settling?.cancel()
+        halt()
         going = nil
     }
 
@@ -513,7 +544,7 @@ struct WorkoutEditor: View {
 
     private var deleteWorkout: some View {
         DeleteWorkoutButton(disarmed: armed != nil, arm: { if armed != nil { armed = nil } }) {
-            guard !deleting else { return }
+            guard !deleting, !saving else { return }
             // A name still being typed goes with it, or it would land on the next workout.
             deleting = true
             stay()
