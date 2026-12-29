@@ -62,6 +62,8 @@ struct CardioForm: View {
     @State private var cadence: Double
     /// Optional fields the user has touched. Required fields are always saved.
     @State private var touched: Set<Field>
+    /// Numbers past the end of their slider, as they came in or were typed: it reaches that far, so + never cuts them.
+    @State private var reach: [Field: Double]
     @State private var typing: Field?
     @State private var sliding = false
     /// A class's type ("S 50 · Full body") and, for Pilates, its level. Both start on the last ones logged.
@@ -140,6 +142,7 @@ struct CardioForm: View {
         if let picked, spec.activity.isClass { length = picked.minutes }
         if let startMinutes { length = startMinutes }
         _minutes = State(initialValue: length)
+        _reach = State(initialValue: [.minutes: length, .distance: before?.distance ?? 0])
         _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
@@ -201,6 +204,7 @@ struct CardioForm: View {
                                         onSkip: onSkip, onClose: { dismiss() }, onFinish: {
                     // As counted, also past the slider's end.
                     minutes = clock.finish()
+                    reach[.minutes] = max(reach[.minutes] ?? 0, minutes)
                 }))
                 .transition(Theme.slide(.trailing))
             } else {
@@ -525,6 +529,21 @@ struct CardioForm: View {
 
     /// The slider's whole range is the field's whole range, so the thumb always matches the number.
     private func range(_ field: Field) -> (bounds: ClosedRange<Double>, step: Double) {
+        let usual = usualRange(field)
+        return (usual.bounds.lowerBound...max(usual.bounds.upperBound, reach[field] ?? 0), usual.step)
+    }
+
+    private func usualRange(_ field: Field) -> (bounds: ClosedRange<Double>, step: Double) {
+        // A bike goes faster and further than anyone on foot.
+        if activity == .cycling, place == .outdoor {
+            switch field {
+            case .speed:
+                if paceMode { return metric ? (60...1200, 5) : (90...1800, 5) }
+                return metric ? (1...60, 0.1) : (0.5...40, 0.1)
+            case .distance: return metric ? (0...100, 0.1) : (0...60, 0.1)
+            default: break
+            }
+        }
         switch field {
         case .start: return (0...1435, 5)
         case .minutes: return (1...180, 1)
@@ -627,7 +646,13 @@ struct CardioForm: View {
     private func typeCard(_ field: Field) -> some View {
         TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon) { raw in
             if field == .minutes {
-                if let n = Double(raw), n.isFinite, n > 0 { withAnimation(Theme.quick) { set(.minutes, n) } }
+                // Up to a day.
+                if let n = Double(raw), n.isFinite, n > 0 {
+                    withAnimation(Theme.quick) {
+                        reach[.minutes] = max(reach[.minutes] ?? 0, min(n, 1440))
+                        set(.minutes, n)
+                    }
+                }
             } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
                 withAnimation(Theme.quick) { set(field, Double(seconds)) }
             }
