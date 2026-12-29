@@ -4,8 +4,9 @@ import UIKit
 import UserNotifications
 
 /// One local notification for the end of a rest, so the phone buzzes with the screen off. AppModel never touches
-/// this; `observe(_:)` schedules and cancels it whenever `restEnds` changes. That runs through Combine rather than a
-/// view's onChange, so a rest started or stretched from the Live Activity (app in the background) is covered too.
+/// this; `observe(_:)` schedules and cancels it whenever `restEnds` or `restAside` changes. That runs through Combine
+/// rather than a view's onChange, so a rest started or stretched from the Live Activity (app in the background) is
+/// covered too.
 @MainActor
 enum RestNotifications {
     private nonisolated static let identifier = "dossier.rest"
@@ -21,7 +22,7 @@ enum RestNotifications {
     /// Idempotent. Follows the rest's end, and the Settings switch for these notifications.
     static func observe(_ model: AppModel) {
         guard watching == nil, !model.isSample else { return }
-        watching = model.$restEnds
+        watching = model.$restEnds.combineLatest(model.$restAside).map { $0 ?? $1 }
             .combineLatest(model.$prefs.map(\.restNotify).removeDuplicates())
             .sink { [weak model] end, notify in
                 guard let model else { return }

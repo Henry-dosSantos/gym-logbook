@@ -480,7 +480,15 @@ final class AppModel: ObservableObject {
     private var workingDraft: SetInput?
     /// The tiles hold a drop of the set logged last, and the button adds it to that set.
     var dropMode: Bool { dropHeld != nil }
-    @Published private var dropHeld: DropHeld?
+    @Published private var dropHeld: DropHeld? {
+        didSet {
+            let end = dropHeld?.rest?.end
+            if end != restAside { restAside = end }
+        }
+    }
+    /// When the rest ends that was running as Drop set was tapped. No ring shows it while a drop is on the tiles, but the
+    /// end of it is told like any other: the next set was due then.
+    @Published private(set) var restAside: Date?
     /// A drop taken back by Undo, offered again for the same set.
     private var dropTakenBack: (lift: String, set: Int, place: Int, drop: SetInput)?
     /// The tiles hold something else than the working set to come, which waits in `workingDraft`.
@@ -2919,6 +2927,7 @@ final class AppModel: ObservableObject {
         restExercise = longest?.name
         restFloor = longest?.others ?? 0
         restChanged = false
+        forgetRestAside()
         endRestOver()
         let seconds = TimeInterval(duration)
         restTurning = false
@@ -2926,6 +2935,10 @@ final class AppModel: ObservableObject {
         restTotal = seconds
         restEnds = now.addingTimeInterval(seconds)
         restRemaining = duration
+        countRest()
+    }
+
+    private func countRest() {
         runRestLoop()
         if !isSample { RestSpeaker.shared.beginRest() }
     }
@@ -2964,8 +2977,9 @@ final class AppModel: ObservableObject {
         restRemaining = seconds
     }
 
-    /// Stops the timer without the finish haptic.
+    /// Stops the timer without the finish haptic, a rest set aside by a drop too.
     func skipRest() {
+        forgetRestAside()
         restSource = nil
         restTurning = false
         endRestOver()
@@ -2974,6 +2988,10 @@ final class AppModel: ObservableObject {
         restEnds = nil
         restRemaining = 0
         if !isSample { RestSpeaker.shared.cancel() }
+    }
+
+    private func forgetRestAside() {
+        if restAside != nil { dropHeld?.rest = nil }
     }
 
     private func countRestOver(from end: Date) {
@@ -3007,11 +3025,12 @@ final class AppModel: ObservableObject {
     /// Returns false once the timer is over.
     @discardableResult
     private func tickRest() -> Bool {
-        guard let end = restEnds else { return false }
+        guard let end = restEnds ?? restAside else { return false }
         if restTurning { return true }
         let left = end.timeIntervalSince(now)
         if left <= 0 {
-            restEnds = nil
+            // One change alone: the notification stays on the Lock Screen (RestNotifications).
+            if restEnds == nil { forgetRestAside() } else { restEnds = nil }
             restSource = nil
             restRemaining = 0
             restFinished += 1
@@ -3020,7 +3039,7 @@ final class AppModel: ObservableObject {
             if !isSample { RestSpeaker.shared.finish(late: -left, restSpeech) }
             return false
         }
-        let whole = Int(left.rounded(.up))
+        let whole = restEnds == nil ? 0 : Int(left.rounded(.up))
         if whole != restRemaining { restRemaining = whole }
         return true
     }
@@ -3345,6 +3364,7 @@ final class AppModel: ObservableObject {
         workingDraft = draft
         dropHeld = held
         draft = suggestedDrop(base.index, base.set)
+        if held.rest != nil { countRest() }
     }
 
     private func suggestedDrop(_ index: Int, _ set: SetInput) -> SetInput {
@@ -3370,6 +3390,8 @@ final class AppModel: ObservableObject {
 
     /// Drop set tapped again: nothing was dropped, so the rest goes on and a superset is where it was.
     func leaveDrop() {
+        // A rest that ran out this very moment is told first.
+        tickRest()
         guard let held = dropHeld else { return }
         endDrop()
         if let partner = held.partner {
@@ -3385,8 +3407,7 @@ final class AppModel: ObservableObject {
         restTotal = rest.total
         restEnds = rest.end
         restRemaining = Int(rest.end.timeIntervalSince(now).rounded(.up))
-        runRestLoop()
-        if !isSample { RestSpeaker.shared.beginRest() }
+        countRest()
     }
 
     /// Logs the tiles as a drop of the last set. The set count stays; the rest starts, as after a set.

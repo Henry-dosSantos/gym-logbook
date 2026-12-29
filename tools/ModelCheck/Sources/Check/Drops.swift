@@ -46,6 +46,33 @@ import Foundation
     m.undo()
     expect(m.currentSets.isEmpty && m.draft == lb(230, 9), "then the set")
 
+    // The rest it set aside runs out meanwhile: told once, by its own count, and still over once the drop is left.
+    func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    m.logDraft()
+    m.addRest(1 - m.restRemaining)
+    let over = m.restEnds, told = m.restFinished
+    m.beginDrop()
+    expect(m.restEnds == nil && m.restAside == over && m.restFinished == told, "set aside")
+    wait(1.6)
+    expect(m.dropMode && m.restFinished == told + 1 && m.restOverSince == over && m.restAside == nil, "told as it ran out")
+    m.leaveDrop()
+    expect(m.restFinished == told + 1 && m.restEnds == nil && m.restOverSince == over, "and not again")
+    m.undo()
+    // Neither told nor brought back: logged before its end, or switched off.
+    m.logDraft()
+    m.beginDrop()
+    let aside = m.restAside
+    m.logDraft()
+    expect(aside != nil && m.restAside == nil && m.restEnds != aside && m.restOverSince == nil, "logged: a rest of its own")
+    m.beginDrop()
+    m.setRestTimer(false)
+    m.leaveDrop()
+    expect(m.restEnds == nil && m.restAside == nil && m.restFinished == told + 1, "no rests: none")
+    m.setRestTimer(true)
+    m.undo()
+    m.undo()
+    expect(m.currentSets.isEmpty && m.draft == lb(230, 9), "all taken back")
+
     // From the watch, the same tap twice.
     m.logDraft()
     m.beginDrop()
