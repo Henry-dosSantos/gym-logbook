@@ -235,12 +235,15 @@ private struct Recap {
         let lifts = steps.compactMap(\.lift)
 
         var highlights = bests.map { best in
-            let set = model.scale(for: best.name).set(best.set)
+            // The set that made it, without the drops that followed.
+            let set = model.scale(for: best.name).set(best.set.plain)
             return Award(title: "Personal best", name: best.name,
                          value: Format.set(set, units: model.unit(best.name)), icon: "trophy.fill")
         }
         for item in goals {
-            let set = item.goal.set(assisted: isAssisted(item.key))
+            var set = item.goal.set(assisted: isAssisted(item.key))
+            // "60 lb each" is the goal's 60 lb.
+            set.pair = bests.contains { model.key($0.name) == item.key && $0.set.pair }
             let value = Format.set(model.scale(for: item.name).set(set), units: model.unit(item.name))
             if let index = highlights.firstIndex(where: { model.key($0.name) == item.key && $0.value == value }) {
                 highlights[index].title = "New best & goal met"
