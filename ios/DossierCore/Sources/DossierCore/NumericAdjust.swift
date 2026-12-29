@@ -15,6 +15,9 @@ public func repeatInterval(step: Int) -> Double {
     return slow - (slow - fast) * t * t
 }
 
+/// The most reps a set takes (rope skips, crunches).
+public let mostReps: Double = 999
+
 /// The value a hold-and-drag card shows after `steps` increments (negative = down) from the value at the start
 /// of the hold. Always computed from the start, never from the last shown value, so reversing is exact and coming
 /// back to step 0 shows the starting value again.

@@ -342,12 +342,12 @@ struct NumberField: View {
         return .some(clamped == 0 ? nil : .number(clamped))
     }
 
-    /// The reps typed, 1 to 100, in whole or half reps ("8.5" from a set dragged to a half rep), or nil to keep what was
-    /// there. Anything else to the nearest half.
+    /// The reps typed, 1 to `mostReps`, in whole or half reps ("8.5" from a set dragged to a half rep), or nil to keep
+    /// what was there. Anything else to the nearest half.
     static func typedReps(_ text: String) -> Double? {
         guard let r = Double(text), r.isFinite else { return nil }
         let half = (r * 2).rounded() / 2
-        guard (1...100).contains(half) else { return nil }
+        guard (1...mostReps).contains(half) else { return nil }
         return half
     }
 

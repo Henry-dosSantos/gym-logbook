@@ -61,6 +61,7 @@ final class HealthSync: ObservableObject {
     private var attached = false
     private weak var model: AppModel?
     private var filling = false
+    private var fillAgain = false
     private var workoutWatch: HKObserverQuery?
 
     var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
@@ -212,13 +213,18 @@ final class HealthSync: ObservableObject {
 
     /// Puts the heart rate on the classes that have none yet: of the last week, or of the whole log with `days` nil.
     func fillClasses(days: Int? = 7) async {
-        guard readsClasses, !filling, let model else { return }
+        guard readsClasses, let model else { return }
+        // A workout that comes over while it runs: looked at once more.
+        guard !filling else { fillAgain = true; return }
         filling = true
         defer { filling = false }
-        for one in model.classesToRead(days: days) {
-            guard let heart = await heart(start: one.start, minutes: one.bout.minutes, on: one.day), readsClasses else { continue }
-            model.addHeart(heart, to: one)
-        }
+        repeat {
+            fillAgain = false
+            for one in model.classesToRead(days: days) {
+                guard let heart = await heart(start: one.start, minutes: one.bout.minutes, on: one.day), readsClasses else { continue }
+                model.addHeart(heart, to: one)
+            }
+        } while fillAgain
     }
 
     /// The heart rate of a class from the workout the Watch recorded during it. Nil without one: outside a workout the
