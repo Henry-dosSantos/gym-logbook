@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
+import os
 
 // On an iPhone with a 120 Hz screen SwiftUI's own animations ran at 60: opening Filters took 3 to 5 ms a frame and still
 // showed a new one only every 16.7 ms, while the same page moved at up to 120 under a finger (recorded on an iPhone 16
@@ -19,6 +20,9 @@ import UIKit.UIGestureRecognizerSubclass
 
     /// When a finger last came down or was lifted, in system uptime.
     private(set) static var lastTouch: TimeInterval = 0
+
+    /// Seen in Instruments beside the frames: whether a movement at 60 was still asked for at 120, or had been given up.
+    private static let marks = OSSignposter(subsystem: "DossierTap", category: .pointsOfInterest)
 
     private var link: UIUpdateLink?
     /// Frames in a row that came late, and when the last one came.
@@ -50,6 +54,7 @@ import UIKit.UIGestureRecognizerSubclass
         late = 0
         last = 0
         FullRatePace.shared.set(true)
+        Self.marks.emitEvent("120 asked for")
     }
 
     /// Where 120 can't be had (Low Power Mode, a hot phone, a page with too much to draw), an even 60 looks better than
@@ -58,7 +63,10 @@ import UIKit.UIGestureRecognizerSubclass
         defer { last = time }
         guard last > 0 else { return }
         late = time - last > 0.0145 ? late + 1 : 0
-        if late == 4 { FullRatePace.shared.set(false) }
+        if late == 4 {
+            FullRatePace.shared.set(false)
+            Self.marks.emitEvent("120 given up: 4 late frames")
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(event) }
@@ -76,6 +84,7 @@ import UIKit.UIGestureRecognizerSubclass
         let off = DispatchWorkItem { [weak self] in
             self?.link?.isEnabled = false
             FullRatePace.shared.set(false)
+            Self.marks.emitEvent("120 over")
         }
         self.off = off
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.rest, execute: off)

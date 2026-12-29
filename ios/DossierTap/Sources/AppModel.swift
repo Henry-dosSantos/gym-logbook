@@ -4425,6 +4425,9 @@ final class AppModel: ObservableObject {
         refreshAll()
     }
 
+    /// Whether `finish` completes a workout: not one only looked at, or with nothing left in it.
+    var finishCompletes: Bool { opening == nil && !(nothingLeft && logProblem == nil && todayIndex != nil) }
+
     /// `end`: when the workout ended, for one finished long after its last set (`forgottenFinish`).
     func finish(at end: Date? = nil) -> Bool {
         if opening != nil {

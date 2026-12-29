@@ -119,6 +119,8 @@ struct RootView: View {
     @State private var celebrateSummary = true
     /// The workout as it looked when Finish was tapped.
     @State private var finishedScreen: UIView?
+    /// What Finish does, once the summary is on its way.
+    @State private var finishing: CardChange?
     @State private var shakeDraft: ShakeDraft?
     /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
     @State private var tabsBeside = false
@@ -208,13 +210,15 @@ struct RootView: View {
         .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
                    // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
                    // from the tap, a slow phone took the picture away first and showed Today before the summary.
-                   onOpened: { withAnimation(Theme.pop) { finishedScreen = nil } }) {
+                   onOpened: { withAnimation(Theme.pop) { finishedScreen = nil } }, underWay: { finishing?.run() }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
         // Closed straight away: Today shows behind it, never the workout again.
         .onChange(of: showSummary) { _, up in
             guard !up else { return }
+            finishing?.run()
+            finishing = nil
             finishedScreen = nil
             // Every exercise was deleted on the summary.
             withAnimation(Theme.spring) { _ = model.endIfNothingLeft() }
@@ -341,9 +345,16 @@ struct RootView: View {
 
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !launching && !model.hasUnreadFiles }
 
-    private func finishWorkout() {
+    /// The summary sets out first. Today laid out anew under it, the log read for it and its own page took their time
+    /// before anything moved.
+    private func finishWorkout(at end: Date? = nil) {
+        guard !showSummary else { return }
         // Settings > Today's workout > Summary after Finish. Off: Finish lands straight on Today.
-        guard model.prefs.showSummary else { return }
+        guard model.prefs.showSummary, model.finishCompletes else {
+            _ = model.finish(at: end)
+            return
+        }
+        finishing = CardChange { if !model.finish(at: end) { showSummary = false } }
         finishedScreen = ScreenPicture.take()
         celebrateSummary = true
         showSummary = true
@@ -352,7 +363,7 @@ struct RootView: View {
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
-            HomeView { finishWorkout() }
+            HomeView { finishWorkout(at: $0) }
                 .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
@@ -362,7 +373,7 @@ struct RootView: View {
     /// Workout tab: exists only while a session is underway. The tab bar stays visible.
     private var phoneWorkout: some View {
         NavigationStack {
-            WorkoutView(onFinish: finishWorkout)
+            WorkoutView(onFinish: { finishWorkout() })
                 .readsSideBars()
                 .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -559,6 +570,7 @@ private final class PageController<Content: View>: UIHostingController<Content>,
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         holdSides()
+        (tabBarController as? PhoneTabs)?.holdBottom(of: self)
     }
 
     func holdSides() {
@@ -999,7 +1011,13 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let pages = viewControllers ?? []
         let compact = traitCollection.verticalSizeClass == .compact
         guard compact, !isTabBarHidden, let shown = selectedViewController else {
-            for page in pages where page.additionalSafeAreaInsets.bottom != 0 { page.additionalSafeAreaInsets.bottom = 0 }
+            for page in pages {
+                if heldBottom != nil, page === selectedViewController {
+                    holdBottom(of: page)
+                } else if page.additionalSafeAreaInsets.bottom != 0 {
+                    page.additionalSafeAreaInsets.bottom = 0
+                }
+            }
             return
         }
         let barTop = tabBar.convert(tabBar.bounds, to: view).minY
@@ -1012,8 +1030,28 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         }
     }
 
+    /// Where the page on screen ends while the bar makes way for the keyboard: where it ended with the bar there. The bar
+    /// takes its room at the end of the page with it, so a page scrolled to its very end slipped down by that much as
+    /// its search opened, and stayed there once the bar was back. All of this happens behind the keyboard.
+    private var heldBottom: CGFloat?
+
+    fileprivate func holdBottom(of page: UIViewController) {
+        guard let held = heldBottom, page === selectedViewController, page.viewIfLoaded?.window != nil else { return }
+        // Turned, `fitPagesAboveBar` places the pages as soon as the bar is back.
+        if !isTabBarHidden, traitCollection.verticalSizeClass == .compact {
+            heldBottom = nil
+            return
+        }
+        let base = page.view.safeAreaInsets.bottom - page.additionalSafeAreaInsets.bottom
+        let missing = max(0, held - base)
+        // The bar gives its room back a moment after it is asked to return.
+        if !isTabBarHidden, missing < 0.5 { heldBottom = nil }
+        if abs(page.additionalSafeAreaInsets.bottom - missing) > 0.01 { page.additionalSafeAreaInsets.bottom = missing }
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
+        heldBottom = nil
         // The pages' fit above the bar moves with the rotation.
         coordinator.animate(alongsideTransition: { _ in
             self.view.setNeedsLayout()
@@ -1098,7 +1136,10 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // The bar stays visible while logging; it hides only for the keyboard.
         // Typing on a card leaves it alone: the card is already over it.
         let hideBar = typing && presentedViewController == nil
-        if isTabBarHidden != hideBar { setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled) }
+        if isTabBarHidden != hideBar {
+            if hideBar { heldBottom = selectedViewController?.viewIfLoaded?.safeAreaInsets.bottom }
+            setTabBarHidden(hideBar, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
     }
 
     /// Runs `then` on the turn after the slide in flight lands. Quick taps used to be lost here: a tap during a

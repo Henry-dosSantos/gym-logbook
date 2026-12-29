@@ -239,7 +239,11 @@ import Foundation
         case 43: m.saveNote(pick(["", "Good", "12/2", "Push"])!); return ("note", 0...0)
         case 44: if let c = m.current { m.setExerciseNote(c, pick(["", "Left shoulder"])!) }; return ("exercise note", 0...0)
         case 45: if !m.currentSets.isEmpty { m.setSetRPE(at: 0, 8.5) }; return ("RPE", 0...0)
-        case 46...48: _ = m.finish(); return ("finish", 0...0)
+        case 46...48:
+            // The summary comes up on the word of the first, before the second.
+            let completes = m.finishCompletes
+            if m.finish() != completes { fail("Finish \(completes ? "completed nothing" : "completed a workout") against what the app said before") }
+            return ("finish", 0...0)
         case 49: m.resume(); return ("resume", 0...0)
         case 50: if chance(2) { m.leaveWorkout() } else { m.leftWorkoutTab() }; return ("leave", 0...0)
         case 51:
