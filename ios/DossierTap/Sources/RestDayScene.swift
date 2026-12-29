@@ -20,13 +20,45 @@ struct RestDayScene: Codable, Hashable {
                       width: width / scale, height: height / scale)
     }
 
-    // Six drawings from exhale to inhale, then back down more slowly. The last
-    // breath has a small ear flick during the pause, back at rest before the loop.
-    static let loop: [(frame: Int, seconds: TimeInterval)] = {
-        let breath = [(0, 0.65), (1, 0.42), (2, 0.34), (3, 0.31), (4, 0.38),
-                      (5, 0.67), (4, 0.45), (3, 0.42), (2, 0.48), (1, 0.58)]
-        return Array(repeating: breath, count: 4).flatMap { $0 } + [(0, 0.3), (6, 0.1), (7, 0.12), (6, 0.14)]
-    }()
+    /// Each moving part has its own clock. Integer milliseconds let one timer serve
+    /// simultaneous changes without accumulating rounding errors between the parts.
+    struct Motion {
+        let rest: Int
+        let pause: ClosedRange<Int>
+        let steps: [(row: Int, duration: Int)]
+        var remaining: Int
+        var index = 0
+
+        var row: Int { index == 0 ? rest : steps[index - 1].row }
+
+        /// Advance to the next change across all four parts. Only a part whose
+        /// hold has expired needs new pixels.
+        mutating func advance(by milliseconds: Int) -> Bool {
+            remaining -= milliseconds
+            guard remaining == 0 else { return false }
+            index = (index + 1) % (steps.count + 1)
+            remaining = index == 0 ? Int.random(in: pause) : steps[index - 1].duration
+            return true
+        }
+    }
+
+    /// Rows 0...5 are dark/light pairs for the settings. The other rows share
+    /// one origin and have disjoint ink, even at full inhale with every twitch.
+    static func motions() -> [Motion] {
+        [
+            // Ribcage. A shorter inhale, a longer release, then a pause.
+            Motion(rest: 6, pause: 860...860,
+                   steps: [(7, 460), (8, 350), (9, 440), (10, 800), (9, 590), (8, 520), (7, 680)],
+                   remaining: 860),
+            // Ear, tail tip and nose. Stagger the first movements too.
+            Motion(rest: 11, pause: 14_000...24_000, steps: [(12, 90), (13, 110), (12, 140)],
+                   remaining: .random(in: 7_500...13_000)),
+            Motion(rest: 14, pause: 19_000...33_000, steps: [(15, 130), (16, 160), (15, 200)],
+                   remaining: .random(in: 11_500...18_000)),
+            Motion(rest: 17, pause: 9_000...16_000, steps: [(18, 80), (19, 90), (18, 100)],
+                   remaining: .random(in: 4_000...9_000))
+        ]
+    }
 
     private struct Rotation: Codable {
         let day: DayDate

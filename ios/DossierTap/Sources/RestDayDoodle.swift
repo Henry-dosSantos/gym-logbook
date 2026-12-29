@@ -41,22 +41,23 @@ struct RestDayDoodle: View {
     }
 }
 
-/// One fixed grid. Layout only places the two layers. A tick replaces the dog's pixels
-/// without redrawing its surroundings, running a display link or invalidating SwiftUI.
+/// Layout places every layer on the same grid. The timer only swaps the changed
+/// layers' pixels, without a display link or a SwiftUI update.
 private final class DoodleView: UIView {
     private static let sheet = UIImage(named: "RestDayDoodle")?.cgImage
+    private static let dogRows = 6...19
     private let backdrop = CALayer()
-    private let dog = CALayer()
+    private var motions = RestDayScene.motions()
+    private lazy var parts = motions.map { _ in CALayer() }
     private var day: DayDate?
     private var dark: Bool?
     private var frames: [CGImage] = []
     private var playing = false
     private var timer: Timer?
-    private var step = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for part in [backdrop, dog] {
+        for part in [backdrop] + parts {
             part.magnificationFilter = .nearest
             part.minificationFilter = .nearest
             layer.addSublayer(part)
@@ -71,7 +72,7 @@ private final class DoodleView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         backdrop.frame = rect
-        dog.frame = rect
+        for part in parts { part.frame = rect }
         CATransaction.commit()
     }
 
@@ -83,25 +84,20 @@ private final class DoodleView: UIView {
                 Self.sheet?.cropping(to: CGRect(x: CGFloat(scene.pose.rawValue) * tile.width,
                                                 y: CGFloat(row) * tile.height, width: tile.width, height: tile.height))
             }
-            // Rows 0...5 are dark/light pairs, rows 6...13 the transparent dog frames.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             backdrop.contents = image(2 * scene.setting.rawValue + (dark ? 0 : 1))
             if day != date {
-                stop()
-                step = 0
-                frames = (6...13).compactMap(image)
-                dog.contents = frames.first
+                frames = Self.dogRows.compactMap(image)
+                reset()
             }
             CATransaction.commit()
             day = date
             self.dark = dark
         }
+        // Reduce Motion may have changed while the picture was paused offscreen.
+        if still && motions.contains(where: { $0.row != $0.rest }) { reset() }
         self.playing = playing && !still
-        if still && step != 0 {
-            step = 0
-            drawStep()
-        }
         schedule()
     }
 
@@ -115,27 +111,38 @@ private final class DoodleView: UIView {
         timer = nil
     }
 
+    private func reset() {
+        stop()
+        motions = RestDayScene.motions()
+        guard frames.count == Self.dogRows.count else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for i in motions.indices { parts[i].contents = frames[motions[i].rest - Self.dogRows.lowerBound] }
+        CATransaction.commit()
+    }
+
     private func schedule() {
-        guard playing, window != nil, frames.count == 8 else { stop(); return }
-        guard timer == nil else { return }
-        let delay = RestDayScene.loop[step].seconds
+        guard playing, window != nil, frames.count == Self.dogRows.count else { stop(); return }
+        guard timer == nil, let delay = motions.map(\.remaining).min() else { return }
         // Default run-loop mode leaves scrolling alone. No catch-up burst after a pause.
-        timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+        let seconds = TimeInterval(delay) / 1000
+        timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.timer = nil
-                self.step = (self.step + 1) % RestDayScene.loop.count
-                self.drawStep()
+                self.advance(by: delay)
                 self.schedule()
             }
         }
-        timer?.tolerance = delay * 0.05
+        timer?.tolerance = seconds * 0.05
     }
 
-    private func drawStep() {
+    private func advance(by milliseconds: Int) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        dog.contents = frames[RestDayScene.loop[step].frame]
+        for i in motions.indices where motions[i].advance(by: milliseconds) {
+            parts[i].contents = frames[motions[i].row - Self.dogRows.lowerBound]
+        }
         CATransaction.commit()
     }
 }

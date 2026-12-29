@@ -61,5 +61,27 @@ import Foundation
             }
         }
     }
-    print("Rest day only, all nine scenes, no back-to-back repeats and whole display pixels.")
+    // Force a nose twitch during an inhale and an ear and tail twitch at the
+    // same instant. None of them may delay, skip or restart a breath.
+    var parts = RestDayScene.motions()
+    parts[1].remaining = 1_500
+    parts[2].remaining = 1_500
+    parts[3].remaining = 920
+    var elapsed = 0
+    var breaths: [Int] = []
+    var visited = Set(parts.map(\.row))
+    while elapsed < 4_700 {
+        guard let delay = parts.map(\.remaining).min(), delay > 0 else { fail("motion stalled") }
+        elapsed += delay
+        for i in parts.indices where parts[i].advance(by: delay) {
+            if i == 0 { breaths.append(parts[i].row) }
+            visited.insert(parts[i].row)
+        }
+        if elapsed == 1_500 && parts.map(\.row) != [8, 12, 15, 17] { fail("twitched out of turn") }
+    }
+    if elapsed != 4_700 || breaths != [7, 8, 9, 10, 9, 8, 7, 6] || visited != Set(6...19)
+        || parts.contains(where: { $0.row != $0.rest }) {
+        fail("the four parts did not loop independently")
+    }
+    print("Rest day only, all nine scenes, whole display pixels and independent movements.")
 }
