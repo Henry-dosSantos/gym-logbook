@@ -48,57 +48,38 @@ import Foundation
 
 private func illustratedRestDays(_ day: DayDate, _ defaults: UserDefaults) {
     let phrases = defaults.data(forKey: "restDayDoodle.phrases")
-    var previous: RestStyle?
-    for cycle in 0..<20 {
-        var bag = Set<RestStyle>()
-        for step in 0..<3 {
-            let date = day.adding(days: (cycle * 3 + step) * 4)
-            let style = RestDayRotation.style(on: date, defaults: defaults)
-            if style == previous || !bag.insert(style).inserted { fail("duplicate illustration") }
-            if style != RestDayRotation.style(on: date, defaults: defaults) { fail("changed illustration") }
-            let reduced = step == 1
-            if RestDayRotation.enter(on: date, reduced: reduced, defaults: defaults) == reduced { fail("motion policy") }
-            if RestDayRotation.enter(on: date, reduced: false, defaults: defaults) { fail("replayed entrance") }
-            previous = style
+    if Set(RestScene.all).count != 9 { fail("nine rest day pictures") }
+    var previous: RestScene?
+    for cycle in 0..<40 {
+        var seen = Set<RestScene>()
+        for step in 0..<9 {
+            let date = day.adding(days: (cycle * 9 + step) * 4)
+            let scene = RestDayRotation.scene(on: date, defaults: defaults)
+            if scene != RestDayRotation.scene(on: date, defaults: defaults) { fail("the picture changed during the day") }
+            if scene.style == previous?.style { fail("the same layout twice in a row") }
+            if scene.pose == previous?.pose { fail("the same pose twice in a row") }
+            seen.insert(scene)
+            previous = scene
         }
-        if bag != Set(RestStyle.allCases) { fail("incomplete illustration cycle") }
+        if seen != Set(RestScene.all) { fail("a picture came back before all nine") }
     }
-    if phrases != defaults.data(forKey: "restDayDoodle.phrases") { fail("changed phrase with illustration") }
+    if phrases != defaults.data(forKey: "restDayDoodle.phrases") { fail("the picture moved the phrase on") }
 
-    for style in RestStyle.allCases {
-        let rig = RestMotion(style: style)
-        for i in 0...576 {
-            let parts = rig.frame(at: Double(i) / 120)
-            for p in parts where ![p.p.x,p.p.y,p.sx,p.sy,p.angle].allSatisfy({ $0.isFinite }) {
-                fail("non-finite bone")
-            }
-        }
-        let resting = rig.frame(at: 4.8)
-        let inhale = rig.frame(at: 4.8, breath: 1)
-        for (a,b) in zip(resting,inhale) {
-            if a.p.x != b.p.x || a.p.y != b.p.y || (a.sy != b.sy) != (a.layer == "Ribs") {
-                fail("breathing displaced a contact")
-            }
-        }
-        for p in rig.frame(at: 3.08) where p.image == "Paw" || p.image == "Hind" {
-            let compressed = rig.frame(at: 3.20).first { $0.layer == p.layer }
-            if compressed?.p.x != p.p.x || compressed?.p.y != p.p.y { fail("sliding foot") }
+    for scene in RestScene.all {
+        let (dog, chest) = (scene.dog, scene.chest)
+        // Fur above and below the edge it lies on. A breath is anchored at the foot of the chest, which stays near that edge.
+        if dog.y > -30 || dog.y + dog.height < 20 { fail("\(scene.image) does not lie on its edge") }
+        if chest.y + chest.height > 6 || chest.x < dog.x || chest.maxX > dog.maxX { fail("\(scene.image) breathes outside itself") }
+        if scene.style != .week, dog.x < 0 || dog.maxX > 360 || scene.ledge + dog.y < 0 { fail("\(scene.image) leaves the title") }
+    }
+    // The whole dog moves by exactly one tile, at every width.
+    for width in [320.0, 335, 362, 382, 400, 433.5, 560] {
+        let gap = 1440 / width
+        let moved = RestScene.shift(saturday: 6, gap: gap) - RestScene.shift(saturday: 5, gap: gap)
+        if abs(moved * width / 360 - (width + 4) / 7) > 0.01 { fail("the paw misses the gap before Saturday") }
+        for pose in RestPose.allCases where RestScene(style: .week, pose: pose).dog.x + RestScene.shift(saturday: 5, gap: gap) < 120 {
+            fail("no room for the next workout beside the dog")
         }
     }
-    let c = RestMotion(style: .steps)
-    // Heel, elbow and chin on the actual flats in SF Heavy's 1000-unit grid.
-    for (pixel, lo, hi) in [(201,53,340),(662,929,1093),(1170,1784,1975)] {
-        let x = (c.origin + c.scale * Double(pixel) - 130) / 0.114
-        if x < Double(lo) || x > Double(hi) { fail("Steps contact outside ink") }
-    }
-    let widths: [Double] = [320, 375, 440, 382, 433.5, 669]
-    for width in widths {
-        for saturday in [5,6] {
-            let b = RestMotion(style: .week, tileGap: 1440 / width, saturday: saturday)
-            let toe = (b.origin + b.scale * 840) * width / 360
-            let target: Double = Double(saturday) * (width + 4) / 7 - 2
-            if abs(toe - target) > 0.01 { fail("week toe over label") }
-        }
-    }
-    print("Illustrations shuffle independently, settle once, stay planted and respect Reduce Motion.")
+    print("Nine sleeping dogs, all nine before one comes back, no layout or pose twice in a row.")
 }

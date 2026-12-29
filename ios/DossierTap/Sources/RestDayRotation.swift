@@ -1,34 +1,32 @@
 import DossierCore
 import Foundation
 
+/// Which of the nine pictures a rest day gets: all nine before one comes back.
 enum RestDayRotation {
     private struct Cycle: Codable {
         let day: DayDate
-        let style: RestStyle
-        let bag: [RestStyle]
+        let scene: RestScene
+        let bag: [RestScene]
     }
 
-    private static let key = "restDay.illustration.v1"
-    private static let seen = key + ".played"
+    private static let key = "restDay.scene.v2"
 
-    static func style(on day: DayDate, defaults: UserDefaults = .standard) -> RestStyle {
+    static func scene(on day: DayDate, defaults: UserDefaults = .standard) -> RestScene {
         let last = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Cycle.self, from: $0) }
-        if let last, last.day == day { return last.style }
+        if let last, last.day == day { return last.scene }
         var bag = last?.bag ?? []
-        if bag.isEmpty {
-            bag = RestStyle.allCases.shuffled()
-            if bag.last == last?.style { bag.swapAt(0, bag.count - 1) }
-        }
-        let style = bag.removeLast()
-        defaults.set(try? JSONEncoder().encode(Cycle(day: day, style: style, bag: bag)), forKey: key)
-        return style
+        if bag.isEmpty { bag = order(RestScene.all, after: last?.scene) ?? RestScene.all }
+        let scene = bag.removeFirst()
+        defaults.set(try? JSONEncoder().encode(Cycle(day: day, scene: scene, bag: bag)), forKey: key)
+        return scene
     }
 
-    /// Claim only from the visible stage. A still counts as a visit too.
-    static func enter(on day: DayDate, reduced: Bool, defaults: UserDefaults = .standard) -> Bool {
-        let last = defaults.data(forKey: seen).flatMap { try? JSONDecoder().decode(DayDate.self, from: $0) }
-        guard day != last else { return false }
-        defaults.set(try? JSONEncoder().encode(day), forKey: seen)
-        return !reduced
+    /// A random order in which two rest days in a row share neither the layout nor the pose.
+    private static func order(_ scenes: [RestScene], after last: RestScene?) -> [RestScene]? {
+        if scenes.isEmpty { return [] }
+        for next in scenes.shuffled() where next.style != last?.style && next.pose != last?.pose {
+            if let rest = order(scenes.filter { $0 != next }, after: next) { return [next] + rest }
+        }
+        return nil
     }
 }
