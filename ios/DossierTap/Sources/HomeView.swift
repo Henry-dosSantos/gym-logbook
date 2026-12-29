@@ -52,6 +52,8 @@ struct HomeView: View {
     @State private var showSaveProblem = false
     /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
     @State private var shortPage = false
+    @State private var headlineVisible = false
+    @State private var perchVisible = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -150,7 +152,8 @@ struct HomeView: View {
                 .transition(Theme.onward)
             } else {
                 Group {
-                    if pad { preparationPad(stacked: stacked) }
+                    if model.idleRestDay { illustratedRest(paired: pad, tight: tight) }
+                    else if pad { preparationPad(stacked: stacked) }
                     else if regular && !typeSize.isAccessibilitySize { preparationUpright }
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
@@ -373,6 +376,167 @@ struct HomeView: View {
     }
 
     // MARK: Before a workout
+    // MARK: Illustrated Today
+
+    private var canMove: Bool {
+        route.tab == .today && route.todayPlan == nil && peek.open == nil && menus.open == nil
+            && !showCardio && !trainAnyway && !naming && !editingList && renaming == nil
+            && !namingSession && !showSaveProblem && !showCooldown && model.classToLog == nil
+    }
+
+    /// Reserve both panes (or the whole phone column) on the first layout pass.
+    /// Only the scrolling region gives up height to long phrases or plan names.
+    @ViewBuilder private func illustratedRest(paired: Bool, tight: Bool) -> some View {
+        let (_, choice, plan, week) = preparationState()
+        let style = RestDayRotation.style(on: model.todayDate)
+        if paired {
+            PairedPanes {
+                GeometryReader { area in
+                    ScrollView {
+                        restHeadline(style, width: area.size.width, height: area.size.height)
+                            .frame(minHeight: area.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+                }
+                .paneInset()
+            } secondary: {
+                restColumn(plan, choice, week, style, tight: tight, showHeading: false)
+                    .paneInset()
+            }
+            .padding(.horizontal, 10)
+        } else {
+            restColumn(plan, choice, week, style, tight: tight, showHeading: true)
+                .frame(maxWidth: 560)
+                .padding(.horizontal, screen.margin)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func restColumn(_ plan: PlannedWorkout, _ choice: DayChoice?, _ week: [WeekDay],
+                            _ style: RestStyle, tight: Bool, showHeading: Bool) -> some View {
+        VStack(spacing: 12) {
+            GeometryReader { area in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if showHeading {
+                            restHeadline(style, width: area.size.width,
+                                         height: area.size.height - (tight ? 132 : 150))
+                                .zIndex(1)
+                            trainingNote
+                        }
+                        Spacer(minLength: style == .week ? area.size.width * 0.4 : 8)
+                        WeekStrip(days: week, today: restDayName, tight: tight, big: false, plan: nil,
+                                  roof: Self.roof(tight), perch: AnyView(upcoming(plan, week, style, area.size.width)))
+                        if typeSize.isAccessibilitySize {
+                            preparationTiles(plan, resting: true).padding(.top, 12)
+                        }
+                    }
+                    .frame(width: area.size.width)
+                    .frame(minHeight: area.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+                .returnToTop(on: .today)
+                .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
+            }
+            if !typeSize.isAccessibilitySize {
+                preparationTiles(plan, resting: true, height: tight ? 48 : 56)
+            }
+            preparationPrimary(plan, resting: true, choice: choice, height: 66)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
+                .onDisappear { listFloor.button = .infinity }
+        }
+        .padding(.bottom, 10)
+    }
+
+    private func restHeadline(_ style: RestStyle, width: CGFloat, height: CGFloat) -> some View {
+        let phrase = RestDayPhrases.phrase(for: model.todayDate)
+        let beside = style == .steps && phrase.count <= 15 && typeSize <= .large && width >= 320
+        let room = height - (beside ? 0 : 45) - (style == .week ? width * 0.4 : 0)
+        let units: CGFloat = style == .steps ? 407 : style == .week ? 255 : 245
+        let scale = min(width / 360, max(0.56, room / units))
+        let inline = beside && scale >= 0.88
+        let title = RestIllustration(motion: RestMotion(style: style), day: model.todayDate,
+                                     active: canMove && headlineVisible, titleOnly: style == .week)
+        return VStack(alignment: style == .lettering ? .center : .leading, spacing: 12) {
+            title
+                .allowsHitTesting(false)
+                .frame(width: 360 * scale, height: units * scale)
+                .overlay(alignment: .bottomLeading) {
+                    if inline {
+                        Text(phrase).font(.subheadline.weight(.semibold))
+                            .frame(width: 115 * scale, height: 78 * scale, alignment: .leading)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(nameDrag(nil))
+                .background(alignment: .topLeading) {
+                    GeometryReader { geo in
+                        let drop = min(74, geo.size.height / 2)
+                        StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
+                            nameMenu(nil, from: CGRect(x: 0, y: -drop / 2, width: geo.size.width, height: 0),
+                                     room: listFloor.y(inCard: trainAnyway) - geo.frame(in: .global).minY - drop - 8)
+                        }
+                        .fixedSize()
+                        .offset(y: drop)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(inline ? "Rest day, \(phrase)" : "Rest day")
+                .accessibilityHint("Change workout")
+                .accessibilityAddTraits([.isButton, .isHeader])
+                .accessibilityAction { toggle(.name) }
+                .onScrollVisibilityChange(threshold: 0.01) { headlineVisible = $0 }
+                .zIndex(1)
+            if !inline {
+                Text(phrase).font(.title3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .overlay {
+            Color.clear.accessibilityElement()
+                .accessibilityLabel("A goldendoodle settles down to sleep on \(style == .week ? "the week" : "the letters").")
+                .allowsHitTesting(false)
+        }
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func upcoming(_ plan: PlannedWorkout, _ week: [WeekDay], _ style: RestStyle, _ width: CGFloat) -> some View {
+        let ledge = style == .week
+        let name = plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName
+        let saturday = week.firstIndex { $0.date.weekday() == 7 } ?? 6
+        return Button { editPlan(plan) } label: {
+            Text("\(upcomingLabel(plan.date)) · \(name)")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(ledge ? Theme.tile : Color.clear, in: Theme.squircleSmall)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.fluid)
+        .frame(width: ledge ? width * 0.47 : width)
+        .frame(maxWidth: .infinity, alignment: ledge ? .leading : .center)
+        .padding(.bottom, 6)
+        .overlay {
+            if ledge {
+                GeometryReader { geo in
+                    let k = max(1, geo.size.width) / 360
+                    let rig = RestMotion(style: .week, launchHeight: geo.size.height / k,
+                                         tileGap: 4 / k, saturday: saturday >= 5 ? saturday : 6)
+                    RestIllustration(motion: rig, day: model.todayDate, active: canMove && perchVisible)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .onScrollVisibilityChange(threshold: 0.01) { perchVisible = $0 }
+        .zIndex(1)
+    }
+
 
     private var restTitle: String { model.tripToday == nil ? "Rest day" : "Away" }
 

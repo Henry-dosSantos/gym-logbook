@@ -1,13 +1,13 @@
 import Foundation
 
-enum RestStyle: String, CaseIterable, Codable {
+enum RestStyle: String, CaseIterable, Codable, Sendable {
     case steps, lettering, week
 }
 
 /// Local coordinates. The right-facing rig is reflected as a unit for Lettering.
 /// One unit in a bone is one source pixel of the walking illustration.
-struct RestMotion {
-    struct Point: Codable {
+struct RestMotion: Equatable, Sendable {
+    struct Point: Codable, Sendable {
         var x, y: Double
         init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
         static func + (a: Self, b: Self) -> Self { Self(a.x + b.x, a.y + b.y) }
@@ -18,7 +18,7 @@ struct RestMotion {
         func rotated(_ r: Double) -> Self { Self(x * cos(r) - y * sin(r), x * sin(r) + y * cos(r)) }
     }
 
-    struct Piece: Codable {
+    struct Piece: Codable, Sendable {
         let layer, image: String
         let p: Point
         let angle, sx, sy: Double
@@ -78,10 +78,10 @@ struct RestMotion {
         }
         func curve(_ a: Double, _ b: Double) -> Double { smooth((t - a) / (b - a)) }
         func local(_ x: Double, _ y: Double) -> Point { Point(x, y - base) * ratio }
-        let seat = curve(3.33, 4.07)
+        let seat = curve(3.23, 4.03)
         let bow = curve(3.12, 3.95)
         let sleep = curve(3.83, 4.73)
-        let roll = curve(3.19, 3.96)
+        let roll = curve(3.09, 3.86)
         let hipEnd = steps ? local(298,153) : local(277,154)
         let shoulderEnd = steps ? local(719,159) : local(674,176)
         let pillow = left ? 15.2 / unit : 0
@@ -108,8 +108,8 @@ struct RestMotion {
                           mix(hipY + 159 * sin(pitch) + landing * 32 - back * 25 - 49 * curve(2.75,2.89) * (1 - curve(2.89,3.03)), shoulderEnd.y, bow))
         let axis = (chest - hip).angle
         let flex = (chest - hip).length / 164
-        let fold = t >= 3.75
-        let drape = t >= 3.59
+        let fold = t >= 3.65
+        let drape = t >= 3.76
         let down = t >= 4.08
         let airborne = sin(.pi * flight)
         let wag = sin(8 * t) * 0.15 + 0.32 * airborne
@@ -156,8 +156,8 @@ struct RestMotion {
                 draw(tag + "Hind","Hind",ankle)
             }
         }
-        if !fold { leg(0, steps ? 58 : 44) }
-        if !drape { leg(2, steps ? 330 : 278) }
+        if !fold { leg(0, steps ? 58 : left ? 53 : 82) }
+        if !drape { leg(2, steps ? 326 : left ? 256 : 334) }
         if !fold { draw("Tail","Tail",tailRoot,axis + wag - 2.54 * roll) }
         if !down {
             draw("Coat","Coat",hip,axis,flex,1 - 0.16 * landing)
@@ -172,9 +172,9 @@ struct RestMotion {
                  (steps ? 0.55 : 0.6) * (1 - roll) + tail * 0.055,ratio,ratio)
         }
         if !drape {
-            leg(3,steps ? 246 : 244)
+            leg(3,steps ? 246 : left ? 221 : 222)
         } else {
-            let hang = curve(3.56,4.18)
+            let hang = curve(3.66,4.24)
             let elbow = steps ? local(719,222) : local(711,271)
             draw("Drape",art + "Drape",elbow - Point(0,24 * (1 - bow)), -1.04 * (1 - hang),ratio,ratio)
         }
@@ -182,8 +182,8 @@ struct RestMotion {
         let neck = chest + Point(42,-42).rotated(axis * 0.6)
         let head = neck + (faceEnd - neck) * sleep
         if !down {
-            draw("Head","Head",head,nod)
-            draw("Ear","Ear",head + Point(19,-36).rotated(nod),nod + wag * 0.3 + 0.31 * airborne)
+            draw("Head","Head",head - Point(13,0) * curve(3.78,4.08),nod)
+            draw("Ear","Ear",head - Point(13,0) * curve(3.78,4.08) + Point(19,-36).rotated(nod),nod + wag * 0.3 + 0.31 * airborne)
         } else {
             let tip = -0.19 * (1 - sleep)
             draw("Face",art + "Face",head,tip,ratio,ratio)

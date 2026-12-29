@@ -414,6 +414,7 @@ struct WeekStrip: View {
     let big: Bool
     let plan: PlannedWorkout?
     let roof: CGFloat
+    var perch: AnyView? = nil
     @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
     @Environment(DayPeek.self) private var peek
@@ -439,6 +440,7 @@ struct WeekStrip: View {
                     .padding(.bottom, 10)
                     .transition(Theme.unfold)
             }
+            perch
             tiles
         }
         .onAppear { getReady() }
