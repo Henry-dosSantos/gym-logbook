@@ -13,6 +13,7 @@ import Foundation
 // Check adding: several exercises put on the list with nothing logged stay on it.
 // Check holds: a plank from Log cardio, with no workout and during one.
 // Check enough: calf raises in place of the list's seated ones; nothing more is suggested for the calves.
+// Check restDays: the idle rest-day artwork, its rotation and its pixel grid.
 // Check classes: what Today offers after setup's question about classes.
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
@@ -96,6 +97,7 @@ MainActor.assumeIsolated {
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
     case "unlogged": unlogged()
+    case "restDays": restDays()
     case "classes": classes()
     case "tutorial": tutorial()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))

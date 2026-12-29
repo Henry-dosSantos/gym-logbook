@@ -6,6 +6,9 @@ import Foundation
 extension AppModel {
     var todayDate: DayDate { DayDate(now) }
 
+    /// A provisional workout can keep a frozen rest-day page. It is no longer an idle rest day.
+    var idleRestDay: Bool { todayRest && !today.started && tripToday == nil && restOverride != false }
+
     /// The plan saved for `day`. One where only the workout was picked comes with the suggested exercises.
     func savedPlan(on day: DayDate) -> PlannedWorkout? {
         guard let plan = plans.plan(on: day) else { return nil }
