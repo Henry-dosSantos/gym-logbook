@@ -89,6 +89,12 @@ extension AppModel {
         todayPlan?.exercise(name, settings.aliases)?.sets.map { bandFitted($0, doc, settings, name) }
     }
 
+    /// The RPE the plan has for the set of `name` that comes next, with RPE turned on.
+    func targetRPE(_ name: String) -> Double? {
+        guard prefs.rpeOn, let row = todayPlan?.exercise(name, settings.aliases), row.rpes != nil else { return nil }
+        return row.rpe(today.exercises.first { $0.key == key(name) }?.sets.count ?? 0)
+    }
+
     /// Today's planned day type first among Home's day choices.
     func planFirst(_ choices: [DayChoice], _ planned: PlannedWorkout) -> [DayChoice] {
         guard let key = normalizeDay(planned.dayName).key else { return choices }

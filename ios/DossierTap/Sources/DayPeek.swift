@@ -389,7 +389,9 @@ extension PeekDay.Row {
         self.init(id: id, name: properName(exercise.name))
         let scale = model.scale(for: exercise.name), unit = model.unit(exercise.name)
         lines = exercise.sets.enumerated().map { number, set in
-            PeekDay.Line(short: Format.short(scale.set(set)), long: Format.set(scale.set(set), units: unit), number: number + 1)
+            let rpe = model.prefs.rpeOn ? exercise.rpe(number).map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
+            return PeekDay.Line(short: Format.short(scale.set(set), after: rpe),
+                                long: Format.set(scale.set(set), units: unit) + rpe, number: number + 1)
         }
         count = exercise.sets.isEmpty ? "No sets yet"
             : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")

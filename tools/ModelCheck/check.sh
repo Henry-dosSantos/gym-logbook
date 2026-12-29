@@ -54,6 +54,9 @@ run warmups "$work/1.txt" warmups
 echo "== Rest after a superset round"
 run supersets "$work/1.txt" supersets
 
+echo "== The RPE of a planned set"
+run rpe "$work/1.txt" rpe
+
 echo "== The heart rate of a class"
 run hearts "$work/1.txt" hearts
 

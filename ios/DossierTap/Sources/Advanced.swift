@@ -8,6 +8,9 @@ import SwiftUI
 /// it with a tick per value. Tapping the picked one again clears it. Nothing picked logs no RPE.
 struct RPEStrip: View {
     @Binding var selection: Double?
+    /// What the plan asks for: said beside the row and outlined in it, never picked by itself. The log says how hard a set
+    /// was.
+    var target: Double? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 44
     /// What was picked when the finger came down, so a plain tap on it clears it while a slide never does.
@@ -17,11 +20,18 @@ struct RPEStrip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("RPE")
-                .font(.footnote.weight(.bold))
-                .fixedSize()
-                .padding(.trailing, 4)
-                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("RPE").font(.footnote.weight(.bold))
+                if let target {
+                    Text("Plan \(RPE.label(target))")
+                        .font(.caption2.weight(.semibold))
+                        .contentTransition(.numericText(value: target))
+                        .transition(Theme.unfold)
+                }
+            }
+            .fixedSize()
+            .padding(.trailing, 4)
+            .accessibilityHidden(true)
             GeometryReader { geo in
                 HStack(spacing: 4) {
                     ForEach(scale, id: \.self) { value in
@@ -33,6 +43,10 @@ struct RPEStrip: View {
                             .minimumScaleFactor(0.7)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .picked(on, in: RoundedRectangle(cornerRadius: 10, style: .continuous), off: Theme.tile)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Theme.text, lineWidth: target == value ? 2 : 0)
+                            }
                             .scaleEffect(on && startValue != nil ? 1.08 : 1)
                     }
                 }
@@ -56,7 +70,7 @@ struct RPEStrip: View {
         .sensoryFeedback(.selection, trigger: selection)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("RPE")
-        .accessibilityValue(selection.map { RPE.label($0) } ?? "None")
+        .accessibilityValue((selection.map { RPE.label($0) } ?? "None") + (target.map { ", planned \(RPE.label($0))" } ?? ""))
         .accessibilityAdjustableAction { direction in
             let index = selection.flatMap { scale.firstIndex(of: $0) }
             switch direction {

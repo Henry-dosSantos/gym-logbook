@@ -13,18 +13,63 @@ struct PlanTarget: Identifiable {
     var preview: PlannedWorkout? = nil
     /// The exercise that was tapped: the editor opens with its first set picked.
     var focus: String? = nil
-    var id: DayDate { date }
+    /// This time it is open.
+    var key = UUID()
+    var id: UUID { key }
 }
 
-private struct PlanEditorPresentation: ViewModifier {
-    @Binding var target: PlanTarget?
-    @EnvironmentObject private var model: AppModel
+/// Edit plan on Today and on History. It is part of its page, under the tab bar: another tab can be looked at, and it is
+/// still open, as it was left, on the way back (Henry, 2026-12-28).
+struct PlanOnPage: ViewModifier {
+    let tab: AppTab
+    @Environment(AppRoute.self) private var route
 
     func body(content: Content) -> some View {
-        // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes it.
-        content.cardCover(item: $target, tall: true, topGap: 14) { target in
-            PlanPage(target: target).environmentObject(model)
+        if tab == .today || tab == .history {
+            // A very large card: the page shows dimmed above it. A drag down on its top edge (or a tap above it) closes it.
+            content.pageCard(item: tab == .today ? Bindable(route).todayPlan : Bindable(route).historyPlan, topGap: 14) { target in
+                PlanPage(target: target, tab: tab)
+            }
+        } else {
+            content
         }
+    }
+}
+
+/// The open Edit plan, kept on the iPhone while it is open: see `OpenPlan`.
+@MainActor enum PlanDesk {
+    private static let store = "openPlan"
+
+    struct Kept: Codable {
+        /// The `PlanTarget` it belongs to.
+        let key: UUID
+        let plan: OpenPlan
+    }
+
+    private(set) static var now: Kept?
+    private static var asked = false
+
+    static func keep(_ plan: OpenPlan, by key: UUID) {
+        guard now?.key != key || now?.plan != plan else { return }
+        let kept = Kept(key: key, plan: plan)
+        now = kept
+        if let data = try? JSONEncoder().encode(kept) { UserDefaults.standard.set(data, forKey: store) }
+    }
+
+    static func clear(by key: UUID) {
+        guard now?.key == key else { return }
+        now = nil
+        UserDefaults.standard.removeObject(forKey: store)
+    }
+
+    /// The one that was open when the app went away the last time. Once.
+    static func last() -> Kept? {
+        guard !asked else { return nil }
+        asked = true
+        guard now == nil, let data = UserDefaults.standard.data(forKey: store) else { return nil }
+        now = try? JSONDecoder().decode(Kept.self, from: data)
+        if now == nil { UserDefaults.standard.removeObject(forKey: store) }
+        return now
     }
 }
 
@@ -34,16 +79,30 @@ private struct PlanPage: View {
     private final class Once { var start: PlanStart? }
 
     let target: PlanTarget
-    @EnvironmentObject private var model: AppModel
+    let tab: AppTab
+    @PageModel private var model: AppModel
     @State private var once = Once()
+    /// Counts how often the plan was changed elsewhere while this one stood behind another tab.
+    @State private var turn = 0
 
     var body: some View {
         if once.start == nil { once.start = start(target) }
-        return PlanEditor(start: once.start ?? start(target))
+        return PlanEditor(start: once.start ?? start(target), key: target.key, tab: tab, anew: {
+            once.start = start(PlanTarget(date: target.date))
+            turn += 1
+        })
+        .id(turn)
     }
 
     private func start(_ target: PlanTarget) -> PlanStart {
-        var plan = plan(target)
+        // Open before iOS took it down: as it was then.
+        if let kept = PlanDesk.now, kept.key == target.key, kept.plan.plan.date == target.date {
+            let plan = kept.plan.plan
+            return PlanStart(plan: plan, groups: model.supersets(in: plan), saved: model.plans.plan(on: target.date),
+                             focus: kept.plan.exercise.flatMap { plan.exercises.indices.contains($0) ? $0 : nil },
+                             set: kept.plan.set, every: kept.plan.set == nil)
+        }
+        var plan = target.plan(model)
         let saved = model.plans.plan(on: target.date)
         if plan.supersets == nil, let saved, normalizeDay(saved.dayName).key == normalizeDay(plan.dayName).key {
             plan.supersets = saved.supersets
@@ -53,29 +112,21 @@ private struct PlanPage: View {
                          focus: focus.flatMap { key in plan.exercises.firstIndex { model.key($0.name) == key } })
     }
 
-    private func plan(_ target: PlanTarget) -> PlannedWorkout {
-        if let preview = target.preview, preview.date == target.date { return preview }
-        if let name = target.dayName, !name.isEmpty {
-            if let saved = model.savedPlan(on: target.date),
-               normalizeDay(name).key == normalizeDay(saved.dayName).key {
-                return saved
-            }
-            if isRestDay(name) {
-                return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
-            }
-            return model.suggestedPlan(name, on: target.date)
-        }
-        switch model.dayContents(target.date) {
-        case let .workout(plan, _): return plan
-        case .rest: return PlannedWorkout(date: target.date, dayName: restDayName, exercises: [])
-        default: return PlannedWorkout(date: target.date, dayName: "", exercises: [])
-        }
-    }
 }
 
-extension View {
-    func planEditor(_ target: Binding<PlanTarget?>) -> some View {
-        modifier(PlanEditorPresentation(target: target))
+private extension PlanTarget {
+    @MainActor func plan(_ model: AppModel) -> PlannedWorkout {
+        if let preview, preview.date == date { return preview }
+        if let name = dayName, !name.isEmpty {
+            if let saved = model.savedPlan(on: date), normalizeDay(name).key == normalizeDay(saved.dayName).key { return saved }
+            if isRestDay(name) { return PlannedWorkout(date: date, dayName: restDayName, exercises: []) }
+            return model.suggestedPlan(name, on: date)
+        }
+        switch model.dayContents(date) {
+        case let .workout(plan, _): return plan
+        case .rest: return PlannedWorkout(date: date, dayName: restDayName, exercises: [])
+        default: return PlannedWorkout(date: date, dayName: "", exercises: [])
+        }
     }
 }
 
@@ -88,6 +139,9 @@ struct PlanStart {
     let saved: PlannedWorkout?
     /// The exercise that was tapped, by its place.
     let focus: Int?
+    /// Its set in the big boxes, by its place, or all of them.
+    var set: Int? = nil
+    var every = false
 }
 
 // MARK: - The plan on screen
@@ -95,6 +149,8 @@ struct PlanStart {
 private struct PlanSet: Identifiable, Equatable {
     let id = UUID()
     var value: SetInput
+    /// The RPE it is meant to be. Shown with RPE turned on in Settings, and kept without.
+    var rpe: Double?
 }
 
 private struct PlanRow: Identifiable, Equatable {
@@ -104,10 +160,10 @@ private struct PlanRow: Identifiable, Equatable {
 
     init(_ exercise: PlannedExercise) {
         name = exercise.name
-        sets = exercise.sets.map { PlanSet(value: $0) }
+        sets = exercise.sets.enumerated().map { PlanSet(value: $1, rpe: exercise.rpe($0)) }
     }
 
-    var planned: PlannedExercise { PlannedExercise(name: name, sets: sets.map(\.value)) }
+    var planned: PlannedExercise { PlannedExercise(name: name, sets: sets.map(\.value), rpes: sets.map(\.rpe)) }
 }
 
 /// Everything the editor changes. One of these is one step of Undo.
@@ -177,6 +233,14 @@ private final class PlanMemo {
     var units: [String: String] = [:]
     var ranges: [String: ClosedRange<Int>] = [:]
     var timed: [String: Bool] = [:]
+    /// The page as it was last saved for the rest of the app, and what the day held right after.
+    var given: PlanDraft?
+    var left: PlannedWorkout?
+    /// What was last kept for the next time the app opens.
+    var noted: (draft: PlanDraft, pick: PlanPick?)?
+    /// The sets a number is being typed for, as they were before, and how many numbers have been typed.
+    var untyped: [UUID: SetInput]?
+    var typings = 0
     /// Where the list and its sets are: it changes with every frame of a scroll.
     var page: ScrollGeometry?
     var spots: [UUID: CGRect] = [:]
@@ -211,8 +275,15 @@ private struct PlanNumber: Equatable {
 
 struct PlanEditor: View {
     let start: PlanStart
-    @EnvironmentObject private var model: AppModel
+    /// The `PlanTarget` it was opened for, and its tab.
+    let key: UUID
+    let tab: AppTab
+    /// Opens the day again as it is now, in place of this.
+    let anew: () -> Void
+    @PageModel private var model: AppModel
+    @Environment(AppRoute.self) private var route
     @CloseCard private var dismiss
+    @Environment(\.cardFoot) private var foot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -240,9 +311,9 @@ struct PlanEditor: View {
     /// The number of the list a finger holds.
     @State private var sliding: PlanNumber?
 
-    /// The home indicator's strip, the boxes' height, and the room kept for them at the end of the list.
-    private let homeStrip: CGFloat
-    private var strip: CGFloat { floats ? 0 : homeStrip }
+    /// The tab bar's room, or the home indicator's strip; the boxes' height, and the room kept for them at the end of the
+    /// list.
+    private var strip: CGFloat { floats ? 0 : foot ?? 0 }
     /// Open, an iPhone Duo shows the card in the middle, clear of the screen's edges (`CardStage`).
     private var floats: Bool { hSize == .regular && vSize == .regular }
     @State private var dockHeight: CGFloat = 0
@@ -266,6 +337,8 @@ struct PlanEditor: View {
     @State private var landed = 0
 
     @ScaledMetric(relativeTo: .title3) private var repsWidth: CGFloat = 112
+    /// "12 @8.5" in the reps' place, for an exercise with an RPE to aim at.
+    @ScaledMetric(relativeTo: .title3) private var ratedWidth: CGFloat = 156
 
     private struct Typing: Identifiable {
         let pick: PlanPick
@@ -280,10 +353,11 @@ struct PlanEditor: View {
 
     /// Everything is there in the first frame: filled in as the card came up, the page was laid out again in every frame
     /// of its slide.
-    init(start: PlanStart) {
+    init(start: PlanStart, key: UUID, tab: AppTab, anew: @escaping () -> Void) {
         self.start = start
-        // Asked of the window: the page's own changes in every frame of the card's way up, and drew the page again each time.
-        homeStrip = min(40, ShakeCapture.keyWindow()?.safeAreaInsets.bottom ?? 0)
+        self.key = key
+        self.tab = tab
+        self.anew = anew
         let draft = PlanDraft(start.plan, start.groups)
         _draft = State(initialValue: draft)
         _base = State(initialValue: draft)
@@ -291,7 +365,9 @@ struct PlanEditor: View {
         if let focus = start.focus {
             let name = start.plan.exercises[focus].name
             _pick = State(initialValue: draft.rows.first { $0.name == name }.flatMap { row in
-                row.sets.first.map { PlanPick(row: row.id, set: $0.id) }
+                if start.every { return PlanPick(row: row.id) }
+                let set = start.set.flatMap { row.sets.indices.contains($0) ? row.sets[$0] : nil } ?? row.sets.first
+                return set.map { PlanPick(row: row.id, set: $0.id) }
             })
         }
     }
@@ -326,11 +402,23 @@ struct PlanEditor: View {
             return true
         }, change: leaving)
         .onChange(of: draft) { keepSoon() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            // Left for good from here, nothing is lost.
-            guard hasEdits || memo.committed else { return }
-            commitment()()
-            memo.committed = true
+        .onChange(of: pick) { keepSoon() }
+        // Left for good from here, nothing is lost.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in stepAside() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            // Once a new day has been picked up.
+            DispatchQueue.main.async { comeBack() }
+        }
+        // Also back from another tab.
+        .onAppear {
+            route.savesPlan[tab] = { stepAside() }
+            if !comeBack() { keepSoon() }
+        }
+        // Its day is over.
+        .onChange(of: model.todayDate) { _, today in
+            guard date < today else { return }
+            typing = nil
+            finish()
         }
         .cardCover(isPresented: $discarding) {
             ConfirmCard(title: "Couldn’t save the plan",
@@ -769,9 +857,9 @@ struct PlanEditor: View {
             .accessibilityHidden(true)
             number(weightText(set.value, row.name), numeric: scale(row.name).weight(set.value.weight)?.value ?? 0,
                    label: "Set \(index + 1) weight", one, weight: true)
-            number(set.value.failure ? "Failure" : set.value.repsPhrase, numeric: set.value.measure?.value ?? set.value.count,
+            number((set.value.failure ? "Failure" : set.value.repsPhrase) + rated(set), numeric: set.value.measure?.value ?? set.value.count,
                    label: "Set \(index + 1) \(set.value.measure?.noun ?? "reps")", one, weight: false)
-                .frame(width: repsWidth)
+                .frame(width: repsRoom(row))
         }
         .anchorPreference(key: PickedFrame.self, value: .bounds) { pick == one ? $0 : nil }
         .background {
@@ -780,6 +868,16 @@ struct PlanEditor: View {
         }
         // Three columns on one line: larger than this the numbers would shrink again to fit.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// " @8": the RPE a set is meant to be, only with RPE turned on in Settings.
+    private func rated(_ set: PlanSet) -> String {
+        model.prefs.rpeOn ? set.rpe.map { " " + AdvancedFormat.rpe($0) } ?? "" : ""
+    }
+
+    /// The reps stand in one column in an exercise: wider in one that has an RPE to aim at.
+    private func repsRoom(_ row: PlanRow) -> CGFloat {
+        model.prefs.rpeOn && row.sets.contains { $0.rpe != nil } ? ratedWidth : repsWidth
     }
 
     /// A number in the list: a tap brings its set into the boxes, a hold slides it right there.
@@ -871,21 +969,21 @@ struct PlanEditor: View {
                 ValueTile(
                     label: banded ? "Band" : pair ? "\(unit(row.name)) each" : unit(row.name), value: weight.text, numeric: weight.numeric,
                     labelAction: nil,
-                    tap: { typing = Typing(pick: pick, weight: true) },
+                    tap: { type(pick, weight: true) },
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
                     noun: banded ? "band" : "weight", spoken: weight.spoken,
                     tapHint: banded ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
-                    platesAction: loadsPlates(row.name) && !pair && !banded ? { typing = Typing(pick: pick, weight: true) } : nil,
+                    platesAction: loadsPlates(row.name) && !pair && !banded ? { type(pick, weight: true) } : nil,
                     band: band
                 )
                 ValueTile(
                     label: time.map { reps.same ? $0.face.unit : $0.unit } ?? "reps", value: reps.text, numeric: reps.numeric,
                     // A time has no range to work through.
                     labelAction: time == nil ? { rangeFor = RangeEdit(name: row.name) } : nil,
-                    tap: { typing = Typing(pick: pick, weight: false) },
+                    tap: { type(pick, weight: false) },
                     minus: { step(pick, weight: false, up: false) },
                     plus: { step(pick, weight: false, up: true) },
                     noun: time?.noun ?? "reps", spoken: reps.spoken,
@@ -900,6 +998,10 @@ struct PlanEditor: View {
             .fixedSize(horizontal: false, vertical: true)
             // Lower boxes on a short phone, as on the logging screen.
             .environment(\.loggingHeight, lowPage ? 465 : 495)
+            if model.prefs.rpeOn {
+                RPEStrip(selection: Binding(get: { rpe(pick) }, set: { aim(at: $0, pick) }))
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
             ViewThatFits(in: .horizontal) {
                 boxButtons(pick, row, index, short: false)
                 boxButtons(pick, row, index, short: true)
@@ -908,7 +1010,8 @@ struct PlanEditor: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, lowPage ? 8 : 14)
-        .padding(.bottom, max(strip, 10) + 2)
+        // Clear of the tab bar, which stands over the page.
+        .padding(.bottom, max(strip, 4) + 8)
         .readableColumn()
         .background {
             let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge,
@@ -1080,7 +1183,7 @@ struct PlanEditor: View {
                     set.failure = false
                     set.count = max(set.count, 1)
                 } else {
-                    set.count = up ? min(set.count.rounded(.down) + 1, 100) : max(set.count.rounded(.up) - 1, 1)
+                    set.count = up ? min(set.count.rounded(.down) + 1, max(100, set.count)) : max(set.count.rounded(.up) - 1, 1)
                 }
                 return
             }
@@ -1115,7 +1218,7 @@ struct PlanEditor: View {
         guard let set = row.sets.first(where: { memo.spots[$0.id]?.insetBy(dx: 0, dy: -3).contains(point) == true }),
               let frame = memo.spots[set.id], point.x > frame.minX + 40
         else { return beginMove(row.id, ids, at: point.y) }
-        let weight = point.x < frame.maxX - repsWidth - 4
+        let weight = point.x < frame.maxX - repsRoom(row) - 4
         guard sliding == nil, hold(PlanPick(row: row.id, set: set.id), weight: weight) else { return }
         HoldGate.began()
         swipeOpen = nil
@@ -1155,7 +1258,7 @@ struct PlanEditor: View {
             guard weight else {
                 if let measure = from.measure { set.measure = measure.stepped(by: steps); return }
                 set.failure = false
-                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: 100)
+                set.count = dragAdjustedValue(start: max(from.count, 1), steps: steps, increment: 0.5, lower: 1, upper: max(100, from.count))
                 return
             }
             guard from.weight != .max else { return }
@@ -1168,6 +1271,20 @@ struct PlanEditor: View {
             let value = dragAdjustedValue(start: scale.weight(from.weight)?.value ?? 0, steps: steps, increment: size,
                                           lower: allowsBodyweight(name) ? 0 : size, upper: 2000)
             set.weight = value > 0 ? scale.input(.number((value * 100).rounded() / 100), original: from.weight) : nil
+        }
+    }
+
+    /// The RPE the picked sets are meant to be; nil when they differ.
+    private func rpe(_ pick: PlanPick) -> Double? {
+        let sets = draft.rows.first { $0.id == pick.row }?.sets.filter { pick.set == nil || $0.id == pick.set } ?? []
+        return Set(sets.map(\.rpe)).count == 1 ? sets[0].rpe : nil
+    }
+
+    private func aim(at rpe: Double?, _ pick: PlanPick) {
+        change("rpe-\(pick.row)-\(pick.set?.uuidString ?? "all")", Theme.quick) { draft in
+            draft.edit(pick.row) { row in
+                for i in row.sets.indices where pick.set == nil || row.sets[i].id == pick.set { row.sets[i].rpe = rpe }
+            }
         }
     }
 
@@ -1224,6 +1341,8 @@ struct PlanEditor: View {
     /// By time or by reps, for all the exercise's sets in this plan, and from now on once the plan is saved.
     private func useTime(_ on: Bool, _ pick: PlanPick) {
         let name = name(pick), settings = settingTime(model.settings, name, on)
+        // What the X goes back to is counted the new way too.
+        memo.untyped = nil
         change(nil, Theme.snappy) { draft in
             draft.timed[model.key(name)] = on
             draft.edit(pick.row) { row in
@@ -1242,14 +1361,41 @@ struct PlanEditor: View {
                               switchUnit: { switchUnit(name) },
                               switchPair: { togglePair(typing.pick.row, to: !first.pair) },
                               useBand: offersBand(model.settings, name) ? { useBand(true, typing.pick) } : nil,
-                              useTime: { useTime($0, typing.pick) }) { new in
-            let scale = scale(name)
-            set(typing.pick, nil) { set, _ in
-                switch new {
-                case let .weight(weight): set.weight = scale.input(weight, original: set.weight)
-                case let .reps(count): set.failure = false; set.count = count
-                case let .measure(measure): set = SetInput(weight: set.weight, pair: set.pair, measure: measure)
-                case .failure: set = SetInput(weight: set.weight, pair: set.pair, count: 0, failure: true)
+                              useTime: { useTime($0, typing.pick) }) { put($0, typing) }
+    }
+
+    /// Opens the number pad on the picked sets.
+    private func type(_ pick: PlanPick, weight: Bool) {
+        memo.untyped = nil
+        memo.typings += 1
+        typing = Typing(pick: pick, weight: weight)
+    }
+
+    /// Puts a number in the plan key by key, as it is typed: whatever becomes of the card, or of the app, it is there. Nil,
+    /// for an emptied field and the card's X, puts back what the sets had. All of one card's typing is one step of Undo.
+    private func put(_ new: PlanNumberCard.Change?, _ typing: Typing) {
+        let sets = draft.rows.first { $0.id == typing.pick.row }?.sets.filter { typing.pick.set == nil || $0.id == typing.pick.set } ?? []
+        if memo.untyped == nil {
+            guard new != nil else { return }
+            memo.untyped = Dictionary(sets.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a })
+        }
+        let before = memo.untyped ?? [:], scale = scale(name(typing.pick))
+        memo.holding = true
+        defer { memo.holding = false }
+        set(typing.pick, "typed-\(memo.typings)") { set, id in
+            switch new {
+            case let .weight(weight)?: set.weight = scale.input(weight, original: before[id]?.weight)
+            case let .reps(count)?: set.failure = false; set.count = count
+            case let .measure(measure)?: set = SetInput(weight: set.weight, pair: set.pair, measure: measure)
+            case .failure?: set = SetInput(weight: set.weight, pair: set.pair, count: 0, failure: true)
+            case nil:
+                guard var was = before[id] else { return }
+                if typing.weight {
+                    set.weight = was.weight
+                } else {
+                    was.weight = set.weight
+                    was.pair = set.pair
+                    set = was
                 }
             }
         }
@@ -1260,7 +1406,8 @@ struct PlanEditor: View {
     /// Another set like the last one (or the suggested first set when there is none), and the boxes go to it.
     private func addSet(_ id: UUID) {
         guard let row = draft.rows.first(where: { $0.id == id }) else { return }
-        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name).first ?? SetInput(weight: nil, reps: 8))
+        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name).first ?? SetInput(weight: nil, reps: 8),
+                          rpe: row.sets.last?.rpe)
         change(nil, glide) { draft in
             draft.edit(id) { $0.sets.append(new) }
         }
@@ -1635,7 +1782,44 @@ struct PlanEditor: View {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             keep()
+            note()
         }
+    }
+
+    /// Keeps the page as it stands, for the next time the app opens if iOS closes it.
+    private func note() {
+        guard !model.isSample, (tab == .today ? route.todayPlan : route.historyPlan)?.key == key else { return }
+        if let noted = memo.noted, noted.draft == draft, noted.pick == pick, PlanDesk.now?.key == key { return }
+        memo.noted = (draft, pick)
+        let plan = planned
+        let row = draft.rows.first { $0.id == pick?.row }
+        PlanDesk.keep(OpenPlan(used: model.todayDate, plan: plan,
+                               exercise: row.flatMap { row in plan.exercises.firstIndex { $0.name == row.name } },
+                               set: row?.sets.firstIndex { $0.id == pick?.set }), by: key)
+    }
+
+    /// Another app or another tab comes to the front: everything changed here is saved, as Done would, and the page stays
+    /// open.
+    private func stepAside() {
+        saveDrop()
+        if draft != memo.given ?? base {
+            commitment()()
+            memo.committed = true
+        }
+        if draft != memo.given {
+            memo.given = draft
+            memo.left = PlanTarget(date: date).plan(model)
+        }
+        note()
+    }
+
+    /// Back on screen. True when the day's plan was changed somewhere else meanwhile: it opens anew.
+    @discardableResult private func comeBack() -> Bool {
+        guard let left = memo.left, draft == memo.given, typing == nil, !picking, !choosingDay, rangeFor == nil else { return false }
+        let now = PlanTarget(date: date).plan(model)
+        guard now.dayName != left.dayName || now.exercises != left.exercises || now.supersets != left.supersets else { return false }
+        anew()
+        return true
     }
 
     /// Writes the plan to disk as it is now, with nothing changed behind the card. False when it can't be.
@@ -1682,6 +1866,11 @@ struct PlanEditor: View {
     /// What closing the card changes on the page behind it.
     private func leaving() -> (() -> Void)? {
         saveDrop()
+        // Saved as another tab or another app came to the front, and not changed since.
+        if draft == memo.given {
+            memo.keeping?.cancel()
+            return nil
+        }
         guard hasEdits || memo.committed else {
             memo.keeping?.cancel()
             // Changes that were kept and then undone.
@@ -1736,7 +1925,8 @@ private struct PlanNumberCard: View {
     let useBand: (() -> Void)?
     /// Counts the exercise by time (true) or by reps.
     let useTime: (Bool) -> Void
-    let save: (Change) -> Void
+    /// Puts the number in the plan as it is typed; nil puts back what was there.
+    let save: (Change?) -> Void
     @CloseCard private var dismiss
     @EnvironmentObject private var model: AppModel
     @Environment(\.cardShort) private var short
@@ -1744,6 +1934,8 @@ private struct PlanNumberCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Nil until something is typed: the set as it is, in whichever unit it is shown.
     @State private var edited: NumberEntry?
+    /// The number the card opened with.
+    @State private var opened: String?
     @State private var bar = LoadedBar()
 
     private var start: String {
@@ -1777,7 +1969,7 @@ private struct PlanNumberCard: View {
 
     var body: some View {
         let loading = loading
-        SheetCard(title: weight ? "Weight" : set.measure?.noun.capitalized ?? "Reps", padUp: true, onCancel: { dismiss() }, onConfirm: confirm) {
+        SheetCard(title: weight ? "Weight" : set.measure?.noun.capitalized ?? "Reps", padUp: true, onCancel: cancel, onConfirm: confirm) {
             Text("\(properName(name)), \(which)")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
@@ -1787,7 +1979,7 @@ private struct PlanNumberCard: View {
                 if weight {
                     WeightSwitches(unit: unit, pair: pair, switchUnit: {
                         // The weight as it was turns into the other unit; a number typed here stays as typed.
-                        if entry.wrappedValue.text == start { edited = nil }
+                        if entry.wrappedValue.text == opened { edited = nil }
                         switchUnit()
                     }, switchPair: switchPair)
                 } else {
@@ -1822,6 +2014,7 @@ private struct PlanNumberCard: View {
             if let loading { BarLoader(loading: loading, fit: platesFit) }
             if weight, let useBand {
                 BandButton(title: "Use band", selected: false, hint: "Logs this exercise with a band") {
+                    save(nil)
                     dismiss { useBand() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1836,17 +2029,37 @@ private struct PlanNumberCard: View {
                       max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
                       plates: loading, confirm: .init(title: "Done", action: confirm))
         }
+        .onAppear { if opened == nil { opened = start } }
+        .onChange(of: edited) { put() }
+        // Typed in the one unit, it is meant in the other now.
+        .onChange(of: unit) { if edited == nil { opened = start } else { put() } }
+    }
+
+    /// What is typed so far goes in the plan. An empty field, or nothing usable in it, is what was there.
+    private func put() {
+        guard let edited else { return }
+        let text = edited.text
+        // Tapped, with nothing typed in it yet: the sets may differ, and only the first one's number shows.
+        if edited.fresh, text == edited.start {
+            save(nil)
+        } else if weight {
+            // 0 means bodyweight, only for an exercise that can be done that way.
+            let new = NumberField.typedWeight(text)
+            if let new, new != nil || allowsBodyweight { save(.weight(new)) } else { save(nil) }
+        } else if let measure = set.measure {
+            save(measure.typed(text).map(Change.measure))
+        } else {
+            save(NumberField.typedReps(text).map(Change.reps))
+        }
     }
 
     private func confirm() {
-        if weight {
-            // 0 means bodyweight, only for an exercise that can be done that way.
-            if let new = NumberField.typedWeight(entry.wrappedValue.text), new != nil || allowsBodyweight, new != set.weight { save(.weight(new)) }
-        } else if let measure = set.measure {
-            if let typed = measure.typed(entry.wrappedValue.text) { save(.measure(typed)) }
-        } else if let reps = NumberField.typedReps(entry.wrappedValue.text) {
-            save(.reps(reps))
-        }
+        put()
+        dismiss()
+    }
+
+    private func cancel() {
+        save(nil)
         dismiss()
     }
 }
