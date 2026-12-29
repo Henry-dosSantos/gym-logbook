@@ -18,6 +18,13 @@ public struct NumberEntry: Equatable, Sendable {
         text = start
     }
 
+    /// Typed before, and still being typed: the next key goes on from there.
+    public init(_ start: String, typed: String) {
+        self.start = start
+        text = typed
+        fresh = false
+    }
+
     /// No weight, distance or count is longer.
     static let mostDigits = 5
     static let mostDecimals = 2

@@ -240,6 +240,8 @@ struct OneRMCalculator: View {
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     private let unit: String?
+    /// Opened over the workout: what is typed comes back after iOS closed the app.
+    private let overWorkout: Bool
 
     @State private var weight: NumberEntry
     @State private var reps: NumberEntry
@@ -251,10 +253,16 @@ struct OneRMCalculator: View {
 
     private enum Field { case weight, reps }
 
-    init(startWeight: Double? = nil, startReps: Int? = nil, unit: String? = nil) {
+    init(startWeight: Double? = nil, startReps: Int? = nil, unit: String? = nil, overWorkout: Bool = false) {
         self.unit = unit
-        _weight = State(initialValue: NumberEntry(startWeight.map { jsNumber($0) } ?? ""))
-        _reps = State(initialValue: NumberEntry(startReps.map(String.init) ?? ""))
+        self.overWorkout = overWorkout
+        var weight = NumberEntry(startWeight.map { jsNumber($0) } ?? ""), reps = NumberEntry(startReps.map(String.init) ?? "")
+        if overWorkout, case let .oneRM(typedWeight, typedReps)? = Unsaved.value(.card, as: KeptCard.self) {
+            weight = NumberEntry(weight.start, typed: typedWeight)
+            reps = NumberEntry(reps.start, typed: typedReps)
+        }
+        _weight = State(initialValue: weight)
+        _reps = State(initialValue: reps)
         let first: Field? = startWeight == nil ? .weight : .reps
         _field = State(initialValue: first)
     }
@@ -303,6 +311,8 @@ struct OneRMCalculator: View {
                       confirm: .init(action: { showPad(nil) }))
         }
         .sensoryFeedback(.selection, trigger: picked)
+        .modifier(KeepsCard(isOn: overWorkout, kept: weight.text == weight.start && reps.text == reps.start ? nil
+                            : .oneRM(weight: weight.text, reps: reps.text)))
     }
 
     private func showPad(_ next: Field?) {

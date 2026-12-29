@@ -20,6 +20,7 @@ struct HoldForm: View {
     /// The slider's end: five minutes, or past last time's.
     private let longest: Double
     private let before: (seconds: Double, sets: Int)?
+    private let opened: KeptHold
 
     init(name: String, last: (date: DayDate, sets: [SetInput])?, timed: Bool, onLog: @escaping ([SetInput]) -> Void) {
         self.name = name
@@ -29,8 +30,17 @@ struct HoldForm: View {
         before = last == nil ? nil : start
         longest = max(300, (start.seconds / 60).rounded(.up) * 60)
         _last = State(initialValue: last)
-        _seconds = State(initialValue: start.seconds)
-        _sets = State(initialValue: min(Self.most, start.sets))
+        let opened = KeptHold(name: name, seconds: start.seconds, sets: min(Self.most, start.sets))
+        self.opened = opened
+        let kept = Unsaved.value(.hold, as: KeptHold.self).flatMap { $0.name == name ? $0 : nil } ?? opened
+        _seconds = State(initialValue: kept.seconds)
+        _sets = State(initialValue: kept.sets)
+    }
+
+    /// The time and sets on the form while they aren't the ones it opened with.
+    private var kept: KeptHold? {
+        let now = KeptHold(name: name, seconds: seconds, sets: sets)
+        return now != opened || typing ? now : nil
     }
 
     private static let most = 10
@@ -50,6 +60,13 @@ struct HoldForm: View {
         .clipped()
         .animation(reduceMotion ? nil : Theme.snappy, value: timing)
         .sensoryFeedback(.impact(weight: .medium), trigger: timing)
+        .keepsUnsaved(.hold, kept)
+        .task {
+            // The time that was being typed.
+            guard Unsaved.value(.number, as: KeptNumber.self)?.about == "\(name).time" else { return }
+            await Unsaved.settled()
+            if !Task.isCancelled, !timing { typing = true }
+        }
     }
 
     private var form: some View {
@@ -94,7 +111,7 @@ struct HoldForm: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.background)
         .cardCover(isPresented: $typing) {
-            TypeValueCard(title: "Time", start: time.face.value, mark: .colon) { raw in
+            TypeValueCard(title: "Time", start: time.face.value, mark: .colon, keptAs: "\(name).time") { raw in
                 if let n = SetMeasure.typedSeconds(raw) { withAnimation(Theme.quick) { seconds = n } }
                 typing = false
             } cancel: { typing = false }

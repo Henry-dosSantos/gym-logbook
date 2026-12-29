@@ -1372,8 +1372,12 @@ struct PromptCard: View {
     var onPick: ((String) -> Void)? = nil
     /// The most characters the field takes; it says so once they are used up. Nil: any number.
     var limit: Int? = nil
+    /// What the name is for, where the title doesn't say it: a name typed for something else is not brought back.
+    var about: String? = nil
     let action: () -> Void
     let cancel: () -> Void
+    /// The name it opened with.
+    @State private var start: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var full: Bool { limit.map { text.count >= $0 } ?? false }
@@ -1443,6 +1447,12 @@ struct PromptCard: View {
         .animation(reduceMotion ? nil : Theme.snappy, value: PromptCard.matches(suggestions, for: text))
         .animation(reduceMotion ? nil : Theme.snappy, value: full)
         .cardSurface()
+        .onAppear {
+            guard start == nil else { return }
+            start = text
+            if let kept = Unsaved.value(Unsaved.prompt(title), as: KeptName.self), kept.about == about { text = kept.text }
+        }
+        .keepsUnsaved(Unsaved.prompt(title), empty || text == start ? nil : KeptName(about: about, text: text))
         // Empty for the next time, once the card is gone. Emptied as it closed, the name went, the button dimmed and
         // every suggestion came back while the card slid away.
         .onDisappear { text = "" }

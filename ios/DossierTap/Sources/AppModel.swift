@@ -759,6 +759,7 @@ final class AppModel: ObservableObject {
             saveOrder(sessionOrder(workoutSteps, automatic: false))
         }
         pickCurrent()
+        readUnlogged()
         // Relaunching mid-session goes back into the workout, as before the Workout tab existed.
         if sessionActive { route.tab = .workout }
     }
@@ -2703,7 +2704,7 @@ final class AppModel: ObservableObject {
     }
 
     /// What goes by the date of a workout and isn't in the log: which one is finished, and the weights picked for next time.
-    struct WorkoutMarks {
+    struct WorkoutMarks: Codable {
         let finished: String?
         let picks: [String: NextPick]
     }
@@ -3076,6 +3077,108 @@ final class AppModel: ObservableObject {
         } else {
             editedDrafts[k] = nil
         }
+    }
+
+    // MARK: Numbers not logged, after iOS closed the app
+
+    /// What the file holds. A workout with nothing logged waits in `stagedBefore` until the app is on screen.
+    private var unlogged: UnloggedSets?
+    private var unloggedRead = false
+    private var stagedBefore: UnloggedSets?
+
+    /// The app is being left, and iOS may close it: what stands on the tiles and isn't logged goes into a file beside the
+    /// log. `typing`: a card over the workout has something typed on it, so the workout is needed even with nothing changed.
+    func keepUnlogged(typing: Bool = false) {
+        guard !isSample, unloggedRead, stagedBefore == nil, logProblem == nil, let store else { return }
+        let kept = unloggedNow(typing)
+        guard kept != unlogged else { return }
+        do {
+            try Disk.writeNow("unlogged") {
+                if let kept { return try store.saveJSON("unlogged", kept) }
+                try FileManager.default.removeItem(at: store.url(for: "unlogged", ext: "json"))
+            }
+            unlogged = kept
+        } catch {}
+    }
+
+    private func unloggedNow(_ typing: Bool) -> UnloggedSets? {
+        guard sessionActive else { return nil }
+        // Only looked at: what is on screen now is no change to come back to while the app runs.
+        let before = editedDrafts
+        defer { editedDrafts = before }
+        rememberDraft()
+        var kept = UnloggedSets(day: todayDate, session: sessionID, lift: current.map(key), done: currentSets.count,
+                                next: editedDrafts.mapValues { .init(index: $0.index, suggested: $0.suggested, draft: $0.draft) },
+                                rpe: prefs.rpeOn ? draftRPE : nil)
+        if warmupMode {
+            kept.aside = .warmup(draft, editing: warmupEditing, alone: warmupEditing != nil && editsOneWarmup)
+        } else if dropMode {
+            kept.aside = .drop(draft)
+        }
+        if opening?.newSession == true, let day = today.day {
+            var plan = provisionalPlan()
+            plan?.chosen = true
+            guard plan != nil || typing || !kept.isEmpty else { return nil }
+            kept.staged = .init(day: day, another: opening.flatMap { todayEntry($0.doc, now) } != nil, started: stagedStart, plan: plan)
+        }
+        return kept.isEmpty ? nil : kept
+    }
+
+    /// Once, as soon as the files can be read.
+    private func readUnlogged() {
+        guard !unloggedRead, !isSample, logProblem == nil, lockedFiles.isEmpty, let store, !store.isLocked("unlogged") else { return }
+        unloggedRead = true
+        guard let kept = store.loadJSON("unlogged", as: UnloggedSets.self).value else { return }
+        unlogged = kept
+        if kept.staged != nil {
+            stagedBefore = kept
+        } else if sessionActive, kept.session == sessionID {
+            putBack(kept)
+        }
+    }
+
+    /// The numbers go back on the tiles, each only for the set it was meant for: the Watch may have logged that one since.
+    private func putBack(_ kept: UnloggedSets) {
+        if let lift = kept.lift, current.map(key) != lift, let step = workoutSteps.first(where: { key($0.name) == lift }) {
+            select(step.name)
+        }
+        for (name, next) in kept.next where editedDrafts[name] == nil {
+            editedDrafts[name] = (next.index, next.suggested, next.draft)
+        }
+        refreshNext(now)
+        guard let current, key(current) == kept.lift, cardioSpec(current) == nil, currentSets.count == kept.done else { return }
+        if let next = kept.next[key(current)], next.index == kept.done { draft = next.draft }
+        if prefs.rpeOn { draftRPE = kept.rpe }
+        switch kept.aside {
+        case let .warmup(set, editing, alone):
+            if !alone { setWarmupMode(true) }
+            if let editing { beginEditingWarmup(editing) }
+            if warmupMode, warmupEditing == editing { draft = set }
+        case let .drop(set):
+            beginDrop()
+            if dropMode { draft = set }
+        case nil: break
+        }
+    }
+
+    /// A workout that was started and changed with nothing logged when iOS closed the app is in no file. It begins again
+    /// as it stood, on the same day only. True when it did.
+    func beginUnlogged() -> Bool {
+        guard let kept = stagedBefore, let was = kept.staged else { return false }
+        stagedBefore = nil
+        guard kept.day == todayDate, logProblem == nil, !sessionActive, today.started == was.another else { return false }
+        // As leaving the Workout tab does (`leftWorkoutTab`): what was changed is today's plan, and Start goes by it.
+        if let plan = was.plan {
+            do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
+            dropPicks(against: plan)
+            selectDay(nil)
+            refreshAll()
+        }
+        begin(was.day, newSession: was.another)
+        guard sessionActive else { return false }
+        if let started = was.started { stagedStart = started }
+        putBack(kept)
+        return true
     }
 
     func cardio(on entry: Int) -> [CardioEntry] {
@@ -5117,6 +5220,7 @@ final class AppModel: ObservableObject {
         if saveBlocked != nil { saveNow() }
         showForgotten()
         if current == nil || !today.started { pickCurrent() }
+        readUnlogged()
     }
 
     // MARK: Internals

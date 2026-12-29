@@ -1989,6 +1989,12 @@ struct ExerciseDetail: View {
             GoalSheet(key: key, name: name, points: weighed, charted: points, reps: reps, times: times, model: model)
                 .environmentObject(model)
         }
+        // The goal that was being set when iOS closed the app.
+        .task {
+            guard !model.isSample, Unsaved.value(.goal, as: KeptGoal.self)?.key == key else { return }
+            await Unsaved.settled()
+            if !Task.isCancelled { showGoal = true }
+        }
         .cardCover(isPresented: $showGroup, tall: true) {
             GroupSheet(name: name)
                 .environmentObject(model)

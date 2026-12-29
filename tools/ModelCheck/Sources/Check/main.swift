@@ -18,6 +18,7 @@ import Foundation
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
+// Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
@@ -95,6 +96,7 @@ MainActor.assumeIsolated {
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
+    case "unlogged": unlogged()
     case "restDays": restDays()
     case "classes": classes()
     case "tutorial": tutorial()
