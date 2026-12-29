@@ -42,30 +42,53 @@ struct RestMotion: Equatable, Sendable {
 
     func screen(_ p: Point) -> Point { Point(origin + direction * p.x * unit, floor + p.y * unit) }
 
+    var stationHeights: [Int: Double] = [:]
+    var touchdown: [Int: Double] = [:]
+    var stations: [Int] {
+        if steps { return [-169, -104, -41, 25, 90, 155, 219] }
+        if left { return [-165, -103, -43, 23, 81, 123, 194] }
+        return [-168, -104, -43, 25, 78, 124, 151]
+    }
+
+    var landing: [Double] {
+        if steps { return [58,80,326,246] }
+        if left { return [53,94,256,221] }
+        // The far forepaw meets Saturday first. Both hind paws share
+        // Thursday, with the near forepaw in the middle of Friday.
+        let pitch = (360 + tileGap) / 7
+        let friday = seam - pitch / 2
+        let marks: [Double] = [friday - pitch - 4, friday - pitch + 4, friday + pitch, friday]
+        return marks.map { ($0 - origin) / unit }
+    }
+
     /// Support stations, in reading order along the walk, measured from the leading edge.
     /// Hold a station through stance. Transfer to the next one in swing only.
-    private func foot(_ t: Double, _ leg: Int, _ target: Double, _ tuck: Double) -> Point {
-        let stations = steps ? [-169, -104, -41, 25, 90, 155, 219] :
-            left ? [-165, -103, -43, 23, 81, 145, 194] : [-168, -104, -43, 25, 78, 124, 155]
+    private func foot(_ t: Double, _ leg: Int, _ target: Double) -> Point {
+        let stations = self.stations
+        func level(_ i: Int) -> Double {
+            stationHeights[i] ?? (left && i == 123 ? 150.82 : top)
+        }
         let front = leg >= 2
         let far = leg % 2 == 0
         let start = (front ? 2 : 0) + (far ? 0 : 1)
         let stride = far ? 2 : 1
         var x = Double(stations[start]), lift = 0.0
+        var support = level(stations[start])
         for i in 0..<stride {
             let u = smooth((t - (far ? 0.04 : 0.58) - (front ? 0.17 : 0) - Double(i) * 1.05) / 0.50)
-            x = mix(x, Double(stations[start + 2 * (i + 1)]), u)
+            let next = stations[start + 2 * (i + 1)]
+            x = mix(x, Double(next), u)
+            support = mix(support, level(next), u)
             lift += sin(.pi * u) * 29
         }
-        let offset = left && x > 100 && x < 155 ? 15.2 : 0
         let startX = (x - origin * direction - (left ? 360 : 0)) / unit
-        let startY = (top - floor - offset) / unit
+        let startY = (support - floor) / unit
         let up = front ? 1.87 : 2.14
         let down = (front ? 2.77 : 2.97) + (far ? 0.0 : 0.06)
         let u = smooth((t - up) / (down - up))
         let arc = sin(.pi * u)
         return Point(mix(startX, target, u) + arc * (front ? 56 : -49),
-                     mix(startY, 0, u) - lift - arc * tuck)
+                     mix(startY, ((touchdown[leg] ?? floor) - floor) / unit, u) - lift)
     }
 
     func frame(at t: Double, breath: Double = 0, tail: Double = 0, ear: Double = 0, nose: Double = 0) -> [Piece] {
@@ -78,7 +101,7 @@ struct RestMotion: Equatable, Sendable {
         }
         func curve(_ a: Double, _ b: Double) -> Double { smooth((t - a) / (b - a)) }
         func local(_ x: Double, _ y: Double) -> Point { Point(x, y - base) * ratio }
-        let seat = curve(3.23, 4.03)
+        let seat = curve(3.20, 3.94)
         let bow = curve(3.12, 3.95)
         let sleep = curve(3.83, 4.73)
         let roll = curve(3.09, 3.86)
@@ -113,11 +136,12 @@ struct RestMotion: Equatable, Sendable {
         let down = t >= 4.08
         let airborne = sin(.pi * flight)
         let wag = sin(8 * t) * 0.15 + 0.32 * airborne
-        let tailRoot = hip + Point(-22,-23).rotated(axis)
+        let tailRoot = hip + Point(-22 - 32 * roll, -23 + 36 * roll).rotated(axis)
 
-        func leg(_ i: Int, _ target: Double) {
+        let targets = self.landing
+        func leg(_ i: Int) {
             let front = i >= 2
-            let start = foot(t, i, target, 0)
+            let start = foot(t, i, targets[i])
             let tag = String(i)
             let socket = (front ? chest : hip) + Point(i % 2 == 0 ? 6 : -5, 1)
             let off = front ? 1.87 : 2.14
@@ -156,23 +180,23 @@ struct RestMotion: Equatable, Sendable {
                 draw(tag + "Hind","Hind",ankle)
             }
         }
-        if !fold { leg(0, steps ? 58 : left ? 53 : 82) }
-        if !drape { leg(2, steps ? 326 : left ? 256 : 334) }
-        if !fold { draw("Tail","Tail",tailRoot,axis + wag - 2.54 * roll) }
+        if !fold { leg(0) }
+        if !drape { leg(2) }
+        if !fold { draw("Tail","Tail",tailRoot,axis + wag - 1.38 * roll) }
         if !down {
             draw("Coat","Coat",hip,axis,flex,1 - 0.16 * landing)
         } else {
             draw("Ribs",art + "Ribs",steps ? local(590,283) : local(597,332),0,ratio,ratio * (1 + 0.032 * breath))
         }
         if !fold {
-            leg(1,steps ? 80 : 94)
+            leg(1)
         } else {
             draw("Fold",art + "Fold", hipEnd + Point(0, -12 * (1 - seat)), -0.13 * (1 - seat),ratio,ratio)
             draw("Train",art + "Train",steps ? local(143,193) : local(175,220),
                  (steps ? 0.55 : 0.6) * (1 - roll) + tail * 0.055,ratio,ratio)
         }
         if !drape {
-            leg(3,steps ? 246 : left ? 221 : 222)
+            leg(3)
         } else {
             let hang = curve(3.66,4.24)
             let elbow = steps ? local(719,222) : local(711,271)

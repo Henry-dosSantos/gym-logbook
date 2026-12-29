@@ -23,6 +23,32 @@ struct RestIllustration: UIViewRepresentable {
 }
 
 private enum RestInk {
+    /// Scan across the width of each weight-bearing pad once. A counter
+    /// or a space cannot count as support. Coordinates are in the same
+    /// y-down space as the layer that actually draws the type.
+    static func fitted(_ motion: RestMotion, to path: CGPath?) -> RestMotion {
+        guard let path else { return motion }
+        var fitted = motion
+        func surface(_ x: Double, near y: Double) -> Double {
+            for step in -36...20 {
+                let height = y + Double(step) / 2
+                for dx in [0.0, -2, 2, -4, 4] {
+                    if path.contains(CGPoint(x: x + dx, y: height)) { return height }
+                }
+            }
+            return y
+        }
+        for station in motion.stations where station >= 0 {
+            let x = Double(motion.left ? 360 - station : station)
+            fitted.stationHeights[station] = surface(x, near: motion.top)
+        }
+        for (i, target) in motion.landing.enumerated() {
+            let x = motion.screen(.init(target, 0)).x
+            fitted.touchdown[i] = surface(x, near: motion.floor)
+        }
+        return fitted
+    }
+
     /// Use the actual glyph paths, including counters. Place the rows on their
     /// measured cap lines. Don't use font leading or the Text view's frame.
     static func path(_ style: RestStyle) -> CGPath {
@@ -72,7 +98,9 @@ final class RestCanvas: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let k = bounds.width / 360
-        board.position = CGPoint(x: 0, y: week ? bounds.height : (rig?.steps == true ? 37 * k : 0))
+        // Include the rotated head at the crest of each leap.
+        let headroom: CGFloat = rig?.steps == true ? 37 : rig?.left == true ? 10 : 0
+        board.position = CGPoint(x: 0, y: week ? bounds.height : headroom * k)
         board.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
         CATransaction.commit()
     }
@@ -84,6 +112,8 @@ final class RestCanvas: UIView {
         if board.superlayer == nil {
             isUserInteractionEnabled = false
             layer.addSublayer(board)
+            letters.anchorPoint = .zero
+            letters.bounds.size = CGSize(width: 360, height: 375)
             board.addSublayer(letters)
             board.addSublayer(dog)
         }
@@ -117,6 +147,7 @@ final class RestCanvas: UIView {
         }
         guard !started else { return }
         started = true
+        let motion = RestInk.fitted(motion, to: letters.path)
         let enter = RestDayRotation.enter(on: day, reduced: reduced)
         if !enter {
             install([motion.frame(at: RestMotion.duration)], motion)
@@ -206,7 +237,7 @@ final class RestCanvas: UIView {
                   let anchor = Self.anchors[part.image], let image = UIImage(named: "Rest" + part.image)?.cgImage else { continue }
             let layer = CALayer()
             layer.contents = image
-            layer.bounds.size = CGSize(width: image.width, height: image.height)
+            layer.bounds.size = CGSize(width: CGFloat(image.width), height: CGFloat(image.height))
             layer.anchorPoint = CGPoint(x: anchor[0] / CGFloat(image.width), y: anchor[1] / CGFloat(image.height))
             layer.minificationFilter = .trilinear
             let stays = offset + track.count == frames.count
@@ -305,15 +336,15 @@ final class RestCanvas: UIView {
         let path = CGMutablePath()
         let contacts: [(Double,Double,Double)]
         switch motion.style {
-        case .steps: contacts = [(131,285,54),(235,285,38),(329,285,23)]
-        case .lettering: contacts = [(6,151,49),(69,166,100)]
+        case .steps: contacts = [(133,285,48),(234,285,24),(331,285,14)]
+        case .lettering: contacts = [(6,151,34),(69,166,100)]
         case .week: contacts = [(motion.origin + 8,0,360 - motion.origin - 16)]
         }
         for (x,y,w) in contacts {
-            path.addEllipse(in: CGRect(x: x, y: y - 2, width: w, height: 7))
+            path.addEllipse(in: CGRect(x: x, y: y - 1, width: w, height: 3.1))
         }
         shade.path = path
-        shade.fillColor = UIColor(white: 0.33, alpha: 1).cgColor
+        shade.fillColor = UIColor(white: 0.46, alpha: 1).cgColor
         shade.mask = mask
         dog.addSublayer(shade)
         if entered {

@@ -356,26 +356,10 @@ struct HomeView: View {
             .background { MenuBackdrop(state: menus, close: closeControls) }
             // Its lists open over what is around it.
             .zIndex(1)
-            if resting && model.idleRestDay {
-                RestDayPhrase(day: model.todayDate)
-                    .transition(Theme.reduceMotion ? .identity : Theme.sweep(along: nameSlide.way))
-            }
         }
         .zIndex(1)
     }
 
-    private struct RestDayPhrase: View {
-        let day: DayDate
-
-        var body: some View {
-            Text(RestDayPhrases.phrase(for: day))
-                .font(.body)
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    // MARK: Before a workout
     // MARK: Illustrated Today
 
     private var canMove: Bool {
@@ -460,8 +444,8 @@ struct HomeView: View {
         let title = RestIllustration(motion: RestMotion(style: style), day: model.todayDate,
                                      active: canMove && headlineVisible, titleOnly: style == .week)
         return VStack(alignment: style == .lettering ? .center : .leading, spacing: 12) {
-            title
-                .allowsHitTesting(false)
+            Color.clear
+                .overlay { title.id(route.tab == .today).allowsHitTesting(false) }
                 .frame(width: 360 * scale, height: units * scale)
                 .overlay(alignment: .bottomLeading) {
                     if inline {
@@ -470,8 +454,15 @@ struct HomeView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .gesture(nameDrag(nil))
-                .background(alignment: .topLeading) {
+                .onTapGesture { toggle(.name) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(inline ? "Rest day, \(phrase)" : "Rest day")
+                .accessibilityValue(style == .week ? "A goldendoodle resting on the week" : "A goldendoodle resting on the letters")
+                .accessibilityHint("Change workout")
+                .accessibilityAddTraits([.isButton, .isHeader])
+                .accessibilityAction { toggle(.name) }
+                .background { MenuBackdrop(state: menus, close: closeControls) }
+                .overlay(alignment: .topLeading) {
                     GeometryReader { geo in
                         let drop = min(74, geo.size.height / 2)
                         StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
@@ -482,23 +473,12 @@ struct HomeView: View {
                         .offset(y: drop)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(inline ? "Rest day, \(phrase)" : "Rest day")
-                .accessibilityHint("Change workout")
-                .accessibilityAddTraits([.isButton, .isHeader])
-                .accessibilityAction { toggle(.name) }
                 .onScrollVisibilityChange(threshold: 0.01) { headlineVisible = $0 }
                 .zIndex(1)
             if !inline {
                 Text(phrase).font(.title3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-        .accessibilityElement(children: .contain)
-        .overlay {
-            Color.clear.accessibilityElement()
-                .accessibilityLabel("A goldendoodle settles down to sleep on \(style == .week ? "the week" : "the letters").")
-                .allowsHitTesting(false)
         }
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity)
@@ -528,6 +508,8 @@ struct HomeView: View {
                     let rig = RestMotion(style: .week, launchHeight: geo.size.height / k,
                                          tileGap: 4 / k, saturday: saturday >= 5 ? saturday : 6)
                     RestIllustration(motion: rig, day: model.todayDate, active: canMove && perchVisible)
+                        .id(route.tab == .today)
+                        .frame(width: geo.size.width, height: geo.size.height)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -537,6 +519,8 @@ struct HomeView: View {
         .zIndex(1)
     }
 
+
+    // MARK: Before a workout
 
     private var restTitle: String { model.tripToday == nil ? "Rest day" : "Away" }
 
