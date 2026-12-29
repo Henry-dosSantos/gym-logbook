@@ -13,9 +13,7 @@ they use of iOS. Nothing here ships.
   or Undo in another way than they should.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
-- **restDays**: Today shows the dog outside an idle rest day, changes a scene or phrase mid-day, repeats a phrase
-  before all 23 appear, skips a pairing, mistimes the Z or sizes the art on fractional pixels. The layout checks
-  use sample space for the art, without rendering SwiftUI.
+- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the

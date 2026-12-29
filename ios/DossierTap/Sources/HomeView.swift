@@ -42,6 +42,8 @@ struct HomeView: View {
     @State private var undo: NameUndo?
     /// The card that edits the list itself.
     @State private var editingList = false
+    /// Height of the Start / Train anyway button pinned under Today's plan, so a short day still fills the page.
+    @State private var pinnedActionHeight: CGFloat = 74
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -353,7 +355,7 @@ struct HomeView: View {
             .zIndex(1)
             if resting && model.idleRestDay {
                 RestDayPhrase(day: model.todayDate)
-                    .transition(planChange)
+                    .transition(Theme.reduceMotion ? .identity : Theme.sweep(along: nameSlide.way))
             }
         }
         .zIndex(1)
@@ -363,7 +365,7 @@ struct HomeView: View {
         let day: DayDate
 
         var body: some View {
-            Text(RestDayScene.phrase(for: day))
+            Text(RestDayPhrases.phrase(for: day))
                 .font(.body)
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -417,7 +419,7 @@ struct HomeView: View {
     }
 
     /// What Today shows before a workout: rest or not, the workout, its plan and the week.
-    private func preparationState() -> (resting: Bool, doodle: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
+    private func preparationState() -> (resting: Bool, choice: DayChoice?, plan: PlannedWorkout, week: [WeekDay]) {
         // Started with nothing logged: what Start was tapped on (see `showsActiveWorkout`).
         let frozen = model.today.started && remembered.plan != nil && remembered.date == model.todayDate
         let resting = frozen ? remembered.resting : model.restOverride ?? model.todayRest
@@ -432,43 +434,14 @@ struct HomeView: View {
             remembered.week = week
             remembered.date = model.todayDate
         }
-        return (resting, model.idleRestDay, choice, plan, week)
-    }
-
-    private var planChange: AnyTransition {
-        Theme.reduceMotion ? .identity : Theme.sweep(along: nameSlide.way)
-    }
-
-    private var restDayArt: some View {
-        // The artwork takes the space left by the controls and never sizes the page.
-        Color.clear
-            .overlay {
-                RestDayDoodle(day: model.todayDate, covered: trainAnyway || route.todayPlan != nil || showCardio)
-            }
-            .transition(planChange)
-    }
-
-    private func upcomingButton(_ plan: PlannedWorkout) -> some View {
-        let title = plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName
-        return Button { editPlan(plan) } label: {
-            Text("\(upcomingLabel(plan.date)) · \(Text(title).bold())")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .accessibilityHint("View and edit plan")
-        .transition(planChange)
+        return (resting, choice, plan, week)
     }
 
     /// The open Duo stood upright: the phone's order, with room to keep the name, the week and every button still.
     /// Only the plan between them scrolls. Scrolled as one page, the round buttons beside the name went under the
     /// clock and Edit plan started out hidden behind Start.
     private var preparationUpright: some View {
-        let (resting, doodle, choice, plan, week) = preparationState()
+        let (resting, choice, plan, week) = preparationState()
         return VStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
                 header(resting ? nil : choice, tight: false, resting: resting)
@@ -479,26 +452,18 @@ struct HomeView: View {
             .zIndex(1)
             GeometryReader { room in
                 ScrollView {
-                    if doodle {
-                        restDayArt.frame(height: room.size.height)
-                    } else {
-                        planCard(plan, upcoming: resting, tight: false, big: true)
-                            .fixedSize(horizontal: false, vertical: true)
-                            // A short plan stands in the middle of its room.
-                            .frame(minHeight: room.size.height)
-                            .transition(planChange)
-                    }
+                    planCard(plan, upcoming: resting, tight: false, big: true)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // A short plan stands in the middle of its room.
+                        .frame(minHeight: room.size.height)
                 }
-                .softEdges(!doodle)
+                .softEdges()
                 .scrollBounceBehavior(.basedOnSize)
                 .returnToTop(on: .today)
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             }
-            VStack(spacing: 4) {
-                if doodle { upcomingButton(plan) }
-                weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
-                          big: true, roof: Self.roof(false))
-            }
+            weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
+                      big: true, roof: Self.roof(false))
             preparationActions(plan, resting: resting, choice: choice)
         }
         .padding(.bottom, 10)
@@ -508,15 +473,16 @@ struct HomeView: View {
     }
 
     private func preparation(tight: Bool) -> some View {
-        let (resting, doodle, choice, plan, week) = preparationState()
+        let (resting, choice, plan, week) = preparationState()
         // Edit plan and Log cardio stand with Start, so a long plan never hides them. The iPad has room for all of it,
         // and the largest text sizes need theirs for the plan.
         let pinsTiles = !regular && !typeSize.isAccessibilitySize
-        let tightStrip = tight || (!doodle && !regular && plan.exercises.count >= 5)
-        // Measure the space above the pinned actions directly. Even when a tile wraps, the week
-        // is in its final place on the first layout, without feeding a measured height back into state.
-        return VStack(spacing: 0) {
-            GeometryReader { available in
+        let tightStrip = tight || (!regular && plan.exercises.count >= 5)
+        return GeometryReader { available in
+            // Start / Train anyway stays at the bottom however long the plan is. The page ends at the button and
+            // scrolls above it, never under it (Henry: nothing overlapping; on a short screen such as the iPhone
+            // Duo closed, the plan's last rows sat behind Start and showed again below it).
+            VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         // A rest day's title opens the same list as a workout's, so any workout is one tap (or slide) away.
@@ -524,16 +490,12 @@ struct HomeView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         trainingNote
                             .fixedSize(horizontal: false, vertical: true)
-                        if doodle {
-                            restDayArt.frame(maxWidth: .infinity, minHeight: tight ? 92 : 128, maxHeight: .infinity)
-                            upcomingButton(plan).padding(.bottom, 4)
-                        } else {
-                            planCard(plan, upcoming: resting, tight: tight, big: regular, gives: !regular)
-                                .padding(.top, regular ? 16 : 12)
-                                .layoutPriority(1)
-                                .transition(planChange)
-                            Spacer(minLength: regular ? 16 : 12)
-                        }
+                        // Right under the name; a short plan's spare room is all below it, in one place. A long one
+                        // brings its rows closer together first, so the page still fits.
+                        planCard(plan, upcoming: resting, tight: tight, big: regular, gives: !regular)
+                            .padding(.top, regular ? 16 : 12)
+                            .layoutPriority(1)
+                        Spacer(minLength: regular ? 16 : 12)
                         weekStrip(week, tight: tightStrip, today: resting ? restDayName : choice?.name,
                                   plan: resting ? nil : plan, big: regular, roof: Self.roof(tightStrip))
                             .fixedSize(horizontal: false, vertical: true)
@@ -546,7 +508,7 @@ struct HomeView: View {
                     .padding(.top, 8)
                     .padding(.bottom, Self.pinnedGap)
                     // A short day fills the page above the pinned button, so the tiles sit just over it.
-                    .frame(maxWidth: .infinity, minHeight: available.size.height,
+                    .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10 - pinnedActionHeight),
                            alignment: .topLeading)
                 }
                 .scrollBounceBehavior(.always)
@@ -555,19 +517,20 @@ struct HomeView: View {
                 .scrollIndicators(.hidden)
                 // Scrolling Today puts away whatever is popped out (the name list, place, effort).
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
-                .fadesOutAtBottom(doodle ? 0 : Self.pinnedGap)
+                .fadesOutAtBottom(Self.pinnedGap)
+                VStack(spacing: 10) {
+                    if pinsTiles { preparationTiles(plan, resting: resting, height: 48) }
+                    preparationPrimary(plan, resting: resting, choice: choice, height: pinsTiles ? 66 : 74)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
+                .onDisappear { listFloor.button = .infinity }
             }
-            VStack(spacing: 10) {
-                if pinsTiles { preparationTiles(plan, resting: resting, height: 48) }
-                preparationPrimary(plan, resting: resting, choice: choice, height: pinsTiles ? 66 : 74)
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
-            .onDisappear { listFloor.button = .infinity }
+            .padding(.bottom, 10)
+            .frame(maxWidth: 640)
+            .padding(.horizontal, screen.margin)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.bottom, 10)
-        .frame(maxWidth: 640)
-        .padding(.horizontal, screen.margin)
-        .frame(maxWidth: .infinity)
     }
 
     /// Clear space between the end of Today's page and the button pinned under it. A longer page dissolves across
@@ -1349,21 +1312,16 @@ struct HomeView: View {
 
     /// Before a workout: the name, week and Start on the left; the plan on the right.
     private var preparationColumns: some View {
-        let (resting, doodle, choice, plan, week) = preparationState()
+        let (resting, choice, plan, week) = preparationState()
         return columns { fill in
             header(resting ? nil : choice, tight: true, resting: resting)
             trainingNote
             Spacer(minLength: 14)
-            if doodle { upcomingButton(plan).padding(.bottom, 4) }
             weekStrip(week, tight: true, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan)
             if fill { Spacer(minLength: 14) } else { Color.clear.frame(height: 14) }
             preparationActions(plan, resting: resting, choice: choice)
         } right: {
-            if doodle {
-                restDayArt.frame(height: 204)
-            } else {
-                planCard(plan, upcoming: resting, tight: true).transition(planChange)
-            }
+            planCard(plan, upcoming: resting, tight: true)
         }
     }
 
@@ -1415,8 +1373,7 @@ struct HomeView: View {
     /// `names` are the exercises the trend and goal cards are about.
     /// Henry: no "Last Push" card and no month card here.
     private func widePage<Head: View, Main: View, Actions: View>(
-        week: [WeekDay], today: String?, plan: PlannedWorkout? = nil, upcoming: PlannedWorkout? = nil,
-        names: [String], stacked: Bool,
+        week: [WeekDay], today: String?, plan: PlannedWorkout? = nil, names: [String], stacked: Bool,
         @ViewBuilder head: () -> Head, @ViewBuilder main: () -> Main, @ViewBuilder actions: () -> Actions
     ) -> some View {
         let head = head(), actions = actions()
@@ -1433,7 +1390,7 @@ struct HomeView: View {
                     if stacked { aboutCards(goal, trend, fill: false) }
                 }
             }
-            .softEdges(upcoming == nil)
+            .softEdges()
             .scrollBounceBehavior(.basedOnSize)
             .returnToTop(on: .today)
             .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
@@ -1453,10 +1410,8 @@ struct HomeView: View {
                             .returnToTop(on: .today)
                     }
                 }
-                if let upcoming { upcomingButton(upcoming) }
                 weekStrip(week, tight: false, today: today, plan: plan, big: stacked)
-                    .padding(.top, upcoming == nil ? 14 : 4)
-                    .padding(.bottom, 14)
+                    .padding(.vertical, 14)
                 actions
             }
             .paneInset()
@@ -1473,21 +1428,16 @@ struct HomeView: View {
     }
 
     private func preparationPad(stacked: Bool) -> some View {
-        let (resting, doodle, choice, plan, week) = preparationState()
+        let (resting, choice, plan, week) = preparationState()
         let date = model.todayDate.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         return widePage(week: week, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
-                        upcoming: doodle ? plan : nil, names: plan.exercises.map(\.name),
+                        names: plan.exercises.map(\.name),
                         stacked: stacked) {
             header(resting ? nil : choice, tight: false, resting: resting)
             Text(date).font(.headline).padding(.top, 2)
             trainingNote
         } main: {
-            if doodle {
-                restDayArt.frame(height: stacked ? 214 : 320)
-            } else {
-                planCard(plan, upcoming: resting, tight: false, big: true, narrow: true)
-                    .transition(planChange)
-            }
+            planCard(plan, upcoming: resting, tight: false, big: true, narrow: true)
         } actions: {
             preparationActions(plan, resting: resting, choice: choice)
         }
