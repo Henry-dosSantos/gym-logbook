@@ -555,7 +555,8 @@ struct CardioForm: View {
             return metric ? (1...20, 0.1) : (0.5...12, 0.1)
         case .distance: return metric ? (0...40, 0.1) : (0...25, 0.1)
         case .pace: return (60...240, 1)
-        case .resistance: return (1...30, 1)
+        // Many bikes count to 100.
+        case .resistance: return (1...(activity == .cycling ? 100 : 30), 1)
         case .cadence: return (20...160, 1)
         }
     }
