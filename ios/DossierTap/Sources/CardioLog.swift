@@ -142,7 +142,7 @@ struct CardioForm: View {
         if let picked, spec.activity.isClass { length = picked.minutes }
         if let startMinutes { length = startMinutes }
         _minutes = State(initialValue: length)
-        _reach = State(initialValue: [.minutes: length, .distance: before?.distance ?? 0])
+        _reach = State(initialValue: [.minutes: length, .distance: before?.distance ?? 0, .speed: before.flatMap(Self.speed) ?? 0])
         _startClock = State(initialValue: CardioForm.startGuess(minutes: length))
         let savedLevel = UserDefaults.standard.string(forKey: levelKey) ?? ""
         _level = State(initialValue: pilatesLevels.contains(savedLevel) ? savedLevel : pilatesLevels[0])
@@ -471,7 +471,7 @@ struct CardioForm: View {
                         .lineLimit(1).minimumScaleFactor(0.55)
                         .frame(maxWidth: .infinity, minHeight: tight ? 36 : 48)
                         .contentShape(Rectangle())
-                        .onTapGesture { if field == .minutes || field == .pace || (field == .speed && paceMode) { typing = field } }
+                        .onTapGesture { if typable(field) { typing = field } }
                 }
                 stepButton("plus") { step(field, by: 1) }
             }
@@ -513,6 +513,13 @@ struct CardioForm: View {
         case .stairClimber, .elliptical: return false
         case .other: return field == .distance
         case .solidCore, .pilates: return false
+        }
+    }
+
+    private func typable(_ field: Field) -> Bool {
+        switch field {
+        case .minutes, .speed, .distance, .pace: return true
+        case .start, .incline, .resistance, .cadence: return false
         }
     }
 
@@ -574,10 +581,11 @@ struct CardioForm: View {
         }
     }
 
-    private func set(_ field: Field, _ raw: Double) {
-        let spec = range(field)
-        let v = min(spec.bounds.upperBound, max(spec.bounds.lowerBound, (raw / spec.step).rounded() * spec.step))
-        let clean = (v * 10).rounded() / 10
+    /// `typed`: to the hundredth, as 5 km is 3.11 mi, where the slider and its buttons go by tenths.
+    private func set(_ field: Field, _ raw: Double, typed: Bool = false) {
+        let spec = range(field), step = typed ? 0.01 : spec.step
+        let v = min(spec.bounds.upperBound, max(spec.bounds.lowerBound, (raw / step).rounded() * step))
+        let clean = (v * 100).rounded() / 100
         touched.insert(field)
         switch field {
         case .start: startClock = v.rounded()
@@ -647,17 +655,27 @@ struct CardioForm: View {
     }
 
     private func typeCard(_ field: Field) -> some View {
-        TypeValueCard(title: label(field), start: valueText(field), mark: field == .minutes ? .point : .colon) { raw in
-            if field == .minutes {
-                // Up to a day.
-                if let n = Double(raw), n.isFinite, n > 0 {
-                    withAnimation(Theme.quick) {
-                        reach[.minutes] = max(reach[.minutes] ?? 0, min(n, 1440))
-                        set(.minutes, n)
-                    }
+        let paces = field == .pace || (field == .speed && paceMode)
+        // Nothing there yet: Done with nothing typed leaves it so.
+        let empty = !touched.contains(field) && isOptional(field)
+        let title = switch field {
+        case .distance: "Distance (\(distanceUnit))"
+        case .speed: (paceMode ? "Pace" : "Speed") + " (\(label(field)))"
+        default: label(field)
+        }
+        return TypeValueCard(title: title, start: empty ? "" : valueText(field), mark: paces ? .colon : .point) { raw in
+            if paces {
+                if let seconds = CardioEntry.typedPace(raw, most: field == .pace ? 600 : 3600) {
+                    withAnimation(Theme.quick) { set(field, Double(seconds)) }
                 }
-            } else if let seconds = CardioEntry.typedPace(raw, most: field == .pace ? 600 : 3600) {
-                withAnimation(Theme.quick) { set(field, Double(seconds)) }
+            } else if let n = Double(raw), n.isFinite, n > 0 || (n == 0 && field == .distance) {
+                // Minutes up to a day.
+                let most: Double = field == .minutes ? 1440 : field == .distance ? 999 : 99
+                withAnimation(Theme.quick) {
+                    // No further than last time's mark needs, so a slip typed over again leaves the slider as it was.
+                    reach[field] = max(before(field) ?? 0, min(n, most))
+                    set(field, n, typed: field != .minutes)
+                }
             }
             typing = nil
         } cancel: { typing = nil }
