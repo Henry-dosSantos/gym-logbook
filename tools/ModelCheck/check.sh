@@ -39,6 +39,9 @@ for ago, calves in ((23, "Seated Calf Raises"), (17, "Calf Raises"), (11, "Seate
 END
 run enough "$work/legs.txt" enough
 
+echo "== Rest days on Today"
+run restDays "" restDays
+
 echo "== Classes in setup"
 run classes "" classes
 
