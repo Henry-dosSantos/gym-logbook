@@ -384,6 +384,8 @@ struct CardioForm: View {
         let parts = item.name.components(separatedBy: item.name.contains(" · ") ? " · " : ": ")
         let shown = ClassTypes.display(item)
         return Button {
+            // Let go after the hold that opened Rename: that picks nothing, and leaves the minutes alone.
+            guard renaming == nil else { return }
             pickType(item)
         } label: {
             VStack(alignment: .leading, spacing: 1) {
