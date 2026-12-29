@@ -59,8 +59,8 @@ struct RestScene: Hashable, Codable, Sendable {
                                 Box(x: 255, y: -37.12, width: 60.59, height: 36.76))
         case (.side, .week): return (Box(x: 199.71, y: -44.53, width: 158.53, height: 70.88),
                                 Box(x: 257.35, y: -43.65, width: 55.29, height: 34.71))
-        case (.curl, .week): return (Box(x: 217.71, y: -41.94, width: 120, height: 66.76),
-                                Box(x: 263.88, y: -41.35, width: 33.24, height: 29.41))
+        case (.curl, .week): return (Box(x: 217.71, y: -41.94, width: 120, height: 67.65),
+                                Box(x: 263.88, y: -41.35, width: 33.24, height: 29.71))
         }
     }
 }
