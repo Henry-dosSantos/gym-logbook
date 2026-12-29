@@ -119,6 +119,8 @@ struct RootView: View {
     @State private var celebrateSummary = true
     /// The workout as it looked when Finish was tapped.
     @State private var finishedScreen: UIView?
+    /// What Finish does, once the summary is on its way.
+    @State private var finishing: CardChange?
     @State private var shakeDraft: ShakeDraft?
     /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
     @State private var tabsBeside = false
@@ -208,13 +210,15 @@ struct RootView: View {
         .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
                    // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
                    // from the tap, a slow phone took the picture away first and showed Today before the summary.
-                   onOpened: { withAnimation(Theme.pop) { finishedScreen = nil } }) {
+                   onOpened: { withAnimation(Theme.pop) { finishedScreen = nil } }, underWay: { finishing?.run() }) {
             SummarySheet(celebrate: celebrateSummary)
                 .environmentObject(model)
         }
         // Closed straight away: Today shows behind it, never the workout again.
         .onChange(of: showSummary) { _, up in
             guard !up else { return }
+            finishing?.run()
+            finishing = nil
             finishedScreen = nil
             // Every exercise was deleted on the summary.
             withAnimation(Theme.spring) { _ = model.endIfNothingLeft() }
@@ -339,9 +343,16 @@ struct RootView: View {
 
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !launching && !model.hasUnreadFiles }
 
-    private func finishWorkout() {
+    /// The summary sets out first. Today laid out anew under it, the log read for it and its own page took their time
+    /// before anything moved.
+    private func finishWorkout(at end: Date? = nil) {
+        guard !showSummary else { return }
         // Settings > Today's workout > Summary after Finish. Off: Finish lands straight on Today.
-        guard model.prefs.showSummary else { return }
+        guard model.prefs.showSummary, model.finishCompletes else {
+            _ = model.finish(at: end)
+            return
+        }
+        finishing = CardChange { if !model.finish(at: end) { showSummary = false } }
         finishedScreen = ScreenPicture.take()
         celebrateSummary = true
         showSummary = true
@@ -350,7 +361,7 @@ struct RootView: View {
     /// Today tab: always Home. During a session Home shows what is in progress and Back to workout.
     private var phoneToday: some View {
         NavigationStack {
-            HomeView { finishWorkout() }
+            HomeView { finishWorkout(at: $0) }
                 .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(Theme.background)
@@ -360,7 +371,7 @@ struct RootView: View {
     /// Workout tab: exists only while a session is underway. The tab bar stays visible.
     private var phoneWorkout: some View {
         NavigationStack {
-            WorkoutView(onFinish: finishWorkout)
+            WorkoutView(onFinish: { finishWorkout() })
                 .readsSideBars()
                 .staysPutBehindCards()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

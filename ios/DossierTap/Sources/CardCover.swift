@@ -29,6 +29,9 @@ struct CardStage<Card: View>: View {
     var onDismissThen: (@escaping () -> Void) -> Void = { $0() }
     /// The card has landed: the page behind it can change unseen.
     var onOpened: () -> Void = {}
+    /// For a card that takes long to fill or to lay out: it sets out at once with what it has, and this runs when it is on
+    /// its way (`CardRise`). What it holds waits for `cardUnderWay`.
+    var underWay: (() -> Void)?
     /// The slide away begins now.
     var onLeaving: () -> Void = {}
     /// The slide away has finished: the owner can take the cover down.
@@ -51,6 +54,12 @@ struct CardStage<Card: View>: View {
     @State private var leaving = false
     /// How far the card is below its place: opening, under the finger and on its way out are all this one number.
     @State private var glide = CardGlide()
+    /// The same for a card that sets out before it is filled.
+    @State private var rise = CardRise()
+    /// It has run (`underWay`).
+    @State private var isUnderWay = false
+    /// It is not yet where its buttons are.
+    @State private var rising = false
     /// `onOpened` has run.
     @State private var landed = false
     /// A finger is on the card. Also ends when the system takes the touch away, which the drag's own end never tells.
@@ -83,6 +92,8 @@ struct CardStage<Card: View>: View {
         guard !floats, cardHeight > 0 else { return screenHeight + 60 }
         return min(cardHeight + stands + 12, screenHeight + 60)
     }
+    /// How dark the screen behind is once the card stands.
+    private var shade: Double { backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4) }
     /// iPad or a foldable's open screen (regular both ways): a tall card floats in the middle with all four corners
     /// rounded, like Apple's sheets there, instead of running the full height of a big screen. Short cards stay on
     /// the bottom edge, where they sit on the keypad. Same views either way, so opening or closing a foldable with a
@@ -141,7 +152,7 @@ struct CardStage<Card: View>: View {
             let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             ZStack(alignment: floats ? .center : .bottom) {
                 // Lightens with the card.
-                CardDim(glide: glide, full: shown || !reduceMotion ? backdropOpacity ?? (scheme == .dark ? 0.72 : 0.4) : 0)
+                CardDim(glide: glide, full: shown || !reduceMotion ? shade : 0, rise: underWay == nil ? nil : rise)
                     .ignoresSafeArea()
                     .onTapGesture { if dragToClose, closeGuard.allows() { closeByHand() } }
                     .accessibilityLabel("Close")
@@ -178,6 +189,7 @@ struct CardStage<Card: View>: View {
                         .environment(\.cardClose, CardCloseAction(run: onDismiss, then: onDismissThen))
                         .environment(\.cardCloseGuard, closeGuard)
                         .environment(\.cardTall, tall)
+                        .environment(\.cardUnderWay, underWay == nil || isUnderWay)
                         // On a table only the half above the crease is the card's, and the keypad is under it.
                         .environment(\.cardShort,
                                      screen < 720 || (!spans && Fold.of(geo).above != nil))
@@ -223,6 +235,8 @@ struct CardStage<Card: View>: View {
                 .modifier(CardSlide(glide: glide))
                 .frame(maxWidth: .infinity, alignment: .bottom)
                 .padding(insets)
+                // Its buttons are in place before the card is seen there: the second of two quick taps on Finish closed it.
+                if rising { Color.clear.contentShape(Rectangle()).ignoresSafeArea().accessibilityHidden(true) }
             }
         }
         .presentationBackground(.clear)
@@ -285,6 +299,8 @@ struct CardStage<Card: View>: View {
             // screen until then.
             DispatchQueue.main.async {
                 guard rides, !reduceMotion else {
+                    if underWay != nil, !reduceMotion { return setOut() }
+                    begin()
                     // What the card builds as it appears is drawn first, off screen. A whole page (the finish summary)
                     // stopped the slide half way while it was laid out.
                     CalmFrame.run { open(in: tall ? CardMotion.upTall : CardMotion.up) }
@@ -317,6 +333,34 @@ struct CardStage<Card: View>: View {
     private func gone() {
         land()
         onClosed()
+    }
+
+    /// Up at once, before the card is filled.
+    private func setOut(tries: Int = 3) {
+        guard !visible else { return }
+        let far = way
+        guard rise.start(from: far, shade: shade) else {
+            // The cover is not on the screen yet. If it never says so, the card is filled first and then moved.
+            CalmFrame.run {
+                guard tries == 0 else { return setOut(tries: tries - 1) }
+                begin()
+                CalmFrame.run { open(in: CardMotion.upTall) }
+            }
+            return
+        }
+        glide.stand(of: far)
+        visible = true
+        rising = true
+        // Once the screen has been told: from here the way is the system's, whatever the app is busy with.
+        CalmFrame.run(after: 2) { begin() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + CardMotion.upTall) { rising = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + CardRise.time) { land() }
+    }
+
+    private func begin() {
+        guard let underWay, !isUnderWay else { return }
+        isUnderWay = true
+        underWay()
     }
 
     private func open(in seconds: Double) {
@@ -420,6 +464,13 @@ struct CardStage<Card: View>: View {
         set(way)
     }
 
+    /// In its place. The way there is drawn by `CardRise`.
+    func stand(of way: CGFloat) {
+        stop()
+        self.way = way
+        set(0)
+    }
+
     /// Under the finger. `way`: it stands higher with a keypad than it did as it opened.
     func place(_ y: CGFloat, of way: CGFloat) {
         stop()
@@ -496,9 +547,78 @@ private struct CardSlide: ViewModifier {
 private struct CardDim: View {
     let glide: CardGlide
     let full: Double
+    /// Nil for a card that is moved by `glide` alone.
+    var rise: CardRise?
 
     var body: some View {
-        Color.black.opacity(full * glide.share)
+        if let rise {
+            // The view itself takes no touches: they are for what it lies on.
+            Color.clear.contentShape(Rectangle())
+                .background { RiseDim(rise: rise, shade: full * glide.share) }
+        } else {
+            Color.black.opacity(full * glide.share)
+        }
+    }
+}
+
+private struct RiseDim: UIViewRepresentable {
+    let rise: CardRise
+    let shade: Double
+
+    func makeUIView(context: Context) -> UIView {
+        let dim = UIView()
+        dim.backgroundColor = .black
+        dim.isUserInteractionEnabled = false
+        rise.dim = dim
+        return dim
+    }
+
+    func updateUIView(_ dim: UIView, context: Context) { dim.alpha = shade }
+}
+
+/// The way up for a card that is slow to fill (the finish summary).
+///
+/// `CardGlide` takes its steps on the app's main thread, and so could not begin until the page was laid out: started
+/// before, it stood still half way. Here the card stands at the end from the start, and the way there is an animation of its
+/// layer, as for a tapped tab (`TapSlide`): the system draws it on every frame while the app fills the card.
+@MainActor private final class CardRise {
+    /// The darkening behind the card. It is in the card's own cover, which is what moves.
+    weak var dim: UIView?
+    /// By then it is within half a point.
+    static let time = CardMotion.upTall * 1.75
+
+    /// False when the cover is not on the screen.
+    func start(from way: CGFloat, shade: Double) -> Bool {
+        guard let dim, dim.window != nil, let moved = cover(of: dim) else { return false }
+        let start = CACurrentMediaTime()
+        add(moved.layer, "transform.translation.y", from: way, at: start)
+        // The darkening stays where it is while its cover moves.
+        add(dim.layer, "transform.translation.y", from: -way, at: start)
+        add(dim.layer, "opacity", from: -shade, at: start)
+        return true
+    }
+
+    private func cover(of view: UIView) -> UIView? {
+        var next: UIResponder? = view
+        while let now = next {
+            if let page = now as? UIViewController { return page.presentingViewController == nil ? nil : page.view }
+            next = now.next
+        }
+        return nil
+    }
+
+    /// On top of what moves it already, so a drag or a Close on the way goes on from where the card is.
+    private func add(_ layer: CALayer, _ key: String, from distance: Double, at start: CFTimeInterval) {
+        let spring = CASpringAnimation(perceptualDuration: CardMotion.upTall, bounce: 0)
+        spring.keyPath = key
+        spring.fromValue = distance
+        spring.toValue = 0
+        spring.isAdditive = true
+        spring.duration = Self.time
+        spring.beginTime = layer.convertTime(start, from: nil)
+        spring.fillMode = .backwards
+        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        layer.add(spring, forKey: nil)
     }
 }
 
@@ -508,18 +628,25 @@ final class CalmFrame: NSObject {
     private let then: () -> Void
     private var last = CACurrentMediaTime()
     private var late = 0
+    private var left: Int
 
-    static func run(_ then: @escaping () -> Void) {
+    /// `frames`: how many must come on time.
+    static func run(after frames: Int = 1, _ then: @escaping () -> Void) {
         // The display link keeps its target until it is stopped.
-        CADisplayLink(target: CalmFrame(then), selector: #selector(frame)).add(to: .main, forMode: .common)
+        CADisplayLink(target: CalmFrame(frames, then), selector: #selector(frame)).add(to: .main, forMode: .common)
     }
 
-    private init(_ then: @escaping () -> Void) { self.then = then }
+    private init(_ frames: Int, _ then: @escaping () -> Void) {
+        left = frames
+        self.then = then
+    }
 
     @objc private func frame(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         defer { last = now }
         if now - last > 0.028, late < 5 { late += 1; return }
+        left -= 1
+        guard left <= 0 else { return }
         link.invalidate()
         then()
     }
@@ -714,6 +841,8 @@ extension EnvironmentValues {
     @Entry var cardScreen: CGFloat = 0
     /// Inside a tall card: a page there begins under the card's grabber, not at the top of the screen.
     @Entry var cardTall = false
+    /// False while a card that sets out before it is filled has not yet done so (`CardStage.underWay`).
+    @Entry var cardUnderWay = true
     /// On a half-open Duo stood on a table, for a card with a number pad.
     @Entry var padFold: PadFold? = nil
 }
@@ -884,6 +1013,7 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
     var dragToClose = true
     var topGap: CGFloat = 0
     var onOpened: () -> Void = {}
+    var underWay: (() -> Void)?
     /// The page makes no room for a keypad while the card is up (`pageStays`).
     var pageStays = false
     /// Clears the owner's state.
@@ -908,7 +1038,8 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
                 if let value = item ?? shown {
                     CardStage(tall: tall(value), backdropOpacity: backdropOpacity, closing: closing,
                               swipeAnywhere: swipeAnywhere(value), dragToClose: dragToClose, topGap: topGap, onDismiss: close,
-                              onDismissThen: close(then:), onOpened: onOpened, onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
+                              onDismissThen: close(then:), onOpened: onOpened, underWay: underWay,
+                              onLeaving: { fallback(after: 0.8) }, onClosed: finishClosing) {
                         card(value)
                             .id(shownID)
                             .transition(Theme.rise)
@@ -991,18 +1122,19 @@ private struct CardCoverModifier<Item, Card: View>: ViewModifier {
 
 extension View {
     /// Presents `card` in the app's own bottom card.
-    /// `onOpened` runs once the card has landed.
+    /// `onOpened` runs once the card has landed. `underWay`: see `CardStage`.
     /// `pageStays: true` on a whole page with text fields of its own and a button at its bottom: that button rose with
     /// a card's keypad, and was seen coming down again behind the closing card. (A page with no field of its own uses
     /// `staysPutBehindCards`.)
     func cardCover<Card: View>(isPresented: Binding<Bool>, tall: Bool = false, backdropOpacity: Double? = nil,
                                swipeAnywhere: Bool = true, pageStays: Bool = false, onOpened: @escaping () -> Void = {},
+                               underWay: (() -> Void)? = nil,
                                @ViewBuilder card: @escaping () -> Card) -> some View {
         modifier(CardCoverModifier<Bool, Card>(item: isPresented.wrappedValue ? true : nil,
                                                id: isPresented.wrappedValue ? AnyHashable(true) : nil,
                                                tall: { _ in tall }, backdropOpacity: backdropOpacity,
-                                               swipeAnywhere: { _ in swipeAnywhere }, onOpened: onOpened, pageStays: pageStays,
-                                               clear: { isPresented.wrappedValue = false }, card: { _ in card() }))
+                                               swipeAnywhere: { _ in swipeAnywhere }, onOpened: onOpened, underWay: underWay,
+                                               pageStays: pageStays, clear: { isPresented.wrappedValue = false }, card: { _ in card() }))
     }
 
     /// `swipeAnywhere: false` for a card that scrolls or scrubs: only its top edge drags it away.

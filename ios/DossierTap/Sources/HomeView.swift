@@ -48,8 +48,8 @@ struct HomeView: View {
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
-    /// A forgotten workout was finished from here: the summary comes up, as after Finish on the Workout tab.
-    let onFinish: () -> Void
+    /// Finishes a forgotten workout, as ended then: the summary comes up, as after Finish on the Workout tab.
+    let onFinish: (Date) -> Void
     @State private var showSaveProblem = false
     /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
     @State private var shortPage = false
@@ -1245,7 +1245,7 @@ struct HomeView: View {
         if let last = model.forgottenFinish {
             VStack(spacing: 8) {
                 Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
-                    if model.finish(at: last) { onFinish() }
+                    onFinish(last)
                 }
                 .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 62, radius: 30))
                 .accessibilityHint("Ends the workout at your last set")

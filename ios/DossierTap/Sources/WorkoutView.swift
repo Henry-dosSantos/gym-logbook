@@ -66,7 +66,7 @@ private struct CoverHost: ViewModifier {
 /// Once you have done as many sets as last time, the big button turns into the next exercise.
 struct WorkoutView: View {
     @EnvironmentObject private var model: AppModel
-    /// Finish was tapped: the root shows the summary (this view goes away once the workout is finished).
+    /// Finish was tapped: the root shows the summary and finishes the workout, and this view goes away.
     let onFinish: () -> Void
 
     /// The one card over this workout.
@@ -959,7 +959,7 @@ struct WorkoutView: View {
     private func finish() {
         leavingCards.finish()
         placePick.finish()
-        if model.finish() { onFinish() }
+        onFinish()
     }
 
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.

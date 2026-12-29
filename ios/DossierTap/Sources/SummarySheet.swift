@@ -8,6 +8,8 @@ struct SummarySheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var hSize
+    /// The card sets out before the workout is finished and its page is worked out (`CardRise`).
+    @Environment(\.cardUnderWay) private var underWay
     @State private var remove: FinishedExercise?
     @State private var cooldown = false
     @State private var writing = false
@@ -18,6 +20,9 @@ struct SummarySheet: View {
     private var narrow: Bool { hSize != .regular && !typeSize.isAccessibilitySize }
 
     var body: some View {
+        // Known from the start, or the buttons beside Close came in as the card rose.
+        let logged = recap.map { !$0.steps.isEmpty } ?? !model.loggedSteps.isEmpty
+        let note = recap == nil ? model.note : recap?.note
         VStack(spacing: 14) {
             GeometryReader { geo in
                 if let recap {
@@ -30,9 +35,8 @@ struct SummarySheet: View {
                     .onAppear {
                         guard celebrate, !started else { return }
                         Haptics.prepare()
-                        // At once, while the card still waits off screen: every part has its own delay from here
-                        // (`Entrance.lead`). Set as the card rose, laying the whole page out again held the slide up
-                        // half way, and it jumped on.
+                        // As soon as it is laid out: every part has its own delay from here (`Entrance.lead`). The card
+                        // is on its way meanwhile, and that takes no notice of it (`CardRise`).
                         DispatchQueue.main.async { started = true }
                         // As the check lands.
                         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.54)) { Haptics.success() }
@@ -60,7 +64,7 @@ struct SummarySheet: View {
                         .buttonStyle(PrimaryButtonStyle(height: 56, radius: 28))
                         .coachMark(.closeSummary, radius: 28)
                     // The day's note, while it is fresh. Once written it stands on the card, and a tap there changes it.
-                    if let recap, recap.note == nil, !recap.steps.isEmpty, !model.isSample {
+                    if note == nil, logged, !model.isSample {
                         Button { writing = true } label: { Image(systemName: "square.and.pencil") }
                             .buttonStyle(GlassCircleStyle(size: 56))
                             .accessibilityLabel("Add note")
@@ -68,7 +72,8 @@ struct SummarySheet: View {
                             .transition(Theme.grow(.trailing))
                     }
                     // The walkthrough's workout is made up: nothing to send.
-                    if let picture = recap?.picture, !model.isSample {
+                    if logged, !model.isSample {
+                        let picture = recap?.picture ?? WorkoutPicture(title: "", date: "", highlight: nil, rows: [])
                         ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
                             Image(systemName: "square.and.arrow.up")
                         }
@@ -102,7 +107,8 @@ struct SummarySheet: View {
         .cardCover(isPresented: $cooldown, tall: true) {
             CooldownCard().environmentObject(model)
         }
-        .onChange(of: model.text, initial: true) { _, _ in
+        .onChange(of: underWay ? model.text : nil, initial: true) { _, text in
+            guard text != nil else { return }
             // Scan history once per edit. Keep this presentation's goals after marking them celebrated.
             let store = model.goals
             var skipped = celebrate ? Set(store.celebrated.filter { $0.value }.keys) : []

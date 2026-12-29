@@ -183,6 +183,15 @@ for path in sorted(root.rglob("*.swift")):
         if "setTabBarHidden(" in l and "heldBottom =" not in "\n".join(lines[max(0, i - 3):i]):
             found.append(f"{path.name}:{i}: hide the tab bar only with the page's end held (`heldBottom`), or the page slips")
 
+# Finish: the summary sets out first and the workout is finished on its way (`finishWorkout`). Done first, all of Today, the
+# log's scans and the summary's own page were worked out before anything moved.
+for path in sorted(root.glob("*.swift")):
+    if path.name in ("DossierApp.swift", "WalkthroughSteps.swift"):
+        continue
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if re.search(r"\bmodel\.finish\(", l):
+            found.append(f"{path.name}:{i}: finish through the root's `finishWorkout`, so the summary starts to move at once")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")
