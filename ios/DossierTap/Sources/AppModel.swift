@@ -4572,15 +4572,15 @@ final class AppModel: ObservableObject {
         if next != draft.weight { draft.weight = next }
     }
 
-    /// Hold-and-drag on the reps tile: half a rep per step (8, 8.5, 9), 1 to 100. The +/- buttons stay whole reps. A time
-    /// goes by the same steps as its buttons, from the time `measure` it had when the hold began.
+    /// Hold-and-drag on the reps tile: half a rep per step (8, 8.5, 9), 1 to `mostReps`. The +/- buttons stay whole
+    /// reps. A time goes by the same steps as its buttons, from the time `measure` it had when the hold began.
     func dragReps(from start: Double, measure: SetMeasure? = nil, steps: Int) {
         if let measure {
             let next = measure.stepped(by: steps)
             if next != draft.measure { draft.measure = next }
             return
         }
-        let next = dragAdjustedValue(start: start, steps: steps, increment: 0.5, lower: 1, upper: 100)
+        let next = dragAdjustedValue(start: start, steps: steps, increment: 0.5, lower: 1, upper: mostReps)
         if draft.failure { draft.failure = false }
         if next != draft.count { draft.count = next }
     }
@@ -4614,7 +4614,7 @@ final class AppModel: ObservableObject {
         if let measure = draft.measure { draft.measure = measure.stepped(up: true); return }
         if draft.failure { draft.failure = false; draft.reps = max(draft.reps, 1); return }
         // From a half rep (8.5), up to the next whole rep (9).
-        draft.count = min(draft.count.rounded(.down) + 1, 100)
+        draft.count = min(draft.count.rounded(.down) + 1, mostReps)
     }
     func repsDown() {
         if let measure = draft.measure { draft.measure = measure.stepped(up: false); return }
