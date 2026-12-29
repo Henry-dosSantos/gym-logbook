@@ -30,6 +30,9 @@ run adding "$work/1.txt" adding
 echo "== Planks from Log cardio"
 run holds "$work/1.txt" holds
 
+echo "== Rest days on Today"
+run restDays "" restDays
+
 echo "== Classes in setup"
 run classes "" classes
 

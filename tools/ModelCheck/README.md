@@ -10,6 +10,9 @@ they use of iOS. Nothing here ships.
   gives the same answer. `GrowthTests` in DossierCore does the same for each answer on its own.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
+- **restDays**: Today shows the dog outside an idle rest day, changes a scene or phrase mid-day, repeats a phrase
+  before all 23 appear, skips a pairing, mistimes the Z or sizes the art on fractional pixels. The layout checks
+  use sample space for the art, without rendering SwiftUI.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
