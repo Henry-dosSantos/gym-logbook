@@ -655,20 +655,11 @@ struct CardioForm: View {
                         set(.minutes, n)
                     }
                 }
-            } else if let seconds = CardioForm.parsePace(raw, max: field == .pace ? 600 : 3600) {
+            } else if let seconds = CardioEntry.typedPace(raw, most: field == .pace ? 600 : 3600) {
                 withAnimation(Theme.quick) { set(field, Double(seconds)) }
             }
             typing = nil
         } cancel: { typing = nil }
-    }
-
-    static func parsePace(_ text: String, max limit: Int = 600) -> Int? {
-        let parts = text.split(separator: ":").map(String.init)
-        if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]), s < 60 {
-            return min(limit, max(0, m * 60 + s))
-        }
-        if let seconds = Int(text) { return min(limit, max(0, seconds)) }
-        return nil
     }
 }
 
