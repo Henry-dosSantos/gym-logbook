@@ -662,7 +662,7 @@ private struct SummaryContent: View {
         .padding(.horizontal, 16)
         .padding(.vertical, density.dense ? 8 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.accent.opacity(0.14), in: density.dense ? Theme.squircleSmall : Theme.squircle)
         .modifier(Arrival(ready: ready, delay: 0.30))
     }
 

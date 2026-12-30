@@ -39,10 +39,16 @@ enum Theme {
     /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
     static let tile = Color(uiColor: .secondarySystemBackground)
 
+    /// The hairline around a card or menu that lies over the page.
+    static let edge = Color.primary.opacity(0.16)
+
     /// Corner radii, all continuous (squircles).
     static let radiusLarge: CGFloat = 36
     static let radius: CGFloat = 26
     static let radiusSmall: CGFloat = 18
+    /// The step buttons in the weight and reps tiles: the tile's corner less the 10 pt between them, so the two curves run
+    /// side by side.
+    static let radiusInLarge: CGFloat = radiusLarge - 10
     /// Every 60 pt action button (primary and wide secondary) shares this radius, so they morph into each other.
     static let radiusButton: CGFloat = 22
     static let actionHeight: CGFloat = 60

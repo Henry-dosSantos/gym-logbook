@@ -572,7 +572,7 @@ struct ProgressScreen: View {
                 VStack(spacing: 0) {
                     ForEach(rows, id: \.item.key) { row in
                         VStack(spacing: 0) {
-                            if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
+                            if row.item.key != rows.first?.item.key { Divider().padding(.leading, 16) }
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
@@ -1103,7 +1103,7 @@ private struct ProgressOrganizer: View {
             }
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 20) }
                     row(item)
                 }
                 .slidesOver(fill: Theme.tile)
@@ -1182,7 +1182,7 @@ private struct ProgressOrganizer: View {
             Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(layout.allGroups.enumerated()), id: \.element) { i, group in
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 20) }
                     let on = draft.contains(group)
                     Button {
                         withAnimation(motion) {
@@ -2489,7 +2489,7 @@ struct GoalBar: View {
         GeometryReader { geo in
             let x = (geo.size.width - Self.dot) * progress
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 3)
+                Capsule().fill(Theme.text.opacity(0.18)).frame(height: 3)
                 Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
                 // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
                 ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
@@ -3807,7 +3807,7 @@ private struct TrendPlot: View, Animatable {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Theme.tile, in: shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.15), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 

@@ -1017,7 +1017,7 @@ struct PlanEditor: View {
             let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge,
                                                style: .continuous)
             shape.fill(Theme.background)
-                .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
                 // Its lower edge is never seen, also as it comes up.
                 .padding(.bottom, -60)
                 .padding(.horizontal, -1)

@@ -1000,7 +1000,7 @@ struct HistoryScreen: View {
         }
         .padding(.vertical, Self.switcherInset)
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
-        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
+        .overlay(Theme.squircle.strokeBorder(Theme.edge, lineWidth: 1))
         .padding(.bottom, Theme.group)
         .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }

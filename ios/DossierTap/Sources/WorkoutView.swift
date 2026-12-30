@@ -3015,10 +3015,10 @@ struct ValueTile: View {
             Image(systemName: symbol)
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
-        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusInLarge, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
-        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
+        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
@@ -4778,7 +4778,7 @@ struct WorkoutProgressCard: View {
         .frame(maxWidth: .infinity)
         .background(Theme.background)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }

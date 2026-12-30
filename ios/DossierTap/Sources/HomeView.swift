@@ -1690,7 +1690,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
     }
 

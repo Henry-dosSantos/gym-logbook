@@ -249,7 +249,7 @@ private struct CoachBubble: View {
         }
         .padding(16)
         .background(Theme.tile, in: Theme.squircle)
-        .overlay { Theme.squircle.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .overlay { Theme.squircle.strokeBorder(Theme.edge, lineWidth: 1) }
         .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
         .contentShape(Theme.squircle)
         // It shares the screen with the control it is about: any larger, it covered that on a small iPhone.

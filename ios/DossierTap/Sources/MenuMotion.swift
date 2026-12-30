@@ -265,7 +265,7 @@ private struct MenuPanel: ViewModifier {
             .mask { GeometryReader { shape($0) } }
             .background { GeometryReader { shape($0).fill(MenuMotion.fill) } }
             .overlay {
-                GeometryReader { shape($0).strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+                GeometryReader { shape($0).strokeBorder(Theme.edge, lineWidth: 1) }
                     .allowsHitTesting(false)
             }
     }
@@ -313,7 +313,7 @@ private struct MenuCapsule: ViewModifier {
             .spreads(selected, off: MenuMotion.fill)
             .clipShape(shape)
             // Not seen on the chosen one, which is filled with the same color.
-            .overlay { shape.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+            .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
             .contentShape(Capsule())
     }
 }
