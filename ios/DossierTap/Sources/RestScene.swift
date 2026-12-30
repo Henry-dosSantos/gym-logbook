@@ -44,18 +44,18 @@ struct RestScene: Hashable, Codable, Sendable {
 
     private var drawing: (dog: Box, chest: Box) {
         switch (style, pose) {
-        case (.steps, .left): return (Box(x: 153.18, y: -52.35, width: 203.82, height: 87.06),
-                                    Box(x: 227.29, y: -47.06, width: 63.82, height: 44.41))
+        case (.steps, .left): return (Box(x: 153.18, y: -52.35, width: 199.71, height: 86.76),
+                                    Box(x: 227.29, y: -46.76, width: 63.82, height: 44.12))
         case (.steps, .right): return (Box(x: 138.47, y: -44.71, width: 219.41, height: 79.71),
-                                    Box(x: 206.71, y: -43.53, width: 67.35, height: 41.76))
+                                    Box(x: 206.71, y: -40.59, width: 67.35, height: 38.82))
         case (.lettering, .left): return (Box(x: 8.24, y: -61.18, width: 178.24, height: 66.47),
-                                    Box(x: 73.24, y: -49.71, width: 60.29, height: 46.18))
+                                    Box(x: 73.24, y: -47.94, width: 60.29, height: 44.41))
         case (.lettering, .right): return (Box(x: 40.59, y: -59.71, width: 223.53, height: 81.47),
-                                    Box(x: 115.88, y: -37.35, width: 74.41, height: 39.12))
+                                    Box(x: 115.88, y: -36.47, width: 74.41, height: 37.35))
         case (.week, .left): return (Box(x: 216.41, y: -36.18, width: 137.65, height: 42.65),
-                                    Box(x: 258.47, y: -35, width: 53.24, height: 31.47))
-        case (.week, .right): return (Box(x: 215.82, y: -37.94, width: 130.88, height: 55.29),
-                                    Box(x: 244.06, y: -32.65, width: 53.24, height: 34.41))
+                                    Box(x: 258.47, y: -32.35, width: 53.24, height: 28.82))
+        case (.week, .right): return (Box(x: 217.29, y: -37.94, width: 129.41, height: 52.35),
+                                    Box(x: 244.06, y: -30.29, width: 53.24, height: 31.47))
         }
     }
 }
