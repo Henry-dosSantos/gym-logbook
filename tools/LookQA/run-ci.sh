@@ -49,7 +49,7 @@ for u in $se $max; do
 done
 # A new simulator indexes and sets itself up for minutes, and tests time out meanwhile on a slow Mac. Wait for quiet.
 if [ -n "${LOOK_RUNS:-}" ]; then
-  for _ in $(seq 40); do
+  for _ in $(seq "${LOOK_SETTLE:-40}"); do
     load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 5 ] && break; sleep 15
   done
   echo "QA settled at load $load after $SECONDS s"

@@ -18,6 +18,7 @@ jobs:
       LOOK_QUALITY: "70"
       LOOK_LARGE: "iPhone 17 Pro"
       LOOK_SAMPLE: "60"
+      LOOK_SETTLE: "16"
     steps:
       - uses: actions/checkout@v4
       - run: command -v xcodegen || brew install xcodegen

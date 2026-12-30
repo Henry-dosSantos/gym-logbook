@@ -979,37 +979,49 @@ final class LookQA: XCTestCase {
         start()
     }
 
+    /// Starts the workout with the long names. A rest day by the made-up log: "Train anyway" only brings the next one up.
+    @discardableResult
+    private func begin() -> Bool {
+        _ = tap(["Train anyway"])
+        if tap(["Change workout"]) { shot("names"); _ = tap(["Upper Body", "Upper"]) }
+        shot("today")
+        if tap(["Start "]) { return true }
+        shot("no-start"); print("QA BUTTONS \(app.buttons.allElementsBoundByIndex.map(\.label))"); return false
+    }
+
     func testLayout() {
         quick = true
         let rest = "continue,switches,bar,sessions"
         for (trial, side) in [("", "before"), (rest, "after")] {
             open(trial)
             tab("progress"); shot("bar-\(side)")
-            if reach(["Single Arm Incline", "Weighted Chin", "Hammer"], swipes: 4) {
-                sleep(1); scroll(up: true); scroll(up: true); shot("sessions-\(side)"); back()
+            if reach(["Bench", "Incline DB"], swipes: 4) {
+                sleep(1); scroll(up: true); shot("sessions-\(side)-1"); scroll(up: true); shot("sessions-\(side)-2"); back()
             }
             tab("settings"); shot("settings-\(side)-0")
             for i in 1...2 { scroll(up: true); shot("settings-\(side)-\(i)") }
         }
         open("")
-        if tap(["Change workout"]) { _ = tap(["Upper", "Pull"]) }
-        shot("today")
-        guard tap(["Start ", "Train anyway"]) else { shot("no-start"); return }
+        guard begin() else { return }
         sleep(1)
         // Nothing is logged yet, so no rest is running and every picture is of the same moment.
         for (trial, side) in [("", "before"), ("finish", "finish"), ("beat", "beat"), ("calculator", "calculator"), ("finish,beat,calculator", "all")] {
             open(trial)
-            tab("workout"); sleep(1)
-            if !app.buttons["Finish workout"].firstMatch.exists { _ = tap(["Back to workout", "Continue workout"]) }
+            if app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Workout'")).firstMatch.exists { tab("workout"); sleep(1) }
+            if !app.buttons["Finish workout"].firstMatch.exists {
+                tab("today")
+                if !tap(["Back to workout", "Continue workout"]) { begin() }
+                sleep(1)
+            }
             shot("logging-\(side)")
         }
         // To the end of the workout, with the first idea on: Finish turns solid once nothing is left.
         let stop = Date().addingTimeInterval(420)  // a slow Mac: no longer than this
-        while Date() < stop {
+        var last = 0
+        while Date() < stop, last < 4 {
             if app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch.exists { _ = tap(["Next: "]); continue }
+            if !app.buttons["Skip exercise"].firstMatch.exists { if last == 0 { shot("last-exercise") }; last += 1 }
             guard tap(["Log set"], wait: 4) else { break }
-            if app.buttons["Finish workout"].firstMatch.exists, !app.buttons["Skip exercise"].firstMatch.exists,
-               !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch.exists { shot("last-exercise") }
         }
         shot("logging-end")
         if tap(["Finish workout"]) { sleep(3); if !app.buttons["tab.today"].isHittable { close() } }
