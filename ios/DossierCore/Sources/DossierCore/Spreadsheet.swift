@@ -33,6 +33,9 @@ struct SheetRow {
     var effort: String?
     var place: String?
     var notes: String?
+    /// A class: when it began ("18:00") and its time in each heart rate zone (`HeartZone.text`).
+    var classStart: String?
+    var zones: String?
 }
 
 enum SheetCell: Equatable {
@@ -122,6 +125,8 @@ func spreadsheetRows(_ doc: Doc, _ settings: Settings, _ now: Date, scale: Weigh
             cardio.distance = bout.distance
             cardio.distanceUnit = bout.distance == nil ? nil : bout.distanceUnit ?? "mi"
             cardio.notes = bout.summary
+            cardio.classStart = bout.startTime
+            cardio.zones = bout.heartRateZones.map(HeartZone.text)
             rows.append(cardio)
         }
     }
@@ -165,6 +170,9 @@ struct SheetColumn {
             SheetColumn(title: "Effort", width: 10) { text($0.effort) },
             SheetColumn(title: "Place", width: 12) { text($0.place) },
             SheetColumn(title: "Notes", width: 40) { text($0.notes) },
+            // Not "Start time": in other apps' files that says which workout a row belongs to.
+            SheetColumn(title: "Class start", width: 11) { text($0.classStart) },
+            SheetColumn(title: "Heart rate zones", width: 40) { text($0.zones) },
         ]
     }
 }

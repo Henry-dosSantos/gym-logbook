@@ -80,6 +80,11 @@ final class SpreadsheetTests: XCTestCase {
             CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer", level: "1.5", maxHeartRate: 150),
             CardioEntry(activity: .pilates, place: .indoor, minutes: 45, level: "All levels", avgHeartRate: 120),
         ]
+        let classes = bouts.indices.filter { bouts[$0].activity.isClass }
+        bouts[classes[0]].startTime = "18:00"
+        bouts[classes[0]].heartRateZones = [HeartZone(from: nil, seconds: 250), HeartZone(from: 118, seconds: 725),
+                                            HeartZone(from: 151, seconds: 0), HeartZone(from: 168, seconds: 4205)]
+        bouts[classes[1]].startTime = "06:05"
         func back(_ change: (String) -> String = { $0 }) throws -> [CardioEntry] {
             let text = "12/17/26\nLegs\nRDLs-405-4/\n" + bouts.map(\.logText).joined(separator: "\n") + "\n"
             guard case let .csv(csv)? = readXlsx(spreadsheetExport(parseDoc(text), defaultSettings, local(2026, 12, 18)))

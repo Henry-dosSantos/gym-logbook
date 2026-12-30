@@ -283,6 +283,14 @@ private func csvDate(_ s: String) -> CSVDate? {
     return nil
 }
 
+private let clockTime = Re(#"^([0-9]{1,2}):([0-5][0-9])(?::[0-9]{2})?$"#)
+
+/// "18:00", also from "18:00:00" and "6:05", as a class keeps when it began. Nil for no time of day.
+private func csvClock(_ s: String) -> String? {
+    guard let m = clockTime.exec(s), let hour = m[1].flatMap({ Int($0) }), hour < 24, let minutes = m[2] else { return nil }
+    return (hour < 10 ? "0" : "") + "\(hour):" + minutes
+}
+
 /// The rows of CSV text: quoted fields with the delimiter, newlines or doubled quotes inside, "\n", "\r\n" or "\r"
 /// between rows. A quote only opens a field when it is the field's first character.
 private func csvRows(_ text: String, delimiter: Unicode.Scalar) -> [[String]] {
@@ -463,6 +471,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let dateColumn = find(csvDateAliases)
     let startColumn = find(["start_time", "start time"])
     let sessionColumn = find(["workout session"])
+    let classStartColumn = find(["class start"]), zonesColumn = find(["heart rate zones"])
     let workoutColumn = find(csvWorkoutAliases)
     let weightColumn = find(csvWeightAliases)
     let weightUnitColumn = find(csvWeightUnitAliases)
@@ -580,8 +589,12 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         if failure || reps != nil {
             set = SetInput(weight: load, pair: pair, count: reps ?? 0, failure: failure)
         } else {
-            let own = load == nil && source == "CSV"
+            var own = load == nil && source == "CSV"
                 ? exportedCardio(cell(row, exerciseColumn), note: cell(row, setNotesColumn), seconds: seconds ?? 0, distance: went) : nil
+            if own?.activity.isClass == true {
+                own?.startTime = csvClock(cell(row, classStartColumn))
+                own?.heartRateZones = HeartZone.read(cell(row, zonesColumn))
+            }
             let cardio = own ?? importedCardio(cell(row, exerciseColumn), seconds: seconds ?? 0, weighted: load != nil,
                                                distance: went, metric: metric)
             let guessed = ImportedDistance.unit(cell(row, distanceUnitColumn)) == nil && headerDistanceUnit == nil

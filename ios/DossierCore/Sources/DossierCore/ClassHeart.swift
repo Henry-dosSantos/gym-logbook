@@ -14,6 +14,27 @@ public struct HeartZone: Codable, Equatable, Hashable, Sendable {
         self.from = from
         self.seconds = seconds
     }
+
+    /// For the spreadsheet: "Zone 1: 4:10; Zone 2 (118+ bpm): 12:05".
+    static func text(_ zones: [HeartZone]) -> String {
+        zones.enumerated().map { i, zone in
+            "Zone \(i + 1)" + (zone.from.map { " (\($0)+ bpm)" } ?? "") + ": " + CardioEntry.paceText(zone.seconds)
+        }.joined(separator: "; ")
+    }
+
+    private static let written = Re(#"^Zone [0-9]+(?: \(([0-9]{1,3})\+ bpm\))?: ([0-9]{1,4}):([0-5][0-9])$"#)
+
+    /// Reads `text` back. Nil when any of it says something else.
+    static func read(_ text: String) -> [HeartZone]? {
+        guard !text.isEmpty else { return nil }
+        var zones: [HeartZone] = []
+        for part in text.components(separatedBy: ";") {
+            guard let m = written.exec(part.trimmingCharacters(in: .whitespaces)), let minutes = m[2].flatMap({ Int($0) }),
+                  let seconds = m[3].flatMap({ Int($0) }) else { return nil }
+            zones.append(HeartZone(from: m[1].flatMap { Int($0) }, seconds: minutes * 60 + seconds))
+        }
+        return zones
+    }
 }
 
 public struct ClassHeart: Equatable, Sendable {
