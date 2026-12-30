@@ -447,7 +447,7 @@ struct HistoryPage: View {
 }
 
 @MainActor func run() {
-    apple(); measure()
+    // apple(); measure(): measured already
     let now = Spec(), after = Spec(after: true)
     func two<V: View>(_ name: String, tab: Int = 0, five: Bool = false, _ v: (Spec) -> V) {
         save(name, Phones(a: AnyView(Phone(tab: tab, five: five) { v(now) }), b: AnyView(Phone(tab: tab, five: five) { v(after) })))
