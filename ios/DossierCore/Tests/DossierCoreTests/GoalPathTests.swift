@@ -2,7 +2,7 @@ import XCTest
 @testable import DossierCore
 
 final class GoalPathTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let now = Calendar.log.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
     private func day(_ n: Double) -> Date { now.addingTimeInterval(n * 86400) }
 
     private func point(_ days: Double, _ weight: Double, _ reps: Int) -> ProgressPoint {

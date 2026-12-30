@@ -5213,7 +5213,7 @@ final class AppModel: ObservableObject {
         // One finished with nothing in it. On another tab it may still be open in Edit workout.
         if route.tab == .today { endIfNothingLeft() }
         onWake?()
-        refresh()
+        if Calendar.log != datedBy { zoneChanged() } else { refresh() }
         rerunStartingEffort()
         tickRest()
         if let end = restOverSince { countRestOver(from: end) }
@@ -5224,6 +5224,22 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Internals
+
+    /// The calendar, with its time zone, that the dates of the charts and lists were worked out in.
+    private var datedBy = Calendar.log
+
+    /// The iPhone is in another time zone. A workout's date is the start of its day, so the ones worked out before stood on
+    /// the day before, west of there.
+    private func zoneChanged() {
+        datedBy = Calendar.log
+        progressCache = nil
+        historyCache = nil
+        chartCache.removeAll()
+        entryCache = nil
+        classCache = nil
+        refreshAll()
+        warmSoon()
+    }
 
     /// Works out Home's effort again (a new day, or the sport settings changed) while today is not started.
     private func rerunStartingEffort() {
