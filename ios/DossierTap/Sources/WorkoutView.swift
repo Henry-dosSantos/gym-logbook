@@ -1537,7 +1537,7 @@ struct WorkoutView: View {
     private func headerTools(_ name: String) -> some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
-                calculatorButton(name, inBar: false)
+                if !tilesOpenCalculator { calculatorButton(name, inBar: false).transition(Theme.grow(.trailing)) }
                 chartButton(name, inBar: false)
             }
             .grown(!trashShown, .trailing)
@@ -1559,7 +1559,13 @@ struct WorkoutView: View {
                 .accessibilityLabel("Delete \(name) from today")
             }
         }
-        .frame(width: Theme.tap * 2, height: Theme.tap, alignment: .trailing)
+        .frame(width: tilesOpenCalculator ? Theme.tap : Theme.tap * 2, height: Theme.tap, alignment: .trailing)
+    }
+
+    /// Est. 1RM under the tiles opens the calculator, so a button for it beside the name only takes room from the name.
+    /// The same through warm-ups, so the name keeps its lines. In the top bar the button stays: Est. 1RM has scrolled away.
+    private var tilesOpenCalculator: Bool {
+        model.current.map(model.showsOneRM) == true && model.draft.measure == nil
     }
 
     private func calculatorButton(_ name: String, inBar: Bool) -> some View {
