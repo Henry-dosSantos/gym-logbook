@@ -1,4 +1,4 @@
-# Temporary: runs the launch picture check, then compiles once, no simulator. Taken out again before merging.
+# Temporary: once on the merged tree, runs the launch picture check, then compiles once, no simulator. Taken out again before merging.
 name: Compile only
 on:
   push:
