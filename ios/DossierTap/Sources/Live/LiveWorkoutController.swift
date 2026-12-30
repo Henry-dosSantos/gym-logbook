@@ -204,9 +204,11 @@ final class LiveWorkoutController {
         lastRestEnd = nil
         alertedEnd = nil
         disarm()
+        // Let go of before the wait: a workout begun meanwhile puts its own activity here, and losing that one started a
+        // second beside it.
+        activity = nil
         for running in Activity<WorkoutActivityAttributes>.activities {
             await running.end(nil, dismissalPolicy: .immediate)
         }
-        activity = nil
     }
 }
