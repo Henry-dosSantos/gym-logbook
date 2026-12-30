@@ -149,8 +149,7 @@ struct RepRangeList: View {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $search)
                 }
             }
             .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())

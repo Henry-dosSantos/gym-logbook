@@ -418,7 +418,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
-            .contentShape(Capsule())
+            .touchable(Capsule(), short: Theme.tap - height, .vertical)
             .glassEffect(.regular, in: Capsule())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Capsule()))
@@ -439,7 +439,7 @@ struct GlassCircleStyle: ButtonStyle {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
-            .contentShape(Circle())
+            .touchable(Circle(), short: Theme.tap - size)
             .glassEffect(.regular, in: Circle())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Circle()))
@@ -528,6 +528,13 @@ extension ButtonStyle where Self == FluidButtonStyle {
 }
 
 extension View {
+    /// Answers a touch in `shape`. A control drawn `short` of 44 points takes the rest from the space around it, which
+    /// it leaves empty: a frame outside the button gives its picture room and its touch none.
+    func touchable<S: Shape>(_ shape: S, short: CGFloat = 0, _ edges: Edge.Set = .all) -> some View {
+        let more = max(0, short) / 2
+        return padding(edges, more).contentShape(shape).padding(edges, -more)
+    }
+
     /// A button that is only a word in a bar ("Pull") answers a full 44-point touch around it, not just its letters.
     /// It takes no more room across: the reach goes over the gaps beside it.
     @ViewBuilder func wordReach(_ on: Bool = true) -> some View {

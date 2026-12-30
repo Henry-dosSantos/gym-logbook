@@ -1930,7 +1930,7 @@ struct HomeView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
-                    .contentShape(Rectangle())
+                    .touchable(Rectangle(), short: 4, .vertical)
                 }
                 .buttonStyle(.press)
                 .accessibilityHint("Show this workout in History")

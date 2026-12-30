@@ -359,7 +359,7 @@ struct HistoryScreen: View {
         let range = bounds(days)
         return HStack {
             Button { move(-1, range) } label: {
-                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(-1, range))
             .accessibilityLabel(jumping ? "Previous year" : "Previous month")
@@ -384,7 +384,7 @@ struct HistoryScreen: View {
             .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
-                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(1, range))
             .accessibilityLabel(jumping ? "Next year" : "Next month")

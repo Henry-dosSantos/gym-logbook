@@ -1436,10 +1436,13 @@ struct PromptCard: View {
                 .disabled(empty)
                 .opacity(empty ? 0.4 : 1)
                 .animation(Theme.quick, value: empty)
-            Button("Cancel", action: cancel)
-                .buttonStyle(.press)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            Button(action: cancel) {
+                Text("Cancel")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
         }
         .padding(20)
         .padding(.top, 4)

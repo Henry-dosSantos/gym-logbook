@@ -431,17 +431,11 @@ struct ExercisePicker: View {
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .onSubmit(submit)
-                Button {
-                    search = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.press)
-                .scaleEffect(search.isEmpty ? 0 : 1)
-                .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
-                .allowsHitTesting(!search.isEmpty)
-                .accessibilityHidden(search.isEmpty)
-                .accessibilityLabel("Clear")
+                ClearButton(text: $search)
+                    .scaleEffect(search.isEmpty ? 0 : 1)
+                    .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
+                    .allowsHitTesting(!search.isEmpty)
+                    .accessibilityHidden(search.isEmpty)
             }
             .font(.title3.weight(.semibold))
             .foregroundStyle(Theme.text)

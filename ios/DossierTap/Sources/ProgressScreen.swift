@@ -1080,10 +1080,7 @@ private struct ProgressOrganizer: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $query)
             }
         }
         .padding(.horizontal, 16)
@@ -1252,9 +1249,7 @@ private struct SearchRow: View {
                     .submitLabel(.search)
                     .onSubmit { searching.wrappedValue = false }
                 if !query.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $query)
                 }
             }
             .padding(.horizontal, 12)
@@ -1353,7 +1348,8 @@ private struct FilterOpening: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                 Spacer()
                 Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
-                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+                    .font(.subheadline.bold())
+                    .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             }
             .foregroundStyle(Theme.text)
             .padding(.bottom, 9)
@@ -1542,6 +1538,7 @@ private struct PlaceFilter: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
                 .animation(MenuMotion.button(on, calm: true), value: on)
+                .contentShape(Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
@@ -3908,7 +3905,8 @@ struct ProgressUnitSwitch: View {
                                     .matchedGeometryEffect(id: "lit", in: space)
                             }
                         }
-                        .contentShape(Capsule())
+                        // With the capsule's edge around it, 44.
+                        .touchable(Capsule(), short: 6, .vertical)
                 }
                 .buttonStyle(.fluid)
             }

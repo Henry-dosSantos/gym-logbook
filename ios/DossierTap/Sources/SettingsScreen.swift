@@ -85,8 +85,7 @@ struct SettingsScreen: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(Theme.snappy, value: search.isEmpty)
@@ -795,11 +794,13 @@ extension SettingsScreen {
                     }
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
-                Button("Remove activity", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     withAnimation(Theme.spring) {
                         model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
                     }
-                }.frame(minHeight: Theme.tap)
+                } label: {
+                    Label("Remove activity", systemImage: "trash").frame(minHeight: Theme.tap).contentShape(Rectangle())
+                }
             }
         }
         Button("Add training session", systemImage: "plus") {
