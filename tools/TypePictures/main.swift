@@ -235,7 +235,7 @@ struct During: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) { Title(t: "Push", s: s); Text("Thu, Dec 17").font(.subheadline.weight(.semibold)).foregroundStyle(L.mid) }
-            Text("In progress · started 6:10 PM").font(.subheadline.weight(.medium)).padding(.top, s.after ? 0 : 4)
+            Text("In progress · started 6:10 PM").font(.subheadline.weight(.medium)).padding(.top, 4)
             HStack(spacing: s.after ? 8 : 10) { tile("Time", "42", " min", "since 6:10 PM"); tile("Sets", "7", " of 14", "50% done") }.padding(.top, s.after ? 16 : 20)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: s.after ? .firstTextBaseline : .center) { Text("Still to do").font(.headline); Spacer(); Text("9 sets").font(.subheadline.weight(.medium)).foregroundStyle(L.mid) }.frame(minHeight: s.after ? 52 : 44)
