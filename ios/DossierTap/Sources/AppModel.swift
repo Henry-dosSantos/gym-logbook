@@ -4698,7 +4698,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Whether `finish` completes a workout: not one only looked at, or with nothing left in it.
-    var finishCompletes: Bool { opening == nil && !(nothingLeft && logProblem == nil && todayIndex != nil) }
+    var finishCompletes: Bool { opening == nil && today.started && !(nothingLeft && logProblem == nil && todayIndex != nil) }
 
     /// `end`: when the workout ended, for one finished long after its last set (`forgottenFinish`).
     func finish(at end: Date? = nil) -> Bool { beforeFour { finishNow(at: end) } }
@@ -4708,6 +4708,9 @@ final class AppModel: ObservableObject {
             leaveWorkout()
             return false
         }
+        // Its workout is gone already. Between midnight and 4 am, yesterday's finished one was under way again, and Start
+        // did nothing.
+        guard today.started else { return false }
         // All of it taken back: nothing was completed, so no summary either.
         if endIfNothingLeft() { return false }
         endDrop()
@@ -5226,6 +5229,8 @@ final class AppModel: ObservableObject {
         }
         let restored = prefs.restoring(saved.prefs)
         // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        // A name given since that backup is no class any more.
+        for name in prefs.renamedActivities.keys where restored.renamedActivities[name] == nil { forgetRenamedActivity(name) }
         learnRenamedActivities(restored.renamedActivities)
         if let rules = saved.settings {
             settings = rules
