@@ -44,17 +44,17 @@ struct RestScene: Hashable, Codable, Sendable {
 
     private var drawing: (dog: Box, chest: Box) {
         switch (style, pose) {
-        case (.steps, .left): return (Box(x: 153.18, y: -50.88, width: 200, height: 85.29),
+        case (.steps, .left): return (Box(x: 153.18, y: -50.88, width: 200.29, height: 85.29),
                                     Box(x: 220.82, y: -40.59, width: 64.12, height: 37.94))
-        case (.steps, .right): return (Box(x: 168.76, y: -44.71, width: 189.12, height: 77.65),
-                                    Box(x: 222.59, y: -40, width: 53.24, height: 37.94))
-        case (.lettering, .left): return (Box(x: 8.24, y: -61.18, width: 178.24, height: 67.06),
+        case (.steps, .right): return (Box(x: 165.82, y: -44.71, width: 192.06, height: 77.65),
+                                    Box(x: 222.59, y: -39.71, width: 53.24, height: 37.65))
+        case (.lettering, .left): return (Box(x: 8.24, y: -61.18, width: 178.24, height: 67.94),
                                     Box(x: 78.53, y: -47.35, width: 60.29, height: 40.29))
         case (.lettering, .right): return (Box(x: 74.71, y: -63.82, width: 189.41, height: 70),
                                     Box(x: 147.94, y: -46.18, width: 67.35, height: 42.65))
         case (.week, .left): return (Box(x: 216.41, y: -36.18, width: 137.65, height: 42.65),
                                     Box(x: 258.47, y: -32.06, width: 53.24, height: 27.65))
-        case (.week, .right): return (Box(x: 229.94, y: -37.94, width: 116.76, height: 44.41),
+        case (.week, .right): return (Box(x: 229.35, y: -37.94, width: 117.35, height: 44.41),
                                     Box(x: 252.88, y: -30.59, width: 49.71, height: 30.59))
         }
     }
