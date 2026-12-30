@@ -2376,9 +2376,10 @@ struct ExerciseDetail: View {
                 .overlay(alignment: .top) {
                     if list, session.entryIndex != sessions.first?.entryIndex { Divider().padding(.leading, Theme.inset) }
                 }
-                .background(Theme.tile, in: Theme.squircle)
+                .background { if !list { Theme.squircle.fill(Theme.tile) } }
                 // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
-                .clipShape(Theme.squircle)
+                // A row of the list has straight ends: rounded, they cut the line between two days short.
+                .clipShape(list ? AnyShape(Rectangle()) : AnyShape(Theme.squircle))
                 // The session the chart is stopped on: outlined where it is, nothing moves.
                 .overlay {
                     if focused == session.entryIndex {
