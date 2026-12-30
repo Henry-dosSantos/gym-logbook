@@ -29,12 +29,16 @@ func text(_ value: Any) -> String {
     var out: [(String, String)] = []
     func add(_ name: String, _ value: Any) { out.append((name, text(value))) }
     add("log", m.persistedText)
-    add("prefs", prefs)
+    // Whether setup was done: at launch a log with workouts answers that by itself.
+    var kept = prefs
+    (kept.onboarded, kept.setupDone) = (true, true)
+    add("prefs", kept)
     add("settings", m.settings)
     add("plans", m.plans.plans)
     add("goals", m.goals.goals)
     add("finished", m.workoutFinished)
     add("today", m.today)
+    add("effort", m.today.started ? m.todayEffort : m.effort)
     add("sessionDate", m.sessionDate)
     add("history", m.history)
     add("history by date", m.historyByDate)
@@ -49,7 +53,8 @@ func text(_ value: Any) -> String {
     add("week", m.weekStrip())
     add("cardio", m.todayCardio)
     add("if nothing logged", m.daysIfNothingLogged(by: m.todayDate.adding(days: 6)))
-    for days in [-40, -2, -1, 0, 1, 2, 5] {
+    // What today was to hold is not shown once it has a workout, and goes by the effort picked before that.
+    for days in [-40, -2, -1, 0, 1, 2, 5] where days != 0 || !m.today.started {
         let day = m.todayDate.adding(days: days)
         add("day \(days)", m.dayContents(day))
         add("plan \(days)", m.scheduledPlan(on: day) as Any)
@@ -75,7 +80,7 @@ func text(_ value: Any) -> String {
         add("hint \(name)", m.progressionHint(name) as Any)
         add("range \(name)", m.repRange(name))
         add("unit \(name)", m.unit(name))
-        add("suggested \(name)", m.suggestedSets(name))
+        add("suggested \(name)", m.suggestedSets(name, on: m.todayDate))
     }
     // What depends on the exercise on screen.
     if m.today.started, !exercise { return out }

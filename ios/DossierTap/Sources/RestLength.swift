@@ -76,11 +76,10 @@ struct RestLengthList: View {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $search)
                 }
             }
-            .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+            .padding(.horizontal, Theme.inset).frame(minHeight: Theme.tap).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
                 ForEach(names, id: \.self) { row($0) }
             }
@@ -105,10 +104,10 @@ struct RestLengthList: View {
                     Text(RestFormat.clock(model.workingRest(name)))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(RestFormat.clock(model.workingRest(name))))
                 }
                 .padding(.vertical, 8)
-                .frame(minHeight: 52)
+                .frame(minHeight: Theme.row)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press)
@@ -123,9 +122,9 @@ struct RestLengthList: View {
                 .transition(Theme.unfold)
             }
         }
-        .padding(.horizontal, 16)
-        .background(Theme.tile, in: Theme.squircleSmall)
-        .unfolds(in: Theme.squircleSmall)
+        .padding(.horizontal, Theme.inset)
+        .background(Theme.tile, in: Theme.squircle)
+        .unfolds(in: Theme.squircle)
         .slidesOver(gap: 8)
     }
 }

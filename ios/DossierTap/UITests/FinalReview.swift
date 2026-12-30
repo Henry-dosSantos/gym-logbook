@@ -417,7 +417,7 @@ extension LaunchTour {
                 f.tap(); pause(1.2)
                 keys("picker search", "cur")
                 shot("picker search")
-                step("morph picker clear", ["Clear"])
+                step("morph picker clear", ["Clear search"])
                 step("morph picker catalog", ["Catalog"])
                 step("morph picker yours", ["Yours"])
                 // On a busy Mac iOS asks this late, over the keyboard.
@@ -730,7 +730,7 @@ extension LaunchTour {
             tapMarked("morph settings search", f)
             keys("settings search", "rest")
             shot("settings searched")
-            step("morph settings search cleared", ["Clear"])
+            step("morph settings search cleared", ["Clear search"])
             app.swipeDown(velocity: .slow); pause(1)
         }
         if step("Settings Rest timer", ["Rest timer"], scroll: true) {
@@ -907,11 +907,11 @@ extension LaunchTour {
         }
     }
 
-    /// Settings > Today's workout > Summary after Finish off: Finish goes straight to Today.
+    /// Settings > Today’s workout > Summary after Finish off: Finish goes straight to Today.
     func finalNoSummary() {
         tab("settings")
         top(2)
-        if step("Settings Today's workout", ["Today's workout"], scroll: true) {
+        if step("Settings Today’s workout", ["Today’s workout"], scroll: true) {
             let t = app.switches["Summary after Finish"].firstMatch
             if t.exists {
                 mark("morph summary off")
@@ -919,7 +919,7 @@ extension LaunchTour {
                 pause(settle)
                 shot("summary off")
             } else { log("NOT FOUND Summary after Finish"); dump("summary switch") }
-            back("Today's workout")
+            back("Today’s workout")
         }
         recover("finished workout page")
         // A workout with nothing logged ended when its tab was left, so there may be none to go back to.

@@ -36,8 +36,11 @@ enum RestNotifications {
                     // Cancelling it here could beat it, or take it off the Lock Screen as it arrived.
                     pending = nil
                 } else {
+                    // Opened in the background with no rest going (a widget, the Watch): the last one's alert may still be on
+                    // the Lock Screen, unread.
+                    let unread = pending == nil && UIApplication.shared.applicationState != .active
                     pending = nil
-                    cancel()
+                    cancel(delivered: !unread)
                 }
             }
         // The next set can change during the rest (another exercise, other numbers): the text follows.
@@ -63,10 +66,11 @@ enum RestNotifications {
         LaunchGate.onceOpen { requestPermission() }
     }
 
-    /// Asked when the rest timer is switched on.
+    /// Asked when the rest timer is switched on, and only while its notifications are.
     static func requestPermission() {
         service.async {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+                Task { @MainActor in PhonePermissions.shared.look() }
                 guard allowed else { return }
                 // iOS drops a notification handed over before its question is answered: the very first rest, whose set
                 // brought the question up, ended without a sound. Hand that rest over again.
@@ -97,11 +101,11 @@ enum RestNotifications {
         }
     }
 
-    static func cancel() {
+    static func cancel(delivered: Bool = true) {
         service.async {
             let center = UNUserNotificationCenter.current()
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
-            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+            if delivered { center.removeDeliveredNotifications(withIdentifiers: [identifier]) }
         }
     }
 }

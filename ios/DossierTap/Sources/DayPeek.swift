@@ -395,7 +395,7 @@ extension PeekDay.Row {
             return PeekDay.Line(short: Format.short(scale.set(set), after: rpe),
                                 long: Format.set(scale.set(set), units: unit) + rpe, number: number + 1)
         }
-        count = exercise.sets.isEmpty ? "No sets yet"
+        count = exercise.sets.isEmpty ? (cardioSpec(exercise.name) == nil ? "No sets yet" : "Cardio")
             : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")
     }
 
@@ -551,10 +551,11 @@ private struct Released: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(on && !up && !Theme.reduceMotion ? 0.965 : 1)
+            // A day in the strip is about 48 points across, not measured yet as this copy comes up.
+            .scaleEffect(on && !up && !Theme.reduceMotion ? 1 - PressScale.depth(48) : 1)
             .onAppear {
                 guard on else { return }
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.5)) { up = true }
+                withAnimation(PressScale.back) { up = true }
             }
     }
 }
@@ -688,7 +689,7 @@ struct PeekFit: Equatable {
         let from = frame.minX + CGFloat(index) * (one + space)
         self.week = frame
         tile = from...(from + max(1, one))
-        radius = week.big ? Theme.radiusButton : Theme.radiusSmall
+        radius = week.big ? Theme.radiusMedium : Theme.radiusSmall
         // As wide as the week: above the first or the last day its side runs straight down into the day.
         left = frame.minX - Self.ring
         width = frame.width + 2 * Self.ring
@@ -808,7 +809,7 @@ struct PeekPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(false)
                 // The line under the date stays while the workout goes up behind it.
-                Divider().padding(.horizontal, 18)
+                Divider().padding(.horizontal, Theme.inset)
                 ScrollView {
                     rows(false, line: false).padding(.bottom, 22)
                 }
@@ -842,12 +843,12 @@ struct PeekPage: View {
                 Text(status)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(fill.inkOnTop)
-                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
                     .background(fill, in: Capsule())
                     .fixedSize()
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, Theme.inset)
         .padding(.top, roomy ? 13 : 10).padding(.bottom, roomy ? 11 : 8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
@@ -878,7 +879,7 @@ struct PeekPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, Theme.inset)
     }
 }
 
@@ -918,7 +919,7 @@ struct PeekRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(row.name).font(roomy ? .body.weight(.semibold) : .subheadline.weight(.semibold))
+                Text(row.name).font(roomy ? .body.weight(.medium) : .subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let count = row.count {
@@ -937,7 +938,7 @@ struct PeekRow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
-                        ForEach(line.drops, id: \.self) { drop in
+                        ForEach(Array(line.drops.enumerated()), id: \.offset) { _, drop in
                             Text(drop).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
                                 .foregroundStyle(Theme.mid)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -947,18 +948,18 @@ struct PeekRow: View {
                 }
                 .padding(.top, 6)
             } else if !row.lines.isEmpty {
-                PillFlow(spacing: roomy ? 7 : 5) {
+                PillFlow(spacing: roomy ? 8 : 5) {
                     ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in
                         Text(line.number == nil ? "W " + line.short : line.short)
                             .font((roomy ? Font.subheadline : .footnote).weight(.medium).monospacedDigit())
                             .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
                             .lineLimit(line.drops.isEmpty ? 1 : nil).minimumScaleFactor(0.8)
-                            .padding(.horizontal, roomy ? 11 : 8).padding(.vertical, roomy ? 4 : 2)
+                            .padding(.horizontal, roomy ? 12 : 8).padding(.vertical, roomy ? 4 : 2)
                             .background { if done { Capsule().fill(Theme.text.opacity(0.1)) } }
                             .overlay { if !done { PlannedEdge() } }
                     }
                 }
-                .padding(.top, roomy ? 8 : 5)
+                .padding(.top, roomy ? 7 : 5)
             }
             ForEach(Array(row.texts.enumerated()), id: \.offset) { _, text in
                 Text(text).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
@@ -967,7 +968,7 @@ struct PeekRow: View {
                     .padding(.top, roomy ? 6 : 4)
             }
         }
-        .padding(.top, roomy ? 10 : 6).padding(.bottom, roomy ? 12 : 8)
+        .padding(.top, roomy ? 10 : 6).padding(.bottom, roomy ? 15 : 9)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([row.name] + spokenLines + row.texts)
             .joined(separator: ", "))

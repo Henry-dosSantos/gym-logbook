@@ -120,6 +120,7 @@ struct AwayCard: View {
             withAnimation(Theme.snappy) { month += by }
         } label: {
             Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.press)
         .disabled(!(Self.index(start)...Self.index(last)).contains(month + by))
@@ -229,6 +230,7 @@ struct AwayButton: View {
                 .foregroundStyle(Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .background(Theme.tile, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Change your time away")

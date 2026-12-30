@@ -151,4 +151,23 @@ final class NoteReaderTests: XCTestCase {
             .note("felt good"),
         ])])
     }
+
+    /// Someone who kept years in Apple Notes shares all of it at once.
+    func testYearsInOneNote() {
+        var note = "", day = DayDate(year: 2022, month: 1, day: 3), said: [DayDate] = []
+        for i in 0..<700 {
+            note += "\(["Push", "Pull", "Legs"][i % 3]) \(day.month)/\(day.day)/\(day.year)\n"
+            for (j, name) in ["Bench press", "Incline DB press", "Lat pulldown", "Leg press", "Cable fly", "Curl"].enumerated() {
+                note += "\(name) \(95 + 5 * ((i + j) % 9))x10, \(100 + 5 * (i % 7))x8, \(105 + 5 * j)x6\n"
+            }
+            note += "\n"
+            said.append(day)
+            day = day.adding(days: 2)
+        }
+        let now = day.date()
+        let reading = readNote(note, now, style: NoteStyle(units: "lb", locale: Locale(identifier: "en_US")))
+        let days = reading.days(now)
+        XCTAssertEqual(days.map(\.day), said)
+        XCTAssertTrue(days.allSatisfy { $0.rows.count == 6 })
+    }
 }

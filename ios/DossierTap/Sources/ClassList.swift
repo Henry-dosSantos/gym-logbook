@@ -13,6 +13,7 @@ struct ClassGroup: Identifiable, Equatable {
     let title: String
     let items: [Item]
     var id: String { activity.rawValue }
+    var count: String { items.count == 1 ? "1 class" : "\(items.count) classes" }
 }
 
 extension AppModel {
@@ -56,7 +57,7 @@ struct ClassChips: View {
                 ForEach(groups) { group in
                     Button { open(group) } label: { Text(group.title).filterChip(false) }
                         .buttonStyle(.fluid)
-                        .accessibilityLabel("\(group.title), \(group.items.count) classes")
+                        .accessibilityLabel("\(group.title), \(group.count)")
                         .accessibilityHint("Shows every \(group.title) class")
                 }
             }
@@ -71,7 +72,7 @@ struct ClassChips: View {
                                 .modifier(ChipStyle(active: false))
                         }
                         .buttonStyle(.fluid)
-                        .accessibilityLabel("\(group.title), \(group.items.count) classes")
+                        .accessibilityLabel("\(group.title), \(group.count)")
                         .accessibilityHint("Shows every \(group.title) class")
                     }
                 }
@@ -92,9 +93,8 @@ struct ClassListCard: View {
 
     private var totalText: String {
         let minutes = Int(group.items.reduce(0) { $0 + $1.bout.minutes }.rounded())
-        let count = group.items.count == 1 ? "1 class" : "\(group.items.count) classes"
         let time = minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
-        return "\(count) · \(time)"
+        return "\(group.count) · \(time)"
     }
 
     var body: some View {

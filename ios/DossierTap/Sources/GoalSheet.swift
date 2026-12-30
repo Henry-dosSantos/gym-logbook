@@ -45,7 +45,7 @@ struct GoalSheet: View {
         let bodyweight = counted.map(\.charted)
         self.bodyweight = bodyweight
         self.times = times
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         let tomorrow = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
         let scale = model.scale(for: key)
         let weight: Double, reps: Int, date: Date
@@ -126,7 +126,7 @@ struct GoalSheet: View {
         return charted.contains(where: \.isMax) ? .max : points.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
     }
     private var canSave: Bool { repsOf != nil || weight > 0 || assisted }
-    private var calendar: Calendar { .current }
+    private var calendar: Calendar { .log }
     private var tomorrow: Date {
         calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
     }
@@ -197,7 +197,7 @@ struct GoalSheet: View {
             if repsOf != nil {
                 Text(kind == .time ? "Reached when one set lasts \(time.phrase)."
                      : "Reached when you do \(Format.reps(most))\(kind == .max ? " with the whole stack" : "").")
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(most)"))
                     .animation(Theme.quick, value: most)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -218,7 +218,7 @@ struct GoalSheet: View {
                 }
             }
             Text(modeExplanation)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(modeExplanation))
                 .rolls(mode, past: Theme.lines)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -230,7 +230,7 @@ struct GoalSheet: View {
     private var assistedExplanation: some View {
         Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
              : "Reached when you do \(goalSet) with no help.")
-            .contentTransition(.numericText())
+            .contentTransition(.digits(goalSet))
             .rolls(weight > 0, past: Theme.lines)
             .animation(Theme.quick, value: goalSet)
             .font(.subheadline)
@@ -325,11 +325,11 @@ struct GoalSheet: View {
         HStack(spacing: 8) {
             Button(action: { showPad(false); minus() }) { Image(systemName: "minus") }
                 .holdToRepeat { showPad(false); minus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
                 .accessibilityLabel("Less \(label)")
             Button(action: { showPad(false); plus() }) { Image(systemName: "plus") }
                 .holdToRepeat { showPad(false); plus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
                 .accessibilityLabel("More \(label)")
         }
     }
@@ -408,6 +408,7 @@ struct GoalSheet: View {
                                 .picked(selected, in: Capsule())
                         }
                         .buttonStyle(.glassPress)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
@@ -466,7 +467,7 @@ struct MonthGrid: View {
     @State private var way = PageWay()
     @Namespace private var marks
 
-    private var calendar: Calendar { .current }
+    private var calendar: Calendar { .log }
 
     private var monthStart: Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month

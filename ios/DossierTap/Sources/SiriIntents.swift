@@ -52,11 +52,8 @@ extension AppModel {
             if let drop = set.drops.last { return "Undone. The drop set, \(spoken(drop, of: last.exercise, warmup: false)), is out of your log." }
             return "Undone. \(spoken(set, of: last.exercise, warmup: last.warmup)) is next again."
         }
-        // iOS closed the app since, which only remembers the last set while it is open: the exercise on screen has it.
-        guard let name = current, cardioSpec(name) == nil, !warmupMode, let set = currentSets.last else {
-            return "There is no set to undo."
-        }
-        undo()
+        // Changed on the phone since, say: the exercise on screen has the last set.
+        guard let (name, set) = takeBackLastSet() else { return "There is no set to undo." }
         if let drop = set.drops.last { return "Undone. The drop set, \(spoken(drop, of: name, warmup: false)), is out of your log." }
         return "Undone. \(spoken(set, of: name, warmup: false)) is next again."
     }

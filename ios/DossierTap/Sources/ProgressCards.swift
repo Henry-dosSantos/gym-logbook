@@ -25,7 +25,7 @@ struct GoalStanding {
         let measured = pacePoints(points, goal)
         status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
         latest = measured.last
-        (sessions, target) = goalMoments(goal, points, now: now, calendar: .current)
+        (sessions, target) = goalMoments(goal, points, now: now, calendar: .log)
         day = goal.date
         reachedOn = goal.reachedOn
         today = now
@@ -123,7 +123,7 @@ struct GoalRow: View {
     private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted, counts: goal.repsOf) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: Theme.group) {
             // A long name takes the line for itself.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -156,8 +156,8 @@ struct GoalRow: View {
             }
             .font(.subheadline.weight(.medium).monospacedDigit())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.horizontal, Theme.inset)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

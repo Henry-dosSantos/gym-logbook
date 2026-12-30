@@ -18,7 +18,11 @@ struct AgeCheck: ViewModifier {
         content.task(id: ready) {
             guard ready, !Self.asked, #available(iOS 26.2, *) else { return }
             Self.asked = true
-            guard (try? await AgeRangeService.shared.isEligibleForAgeFeatures) == true else { return }
+            guard (try? await AgeRangeService.shared.isEligibleForAgeFeatures) == true, !Task.isCancelled else {
+                // The walkthrough came up meanwhile: asked once the app is back.
+                if Task.isCancelled { Self.asked = false }
+                return
+            }
             _ = try? await requestAgeRange(ageGates: 13, 16, 18)
         }
     }

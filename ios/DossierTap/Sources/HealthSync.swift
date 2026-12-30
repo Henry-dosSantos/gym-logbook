@@ -78,7 +78,6 @@ final class HealthSync: ObservableObject {
             await refreshRecorded()
             await fillClasses()
         }
-        watchForWorkouts()
         model.onFinished = { [weak self] workout in
             guard let self, self.enabled else { return }
             Task { await self.save(workout) }
@@ -115,6 +114,22 @@ final class HealthSync: ObservableObject {
         }
     }
 
+    /// On an iPhone set up from a backup the switches come over and Apple's permissions may not: nothing was read or written
+    /// from then on, and nothing said so. A card that reads asks once it stands. True when it did.
+    func askAgain(classes: Bool = false) async -> Bool {
+        let types = classes ? Self.classTypes : Self.cardioTypes
+        guard classes ? readsClasses : reads, HKHealthStore.isHealthDataAvailable(), Walkthrough.shared.sample == nil,
+              (try? await store.statusForAuthorizationRequest(toShare: [], read: types)) == .shouldRequest else { return false }
+        await Unsaved.settled()
+        guard !Task.isCancelled else { return false }
+        try? await store.requestAuthorization(toShare: [], read: types)
+        return true
+    }
+
+    private static let cardioTypes: Set<HKObjectType> = [HKObjectType.workoutType(), HKQuantityType(.distanceWalkingRunning),
+                                                         HKQuantityType(.distanceCycling), HKQuantityType(.distanceRowing)]
+    private static let classTypes: Set<HKObjectType> = [HKObjectType.workoutType(), HKQuantityType(.heartRate)]
+
     /// Turning it on asks for permission the first time.
     func setReads(_ on: Bool) async {
         if on {
@@ -122,10 +137,8 @@ final class HealthSync: ObservableObject {
                 status = .unavailable
                 return
             }
-            let types: Set<HKObjectType> = [HKObjectType.workoutType(), HKQuantityType(.distanceWalkingRunning),
-                                            HKQuantityType(.distanceCycling), HKQuantityType(.distanceRowing)]
             do {
-                try await store.requestAuthorization(toShare: [], read: types)
+                try await store.requestAuthorization(toShare: [], read: Self.cardioTypes)
             } catch {
                 lastError = "Couldn’t ask for Health access."
                 return
@@ -186,7 +199,7 @@ final class HealthSync: ObservableObject {
                 return
             }
             do {
-                try await store.requestAuthorization(toShare: [], read: [HKObjectType.workoutType(), Self.heartType])
+                try await store.requestAuthorization(toShare: [], read: Self.classTypes)
             } catch {
                 lastError = "Couldn’t ask for Health access."
                 return
@@ -194,8 +207,7 @@ final class HealthSync: ObservableObject {
             lastError = nil
         }
         UserDefaults.standard.set(on, forKey: Self.classesKey)
-        guard on else { return }
-        watchForWorkouts()
+        guard on else { return stopWatching() }
         await fillClasses(days: nil)
     }
 
@@ -204,16 +216,25 @@ final class HealthSync: ObservableObject {
         guard readsClasses, workoutWatch == nil else { return }
         let query = HKObserverQuery(sampleType: .workoutType(), predicate: nil) { _, done, error in
             done()
-            guard error == nil else { return }
-            Task { @MainActor in await HealthSync.shared.fillClasses() }
+            // iOS has stopped it: a new one starts the next time classes are looked at.
+            let failed = error != nil
+            Task { @MainActor in
+                if failed { HealthSync.shared.stopWatching() } else { await HealthSync.shared.fillClasses() }
+            }
         }
         workoutWatch = query
         store.execute(query)
     }
 
+    private func stopWatching() {
+        if let workoutWatch { store.stop(workoutWatch) }
+        workoutWatch = nil
+    }
+
     /// Puts the heart rate on the classes that have none yet: of the last week, or of the whole log with `days` nil.
     func fillClasses(days: Int? = 7) async {
         guard readsClasses, let model else { return }
+        watchForWorkouts()
         // A workout that comes over while it runs: looked at once more.
         guard !filling else { fillAgain = true; return }
         filling = true
@@ -291,6 +312,10 @@ final class HealthSync: ObservableObject {
     }
 
     private func save(_ workout: FinishedWorkout) async {
+        // The switch came over with a backup and the permission did not (`askAgain`).
+        if HKHealthStore.isHealthDataAvailable(), store.authorizationStatus(for: HKObjectType.workoutType()) == .notDetermined {
+            try? await store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
+        }
         refreshStatus()
         guard status == .on else { return }
         let config = HKWorkoutConfiguration()

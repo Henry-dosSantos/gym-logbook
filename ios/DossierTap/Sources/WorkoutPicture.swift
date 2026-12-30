@@ -116,7 +116,7 @@ private struct WorkoutPictureView: View {
                     }
                 }
             }
-            ForEach(row.bouts, id: \.self) { bout in
+            ForEach(Array(row.bouts.enumerated()), id: \.offset) { _, bout in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bout[0]).font(.system(size: 17, weight: .bold))
                     Text(bout[1]).font(.system(size: 16, weight: .medium)).foregroundStyle(soft)

@@ -43,7 +43,7 @@ struct HomeView: View {
     /// The card that edits the list itself.
     @State private var editingList = false
     /// Height of the Start / Train anyway button pinned under Today's plan, so a short day still fills the page.
-    @State private var pinnedActionHeight: CGFloat = 74
+    @State private var pinnedActionHeight: CGFloat = Theme.actionHeight
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -69,7 +69,7 @@ struct HomeView: View {
                                 .font(.headline)
                                 .lineLimit(2).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, Theme.inset)
                                 .background(Theme.tile, in: Theme.squircle)
                                 .contentShape(Theme.squircle)
                         }
@@ -77,7 +77,7 @@ struct HomeView: View {
                         .accessibilityHint("Shows what you can do")
                     } else {
                         SaveProblemCard()
-                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .padding(.horizontal, Theme.inset).padding(.vertical, Theme.block)
                             .background(Theme.tile, in: Theme.squircle)
                     }
                 }
@@ -399,7 +399,7 @@ struct HomeView: View {
 
     private func restColumn(_ plan: PlannedWorkout, _ choice: DayChoice?, _ week: [WeekDay],
                             _ scene: RestScene, tight: Bool, showHeading: Bool) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.near) {
             GeometryReader { area in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -413,11 +413,11 @@ struct HomeView: View {
                         // The dog on the week reaches above the next workout's button.
                         Spacer(minLength: scene.style == .week ? area.size.width * 0.18 : 8)
                         WeekStrip(days: week, today: restDayName, tight: tight, big: false, plan: nil,
-                                  roof: Self.roof(tight), perch: AnyView(upcoming(plan, week, scene, area.size.width)),
+                                  roof: roof(tight), perch: AnyView(upcoming(plan, week, scene, area.size.width)),
                                   // The dog's paws and tail hang over the tiles' upper edge: they stay off the letters.
                                   headroom: scene.style == .week ? 7 : 0)
                         if typeSize.isAccessibilitySize {
-                            preparationTiles(plan, resting: true).padding(.top, 12)
+                            preparationTiles(plan, resting: true).padding(.top, Theme.block)
                         }
                     }
                     .frame(width: area.size.width)
@@ -428,14 +428,16 @@ struct HomeView: View {
                 .returnToTop(on: .today)
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             }
+            // With the 8 between the buttons, the week stands 16 above them.
+            .padding(.bottom, Theme.block - Theme.near)
             if !typeSize.isAccessibilitySize {
-                preparationTiles(plan, resting: true, height: tight ? 48 : 56)
+                preparationTiles(plan, resting: true, height: tight ? Theme.secondHeight : 56)
             }
-            preparationPrimary(plan, resting: true, choice: choice, height: 66)
+            preparationPrimary(plan, resting: true, choice: choice)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
                 .onDisappear { listFloor.button = .infinity }
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, Theme.block)
     }
 
     private func restHeadline(_ scene: RestScene, width: CGFloat, height: CGFloat) -> some View {
@@ -588,7 +590,7 @@ struct HomeView: View {
     /// clock and Edit plan started out hidden behind Start.
     private var preparationUpright: some View {
         let (resting, choice, plan, week) = preparationState()
-        return VStack(spacing: 14) {
+        return VStack(spacing: Theme.block) {
             VStack(alignment: .leading, spacing: 0) {
                 header(resting ? nil : choice, tight: false, resting: resting)
                 trainingNote
@@ -609,10 +611,10 @@ struct HomeView: View {
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             }
             weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
-                      big: true, roof: Self.roof(false))
+                      big: true, roof: roof(false))
             preparationActions(plan, resting: resting, choice: choice)
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, Theme.block)
         .frame(maxWidth: 640)
         .padding(.horizontal, screen.margin)
         .frame(maxWidth: .infinity)
@@ -639,22 +641,22 @@ struct HomeView: View {
                         // Right under the name; a short plan's spare room is all below it, in one place. A long one
                         // brings its rows closer together first, so the page still fits.
                         planCard(plan, upcoming: resting, tight: tight, big: regular, gives: !regular)
-                            .padding(.top, regular ? 16 : 12)
+                            .padding(.top, Theme.block)
                             .layoutPriority(1)
-                        Spacer(minLength: regular ? 16 : 12)
+                        Spacer(minLength: Theme.block)
                         weekStrip(week, tight: tightStrip, today: resting ? restDayName : choice?.name,
-                                  plan: resting ? nil : plan, big: regular, roof: Self.roof(tightStrip))
+                                  plan: resting ? nil : plan, big: regular, roof: roof(tightStrip))
                             .fixedSize(horizontal: false, vertical: true)
                         if !pinsTiles {
                             preparationTiles(plan, resting: resting)
-                                .padding(.top, 14)
+                                .padding(.top, Theme.block)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.top, 8)
                     .padding(.bottom, Self.pinnedGap)
                     // A short day fills the page above the pinned button, so the tiles sit just over it.
-                    .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - 10 - pinnedActionHeight),
+                    .frame(maxWidth: .infinity, minHeight: max(0, available.size.height - Theme.block - pinnedActionHeight),
                            alignment: .topLeading)
                 }
                 .scrollBounceBehavior(.always)
@@ -664,15 +666,15 @@ struct HomeView: View {
                 // Scrolling Today puts away whatever is popped out (the name list, place, effort).
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
                 .fadesOutAtBottom(Self.pinnedGap)
-                VStack(spacing: 10) {
-                    if pinsTiles { preparationTiles(plan, resting: resting, height: 48) }
-                    preparationPrimary(plan, resting: resting, choice: choice, height: pinsTiles ? 66 : 74)
+                VStack(spacing: Theme.near) {
+                    if pinsTiles { preparationTiles(plan, resting: resting) }
+                    preparationPrimary(plan, resting: resting, choice: choice)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedActionHeight = $0 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
                 .onDisappear { listFloor.button = .infinity }
             }
-            .padding(.bottom, 10)
+            .padding(.bottom, Theme.block)
             .frame(maxWidth: 640)
             .padding(.horizontal, screen.margin)
             .frame(maxWidth: .infinity)
@@ -681,7 +683,7 @@ struct HomeView: View {
 
     /// Clear space between the end of Today's page and the button pinned under it. A longer page dissolves across
     /// it (`fadesOutAtBottom`) instead of being cut by a line.
-    private static let pinnedGap: CGFloat = 14
+    private static let pinnedGap: CGFloat = Theme.block
 
     @ViewBuilder private var trainingNote: some View {
         let sessions = model.prefs.training(on: model.now)
@@ -691,12 +693,13 @@ struct HomeView: View {
         }
     }
 
+    /// One size for every name (a word drawn as large as it fits made "Shoulders" smaller than "Push").
     /// `beside`: something stands at its right. A name too long for one line even at half the size takes two smaller
     /// ones, no higher together than the one: it was cut to "Upper Body Strengt…".
     private func workoutName(_ title: String, tight: Bool, beside: Bool = false) -> some View {
         let long = title.count > (beside ? 15 : 20) && title.contains(" ")
         return Text(title)
-            .font(.system(size: (regular && !tight ? 62 : tight ? 48 : 57) * (long ? 0.48 : 1), weight: .bold, design: .rounded))
+            .font(.system(size: (regular && !tight ? 62 : 44) * (long ? 0.5 : 1), weight: .bold, design: .rounded))
             .lineLimit(long ? 2 : 1)
             .minimumScaleFactor(long ? 0.5 : 0.35)
             .rolls(title)
@@ -1114,7 +1117,7 @@ struct HomeView: View {
                             // or both rows' numbers showed through each other and a name that wraps elsewhere flew apart.
                             ZStack(alignment: .topLeading) {
                                 VStack(alignment: .leading, spacing: 0) {
-                                    if gives { Give(8, 13) }
+                                    if gives { Give(6, 10) }
                                     nameLayout {
                                         Text(properName(exercise.name)).font(big ? .title3.weight(.semibold) : .body.weight(.medium))
                                             .multilineTextAlignment(.leading)
@@ -1144,13 +1147,13 @@ struct HomeView: View {
                                             .padding(.top, 3)
                                     }
                                     if !exercise.sets.isEmpty {
-                                        if gives { Give(4, 9) }
+                                        if gives { Give(4, 7) }
                                         PlanSets(name: exercise.name, sets: exercise.sets, rpes: rpes, byRow: byRow, roomy: big)
                                             .fixedSize(horizontal: false, vertical: true)
                                             .padding(.top, gives ? 0 : big ? 13 : 9)
                                     }
                                     // The Completed card's spacing: a numbered line ends in 6 pt of its own.
-                                    if gives { Give(byRow ? 6 : 8, byRow && !exercise.sets.isEmpty ? 8 : 14) }
+                                    if gives { Give(byRow ? 6 : 10, byRow && !exercise.sets.isEmpty ? 8 : 15) }
                                 }
                                 .id([AnyHashable(exercise.sets), AnyHashable(rpes), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
                                 .transition(Theme.sweep)
@@ -1182,7 +1185,7 @@ struct HomeView: View {
                 words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
             }
         }
-        .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
+        .padding(.horizontal, Theme.inset).padding(.top, Theme.block).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         // A longer plan on its way out stays inside the card as it closes up: its last rows showed through the week below.
@@ -1192,7 +1195,7 @@ struct HomeView: View {
     /// "3 sets · lb": the unit only beside pills, whose numbers carry none, and only when the card's heading doesn't
     /// say it for all of them (`shared`).
     private func planCount(_ name: String, _ sets: [SetInput], byRow: Bool, shared: Bool) -> String {
-        guard !sets.isEmpty else { return "No sets yet" }
+        guard !sets.isEmpty else { return cardioSpec(name) == nil ? "No sets yet" : "Cardio" }
         return Format.setCount(sets.count) + (weighed(sets) && !byRow && !shared ? " · \(model.unit(name))" : "")
     }
 
@@ -1207,15 +1210,15 @@ struct HomeView: View {
     }
 
     private func preparationActions(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Theme.near) {
             preparationTiles(plan, resting: resting)
             preparationPrimary(plan, resting: resting, choice: choice)
         }
     }
 
     /// None while away: nothing is planned until the trip is over.
-    @ViewBuilder private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = 65) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+    @ViewBuilder private func preparationTiles(_ plan: PlannedWorkout, resting: Bool, height: CGFloat = Theme.secondHeight) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.near)) : AnyLayout(HStackLayout(spacing: Theme.near))
         if !resting || model.tripToday == nil {
             layout {
                 actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
@@ -1232,34 +1235,33 @@ struct HomeView: View {
     }
 
     private func preparationPrimary(_ plan: PlannedWorkout, resting: Bool, choice: DayChoice?,
-                                    height: CGFloat = 74) -> some View {
+                                    height: CGFloat = Theme.actionHeight) -> some View {
         startButton(choice, height: height, rests: resting ? plan : nil)
     }
 
     private func actionTile(_ name: String, _ symbol: String, detail: String?, height: CGFloat,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 9) {
-                Image(systemName: symbol).font(.title3.weight(.medium))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.callout.weight(.semibold))
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name)
                     if let detail {
-                        Text(detail).font(.footnote).foregroundStyle(Theme.mid)
+                        Text(detail).font(.footnote).fontDesign(.default).foregroundStyle(Theme.mid)
                             .rolls(detail)
                             .transition(Theme.unfold)
                     }
                 }
             }
-            .padding(8)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .background(Theme.tile, in: Theme.squircleSmall)
+            .padding(.vertical, 4)
         }
-        .buttonStyle(.fluid)
+        // As New workout and Log cardio after a workout, in the same place.
+        .buttonStyle(GlassSquircleStyle(height: height, radius: height / 2, inset: 12))
     }
 
     /// `rests`: the next workout, on a rest day. One button for both: two of them faded into each other when the name was
     /// swiped to Rest day.
-    private func startButton(_ choice: DayChoice?, height: CGFloat = 74, rests: PlannedWorkout? = nil) -> some View {
+    private func startButton(_ choice: DayChoice?, height: CGFloat = Theme.actionHeight, rests: PlannedWorkout? = nil) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
         let logsClass = rests == nil && (choice.map { classActivity($0.name) != nil && model.plan(for: $0).isEmpty } ?? false)
         let away = rests != nil && model.tripToday != nil
@@ -1296,9 +1298,9 @@ struct HomeView: View {
             Label(words, systemImage: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center, past: 32, room: 8)
         }
-        .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
+        .buttonStyle(PrimaryButtonStyle(height: height))
         .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
-        .coachMark(rests == nil ? .start : nil, radius: 30)
+        .coachMark(rests == nil ? .start : nil, radius: Theme.radiusButton)
     }
 
     /// Choosing an extra workout doesn't edit tomorrow or turn the rest day into a saved plan.
@@ -1323,14 +1325,14 @@ struct HomeView: View {
     }
 
     /// The week. A tap on a day shows its workout (`DayPeek`): `plan` is today's, as this page shows it, and `roof` is
-    /// where the room for it ends, under the workout's name (`Self.roof`) or at the top of a column without one.
+    /// where the room for it ends, under the workout's name (`roof`) or at the top of a column without one.
     private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?, plan: PlannedWorkout? = nil,
                            big: Bool = false, roof: CGFloat = 8) -> some View {
         WeekStrip(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof)
     }
 
     /// The bottom of the workout's name at the top of a phone's page.
-    private static func roof(_ tight: Bool) -> CGFloat { tight ? 74 : 86 }
+    private func roof(_ tight: Bool) -> CGFloat { regular && !tight ? 90 : 70 }
 
     private func countText(_ n: Int, unit: String? = nil) -> String {
         (n == 1 ? "1 exercise" : "\(n) exercises") + (unit.map { " · \($0)" } ?? "")
@@ -1349,15 +1351,15 @@ struct HomeView: View {
                         activeHeader(tight: tight)
                         let left = remainingSteps
                         scoreTiles()
-                            .padding(.top, tight ? 14 : 20)
+                            .padding(.top, Theme.block)
                         stillToDo(left)
-                            .padding(.top, 14)
+                            .padding(.top, Theme.block)
                         if !pinned {
-                            Spacer(minLength: 14)
-                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                            Spacer(minLength: Theme.block)
+                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: roof(tight))
                         }
                     }
-                    .padding(.top, tight ? 4 : 10)
+                    .padding(.top, tight ? 4 : 8)
                     .padding(.bottom, pinned ? 6 : Self.pinnedGap)
                     // A short day fills the page, so the week strip sits just above the button.
                     .frame(minHeight: max(room.size.height, 1), alignment: .top)
@@ -1368,14 +1370,14 @@ struct HomeView: View {
             }
             .fadesOutAtBottom(pinned ? 6 : Self.pinnedGap)
             if pinned {
-                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: Self.roof(tight))
+                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: roof(tight))
                     // Clear of the list above also while that list runs on behind the page's end.
                     .padding(.top, 10)
                     .padding(.bottom, Self.pinnedGap)
             }
             backToWorkout(tight: tight)
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, Theme.block)
         .frame(maxWidth: 640)
         .padding(.horizontal, screen.margin)
         .frame(maxWidth: .infinity)
@@ -1410,10 +1412,10 @@ struct HomeView: View {
                 Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
                     onFinish(last)
                 }
-                .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 62, radius: 30))
+                .buttonStyle(PrimaryButtonStyle())
                 .accessibilityHint("Ends the workout at your last set")
                 Button("Keep going") { model.keepGoing() }
-                    .buttonStyle(GlassSquircleStyle(height: 46, radius: 23))
+                    .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond))
             }
         } else {
             backButton(tight: tight)
@@ -1427,7 +1429,7 @@ struct HomeView: View {
             Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
                   systemImage: "play.fill")
         }
-        .buttonStyle(PrimaryButtonStyle(height: tight ? 56 : 68, radius: 30))
+        .buttonStyle(PrimaryButtonStyle())
         .onAppear { model.route.opening = .back }
     }
 
@@ -1774,7 +1776,7 @@ struct HomeView: View {
 
     private func scoreTiles(big: Bool = false) -> some View {
         let totals = setTotals
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.near)) : AnyLayout(HStackLayout(spacing: Theme.near))
         return layout {
             // Once a minute is enough for whole minutes.
             TimelineView(.everyMinute) { context in
@@ -1804,7 +1806,7 @@ struct HomeView: View {
 
     private func scoreTile(_ label: String, value: String, unit: String?, detail: String, dimUnit: Bool = false,
                            big: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(label).font(big ? .headline : .subheadline.weight(.medium)).foregroundStyle(Theme.mid)
             // Each line keeps its full height, on its baseline, when its text is drawn smaller to fit ("232 weeks" in
             // a narrow tile): tiles in a row stay the same height with their lines level.
@@ -1815,7 +1817,7 @@ struct HomeView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(value)
                         .font(number)
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(value))
                         .animation(Theme.snappy, value: value)
                     if let unit {
                         Text(unit)
@@ -1834,9 +1836,9 @@ struct HomeView: View {
                     .rolls(detail)
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 15)
+        .padding(.horizontal, Theme.inset).padding(.vertical, Theme.block)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
     }
 
@@ -1845,20 +1847,20 @@ struct HomeView: View {
         let current = model.current.map(model.key)
         let sets = left.reduce(0) { $0 + $1.left }
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Still to do").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if sets > 0 {
                     Text(Format.setCount(sets)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                 }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: Theme.row)
             if left.isEmpty {
                 Divider()
                 Text("Every planned set is done.")
                     .font(.body)
                     .foregroundStyle(Theme.mid)
-                    .frame(minHeight: 46)
+                    .frame(minHeight: Theme.row)
                     .transition(Theme.unfold)
             }
             ForEach(left) { step in
@@ -1892,7 +1894,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(Theme.text)
                         .padding(.vertical, 5)
-                        .frame(minHeight: tightRows ? 40 : 46)
+                        .frame(minHeight: tightRows ? Theme.tap : Theme.row)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.fluid)
@@ -1901,7 +1903,7 @@ struct HomeView: View {
                 .transition(Theme.unfold)
             }
         }
-        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 6)
+        .padding(.horizontal, Theme.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -1919,7 +1921,7 @@ struct HomeView: View {
             .font(.subheadline.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(Theme.mid)
-            .padding(.horizontal, 9).padding(.vertical, 3)
+            .padding(.horizontal, 12).padding(.vertical, 4)
             .overlay(Capsule().strokeBorder(Theme.mid, lineWidth: 1))
             .fixedSize()
     }
@@ -1971,14 +1973,14 @@ struct HomeView: View {
                                      brief: size.brief)
                     }
                 }
-                .padding(.top, 14)
-                Spacer(minLength: 14)
-                weekStrip(model.weekStrip(), tight: tight, today: nil, roof: Self.roof(tight))
+                .padding(.top, 12)
+                Spacer(minLength: Theme.block)
+                weekStrip(model.weekStrip(), tight: tight, today: nil, roof: roof(tight))
                 completedActions
-                    .padding(.top, 14)
+                    .padding(.top, Theme.block)
             }
             .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.bottom, Theme.block)
             // Exactly the page, so the card is offered only the room left over. At accessibility sizes nothing
             // fits anyway: let it grow and scroll.
             .frame(height: typeSize.isAccessibilitySize ? nil : max(page, 1), alignment: .top)
@@ -2025,13 +2027,14 @@ struct HomeView: View {
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
     private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
                               brief: Bool = false) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
                         Text("Completed").lineLimit(1).minimumScaleFactor(0.5)
                     }
@@ -2045,8 +2048,8 @@ struct HomeView: View {
                             .lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }
+                .frame(minHeight: Theme.row)
                 .contentShape(Rectangle())
-                .frame(minHeight: Theme.tap)
             }
             .buttonStyle(.press)
             .accessibilityHint("Show this workout in History")
@@ -2076,13 +2079,14 @@ struct HomeView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
-                    .contentShape(Rectangle())
+                    .touchable(Rectangle(), short: 4, .vertical)
                 }
                 .buttonStyle(.press)
                 .accessibilityHint("Show this workout in History")
             }
         }
-        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, byRow ? 7 : 2)
+        // The last exercise ends as far from the card's edge as its words stand from the side.
+        .padding(.horizontal, Theme.inset).padding(.bottom, byRow ? 14 : roomy ? 0 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -2156,7 +2160,7 @@ struct HomeView: View {
                             .foregroundStyle(Theme.mid)
                     }
                     .font(.subheadline)
-                    .padding(.top, roomy ? 20 : close ? 9 : 13)
+                    .padding(.top, roomy ? 18 : close ? 7 : 11)
                     if brief {
                         Color.clear.frame(height: 9)
                     } else {
@@ -2168,8 +2172,8 @@ struct HomeView: View {
                                 SetPill(text: Format.short(scale.set(set)), roomy: roomy)
                             }
                         }
-                        .padding(.top, roomy ? 13 : close ? 6 : 9)
-                        .padding(.bottom, roomy ? 22 : close ? 9 : 14)
+                        .padding(.top, roomy ? 12 : close ? 6 : 7)
+                        .padding(.bottom, roomy ? 22 : close ? 11 : 16)
                     }
                 }
                 .contentShape(Rectangle())
@@ -2201,19 +2205,19 @@ struct HomeView: View {
     /// Continue is the one main action (solid, like Start); New workout and Log cardio are smaller glass beside
     /// each other, so the three never read as equals.
     private var completedActions: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.near) {
             Button {
                 model.route.toWorkout(.resume) { withAnimation(Theme.spring) { model.resume() } }
             } label: {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(PrimaryButtonStyle(height: 56, radius: 21))
+            .buttonStyle(PrimaryButtonStyle())
             .onAppear { model.route.opening = .resume }
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
             let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(SharedRow(spacing: 10))
+                ? AnyLayout(VStackLayout(spacing: Theme.near)) : AnyLayout(SharedRow(spacing: Theme.near))
             layout {
                 Button { namingSession = true } label: {
                     Label("New workout", systemImage: "plus")
@@ -2225,12 +2229,12 @@ struct HomeView: View {
                     Button { showCooldown = true } label: {
                         Image(systemName: "figure.cooldown")
                     }
-                    .buttonStyle(GlassCircleStyle(size: 46))
+                    .buttonStyle(GlassCircleStyle(size: Theme.secondHeight))
                     .accessibilityLabel("Cooldown")
                     .transition(Theme.grow(.trailing))
                 }
             }
-            .buttonStyle(GlassSquircleStyle(height: 46, radius: 18))
+            .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond))
             .animation(Theme.snappy, value: model.prefs.cooldownButton)
             .multilineTextAlignment(.center)
         }
@@ -2418,7 +2422,6 @@ struct WorkoutList: View {
                         if joined, group?.first == key {
                             Text("SUPERSET")
                                 .font(.caption.weight(.bold))
-                                .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
                                 .grown(!loose, .leading)
@@ -2813,7 +2816,7 @@ struct WorkoutList: View {
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
-                        Text(prefix).contentTransition(.numericText()).rolls(logged.isEmpty)
+                        Text(prefix).contentTransition(.digits(prefix)).rolls(logged.isEmpty)
                             .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
@@ -2839,15 +2842,15 @@ struct WorkoutList: View {
             .multilineTextAlignment(.leading)
         }
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 18).padding(.vertical, 14)
+        .padding(.horizontal, Theme.inset).padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
+        .background(Theme.tile, in: Theme.squircleSmall)
         // Never see-through: carried over another card, the sets of both ran into each other.
         .background(Theme.background, in: Theme.squircleSmall)
         .overlay {
             // One outline that moves to the exercise picked.
             if selected {
-                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5)
+                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 2)
                     .matchedGeometryEffect(id: "selected", in: marks)
                     .transition(Theme.transition(.identity))
             }
@@ -2970,7 +2973,7 @@ private extension WorkoutList {
                     // last left.
                     ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
                         SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(Format.short(scale.set(row.value))))
                             .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
                             // Out of its corner, so it only fills the room the ones after it have left.
                             .transition(Theme.grow(.topLeading))
@@ -3202,7 +3205,7 @@ struct Stat: View {
     var number: Double?
 
     private var transition: ContentTransition {
-        number.map { ContentTransition.numericText(value: $0) } ?? .numericText()
+        number.map { ContentTransition.numericText(value: $0) } ?? .digits(value)
     }
 
     var body: some View {
@@ -3604,19 +3607,23 @@ struct WeekCell: View {
         let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
         let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
         return Text(name.split(separator: " ").first.map(String.init) ?? name)
+            // The narrow letters, so "Shoulders" stands nearly as tall as "Push" beside it.
+            .fontWidth(big ? .standard : .condensed)
             .lineLimit(1)
             // "Upper" and "Shoulders" stay whole in a small iPhone's narrow tile.
             .minimumScaleFactor(0.5)
             .dynamicTypeSize(...DynamicTypeSize.large)
             .foregroundStyle(done ? fill.inkOnTop : word)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, big ? 5 : 3)
             .padding(.vertical, 2)
+            // A longer name in smaller letters keeps the height of the others, and its day in line with theirs.
+            .frame(minHeight: big ? nil : 18)
             .background { DayMark(shape: Capsule(), done: done, fill: fill, line: line, behind: ground) }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, big ? 2 : 1)
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: big ? Theme.radiusButton : Theme.radiusSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: big ? Theme.radiusMedium : Theme.radiusSmall, style: .continuous)
         VStack(spacing: big ? 6 : 5) {
             Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
@@ -3650,7 +3657,7 @@ struct WeekCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Shows this day's workout")
+        .accessibilityHint("Shows this day’s workout")
     }
 }
 

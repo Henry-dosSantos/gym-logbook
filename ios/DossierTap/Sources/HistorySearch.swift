@@ -36,10 +36,10 @@ import SwiftUI
     }
 }
 
-/// Where the search stands on the page, in the page bar's own measures: a title row of 52, 14 under it, the field.
+/// Where the search stands on the page, in the page bar's own measures: a title row of 52, a gap, the field.
 private enum SearchPlace {
     static let row: CGFloat = 52
-    static let gap: CGFloat = 14
+    static let gap: CGFloat = SearchFold.gap
     static let under: CGFloat = 8
 }
 
@@ -131,8 +131,7 @@ struct HistorySearch: View {
                         .transition(.identity)
                 }
             }
-            // The glass stands in the middle of the circle the field folds into.
-            .padding(.horizontal, 14)
+            .padding(.horizontal, SearchFold.inset)
             .frame(minHeight: SearchFold.size)
             .foldingSearch(past: SearchFold.size + 8, stays: state.inRow)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { field = $0 }
@@ -235,7 +234,7 @@ struct HistorySearch: View {
                                     Spacer(minLength: 8)
                                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
                                 }
-                                .frame(minHeight: 48)
+                                .frame(minHeight: Theme.row)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.fluid)
@@ -260,9 +259,9 @@ struct HistorySearch: View {
 
     private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            Text(title).font(.headline).padding(.horizontal, Theme.inset).accessibilityAddTraits(.isHeader)
             LazyVStack(alignment: .leading, spacing: 0, content: rows)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.inset)
                 .padding(.vertical, 4)
                 .background(Theme.tile, in: Theme.squircle)
                 .clipShape(Theme.squircle)

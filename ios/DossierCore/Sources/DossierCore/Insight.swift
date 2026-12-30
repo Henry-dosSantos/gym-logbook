@@ -209,7 +209,7 @@ private func missedLine(_ current: Entry, _ planned: [String], _ settings: Setti
     guard let name = missed.first else { return nil }
     // One name alone read as if the others had been done.
     let what = missed.count > 1 ? "\(name) and \(missed.count - 1) more were" : "\(name) was"
-    return Scored(score: 60, rank: 2, headline: "\(what) on the plan and didn't get logged.")
+    return Scored(score: 60, rank: 2, headline: "\(what) on the plan and didn’t get logged.")
 }
 
 private func gapLine(_ currentDate: Date, _ comparable: [Entry], _ dates: [Date], _ label: String,

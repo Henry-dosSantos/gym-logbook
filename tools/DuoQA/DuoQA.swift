@@ -569,7 +569,7 @@ extension DuoQA {
         let marks: [(tab: String, mark: XCUIElement)] = [
             ("today", app.buttons["Back to workout"].firstMatch), ("workout", app.buttons["Log set"].firstMatch),
             ("history", app.buttons["Previous month"].firstMatch), ("progress", app.buttons["1RM calculator"].firstMatch),
-            ("settings", app.staticTexts["Rest between sets"].firstMatch)]
+            ("settings", app.staticTexts["Rest"].firstMatch)]
         var i = 0
         for (name, mark) in marks {
             tab(name); sleep(1)

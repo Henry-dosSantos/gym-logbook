@@ -149,11 +149,10 @@ struct RepRangeList: View {
                 Image(systemName: "magnifyingglass")
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $search)
                 }
             }
-            .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+            .padding(.horizontal, Theme.inset).frame(minHeight: Theme.tap).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
                 // One counted by time has no range.
                 ForEach(names.filter { !model.usesTime($0) }, id: \.self) { name in
@@ -169,11 +168,11 @@ struct RepRangeList: View {
                                 Text("\(range.lowerBound)\u{2013}\(range.upperBound) reps")
                                     .font(.subheadline.weight(.semibold))
                                     .monospacedDigit()
-                                    .contentTransition(.numericText())
+                                    .contentTransition(.digits("\(range.lowerBound)\u{2013}\(range.upperBound)"))
                             }
                             // Air above and below a name of three lines.
                             .padding(.vertical, 8)
-                            .frame(minHeight: 52)
+                            .frame(minHeight: Theme.row)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
@@ -183,9 +182,9 @@ struct RepRangeList: View {
                                 .transition(Theme.unfold)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .unfolds(in: Theme.squircleSmall)
+                    .padding(.horizontal, Theme.inset)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .unfolds(in: Theme.squircle)
                     .slidesOver(gap: 8)
                 }
             }
@@ -359,7 +358,7 @@ struct OneRMCalculator: View {
                 Text(result.map { "\(jsNumber($0)) \(units)" } ?? "\u{2014}")
                     .font(Theme.number(40))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(result.map { jsNumber($0) } ?? ""))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -411,7 +410,7 @@ struct OneRMCalculator: View {
         return Text(text)
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
-            .contentTransition(.numericText())
+            .contentTransition(.digits(text))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .padding(.horizontal, 4)

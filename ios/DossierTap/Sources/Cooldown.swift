@@ -76,7 +76,7 @@ struct CooldownCard: View {
 
     private func row(_ title: String, detail: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: symbol)
                     .font(.body.weight(.semibold))
                     .frame(width: 28)
@@ -206,9 +206,10 @@ private struct CooldownRoutine: View {
             HStack {
                 Button(action: back) {
                     Label("Cooldown", systemImage: "chevron.left").font(.body.weight(.semibold))
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
-                .frame(minHeight: Theme.tap)
                 Spacer()
             }
             Text(kind.title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
@@ -238,7 +239,7 @@ private struct CooldownRoutine: View {
         ScrollView {
             VStack(spacing: 8) {
                 ForEach(Array(moves.enumerated()), id: \.offset) { _, move in
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text(move.name).font(.body.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
@@ -334,7 +335,7 @@ private struct CooldownRoutine: View {
                 Button { jump(index + 1) } label: { Label("Skip", systemImage: "forward.fill").labelStyle(.iconOnly) }
                     .accessibilityLabel("Next move")
             }
-            .buttonStyle(GlassSquircleStyle(height: 56, radius: 21))
+            .buttonStyle(.glassSquircle)
         } else if done {
             Button("Done") { dismiss() }.buttonStyle(.primary)
         } else {

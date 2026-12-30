@@ -932,7 +932,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     override func viewDidLoad() {
         super.viewDidLoad()
         // What shows beside a page pulled past the end.
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
         let pan = PageDrag(target: self, action: #selector(track(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = self

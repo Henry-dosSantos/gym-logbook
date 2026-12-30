@@ -344,7 +344,6 @@ private struct SummaryContent: View {
     let onCarry: () -> Void
     let onDelete: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
 
     /// How the page stood once it had come up. It stays so while exercises are deleted: with fewer of them a roomier
     /// size fits, and the whole page changed to that in one frame.
@@ -372,8 +371,7 @@ private struct SummaryContent: View {
     private var plainBests: Int { recap.awards.filter(\.isBest).count }
     /// Up to three exercises, however many are left of more.
     private var short: Bool { (opened?.steps ?? recap.steps.count) <= 3 }
-    /// The app's orange accent; a deeper orange keeps best-set text readable on white.
-    private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
+    private var reward: Color { Theme.accentInk }
     private var largeText: Bool { typeSize >= .xxLarge }
     /// The crease side to side, with room for a half of the page over and under it.
     private var above: CGRect? {
@@ -664,7 +662,7 @@ private struct SummaryContent: View {
         .padding(.horizontal, 16)
         .padding(.vertical, density.dense ? 8 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.accent.opacity(0.14), in: density.dense ? Theme.squircleSmall : Theme.squircle)
         .modifier(Arrival(ready: ready, delay: 0.30))
     }
 
@@ -915,10 +913,12 @@ private struct SummarySwipeDelete: ViewModifier {
             .background(alignment: .trailing) {
                 Image(systemName: "trash.fill").font(.title2)
                     .foregroundStyle(.white)
-                    .frame(width: 64).frame(maxHeight: .infinity)
-                    .background(.red, in: Theme.squircleSmall)
-                    // As wide as the row has made room for.
-                    .scaleEffect(x: min(1, max(0, -offset / 78)), anchor: .trailing)
+                    .fixedSize()
+                    // As wide as the row has made room for, less the gap. The tile was drawn whole and squeezed: its icon
+                    // came in flat and its corners stretched.
+                    .frame(width: max(0, -offset - 14)).frame(maxHeight: .infinity)
+                    .background(.red)
+                    .clipShape(Theme.squircleSmall)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -926,7 +926,7 @@ private struct SummarySwipeDelete: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 30)
                 .updating($offset) { value, offset, _ in
                     let d = value.translation
-                    if -d.width > abs(d.height) * 4 { offset = max(-78, RowSwipe.follow(d.width)) }
+                    if -d.width > abs(d.height) * 4 { offset = RowPull.place(RowSwipe.follow(d.width), reveal: 78) }
                 }
                 .onEnded { value in
                     let d = value.translation

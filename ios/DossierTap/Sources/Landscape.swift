@@ -94,7 +94,8 @@ struct PeriodPills: View {
                                 Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: pill)
                             }
                         }
-                        .contentShape(Capsule())
+                        // With the capsule's edge around it, 44.
+                        .touchable(Capsule(), short: 6, .vertical)
                 }
                 .buttonStyle(.press)
                 .accessibilityAddTraits(on ? .isSelected : [])

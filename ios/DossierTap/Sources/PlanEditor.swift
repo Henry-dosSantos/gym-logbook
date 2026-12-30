@@ -376,7 +376,7 @@ struct PlanEditor: View {
     private var resting: Bool { isRestDay(draft.dayName) }
     private var glide: Animation { reduceMotion ? Theme.fade : .smooth(duration: 0.34) }
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
-    private let pillFill = Color(uiColor: .tertiarySystemBackground)
+    private let pillFill = Theme.well
 
     var body: some View {
         VStack(spacing: 0) {
@@ -729,7 +729,6 @@ struct PlanEditor: View {
                 HStack {
                     Text("SUPERSET")
                         .font(.caption.weight(.bold))
-                        .tracking(0.6)
                     Spacer()
                     Button("Split") { split(group) }
                         .buttonStyle(.glassCapsule)
@@ -783,6 +782,8 @@ struct PlanEditor: View {
     private func card(_ row: PlanRow, _ ids: [UUID]) -> some View {
         let open = pick?.row == row.id
         let name = properName(row.name)
+        // Nothing to open, and no sets to add: its time is logged on its own card.
+        let cardio = cardioSpec(row.name) != nil
         return VStack(spacing: 6) {
             Button {
                 guard !HoldGate.justHeld else { return }
@@ -798,6 +799,7 @@ struct PlanEditor: View {
                     Image(systemName: "chevron.down")
                         .font(.subheadline.weight(.bold))
                         .rotationEffect(.degrees(open ? 180 : 0))
+                        .opacity(cardio ? 0 : 1)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 6)
@@ -809,8 +811,8 @@ struct PlanEditor: View {
             // No press: a hold, to move the exercise, must not look like a tap.
             .buttonStyle(StillButtonStyle())
             .accessibilityLabel(name)
-            .accessibilityValue(open ? "Open" : "Closed")
-            .accessibilityHint("Shows its first set in the large boxes. Hold to move it.")
+            .accessibilityValue(cardio ? "Cardio" : open ? "Open" : "Closed")
+            .accessibilityHint(cardio ? "Hold to move it." : "Shows its first set in the large boxes. Hold to move it.")
             .accessibilityIdentifier("planRow." + model.key(row.name))
             .accessibilityAction(named: "Move up") { shift(row.id, by: -1) }
             .accessibilityAction(named: "Move down") { shift(row.id, by: 1) }
@@ -826,7 +828,7 @@ struct PlanEditor: View {
             .transformAnchorPreference(key: PickedFrame.self, value: .bounds) { spot, all in
                 if open, pick?.set == nil { spot = all }
             }
-            if row.sets.isEmpty {
+            if row.sets.isEmpty, !cardio {
                 Button("Add set", systemImage: "plus") { addSet(row.id) }.buttonStyle(.glassSquircle)
                     .transition(Theme.unfold)
             }
@@ -847,7 +849,7 @@ struct PlanEditor: View {
                 Text("\(index + 1)")
                     .font(.subheadline.weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(index + 1)"))
                     .frame(width: 30, height: 30)
                     .picked(picked, in: Circle(), off: pillFill)
                     .frame(width: 36, height: Theme.tap)
@@ -956,7 +958,7 @@ struct PlanEditor: View {
                         .rolls(row.id, past: Theme.lines)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
+                    Text(label).contentTransition(.digits(label)).rolls(every).font(.subheadline)
                 }
                 Spacer(minLength: 0)
                 Button("Close", systemImage: "chevron.down") { withAnimation(glide) { self.pick = nil } }
@@ -973,7 +975,7 @@ struct PlanEditor: View {
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
                     noun: banded ? "band" : "weight", spoken: weight.spoken,
-                    tapHint: banded ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
+                    tapHint: banded ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
                     platesAction: loadsPlates(row.name) && !pair && !banded ? { type(pick, weight: true) } : nil,
@@ -1017,7 +1019,7 @@ struct PlanEditor: View {
             let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge,
                                                style: .continuous)
             shape.fill(Theme.background)
-                .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
                 // Its lower edge is never seen, also as it comes up.
                 .padding(.bottom, -60)
                 .padding(.horizontal, -1)
@@ -1057,7 +1059,7 @@ struct PlanEditor: View {
                 if last { remove(row.id) } else if let id = pick.set { removeSet(row.id, id) }
             } label: {
                 Text(short ? "Remove" : last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\((index ?? 0) + 1)"))
                     .rolls(last, alignment: .center)
             }
             .buttonStyle(GlassCapsuleStyle(fullWidth: true))
@@ -1199,7 +1201,7 @@ struct PlanEditor: View {
                     : allowsBodyweight(name) ? nil : scale.input(.number(size))
             }
         }
-        if draft != before { UISelectionFeedbackGenerator().selectionChanged() }
+        if draft != before { Haptics.tick() }
     }
 
     /// A number is held. False when there is nothing to slide (Max).
@@ -1225,7 +1227,7 @@ struct PlanEditor: View {
         memo.slideStart = point.y
         memo.slideStep = 0
         sliding = PlanNumber(set: set.id, weight: weight)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.hold()
     }
 
     private func moveHold(_ row: UUID, _ ids: [UUID], to point: CGPoint) {
@@ -1235,7 +1237,7 @@ struct PlanEditor: View {
         memo.slideStep = next
         slide(PlanPick(row: row, set: sliding.set), weight: sliding.weight, steps: next)
         if Date().timeIntervalSince(memo.ticked) > 0.05 {
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.tick()
             memo.ticked = Date()
         }
     }
@@ -1406,7 +1408,7 @@ struct PlanEditor: View {
     /// Another set like the last one (or the suggested first set when there is none), and the boxes go to it.
     private func addSet(_ id: UUID) {
         guard let row = draft.rows.first(where: { $0.id == id }) else { return }
-        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name).first ?? SetInput(weight: nil, reps: 8),
+        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name, on: date).first ?? SetInput(weight: nil, reps: 8),
                           rpe: row.sets.last?.rpe)
         change(nil, glide) { draft in
             draft.edit(id) { $0.sets.append(new) }
@@ -1436,7 +1438,7 @@ struct PlanEditor: View {
         guard cardioSpec(name) == nil else { return }
         let key = model.key(name)
         guard !draft.rows.contains(where: { model.key($0.name) == key }) else { return }
-        let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name)))
+        let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name, on: date)))
         change(nil, glide) { draft in
             if resting || draft.dayName.isEmpty { draft.dayName = "Workout" }
             draft.rows.append(row)
@@ -1741,11 +1743,12 @@ struct PlanEditor: View {
         draft.supersets.map { $0.compactMap { id in draft.rows.first { $0.id == id }?.name } }
     }
 
-    /// The plan as it is on screen. An exercise with no sets is left out.
+    /// The plan as it is on screen. An exercise with no sets is left out, but not a walk or a ride of a repeated workout,
+    /// which never has any.
     private var planned: PlannedWorkout {
         let name = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         var plan = PlannedWorkout(date: date, dayName: resting ? restDayName : name.isEmpty ? "Workout" : name,
-                                  exercises: resting ? [] : draft.rows.filter { !$0.sets.isEmpty }.map(\.planned), chosen: true)
+                                  exercises: resting ? [] : draft.rows.filter { !$0.sets.isEmpty || cardioSpec($0.name) != nil }.map(\.planned), chosen: true)
         // Pairs that are only the ones from last time stay last time's: a plan of its own is saved for a change to them.
         let usual = model.supersets(in: plan).map { $0.map { plan.exercises[$0].name } }
         let own = names(draft)

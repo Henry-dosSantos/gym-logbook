@@ -40,6 +40,9 @@ struct HistoryScreen: View {
     @State private var undo = DeletedWorkoutState()
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
+    /// A day's number, as `.body` and, on a wide screen, `.title3` draw it.
+    @ScaledMetric(relativeTo: .body) private var dayNumber: CGFloat = 17
+    @ScaledMetric(relativeTo: .title3) private var wideDayNumber: CGFloat = 20
     @State private var search = HistorySearchState()
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -127,7 +130,7 @@ struct HistoryScreen: View {
         }
         .cardCover(item: $repeating) { past in
             ClosesCard { dismiss in
-                ConfirmCard(title: "Replace today's plan?", message: "You planned today by hand. These exercises take its place.",
+                ConfirmCard(title: "Replace today’s plan?", message: "You planned today by hand. These exercises take its place.",
                             confirmTitle: "Replace", confirm: { dismiss { repeatWorkout(past.entry) } }, cancel: { dismiss() })
             }
         }
@@ -359,7 +362,7 @@ struct HistoryScreen: View {
         let range = bounds(days)
         return HStack {
             Button { move(-1, range) } label: {
-                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(-1, range))
             .accessibilityLabel(jumping ? "Previous year" : "Previous month")
@@ -384,7 +387,7 @@ struct HistoryScreen: View {
             .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
-                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(1, range))
             .accessibilityLabel(jumping ? "Next year" : "Next month")
@@ -680,13 +683,14 @@ struct HistoryScreen: View {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font((screen.wide ? Font.title3 : Font.body).weight(isToday ? .bold : .semibold))
+                // Smaller inside the ring by its font, so the two digits keep the gap that goes with their size.
+                .font(.system(size: (screen.wide ? wideDayNumber : dayNumber) * (ringed ? 0.91 : 1),
+                              weight: isToday ? .bold : .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
                 .frame(maxWidth: ringed ? size - 11 : size)
-                .scaleEffect(ringed ? 0.91 : 1)
                 .frame(height: size)
                 .background {
                     // Today stays today; its check once logged is drawn over the ring (`grid`).
@@ -742,15 +746,17 @@ struct HistoryScreen: View {
 
     private func dayList(_ day: DayDate, workouts: [WorkoutDay], today: DayDate) -> some View {
         let date = day.date(calendar).formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: Theme.near) {
+            // Over the words of the card under it, not over its edge.
             Text(day == today ? "Today · \(date)" : date)
-                .font(screen.wide ? .title3.bold() : .subheadline.weight(.semibold))
+                .font(screen.wide ? .title3.bold() : .headline)
                 .frame(minHeight: screen.wide ? 44 : nil)
-                .foregroundStyle(Theme.mid)
+                .padding(.horizontal, Theme.inset)
                 .accessibilityAddTraits(.isHeader)
             if !workouts.isEmpty {
                 ForEach(workouts.map { LoggedDay(id: "session-\(steady($0.entry))", workout: $0) }) { logged in
                     loggedWorkout(logged.workout, on: day)
+                        .padding(.bottom, workouts.count > 1 ? Theme.block - Theme.near : 0)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { spots.workouts[logged.id] = $0 }
                         .id(logged.id)
                         .transition(Theme.unfold)
@@ -763,20 +769,21 @@ struct HistoryScreen: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
+        .padding(.top, Theme.section - Theme.block)
     }
 
     /// Under the date of a day with no workout in the log.
     @ViewBuilder private func notLogged(_ day: DayDate, today: DayDate) -> some View {
         if day < today {
             let rest = plans.plan(on: day)?.isRest == true
-            Text(rest ? restWord(day) : "No workout logged").font(.headline)
+            Text(rest ? restWord(day) : "No workout logged").foregroundStyle(Theme.mid)
+                .padding(.horizontal, Theme.inset).padding(.bottom, Theme.near)
             // A rest day can still get a walk or a workout: the editor renames the day when something is added.
             Button("Log workout", systemImage: "plus") {
                 editor = DayEditorTarget(mode: .past, date: day,
                     start: PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
             }
-            .buttonStyle(.glassSquircle)
+            .buttonStyle(.second)
         } else {
             upcoming(day)
         }
@@ -848,7 +855,18 @@ struct HistoryScreen: View {
             Spacer(minLength: 8)
             Text(status).font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
         }
-        .padding(.bottom, 6)
+        .padding(.vertical, 8)
+        .frame(minHeight: Theme.row)
+    }
+
+    /// A day's workout on a tile, as on Today. `rows`: something stands under its title.
+    private func dayCard<Content: View>(rows: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            // The last exercise ends as far from the edge as its words stand from the side.
+            .padding(.horizontal, Theme.inset).padding(.bottom, rows ? 5 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.tile, in: Theme.squircle)
+            .contentShape(Theme.squircle)
     }
 
     private func upcoming(_ day: DayDate) -> some View {
@@ -858,63 +876,67 @@ struct HistoryScreen: View {
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
         return VStack(alignment: .leading, spacing: 0) {
             if let name {
-                // The name switches the workout; the exercises below and Edit plan open the editor.
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Button {
-                        if switchingName == day { closeSwitcher { switchingName = nil } }
-                        else { openSwitcher(day) }
-                    } label: {
-                        let title = rest ? restWord(day) : name
-                        Text(title).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(title, past: Theme.lines)
-                            .accessibilityAddTraits(.isHeader)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityHint("Shows the other workouts")
-                    if !screen.wide || (workout?.exercises.count ?? 0) > 4 || typeSize.isAccessibilitySize {
-                        planShortcut(day)
-                            .fixedSize()
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    }
-                }
-                .coachMark(.comingDay)
-                .padding(.bottom, 6)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
-                if switchingName == day {
-                    nameSwitcher(day, current: rest ? restDayName : name)
-                        .transition(Theme.unfold)
-                        // Over the exercises under it: those of the workout just picked showed through it as it closed.
-                        .zIndex(1)
-                }
-                if let trip = model.trip(on: day) {
-                    Text(AwayText.back(trip) + ".").font(.body).fixedSize(horizontal: false, vertical: true)
-                        .transition(Theme.unfold)
-                }
-                if let workout, !rest {
-                    // Another workout's exercises take over from the last one's.
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(numbered(workout.exercises, by: { $0.name })) { row in
-                            let exercise = row.value
-                            // Tap an exercise to edit it directly: the editor opens with it expanded.
-                            Button { route.historyPlan = PlanTarget(date: day, focus: exercise.name) } label: {
-                                exerciseRow(PeekDay.Row(planned: exercise, id: 0, model), done: false)
-                            }
-                            .buttonStyle(.fluid)
-                            .transition(Theme.unfold)
-                            .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
+                dayCard(rows: workout?.exercises.isEmpty == false && !rest) {
+                    // The name switches the workout; the exercises below and Edit plan open the editor.
+                    HStack(alignment: .lastTextBaseline, spacing: 8) {
+                        Button {
+                            if switchingName == day { closeSwitcher { switchingName = nil } }
+                            else { openSwitcher(day) }
+                        } label: {
+                            let title = rest ? restWord(day) : name
+                            Text(title).font(.title2.bold()).fontDesign(.rounded)
+                                .rolls(title, past: Theme.lines)
+                                .accessibilityAddTraits(.isHeader)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityHint("Shows the other workouts")
+                        if !screen.wide || (workout?.exercises.count ?? 0) > 4 || typeSize.isAccessibilitySize {
+                            planShortcut(day)
+                                .fixedSize()
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         }
                     }
-                    .id(name)
-                    .transition(Theme.sweep)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: Theme.row)
+                    .coachMark(.comingDay)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { spots.titles[day] = $0 }
+                    if switchingName == day {
+                        nameSwitcher(day, current: rest ? restDayName : name)
+                            .transition(Theme.unfold)
+                            // Over the exercises under it: those of the workout just picked showed through it as it closed.
+                            .zIndex(1)
+                    }
+                    if let trip = model.trip(on: day) {
+                        Text(AwayText.back(trip) + ".").font(.body).fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, Theme.block)
+                            .transition(Theme.unfold)
+                    }
+                    if let workout, !rest {
+                        // Another workout's exercises take over from the last one's.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(numbered(workout.exercises, by: { $0.name })) { row in
+                                let exercise = row.value
+                                // Tap an exercise to edit it directly: the editor opens with it expanded.
+                                Button { route.historyPlan = PlanTarget(date: day, focus: exercise.name) } label: {
+                                    exerciseRow(PeekDay.Row(planned: exercise, id: 0, model), done: false)
+                                }
+                                .buttonStyle(.fluid)
+                                .transition(Theme.unfold)
+                                .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
+                            }
+                        }
+                        .id(name)
+                        .transition(Theme.sweep)
+                    }
                 }
             } else {
-                Text("No workout planned").font(.headline)
+                Text("No workout planned").foregroundStyle(Theme.mid).padding(.horizontal, Theme.inset)
             }
             Button(name == nil ? "Plan day" : "Edit plan") { route.historyPlan = PlanTarget(date: day) }
-                .buttonStyle(.glassSquircle)
-                .padding(.top, Theme.group)
+                .buttonStyle(.second)
+                .padding(.top, Theme.block)
         }
     }
 
@@ -999,10 +1021,9 @@ struct HistoryScreen: View {
             }
         }
         .padding(.vertical, Self.switcherInset)
-        .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
-        .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
+        .background(Theme.well, in: Theme.squircleSmall)
+        .overlay(Theme.squircleSmall.strokeBorder(Theme.edge, lineWidth: 1))
         .padding(.bottom, Theme.group)
-        .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }
 
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {
@@ -1024,29 +1045,31 @@ struct HistoryScreen: View {
     private func loggedWorkout(_ workout: WorkoutDay, on day: DayDate) -> some View {
         let active = workout.entry == model.currentEntry && !model.workoutFinished
         return VStack(alignment: .leading, spacing: 0) {
-            title(workout.dayName ?? "Workout", status: active ? "In progress" : "Completed")
-            ForEach(workout.exercises, id: \.key) { exercise in
-                // The row already lists the sets: a tap goes straight to editing the workout.
-                Button {
-                    editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
-                } label: {
-                    exerciseRow(PeekDay.Row(logged: exercise, entry: workout.entry, id: 0, model), done: true)
+            dayCard(rows: true) {
+                title(workout.dayName ?? "Workout", status: active ? "In progress" : "Completed")
+                ForEach(workout.exercises, id: \.key) { exercise in
+                    // The row already lists the sets: a tap goes straight to editing the workout.
+                    Button {
+                        editingWorkout = WorkoutEditTarget(entry: workout.entry, date: day)
+                    } label: {
+                        exerciseRow(PeekDay.Row(logged: exercise, entry: workout.entry, id: 0, model), done: true)
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityHint("Edit this workout")
                 }
-                .buttonStyle(.press)
-                .accessibilityHint("Edit this workout")
-            }
-            ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
-                cardioRow(bout.name, detail: bout.summary, zones: bout.heartRateZones ?? [])
-            }
-            ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
-                exerciseRow(PeekDay.Row(notDone: missed, id: 0), done: true)
-            }
-            if let note = PeekDay.note(workout.entry, model) {
-                exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: true)
-                    .accessibilityElement(children: .combine)
+                ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
+                    cardioRow(bout.name, detail: bout.summary, zones: bout.heartRateZones ?? [])
+                }
+                ForEach(Array(model.notDone(on: workout.entry).enumerated()), id: \.offset) { _, missed in
+                    exerciseRow(PeekDay.Row(notDone: missed, id: 0), done: true)
+                }
+                if let note = PeekDay.note(workout.entry, model) {
+                    exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: true)
+                        .accessibilityElement(children: .combine)
+                }
             }
             workoutActions(workout, on: day, picture: active || model.isSample ? nil : model.picture(of: workout))
-                .padding(.top, Theme.group)
+                .padding(.top, Theme.block)
         }
     }
 
@@ -1058,7 +1081,7 @@ struct HistoryScreen: View {
         let repeats = model.canRepeat && !model.isSample
         let edit = { (words: String) in
             Button { editingWorkout = past } label: { Label(words, systemImage: "square.and.pencil").fixedSize() }
-                .buttonStyle(.glassSquircle)
+                .buttonStyle(.second)
                 .accessibilityLabel("Edit workout")
         }
         let again = Button {
@@ -1066,16 +1089,16 @@ struct HistoryScreen: View {
         } label: {
             Label("Do it again", systemImage: "arrow.counterclockwise").fixedSize()
         }
-        .buttonStyle(.glassSquircle)
-        .accessibilityHint("Plans today with these exercises at today's weights")
+        .buttonStyle(.second)
+        .accessibilityHint("Plans today with these exercises at today’s weights")
         // Offered its room first: shared evenly, its words ran out of their half on a narrow phone.
         .layoutPriority(1)
         let share = picture.map { picture in
             ShareLink(item: picture, preview: SharePreview("\(picture.title), \(picture.date)", image: picture)) {
                 Image(systemName: "square.and.arrow.up").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
-            .buttonStyle(GlassSquircleStyle(inset: 0))
-            .frame(width: Theme.actionHeight)
+            .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond, inset: 0))
+            .frame(width: Theme.secondHeight)
             .accessibilityLabel("Share workout")
         }
         return ViewThatFits(in: .horizontal) {
@@ -1099,7 +1122,7 @@ struct HistoryScreen: View {
         }
         // Larger than this the words were wider than the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .coachMark(.editDay, radius: Theme.radiusButton)
+        .coachMark(.editDay, radius: Theme.radiusSecond)
     }
 
     /// An exercise as on Today: its name, how many sets, and the sets under it as pills or a line each
@@ -1121,12 +1144,12 @@ struct HistoryScreen: View {
             Divider()
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(name).font(.body.weight(.semibold)).fixedSize()
+                    Text(name).font(.body.weight(.medium)).fixedSize()
                     Spacer(minLength: 0)
                     Text(detail).lineSpacing(3).multilineTextAlignment(.trailing).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(name).font(.body.weight(.semibold))
+                    Text(name).font(.body.weight(.medium))
                     Text(detail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

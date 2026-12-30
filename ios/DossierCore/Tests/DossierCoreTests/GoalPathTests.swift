@@ -2,7 +2,7 @@ import XCTest
 @testable import DossierCore
 
 final class GoalPathTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let now = Calendar.log.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
     private func day(_ n: Double) -> Date { now.addingTimeInterval(n * 86400) }
 
     private func point(_ days: Double, _ weight: Double, _ reps: Int) -> ProgressPoint {
@@ -53,5 +53,33 @@ final class GoalPathTests: XCTestCase {
         for (got, want) in zip(line, [100.0, 150, 200, 150, 100]) { XCTAssertEqual(got, want, accuracy: 0.001) }
         let one = GoalPath(Goal(weight: 300, reps: 5, date: day(84), mode: .actual), [point(-1, 205, 5)], now: now)
         XCTAssertEqual(one.sampled(3), [205, 205, 205])
+    }
+
+    /// The goal's day and the day it was reached are days, not moments: they stay through a flight west.
+    func testAGoalKeepsItsDaysInAnotherTimeZone() throws {
+        let home = NSTimeZone.default
+        defer { NSTimeZone.default = home }
+        NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let due = DayDate(year: 2027, month: 3, day: 1), hit = DayDate(year: 2027, month: 2, day: 3)
+        var goal = Goal(weight: 225, reps: 3, date: Calendar.log.startOfDay(for: due.date()))
+        goal.reachedOn = Calendar.log.startOfDay(for: hit.date())
+        let saved = try JSONEncoder().encode(goal)
+        for zone in ["America/Los_Angeles", "Pacific/Honolulu", "Asia/Tokyo", "Pacific/Kiritimati"] {
+            NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: zone))
+            let read = try JSONDecoder().decode(Goal.self, from: saved)
+            XCTAssertEqual(DayDate(read.date), due, zone)
+            XCTAssertEqual(read.reachedOn.map { DayDate($0) }, hit, zone)
+            // One that was open all along moves too.
+            XCTAssertEqual(DayDate(goal.date), due, zone)
+        }
+    }
+
+    /// A goal saved before its days were written has only the moments.
+    func testAGoalFromBeforeItsDaysWereKeptStillReads() throws {
+        let moment = Calendar.log.startOfDay(for: DayDate(year: 2027, month: 3, day: 1).date())
+        let json = #"{"weight":225,"reps":3,"mode":"actual","date":\#(moment.timeIntervalSinceReferenceDate)}"#
+        let goal = try JSONDecoder().decode(Goal.self, from: Data(json.utf8))
+        XCTAssertEqual(DayDate(goal.date), DayDate(year: 2027, month: 3, day: 1))
+        XCTAssertNil(goal.reachedOn)
     }
 }

@@ -5,8 +5,8 @@ import Foundation
 @testable import Model
 
 @MainActor final class RandomUse {
-    private var random: SplitMix
-    private let m = opened()
+    var random: SplitMix
+    let m = opened()
     private let files = try! LogLocation.documents()
     private var deleted: DeletedExercise?
     private var switched: SwitchedExercise?
@@ -24,13 +24,13 @@ import Foundation
     /// Lets the app do what it left for later: hear from the writer, work out the tabs, back up.
     private func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
-    private func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &random) == 0 }
-    private func pick<T>(_ all: [T]) -> T? { all.randomElement(using: &random) }
+    func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &random) == 0 }
+    func pick<T>(_ all: [T]) -> T? { all.randomElement(using: &random) }
 
     func run(steps: Int) {
         for step in 1...steps {
             let before = m.persistedText, had = sets(before)
-            let (what, change) = act()
+            let (what, change) = chance(3) ? arrange() : act()
             done[what, default: 0] += 1
             trail = trail.suffix(11) + ["\(what) (\(m.current ?? "none"))"]
             let place = "step \(step), after \(trail.joined(separator: ", "))"
@@ -78,7 +78,7 @@ import Foundation
         let copy = URL(fileURLWithPath: folder + "/Documents/\(logFileName).txt")
         let log = m.persistedText
         guard !log.isEmpty else { return }
-        guard (try? Data(contentsOf: copy)) == Data(CardioEntry.withoutHeartRate(log).utf8) else { fail("iCloud's copy of the log is an old one") }
+        guard (try? Data(contentsOf: copy)) == Data(logForICloud(log).utf8) else { fail("iCloud's copy of the log is an old one") }
         guard (try? Data(contentsOf: setupURL(besideLog: copy))) == m.setupBackup() else { fail("iCloud's copy of the setup is an old one") }
     }
 
@@ -86,9 +86,13 @@ import Foundation
         b.split(separator: "\n").map(String.init).difference(from: a.split(separator: "\n").map(String.init)).prefix(20).map { "\($0)" }.joined(separator: "\n")
     }
 
-    /// Started or taken up again, with nothing changed yet: not in the files on purpose.
+    /// Started or taken up again, with nothing changed yet: not in the files on purpose. Nor is one finished after midnight,
+    /// which stays on Today for a while.
     private var staged: Bool {
         m.persistedText != m.text || (m.today.started && m.prefs.finished == m.today.date && !m.workoutFinished)
+            || (m.workoutFinished && m.sessionDate != m.todayDate)
+            // Still going from the day before.
+            || (travels && m.today.started && m.sessionDate != m.todayDate)
     }
 
     /// Everything shown here against another process that works all of it out from a copy of the files.
@@ -96,6 +100,8 @@ import Foundation
         // The same exercise on screen in both.
         let shown = m.today.started ? pick(m.workoutSteps)?.name : nil
         if let shown { m.select(shown) }
+        // The effort a day starts at follows the days off: worked out when the app is opened, not after each change.
+        m.setSportName(m.prefs.sportName)
         Disk.finish()
         let copy = home + "-copy"
         try? FileManager.default.removeItem(atPath: copy)
@@ -107,14 +113,14 @@ import Foundation
         let here = answers(m, m.prefs, exercise: shown != nil)
         for (a, b) in zip(here, fresh) where a.0 != b[0] || a.1 != b[1] {
             let at = zip(a.1, b[1]).prefix { $0 == $1 }.count, from = max(0, at - 160)
-            fail("\(place): \(a.0) \(b[0])\nopen:  \(a.1.dropFirst(from).prefix(400))\nfresh: \(b[1].dropFirst(from).prefix(400))")
+            fail("\(place), at \(m.now), finished \(m.prefs.finished ?? "nil"), in the log's reading \(m.doc.finished ?? "nil"), today \(m.today.date) \(m.today.started), staged \(m.isStaged), tiles \(m.current ?? "") \(m.draft.logText): \(a.0) \(b[0])\nopen:  \(a.1.dropFirst(from).prefix(400))\nfresh: \(b[1].dropFirst(from).prefix(400))")
         }
         if here.count != fresh.count { fail("\(place): \(here.count) answers, \(fresh.count) fresh") }
     }
 
     // MARK: What a person might do
 
-    private func anySet() -> SetInput {
+    func anySet() -> SetInput {
         switch Int.random(in: 0..<10, using: &random) {
         case 9: return SetInput(weight: nil, measure: .seconds(Double(Int.random(in: 1...40, using: &random)) * 5))
         case 0: return SetInput(weight: nil, reps: Int.random(in: 1...20, using: &random))
@@ -126,11 +132,11 @@ import Foundation
     }
 
     /// An exercise with sets is on screen: cardio and classes have a card of their own.
-    private var lifting: Bool { m.sessionActive && m.current.map { cardioSpec($0) == nil } ?? false }
+    var lifting: Bool { m.sessionActive && m.current.map { cardioSpec($0) == nil } ?? false }
 
     /// What was done, and how many sets more that may make.
     private func act() -> (String, ClosedRange<Int>?) {
-        let names = m.allNames, days = ["Push", "Pull", "Legs", "Upper", "Pilates", "Arms (light)"]
+        let names = m.allNames, days = ["Push", "Pull", "Legs", "Upper", "Pilates", "Arms (light)", "A Day"]
         let entry = max(0, m.doc.entries.count - 1 - (chance(2) ? 0 : Int.random(in: 0..<30, using: &random)))
         let old = m.doc.entries.isEmpty ? nil : pick(m.workout(entry: entry)?.exercises.map(\.name) ?? [])
         if !m.sessionActive, chance(2) {
@@ -138,7 +144,7 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<73, using: &random) {
+        switch Int.random(in: 0..<75, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
@@ -178,6 +184,18 @@ import Foundation
                 guard m.dropCount == had else { fail("Undo didn't take back the drop: \(m.today)") }
             }
             return ("drop", 0...0)
+        case 73, 74:
+            // Hours later, over midnight, 4 am and into the next year. The app comes back to the front, or was never left:
+            // then what is tapped first may be a set of the workout that was on screen all along.
+            Clock.ahead += Double(Int.random(in: 1...90, using: &random)) * 600
+            let onScreen = lifting && !m.warmupMode && !m.dropMode && !m.needsWeight && m.persistedText == m.text
+            if onScreen, chance(2) {
+                m.logDraft()
+                m.wake()
+                return ("later, then log", 1...1)
+            }
+            m.wake()
+            return ("later", 0...0)
         case 26: if let n = pick(names), m.sessionActive { m.select(n) }; return ("select any", 0...0)
         case 67, 68:
             guard let n = pick(m.workoutSteps)?.name ?? pick(names), cardioSpec(n) == nil else { return ("nothing", 0...0) }

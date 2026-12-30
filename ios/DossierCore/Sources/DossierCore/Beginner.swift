@@ -107,7 +107,7 @@ public struct TipSection: Equatable, Sendable {
 /// preset is picked, and from the small tips button on Today until it is turned off in Settings.
 public let beginnerTips: [TipSection] = [
     TipSection(title: "Show up", symbol: "calendar", tips: [
-        "Showing up is the most important thing, even when you're tired or don't want to go. The days I hated going and felt the most bored turned out to be my most important lifting days.",
+        "Showing up is the most important thing, even when you’re tired or don’t want to go. The days I hated going and felt the most bored turned out to be my most important lifting days.",
         "Consistency and logging your workouts matter most. Every workout you log is another page in your book.",
         "Set realistic goals for both strength and physique. Progress can be painfully slow and boring. Keep showing up."
     ]),
@@ -118,15 +118,15 @@ public let beginnerTips: [TipSection] = [
         "For your first few months, focus on getting your form down and improving steadily."
     ]),
     TipSection(title: "Pick a plan and stick with it", symbol: "list.bullet", tips: [
-        "Do the exercises you like. If you don't like the exercises you're doing, you're less likely to push hard and stay consistent.",
+        "Do the exercises you like. If you don’t like the exercises you’re doing, you’re less likely to push hard and stay consistent.",
         "Stick with one plan, without changing it much, for at least a few months. On a new exercise the weight often goes up very quickly. Most of that early jump is you learning to do the exercise more efficiently, and less of it is new strength.",
-        "You don't need a lot of reps. High reps (12 or more) often tire out your central nervous system and keep you from training as often. I train in the 3 to 8 rep range on most exercises.",
-        "There's a lot of misinformation about lifting online. Many people share their opinions without much research behind them. Do what you like doing and stay consistent."
+        "You don’t need a lot of reps. High reps (12 or more) often tire out your central nervous system and keep you from training as often. I train in the 3 to 8 rep range on most exercises.",
+        "There’s a lot of misinformation about lifting online. Many people share their opinions without much research behind them. Do what you like doing and stay consistent."
     ]),
     TipSection(title: "Measure real progress", symbol: "chart.line.uptrend.xyaxis", tips: [
-        "Soreness doesn't tell you how well you worked a muscle or how good a workout was. Don't go by soreness. Go by your strength progress.",
-        "Lifting a weight once doesn't always mean you got stronger, especially if your form was loose. Loose form and momentum let you move more weight because you're \"cheating\" the exercise, while your actual strength stays the same.",
-        "You'll hit plateaus. When I do, I keep doing the same exercises and reps until I can finally do one more rep with good form, then build momentum from there."
+        "Soreness doesn’t tell you how well you worked a muscle or how good a workout was. Don’t go by soreness. Go by your strength progress.",
+        "Lifting a weight once doesn’t always mean you got stronger, especially if your form was loose. Loose form and momentum let you move more weight because you’re \"cheating\" the exercise, while your actual strength stays the same.",
+        "You’ll hit plateaus. When I do, I keep doing the same exercises and reps until I can finally do one more rep with good form, then build momentum from there."
     ]),
     TipSection(title: "Recover", symbol: "bed.double", tips: [
         "Sleep, stress and eating well are extremely important. Poor sleep, a lot of stress or poor nutrition can lower your lifts dramatically."

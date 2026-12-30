@@ -50,3 +50,33 @@ final class UnsavedTests: XCTestCase {
         XCTAssertTrue(UnloggedSets(day: today, session: "", lift: "bench", done: 0, next: [:]).isEmpty)
     }
 }
+
+/// A rest kept for when iOS closes the app in the middle of it.
+final class KeptRestTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func rest(_ source: RestSource? = .working) -> KeptRest {
+        KeptRest(session: "12/30#1", end: start.addingTimeInterval(90), total: 90, length: 90, source: source,
+                 exercise: "Bench", floor: 0, changed: false)
+    }
+
+    func testWhatItIsLater() {
+        func state(_ seconds: TimeInterval, _ session: String = "12/30#1") -> KeptRest.Now {
+            rest().state(at: start.addingTimeInterval(seconds), session: session, limit: 600)
+        }
+        XCTAssertEqual(state(0), .running)
+        XCTAssertEqual(state(89), .running)
+        XCTAssertEqual(state(90), .over)
+        XCTAssertEqual(state(689), .over)
+        XCTAssertEqual(state(690), .gone)
+        XCTAssertEqual(state(10, "12/30#2"), .gone, "another workout")
+        XCTAssertEqual(state(-3600), .gone, "the clock was set back an hour")
+    }
+
+    func testReadsBackAsItWas() throws {
+        for source in [RestSource.working, .warmup("bench", 2), nil] {
+            let kept = rest(source)
+            XCTAssertEqual(try JSONDecoder().decode(KeptRest.self, from: JSONEncoder().encode(kept)), kept)
+        }
+    }
+}

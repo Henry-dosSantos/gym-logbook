@@ -77,7 +77,7 @@ struct ImportFlow: View {
     @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
-    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 
@@ -193,8 +193,8 @@ struct ImportFlow: View {
                             .font(.headline)
                         if csv.skipped > 0 {
                             Text(csv.skipped == 1
-                                 ? "1 row left out: its date couldn't be read."
-                                 : "\(csv.skipped) rows left out: their dates couldn't be read.")
+                                 ? "1 row left out: its date couldn’t be read."
+                                 : "\(csv.skipped) rows left out: their dates couldn’t be read.")
                                 .font(.subheadline.weight(.semibold))
                         }
                         if csv.noReps > 0 {
@@ -225,7 +225,7 @@ struct ImportFlow: View {
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(s.workouts)"))
                 VStack(alignment: .leading, spacing: 4) {
                     Text((s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises") + (s.first.map { " since \(Self.day($0))" } ?? ""))
                         .font(.body)
@@ -234,7 +234,7 @@ struct ImportFlow: View {
                     if let counts {
                         let known = counts.sessions - counts.newSessions
                         Text("\(counts.newSessions.formatted()) new" + (known > 0 ? ", \(known.formatted()) already in your log" : ""))
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits("\(counts.newSessions)"))
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -265,8 +265,8 @@ struct ImportFlow: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(open.count == 1 ? "1 line needs a look" : "\(open.count) lines need a look")
                 .font(.headline)
-                .contentTransition(.numericText())
-            Text("Nothing changes unless you approve it. Lines you leave are imported exactly as written, but won't count toward stats until you fix them.")
+                .contentTransition(.digits("\(open.count)"))
+            Text("Nothing changes unless you approve it. Lines you leave are imported exactly as written, but won’t count toward stats until you fix them.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             if !ready.isEmpty {
@@ -450,7 +450,7 @@ struct ImportFlow: View {
                     .padding(8)
                     .frame(minHeight: 160)
                     .background(Theme.tile, in: Theme.squircleSmall)
-                    .accessibilityLabel("The chatbot's log")
+                    .accessibilityLabel("The chatbot’s log")
                 if !aiText.isEmpty {
                     Button("Clear", systemImage: "xmark.circle") { aiText = "" }
                         .buttonStyle(GlassCapsuleStyle())
@@ -687,13 +687,13 @@ struct ImportFlow: View {
         if looksLikeZip(data) {
             switch readXlsx(data) {
             case let .csv(text)?, let .log(text)?: show(text)
-            case nil: showUnreadable("Dossier can't read that file. Save it from Excel as .xlsx or CSV, then import that.")
+            case nil: showUnreadable("Dossier can’t read that file. Save it from Excel as .xlsx or CSV, then import that.")
             }
             return
         }
         // The old Excel format (.xls).
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) {
-            showUnreadable("That's an older Excel file (.xls). In Excel, save it as .xlsx or CSV, then import that.")
+            showUnreadable("That’s an older Excel file (.xls). In Excel, save it as .xlsx or CSV, then import that.")
             return
         }
         show(cleanImportedText(data) ?? "")
@@ -783,9 +783,8 @@ private struct ReviewChoiceStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .picked(selected, in: Capsule(), off: Theme.background)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Theme.quick, value: configuration.isPressed)
             .contentShape(Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
 
