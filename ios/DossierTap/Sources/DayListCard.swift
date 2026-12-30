@@ -103,7 +103,7 @@ struct DayListCard: View {
         .sensoryFeedback(.selection, trigger: dropIndex)
     }
 
-    /// Rows come from the side and leave by it, whole: nothing fades.
+    /// Rows come from the side and leave by it, whole.
     /// Without the bounce of what closes up around them: over that way it carried a row past the edge of the screen.
     private static var aside: AnyTransition { Theme.transition(.offset(x: -900).animation(.smooth(duration: 0.32))) }
 
@@ -165,7 +165,7 @@ struct DayListCard: View {
                     .accessibilityLabel("Move \(row.name)")
                     .accessibilityAction(named: "Move up") { step(row, ids, by: -1) }
                     .accessibilityAction(named: "Move down") { step(row, ids, by: 1) }
-                    .transition(Theme.transition(.scale(scale: 0.01)))
+                    .transition(Theme.grow())
             }
         }
         .padding(.horizontal, 6)

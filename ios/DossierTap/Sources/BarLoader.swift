@@ -221,7 +221,7 @@ struct BarLoader: View {
         .accessibilityIdentifier("bar.pick")
     }
 
-    /// The usual bars, and one to type. By place: in the other unit their numbers roll over.
+    /// The usual bars, and one to type. By place: in the other unit only their numbers change.
     private var bars: some View {
         let all = Plates.bars(plateUnit), usual = all.contains(bar)
         return HStack(spacing: 8) {

@@ -860,10 +860,11 @@ private struct FinishBadge: View {
                     Capsule()
                         .fill(Theme.accent)
                         .frame(width: 2.5, height: 9)
-                        .scaleEffect(y: ready ? 0 : 1)
+                        .scaleEffect(y: ready ? 0.5 : 1)
+                        .opacity(ready ? 0 : 1)
                         .offset(y: ready ? -68 : -43)
                         .animation(.easeOut(duration: 0.36).delay(Entrance.lead + 0.42), value: ready)
-                        .scaleEffect(ready ? 1 : 0)
+                        .opacity(ready ? 1 : 0)
                         .animation(.easeOut(duration: 0.07).delay(Entrance.lead + 0.37), value: ready)
                         .rotationEffect(.degrees(Double(index) * 36))
                 }
@@ -878,7 +879,8 @@ private struct FinishBadge: View {
             }
             Circle()
                 .fill(Theme.accent)
-                .scaleEffect(ready ? 0.78 : 0.01)
+                .scaleEffect(ready ? 0.78 : 0.5)
+                .opacity(ready ? 1 : 0)
                 .animation(.spring(duration: 0.36, bounce: 0.28).delay(Entrance.lead + 0.24), value: ready)
             Checkmark()
                 .trim(from: 0, to: ready ? 1 : 0)

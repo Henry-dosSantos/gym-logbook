@@ -432,7 +432,7 @@ struct ExercisePicker: View {
                     .submitLabel(.go)
                     .onSubmit(submit)
                 ClearButton(text: $search)
-                    .scaleEffect(search.isEmpty ? 0 : 1)
+                    .grown(!search.isEmpty)
                     .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
                     .allowsHitTesting(!search.isEmpty)
                     .accessibilityHidden(search.isEmpty)
@@ -938,13 +938,14 @@ private struct FieldTile: View {
     }
 }
 
-/// Add grows out of the field's end. Gone, not only small, while there is nothing to add.
+/// Add comes up at the field's end as the field draws back from it.
 private struct ComesOut: ViewModifier {
     let glide: SearchGlide
     func body(content: Content) -> some View {
+        let out = SearchFold.ease(glide.fold)
         content
-            .scaleEffect(max(0.01, SearchFold.ease(glide.fold)), anchor: .trailing)
-            .opacity(glide.fold > 0 ? 1 : 0)
+            .scaleEffect(0.8 + 0.2 * out, anchor: .trailing)
+            .opacity(max(0, 2 * out - 1))
     }
 }
 

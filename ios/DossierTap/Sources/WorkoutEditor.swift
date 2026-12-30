@@ -640,7 +640,7 @@ private struct DeleteWorkoutButton: View {
                 on = true
             }
         } label: {
-            // The trash stays, and only the words roll.
+            // The trash stays, and only the words change.
             HStack(spacing: 8) {
                 Image(systemName: "trash")
                 Text(on ? "Tap again to delete" : "Delete workout").rolls(on)

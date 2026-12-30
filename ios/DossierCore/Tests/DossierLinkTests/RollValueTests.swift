@@ -18,4 +18,16 @@ final class RollValueTests: XCTestCase {
             XCTAssertLessThan(rollValue(less), rollValue(more), "\(less), \(more)")
         }
     }
+
+    /// What `rolls` tells words apart by: only the number changed, or the words did.
+    func testWordsAround() {
+        for (one, other) in [("Set 2 of 3", "Set 10 of 12"), ("62.5", "65"), ("1,250 lb", "995 lb"), ("0:59", "12:30"),
+                             ("185 \u{00D7} 7", "62.5 \u{00D7} 12"), ("Exercise 1 of 5", "Exercise 2 of 5")] {
+            XCTAssertEqual(wordsAround(one), wordsAround(other), "\(one), \(other)")
+        }
+        for (one, other) in [("Log set", "Next: Curls"), ("Set 5", "Set 5 of 6"), ("185 lb", "84 kg"), ("Warm-up 1", "Set 1"),
+                             ("", "5"), ("Max", "12")] {
+            XCTAssertNotEqual(wordsAround(one), wordsAround(other), "\(one), \(other)")
+        }
+    }
 }

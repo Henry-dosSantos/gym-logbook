@@ -46,11 +46,28 @@ private struct AsideStrip: ViewModifier {
 @MainActor @Observable final class LeavingCards {
     var keys: Set<String> = []
     @ObservationIgnored private var waiting: [String: () -> Void] = [:]
+    /// Counts the deletes of each card: deleted, brought back with Undo and deleted again within a second, the first
+    /// one's timers opened the list again under the second.
+    @ObservationIgnored private var turns: [String: Int] = [:]
 
-    /// Runs `delete` in `time`, once: sooner if `finish` is called.
-    func delete(_ key: String, after time: TimeInterval, _ delete: @escaping () -> Void) {
-        waiting[key] = delete
-        DispatchQueue.main.asyncAfter(deadline: .now() + time) { self.waiting.removeValue(forKey: key)?() }
+    /// Closes the list over a card, and runs `delete` in `time`, once: sooner if `finish` is called. `delete` says
+    /// whether the card is gone from the list then.
+    func delete(_ key: String, after time: TimeInterval, moving: Animation?, back: Animation?,
+                _ delete: @escaping () -> Bool) {
+        let mine = turns[key, default: 0] + 1
+        turns[key] = mine
+        withAnimation(moving) { _ = keys.insert(key) }
+        waiting[key] = {
+            // Once its row has left, or at once if it stays after all.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delete() ? 0.6 : 0)) {
+                guard self.turns[key] == mine else { return }
+                withAnimation(back) { _ = self.keys.remove(key) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) {
+            guard self.turns[key] == mine else { return }
+            self.waiting.removeValue(forKey: key)?()
+        }
     }
 
     /// Every delete still waiting, now: the app is about to leave the screen, or the workout its page.
@@ -123,6 +140,8 @@ struct NoteDeleteSwipe<Content: View>: View {
     let open: OpenCard
     /// False: no swipe, but the same view, so a change never replaces the card by another.
     var enabled = true
+    /// The list has closed over the card (`LeavingCards`). Open again: an Undo brought it back.
+    var closed = false
     /// Nil: nothing logged to write a note on.
     let onNote: (() -> Void)?
     /// Delete asks first, so the card goes back in place. Otherwise the card leaves with the swipe.
@@ -135,6 +154,8 @@ struct NoteDeleteSwipe<Content: View>: View {
     /// Where the card sat when this swipe began. Nil: no swipe under way.
     @State private var dragBase: CGFloat?
     @State private var removing = false
+    /// Counts the deletes, so an earlier one's end can't bring back a card deleted since.
+    @State private var turn = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let slot: CGFloat = 72
@@ -172,6 +193,8 @@ struct NoteDeleteSwipe<Content: View>: View {
         // Its buttons changed under it, or it can't be swiped any more.
         .onChange(of: reveal) { _, _ in if isOpen { close() } }
         .onChange(of: enabled) { _, on in if !on, isOpen { close() } }
+        // An Undo so quick that the card had not left yet: it comes back in with the list's room.
+        .onChange(of: closed) { _, now in if !now { comeBack() } }
         .onDisappear { if isOpen { open.key = nil } }
         .sensoryFeedback(.impact(weight: .light), trigger: isOpen) { _, new in new }
         .sensoryFeedback(.impact(weight: .medium), trigger: removing) { _, new in new }
@@ -243,6 +266,8 @@ struct NoteDeleteSwipe<Content: View>: View {
             return onDelete()
         }
         removing = true
+        turn += 1
+        let mine = turn
         open.key = nil
         let time = reduceMotion ? 0 : 0.18
         withAnimation(reduceMotion ? nil : .easeIn(duration: time)) { place.move(to: -width - gap) }
@@ -250,10 +275,14 @@ struct NoteDeleteSwipe<Content: View>: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + time * 0.55) {
             onDelete()
             // It could not be deleted: the card is still there, and comes back.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                removing = false
-                withAnimation(RowPull.settle()) { place.move(to: 0) }
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if turn == mine { comeBack() } }
         }
+    }
+
+    private func comeBack() {
+        guard removing else { return }
+        turn += 1
+        removing = false
+        withAnimation(RowPull.settle()) { place.move(to: 0) }
     }
 }

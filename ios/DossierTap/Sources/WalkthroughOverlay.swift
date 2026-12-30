@@ -127,8 +127,8 @@ private struct GestureDot: View {
             .overlay { Circle().strokeBorder(.white, lineWidth: 2.5) }
             .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
             .frame(width: 30, height: 30)
-            // Comes and goes by its size.
-            .scaleEffect(max(0.001, spot.scale * spot.shown))
+            .scaleEffect(spot.scale * (0.8 + 0.2 * spot.shown))
+            .opacity(spot.shown)
             .offset(x: spot.point.x - 15, y: spot.point.y - 15)
     }
 

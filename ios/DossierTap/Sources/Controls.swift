@@ -47,8 +47,8 @@ extension ToggleStyle where Self == DossierToggleStyle {
 // MARK: - Choice bar
 
 extension EnvironmentValues {
-    /// In Settings, a choice picked fades in as the one before fades out (Henry, 2026-12-26). Everywhere else one pill
-    /// travels between them, or spreads over the one picked (`picked`).
+    /// In Settings, a choice picked in a `ChoiceBar` fades in as the one before fades out (Henry, 2026-12-26). Everywhere
+    /// else one pill travels between them.
     @Entry var choicesFade = false
 }
 
@@ -436,7 +436,7 @@ struct RollingDigits: ViewModifier {
     }
 }
 
-/// The outline of the number box being typed in: drawn across the box, and off its far side as Next moves on.
+/// The outline of the number box being typed in.
 struct TypingRing: ViewModifier {
     let on: Bool
 
@@ -446,7 +446,7 @@ struct TypingRing: ViewModifier {
                 if on {
                     Theme.squircleSmall
                         .strokeBorder(Theme.text, lineWidth: 1.5)
-                        .transition(Theme.change)
+                        .transition(Theme.grow())
                 }
             }
             .animation(Theme.snappy, value: on)

@@ -1214,7 +1214,7 @@ struct ChipStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .spreads(active, off: Theme.tile)
+            .fills(active, off: Theme.tile)
     }
 }
 
@@ -1535,7 +1535,7 @@ private struct PlaceFilter: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
-                .spreads(on, off: Theme.tile)
+                .fills(on, off: Theme.tile)
                 .animation(MenuMotion.button(on, calm: true), value: on)
                 .contentShape(Circle())
         }
@@ -2815,7 +2815,7 @@ private struct TrendExplorer: View {
                                 .contentTransition(.digits(readout))
                                 .lineLimit(1).minimumScaleFactor(0.46)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accentInk)
-                                // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
+                                // Another unit takes over from the old one: rolling its digits, the longer number ran over "lb" and
                                 // the words after it jumped aside.
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .changes(with: units)
@@ -2833,8 +2833,8 @@ private struct TrendExplorer: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
-                // Under a finger the words keep up with it; any other change (Today, a period, lb or kg) rolls. Inside
-                // the animations: outside them it was overruled, and a slide piled up a roll for every new date.
+                // Under a finger the words keep up with it; any other change (Today, a period, lb or kg) moves them. Inside
+                // the animations: outside them it was overruled, and a slide piled up a change for every new date.
                 .transaction { if inspection != nil || live.pull != nil || handZooms { $0.animation = nil } }
                 .animation(reduceMotion ? nil : Theme.snappy, value: readout)
                 .animation(reduceMotion ? nil : Theme.snappy, value: readoutSubtitle)

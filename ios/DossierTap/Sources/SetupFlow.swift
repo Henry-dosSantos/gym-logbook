@@ -557,7 +557,7 @@ struct SetupChoiceRow: View {
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             // Out of the circle that is ticked, across the card.
-            .picked(selected, in: Theme.squircle, off: Theme.tile, from: UnitPoint(x: 0.92, y: 0.5))
+            .picked(selected, in: Theme.squircle, off: Theme.tile)
             .overlay {
                 if suggested {
                     Theme.squircle.strokeBorder(Theme.accent, lineWidth: 3)

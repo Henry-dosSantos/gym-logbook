@@ -29,12 +29,18 @@ RULES = [
      {"SummarySheet.swift": 1}),  # the finish summary keeps its Close
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
      {"HistoryScreen.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
-    ("nothing fades in or out: use one of the moves in Moves.swift (Theme.grow, .unfold, .sweep, .slide, .rolls). A fade "
-     "is only for Reduce Motion, which Theme.transition sees to. Two exceptions, not transitions: Dark and Light "
-     "(AppearanceFade) and the choices in Settings (choicesFade)",
+    ("things come and go as in Moves.swift (Henry's pick of Apple's way, 2026-12-30): Theme.change, .grow, .unfold, .slide "
+     "or .rolls. A plain fade is only for Reduce Motion, which Theme.transition sees to",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("nothing shrinks to a point or grows out of one (Henry, 2026-12-30): Theme.grow or .grown(on), which fade it over the "
+     "last of its size",
+     r"\.scale\(scale: 0?\.[0-4]|scaleEffect\(.*(?:[?:] *0(?:\.[0-4]\d*)? *[:,)]|max\(0\.0)",
+     {"Moves.swift": 1}),  # Theme.grow itself, once nothing of it is seen
+    ("one movement in and another out breaks as soon as it is turned round half way (Log set, Undo, Log set): the same both "
+     "ways. Left are buttons that a drag uncovers, or that wait under a card",
+     r"\.asymmetric\(", {"NoteDeleteSwipe.swift": 1, "SwipeToDelete.swift": 1, "ProgressScreen.swift": 1}),
     ("a number that can go down too rolls the way it goes: .contentTransition(.digits(words)) (Moves.swift). "
      ".numericText() alone rolls up on every minus. Left are clocks that only run one way, typing, dates and words",
      r"\.numericText\((countsDown: \w+)?\)",
@@ -225,6 +231,19 @@ for path in sorted(root.glob("*.swift")):
     for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r"\bmodel\.finish\(", l):
             found.append(f"{path.name}:{i}: finish through the root's `finishWorkout`, so the summary starts to move at once")
+
+# Log set and Undo, tapped in turn: both on one spring, the quicker one when taps follow fast (`UndoTaps.pace`), or the later
+# tap's movement ends before the earlier one's.
+for i, l in enumerate(body("WorkoutView.swift", "struct WorkoutView: View", "\nprivate struct ").splitlines(), 1):
+    if re.search(r"withAnimation\(.*\bmodel\.(logDraft|undo|undoCardio|logCardio|leaveDrop|beginDrop)\(", l) and "undos.pace" not in l:
+        found.append(f"WorkoutView.swift, {l.strip()}: Log set, Undo and Drop set all move on `undos.pace`")
+# A highlight that travels between rows by matched geometry was in two rows at once when a set was logged and undone fast.
+if "matchedGeometryEffect" in (root / "SetTable.swift").read_text(encoding="utf-8"):
+    found.append("SetTable.swift: the highlight is one view that `SetStack` places, not one in each row")
+# The Watch has twins of these moves: the same both ways there too, and nothing from a point.
+for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(encoding="utf-8").splitlines(), 1):
+    if re.search(r"\.asymmetric\(|\.scale\(scale: 0?\.[0-4]", l):
+        found.append(f"WatchRoot.swift:{i}: come and go as `rolls` and `grow` there do")
 
 for f in found:
     print("UI RULE " + f)

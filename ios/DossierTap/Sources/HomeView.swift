@@ -1259,7 +1259,7 @@ struct HomeView: View {
         .buttonStyle(.fluid)
     }
 
-    /// `rests`: the next workout, on a rest day. One button for both: two of them faded into each other when the name was
+    /// `rests`: the next workout, on a rest day. One button for both: two of them lay over each other when the name was
     /// swiped to Rest day.
     private func startButton(_ choice: DayChoice?, height: CGFloat = 74, rests: PlannedWorkout? = nil) -> some View {
         // A class is logged once it is over, so its button logs rather than starts.
@@ -2385,6 +2385,7 @@ struct WorkoutList: View {
                             NoteDeleteSwipe(id: key, name: step.name, open: openCard,
                                             // Also one with nothing logged yet. Not a cardio bout already done.
                                             enabled: cardio.isEmpty && !raised,
+                                            closed: self.leaving?.keys.contains(key) == true,
                                             onNote: logged.isEmpty ? nil : { onNote(step.name, lift?.note) },
                                             asks: { model.hasLogged(step.name) },
                                             onDelete: { onDelete(step.name, logged.count) }) { card }
@@ -3150,7 +3151,7 @@ private struct PopOutControl<Value: Hashable>: View {
             }
                 .font(.body.weight(.semibold))
                 .frame(width: Theme.tap, height: Theme.tap)
-                .spreads(isOpen, off: Theme.tile)
+                .fills(isOpen, off: Theme.tile)
                 .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .contentShape([.interaction, .accessibility], Circle())
         }
@@ -3380,7 +3381,7 @@ struct SetPill: View {
     let roomy: Bool
     /// The finish summary with many exercises.
     var small = false
-    /// The words can change while the pill stays (Edit workout): the new ones roll in.
+    /// The words can change while the pill stays (Edit workout): the new ones take their place.
     var changes = false
 
     private var words: some View {
@@ -3623,7 +3624,7 @@ struct WeekCell: View {
             Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
                 .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
             Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
-            // One chip for a planned and a done day, so its outline fills up (`DayMark`). Another word rolls in.
+            // One chip for a planned and a done day, so its outline fills up (`DayMark`). Only the word changes.
             Group {
                 switch state {
                 case let .done(name), let .planned(name): chip(name, done: isDone)

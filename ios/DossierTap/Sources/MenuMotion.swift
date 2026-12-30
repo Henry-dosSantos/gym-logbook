@@ -7,7 +7,8 @@ import UIKit
 //
 // How they move: one number per menu, 0 (inside its button) to 1 (open), on one curve. Everything in the menu takes its
 // place from that number, so a menu turned round half way goes back from where it is, and the rows follow each other
-// without delays of their own. Nothing fades, except under Reduce Motion, where the menu stands still and only fades.
+// without delays of their own. One that belongs to no button fades in as it grows, and back out. Under Reduce Motion the
+// menu stands still and only fades.
 //
 // Filters on Progress is not one of them: see FilterDrawer.swift.
 
@@ -24,8 +25,7 @@ enum MenuMotion {
     /// By then what goes back on `calm` is out of sight in its button.
     static let calmTime: TimeInterval = 0.42
 
-    /// The fill of a menu's own button (`spreads`). It leaves at full speed: slowing down at the end, the last of it
-    /// stood as a dot on the icon.
+    /// The fill of a menu's own button (`fills`): gone by the time the menu is back in the button.
     /// `calm`: it waits for choices that come back on that curve.
     static func button(_ isOpen: Bool, calm: Bool = false) -> Animation? {
         isOpen ? Theme.snappy : Theme.motion(.timingCurve(0.4, 0, 1, 1, duration: calm ? 0.3 : 0.18))
@@ -207,7 +207,7 @@ struct MenuShape: InsettableShape {
         /// smaller than the button (`tuck`): as large, its line and its fill showed around the button's edge, which
         /// itself gives and bounces under the finger.
         case trailingCircle
-        /// Nothing, in its own middle.
+        /// A little smaller, in its own place: it fades in as it grows the rest.
         case middle
     }
 
@@ -231,7 +231,7 @@ struct MenuShape: InsettableShape {
         case .trailingCircle:
             from = CGRect(x: rect.maxX - rect.height, y: rect.minY, width: rect.height, height: rect.height)
                 .insetBy(dx: Self.tuck, dy: Self.tuck)
-        case .middle: from = CGRect(x: rect.midX, y: rect.midY, width: 0, height: 0)
+        case .middle: from = rect.insetBy(dx: rect.width * 0.1, dy: rect.height * 0.1)
         }
         let down = max(0, share), across = down < 1 ? pow(down, bend) : down
         func between(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
@@ -253,6 +253,8 @@ struct MenuShape: InsettableShape {
 /// A list on a panel. `start`: where its button is, in the panel's own coordinates.
 private struct MenuPanel: ViewModifier {
     let start: (GeometryProxy) -> CGRect
+    /// There is no button it could be the shape of: it fades as it grows out of what it belongs to.
+    var fades = false
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -268,6 +270,7 @@ private struct MenuPanel: ViewModifier {
                 GeometryReader { shape($0).strokeBorder(Theme.edge, lineWidth: 1) }
                     .allowsHitTesting(false)
             }
+            .opacity(grown || !fades ? 1 : 0)
     }
 }
 
@@ -307,13 +310,16 @@ private struct MenuCapsule: ViewModifier {
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var fades: Bool { if case .middle = start { true } else { false } }
+
     func body(content: Content) -> some View {
         let shape = MenuShape(share: grown || reduceMotion ? 1 : 0, start: start, radius: 100, bend: 2)
         content
-            .spreads(selected, off: MenuMotion.fill)
+            .fills(selected, off: MenuMotion.fill)
             .clipShape(shape)
             // Not seen on the chosen one, which is filled with the same color.
             .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
+            .opacity(grown || !fades ? 1 : 0)
             .contentShape(Capsule())
     }
 }
@@ -324,7 +330,7 @@ private struct MenuTravel: ViewModifier {
     let from: CGPoint
     /// The coordinate space `from` is in; nil: the screen.
     let space: String?
-    /// Grows from nothing on the way, for things whose own shape can't (glass).
+    /// Comes up to its size and fades in on the way, for things whose own shape can't grow (glass).
     let grows: Bool
     @Environment(\.menuGrown) private var grown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -332,7 +338,8 @@ private struct MenuTravel: ViewModifier {
     func body(content: Content) -> some View {
         let there = grown || reduceMotion, from = from, space = space
         content
-            .scaleEffect(there || !grows ? 1 : 0.01)
+            .scaleEffect(there || !grows ? 1 : 0.6)
+            .opacity(there || !grows ? 1 : 0)
             .visualEffect { view, geo in
                 let place = space.map { geo.frame(in: .named($0)) } ?? geo.frame(in: .global)
                 return view.offset(x: there ? 0 : from.x - place.midX, y: there ? 0 : from.y - place.midY)
@@ -354,14 +361,12 @@ private struct TakesTurn: ViewModifier, Animatable {
     }
 }
 
-/// On and off without a fade: the fill spreads from the middle, and what it covers is drawn again in the other color.
-/// Faded, a button and its icon were the same gray half way.
-private struct Spreads: ViewModifier {
+/// On and off: the fill comes and goes over all of it at once, with what it covers drawn again in the other color.
+private struct Fills: ViewModifier {
     let on: Bool
     let off: Color
     let fill: Color
     let ink: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -371,26 +376,10 @@ private struct Spreads: ViewModifier {
                 content
                     .foregroundStyle(ink)
                     .background(fill, in: Capsule())
-                    .mask { Spot(share: on || reduceMotion ? 1 : 0) }
-                    .opacity(on || !reduceMotion ? 1 : 0)
+                    .opacity(on ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-    }
-}
-
-/// A circle in the middle that covers all of its room at 1.
-private struct Spot: Shape {
-    var share: CGFloat
-    var animatableData: CGFloat {
-        get { share }
-        set { share = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        guard share > 0 else { return Path() }
-        let radius = hypot(rect.width, rect.height) / 2 * share
-        return Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
     }
 }
 
@@ -415,8 +404,8 @@ extension View {
     }
 
     /// A round button or a capsule that is on or off. Set in an animated change.
-    func spreads(_ on: Bool, off: Color, fill: Color = Theme.text, ink: Color = Theme.onText) -> some View {
-        modifier(Spreads(on: on, off: off, fill: fill, ink: ink))
+    func fills(_ on: Bool, off: Color, fill: Color = Theme.text, ink: Color = Theme.onText) -> some View {
+        modifier(Fills(on: on, off: off, fill: fill, ink: ink))
     }
 }
 
@@ -685,10 +674,14 @@ private struct OptionsStage: View {
                     MenuBeside(source: source.offsetBy(dx: -page.minX, dy: -page.minY)) {
                         OptionsList(menu: menu, pick: pick)
                             .modifier(MenuSlide(source: source))
-                            .modifier(MenuPanel { panel in
+                            .modifier(MenuPanel(start: { panel in
+                                // Its edge toward what it belongs to stands, and it is never a point on its way back.
                                 let frame = panel.frame(in: .global)
-                                return CGRect(x: source.midX - frame.minX, y: source.midY - frame.minY, width: 0, height: 0)
-                            })
+                                let size = CGSize(width: frame.width * 0.6, height: frame.height * 0.4)
+                                let x = min(max(0, source.midX - frame.minX - size.width / 2), frame.width - size.width)
+                                return CGRect(x: x, y: source.midY < frame.midY ? 0 : frame.height - size.height,
+                                              width: size.width, height: size.height)
+                            }, fades: true))
                     }
                 }
             }

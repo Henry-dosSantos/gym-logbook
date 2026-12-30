@@ -51,6 +51,9 @@ run tutorial "" tutorial
 echo "== Drop sets"
 run drops "$work/1.txt" drops
 
+echo "== Log set, Undo, Log set, Undo"
+run backAndForth "$work/1.txt" backAndForth
+
 echo "== Filled warm-ups, undone and deleted"
 run warmups "$work/1.txt" warmups
 

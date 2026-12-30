@@ -492,7 +492,7 @@ struct ImportFlow: View {
 
     // MARK: Actions
 
-    /// What the solid button does now. One button whatever it says: its words roll over.
+    /// What the solid button does now. One button whatever it says: only its words change.
     private var mainAction: (words: String, press: () -> Void)? {
         switch stage {
         case .source:

@@ -131,13 +131,11 @@ extension View {
 }
 
 extension View {
-    /// A choice that is on or off: the fill spreads over it from `start` and draws back into it, and what it covers is
-    /// drawn again in `ink`. Changed as colors, a pill and its words were the same gray half way. The view itself sets
-    /// no color of its own. `off`: what it stands on when off, plain glass when nil.
+    /// A choice that is on or off: the fill comes and goes over all of it at once, with what it covers drawn again in
+    /// `ink`. The view itself sets no color of its own. `off`: what it stands on when off, plain glass when nil.
     func picked<S: Shape>(_ on: Bool, in shape: S, off: Color? = nil, offInk: Color = Theme.text,
-                          fill: Color = Theme.text, ink: Color = Theme.onText,
-                          from start: UnitPoint = .center) -> some View {
-        modifier(Picked(on: on, shape: shape, off: off, offInk: offInk, fill: fill, ink: ink, start: start))
+                          fill: Color = Theme.text, ink: Color = Theme.onText) -> some View {
+        modifier(Picked(on: on, shape: shape, off: off, offInk: offInk, fill: fill, ink: ink))
     }
 }
 
@@ -148,10 +146,6 @@ private struct Picked<S: Shape>: ViewModifier {
     let offInk: Color
     let fill: Color
     let ink: Color
-    let start: UnitPoint
-    @Environment(\.choicesFade) private var choicesFade
-
-    private var fades: Bool { choicesFade || Theme.reduceMotion }
 
     func body(content: Content) -> some View {
         content
@@ -161,8 +155,7 @@ private struct Picked<S: Shape>: ViewModifier {
                 content
                     .foregroundStyle(ink)
                     .background(fill, in: shape)
-                    .clipShape(Spread(part: on || fades ? 1 : 0, start: start))
-                    .opacity(on || !fades ? 1 : 0)
+                    .opacity(on ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -179,24 +172,6 @@ private struct PickedBase<S: Shape>: ViewModifier {
         } else {
             content.glassEffect(.regular, in: shape).glassEffectTransition(.identity)
         }
-    }
-}
-
-/// A circle around a point of its room that covers all of it at 1.
-private struct Spread: Shape {
-    var part: CGFloat
-    let start: UnitPoint
-    var animatableData: CGFloat {
-        get { part }
-        set { part = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        guard part > 0 else { return Path() }
-        let x = rect.width * start.x, y = rect.height * start.y
-        let radius = hypot(max(x, rect.width - x), max(y, rect.height - y)) * part
-        return Path(ellipseIn: CGRect(x: rect.minX + x - radius, y: rect.minY + y - radius,
-                                      width: 2 * radius, height: 2 * radius))
     }
 }
 

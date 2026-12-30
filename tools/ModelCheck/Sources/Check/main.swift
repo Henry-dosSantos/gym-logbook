@@ -104,6 +104,7 @@ MainActor.assumeIsolated {
     case "enough": enough()
     case "hearts": hearts()
     case "drops": drops()
+    case "backAndForth": backAndForth()
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()

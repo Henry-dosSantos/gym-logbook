@@ -1644,18 +1644,13 @@ struct WorkoutView: View {
         guard !leavingCards.keys.contains(key) else { return }
         // The list closes first (or the card that asked goes down). The rest takes several frames and waits for that.
         let time = reduceMotion ? 0 : 0.24
-        withAnimation(reduceMotion ? nil : .smooth(duration: time)) { _ = leavingCards.keys.insert(key) }
-        leavingCards.delete(key, after: time + 0.02) {
-            var gone = false
+        leavingCards.delete(key, after: time + 0.02, moving: reduceMotion ? nil : .smooth(duration: time),
+                            back: reduceMotion ? nil : Theme.spring) {
             withAnimation(Theme.spring) {
-                guard let deleted = model.deleteExerciseForUndo(name) else { return }
-                gone = true
+                guard let deleted = model.deleteExerciseForUndo(name) else { return false }
                 deletedExercise = deleted
                 switchedExercise = nil
-            }
-            // Once its row has left, or at once if it stays after all.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (gone ? 0.6 : 0)) {
-                withAnimation(reduceMotion ? nil : Theme.spring) { _ = leavingCards.keys.remove(key) }
+                return true
             }
         }
     }
@@ -1792,7 +1787,7 @@ struct WorkoutView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
             AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
-            // The same words in each case, so they roll over in place. "To beat" is one line: the tiles above already
+            // The same words in each case, so they change in place. "To beat" is one line: the tiles above already
             // are this time, so only the number to beat is shown.
             let warmup = (model.warmupEditing ?? model.currentWarmups.count) + 1
             let from = model.droppedFrom
@@ -3275,7 +3270,7 @@ private struct LastWeights: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            // By place: in the other unit the same five pills stay and their numbers roll over.
+            // By place: in the other unit the same five pills stay and their numbers change.
             ForEach(Array(weights.enumerated()), id: \.offset) { _, weight in
                 let on = weight == typed
                 Button { pick(weight) } label: {
@@ -4116,7 +4111,7 @@ private struct PlaceButton: View {
                 // In here, not on the page: every layer on the page's own type is stack the phone needs to build it.
                 // The icon alone, so the ring stays clear of the name beside it.
                 .coachMark(.place, radius: 16)
-                .spreads(isOpen, off: .clear)
+                .fills(isOpen, off: .clear)
                 .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .contentShape(Circle())
@@ -4467,9 +4462,9 @@ private struct KeepsHeight: ViewModifier {
     }
 }
 
-/// The calculator and chart in the top bar, from nothing (0) to their full size (1). One number for the icons, their
-/// glass and their room in the row: each animated by itself, a flick down and straight back up turned them round at
-/// different speeds, and tiny icons stood in a large pill.
+/// The calculator and chart in the top bar, gone (0) or there (1). One number for how much of them shows and
+/// their room in the row: each animated by itself, a flick down and straight back up turned them round at
+/// different speeds.
 private struct BarToolsSize: ViewModifier, Animatable {
     var share: CGFloat
     var animatableData: CGFloat {
@@ -4481,10 +4476,12 @@ private struct BarToolsSize: ViewModifier, Animatable {
         // Gone before the bar has come to rest: the last of a movement that slows down was a dot standing beside Note.
         let size = max(0, (share - 0.12) / 0.88)
         content
-            .scaleEffect(max(0.001, size))
-            .frame(width: 84 * size, height: Theme.tap * size)
+            .frame(width: 84, height: Theme.tap)
             .glassEffect(.regular.interactive(), in: Capsule())
-            .frame(height: Theme.tap)
+            .scaleEffect(0.8 + 0.2 * size)
+            // Seen only once it has most of its room, so it never lies over what stands beside it.
+            .opacity(min(1, max(0, 2.5 * size - 1.5)))
+            .frame(width: 84 * size, height: Theme.tap)
             // At the top it takes none of the row, its gap included.
             .padding(.leading, -8 * (1 - min(1, size)))
     }
@@ -4890,7 +4887,7 @@ struct UndoBar: View {
                 Text(text)
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
-                    // Another one before this is gone: its words roll in.
+                    // Another one before this is gone: its words take their place.
                     .rolls(text)
             } icon: {
                 Image(systemName: icon)

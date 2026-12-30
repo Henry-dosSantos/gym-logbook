@@ -5,7 +5,7 @@ import SwiftUI
 /// gradient under the status bar and the buttons (Henry, build 23). At the top it reads as the page always
 /// has. Scrolling down, the title goes up and away with the content (plain text, no border: Henry, build 20), the
 /// search field itself draws in to its magnifying glass and rises beside the buttons, which slide aside for it. One
-/// shape all the way, nothing fades (`FoldingSearch`). Back at the top it all comes back the same way.
+/// shape all the way (`FoldingSearch`). Back at the top it all comes back the same way.
 ///
 /// Put it on the page with `.pageBar { compact in PageBar(...) }` on the page's ScrollView.
 struct PageBar<Buttons: View, Search: View>: View {
@@ -503,7 +503,7 @@ private struct FoldingSearch: ViewModifier {
             .background(Theme.tile, in: FoldOutline(fold: fold, past: past))
             .overlay(alignment: .trailing) {
                 Circle().fill(Theme.ink).frame(width: 7, height: 7)
-                    .scaleEffect(folded && hasWords ? 1 : 0)
+                    .grown(folded && hasWords)
                     .offset(x: past - 9, y: -13)
             }
             .modifier(FoldRise(fold: stays ? 1 : fold))

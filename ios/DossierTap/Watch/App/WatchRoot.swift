@@ -69,14 +69,20 @@ private extension ContentTransition {
 }
 
 private extension View {
-    /// Words that change in place: the old ones roll up and out as the new ones come up from under them. The phone's
-    /// `rolls` (Sources/Moves.swift): nothing fades on the watch either.
+    /// Words that change in place: the old ones blur away as the new ones come into focus. The phone's `rolls`
+    /// (Sources/Moves.swift): the same coming as going, so a quick change back turns it round where it is.
     func rolls<Words: Hashable>(_ words: Words, alignment: Alignment = .leading) -> some View {
         ZStack(alignment: alignment) {
             RoomForWords { self }.id(words)
-                .transition(.asymmetric(insertion: .move(edge: .bottom), removal: .move(edge: .top)))
+                .transition(.blurReplace(.downUp))
         }
-        .clipped()
+    }
+}
+
+private extension AnyTransition {
+    /// The phone's `Theme.grow` (Sources/Moves.swift): fades in as it grows the last of its size.
+    static func grow(_ anchor: UnitPoint = .center) -> AnyTransition {
+        .scale(scale: 0.8, anchor: anchor).combined(with: .opacity)
     }
 }
 
@@ -425,8 +431,7 @@ private struct RestScreen: View {
                                         .contentTransition(.digits(set))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.6)
-                                        // Grows in and shrinks away: nothing fades on the watch either.
-                                        .transition(.scale(scale: 0.01))
+                                        .transition(.grow())
                                 }
                                 if roomy || next.set == nil {
                                     Text(next.place)
@@ -436,7 +441,7 @@ private struct RestScreen: View {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                         .frame(width: diameter * 0.62)
-                                        .transition(.scale(scale: 0.01))
+                                        .transition(.grow())
                                 }
                             }
                         }
@@ -785,7 +790,7 @@ private struct ExerciseName: View {
                     .fixedSize()
             }
         }
-        // The next exercise's name rolls in from under the last one.
+        // The next exercise's name takes the place of the last one.
         .rolls(name)
         .animation(watchMotion(.snappy(duration: 0.25)), value: name)
         .foregroundStyle(.white)
@@ -825,7 +830,7 @@ private struct SetTitle: View {
         .animation(watchMotion(.snappy(duration: 0.25)), value: set)
         .animation(watchMotion(.snappy(duration: 0.25)), value: reachable)
         .animation(watchMotion(.snappy(duration: 0.25)), value: waiting)
-        // Another page has its own words, whole from the start: they roll only when the set changes on the same page.
+        // Another page has its own words, whole from the start: they change only when the set does on the same page.
         .id(page)
         .transition(.identity)
         .offset(y: shows ? 0 : 40)
@@ -1095,7 +1100,7 @@ private struct DayScreen: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                     .rolls(title)
-                    // Each line of words is one piece that moves with the room it has, or what rolls in stands apart.
+                    // Each line of words is one piece that moves with the room it has, or what comes in stands apart.
                     .geometryGroup()
                 if let under {
                     HStack(spacing: 4) {
@@ -1108,7 +1113,7 @@ private struct DayScreen: View {
                     .minimumScaleFactor(0.7)
                     .rolls(under)
                     .geometryGroup()
-                    .transition(.scale(scale: 0.01, anchor: .topLeading))
+                    .transition(.grow(.topLeading))
                 }
                 if let more {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1129,7 +1134,7 @@ private struct DayScreen: View {
                     .rolls("\(more.top ?? "")|\(more.bottom ?? "")")
                     .geometryGroup()
                     .padding(.top, plan.kind == .rest ? 0 : small ? 4 : 8)
-                    .transition(.scale(scale: 0.01, anchor: .topLeading))
+                    .transition(.grow(.topLeading))
                 }
                 Spacer(minLength: 0)
                 if plan.kind == .workout {

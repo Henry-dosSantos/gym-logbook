@@ -19,6 +19,8 @@ they use of iOS. Nothing here ships.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
+- **backAndForth**: Log set and Undo, a drop, warm-ups, two exercises, or a delete and its Undo, sixty times in turn with
+  nothing between, don't show the same each time.
 - **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with
   them, or don't come back as they were.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.

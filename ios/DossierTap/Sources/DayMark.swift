@@ -5,7 +5,7 @@ import UIKit
 // coming is a solid outline in the same color. Nothing is dotted and nothing says Suggested: a coming day is simply the
 // plan until it is changed. With workout colors off (Settings), both are gray.
 
-/// A done or coming day's shape. Its middle closes when the day is done, so the outline fills up instead of fading over.
+/// A done or coming day's shape. Its middle fills in when the day is done.
 struct DayMark<S: InsettableShape>: View {
     let shape: S
     let done: Bool
@@ -16,7 +16,7 @@ struct DayMark<S: InsettableShape>: View {
 
     var body: some View {
         shape.fill(done ? fill : line)
-            .overlay { shape.inset(by: 1.75).fill(behind).scaleEffect(done ? 0 : 1) }
+            .overlay { shape.inset(by: 1.75).fill(behind).opacity(done ? 0 : 1) }
     }
 }
 
