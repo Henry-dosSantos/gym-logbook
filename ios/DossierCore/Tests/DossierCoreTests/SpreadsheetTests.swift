@@ -38,6 +38,15 @@ final class SpreadsheetTests: XCTestCase {
         XCTAssertEqual(walk?.distance, 1.6)
     }
 
+    func testSameNamedWorkoutsOnOneDayStaySeparate() throws {
+        let two = "12/17/26\nPush\nBench-100-5/100-4/\n\n12/17/26 #2\nPush\nBench-95-8/\n"
+        let data = spreadsheetExport(parseDoc(two), defaultSettings, local(2026, 12, 18))
+        guard case let .csv(csv)? = readXlsx(data) else { return XCTFail("not a table") }
+        let back = try XCTUnwrap(convertCSV(csv, units: "lb"))
+        XCTAssertEqual(back.workouts, 2)
+        XCTAssertEqual(back.log, two)
+    }
+
     func testReadsBackAsATable() throws {
         let data = spreadsheetExport(parseDoc(log), defaultSettings, local(2026, 12, 18))
         XCTAssertTrue(looksLikeZip(data))

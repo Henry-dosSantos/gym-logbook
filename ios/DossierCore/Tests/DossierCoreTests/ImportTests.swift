@@ -291,6 +291,31 @@ final class CSVImportTests: XCTestCase {
         XCTAssertEqual(csv.log, "1/15/26\nMorning\nRow-90-8/\n\n1/15/26\nEvening\nBench-100-5/100-4/\n\n1/17/26\nWeekend\nSquat-200-5/\n")
     }
 
+    func testRepeatedWorkoutNamesUseTheSessionStart() throws {
+        for header in ["Date,Workout Name,Exercise Name,Set Order,Weight,Reps",
+                       "start_time,title,exercise_title,set_index,weight_lbs,reps"] {
+            let csv = try XCTUnwrap(convertCSV("""
+            \(header)
+            2026-01-15 19:00,Push,Bench,1,90,5
+            2026-01-15 07:00,Push,Bench,1,100,5
+            2026-01-15 07:00,Push,Bench,2,100,4
+            """, units: "lb"))
+            XCTAssertEqual(csv.workouts, 2)
+            XCTAssertEqual(csv.log, "1/15/26\nPush\nBench-100-5/100-4/\n\n1/15/26 #2\nPush\nBench-90-5/\n")
+            XCTAssertEqual(parseDoc(csv.log).entries.map(\.session), [1, 2])
+        }
+    }
+
+    func testPerSetTimestampsAndDecimalComma() throws {
+        let csv = try XCTUnwrap(convertCSV("""
+        Date;Exercise;Weight;Reps
+        2026-01-15 07:00;Leg Press;1.102,5;5
+        2026-01-15 07:05;Leg Press;1.102,5;4
+        """, units: "lb"))
+        XCTAssertEqual(csv.workouts, 1)
+        XCTAssertTrue(csv.log.contains("1102.5-5/1102.5-4/"), csv.log)
+    }
+
     func testWorkoutNamedLikeItsExerciseStillCountsForHistory() throws {
         let text = "Date,Workout Name,Exercise Name,Weight,Reps\n2026-01-01,Squat,Squat,200,5\n2026-01-08,Squat,Squat,205,5\n"
         let csv = try XCTUnwrap(convertCSV(text, units: "lb"))

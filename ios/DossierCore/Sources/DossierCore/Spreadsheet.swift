@@ -19,6 +19,7 @@ public func spreadsheetExport(_ doc: Doc, _ settings: Settings, _ now: Date, uni
 struct SheetRow {
     var day: Date
     var workout: String?
+    var session: Int?
     var exercise: String
     var set: Int?
     var weight: SheetCell?
@@ -47,10 +48,15 @@ func spreadsheetRows(_ doc: Doc, _ settings: Settings, _ now: Date, scale: Weigh
     let places = Set(doc.entries.map { tagsOf($0).place.title })
     var rows: [SheetRow] = []
 
+    var sessions: [Date: Int] = [:]
     for entry in doc.entries {
+        let date = calendar.startOfDay(for: dates[entry.index])
+        sessions[date, default: 0] += 1
+        let session = sessions[date] ?? 1
         let tags = tagsOf(entry)
         func start(_ exercise: String, _ number: Int?) -> SheetRow {
             var out = SheetRow(day: dates[entry.index], workout: entry.dayRaw, exercise: exercise, set: number)
+            if session > 1 { out.session = session }
             // The place says something only once there is more than one.
             if places.count > 1 { out.place = tags.place.title }
             switch tags.effort {
@@ -149,6 +155,7 @@ struct SheetColumn {
             SheetColumn(title: "Set", width: 6, always: true) { number($0.set.map(Double.init)) },
             SheetColumn(title: "Weight (\(units))", width: 13, always: true) { $0.weight },
             SheetColumn(title: "Reps", width: 8, always: true) { $0.reps },
+            SheetColumn(title: "Workout session", width: 17) { number($0.session.map(Double.init)) },
             SheetColumn(title: "Set type", width: 10) { text($0.type) },
             SheetColumn(title: "Per hand", width: 10) { $0.perHand ? .text("Yes") : nil },
             SheetColumn(title: "Seconds", width: 9) { number($0.seconds) },
