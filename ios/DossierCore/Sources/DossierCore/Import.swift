@@ -400,6 +400,7 @@ private struct CSVWorkout {
     let minutes: Int
     let order: Int
     let name: String
+    var tags = DayTags()
     var note: String?
     var exercises: [CSVExercise] = []
     var positions: [String: Int] = [:]
@@ -472,6 +473,8 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let rpeColumn = find(["rpe"])
     let supersetColumn = find(csvSupersetAliases)
     let pairColumn = find(csvPairAliases)
+    // Only the app's own spreadsheet has both, and leaves the place empty when there is only the gym.
+    let effortColumn = find(["effort"]), placeColumn = effortColumn == nil ? nil : find(["place"])
 
     let source = names.contains("workout name") && names.contains("set order") ? "Strong"
         : names.contains("exercise_title") ? "Hevy" : "CSV"
@@ -546,7 +549,9 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             index = workouts.count
             byKey[key] = index
             workouts.append(CSVWorkout(year: when.year, month: when.month, day: when.day, minutes: when.minutes,
-                                       order: workouts.count, name: day))
+                                       order: workouts.count, name: day,
+                                       tags: DayTags(effort: Effort(rawValue: cell(row, effortColumn).lowercased()) ?? .full,
+                                                     place: Place(cell(row, placeColumn)) ?? .gym)))
         }
         let i = index!
         let scale = WeightScale(from: storeIn ?? outUnits, to: rowUnit(row) ?? outUnits)
@@ -626,7 +631,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         if workout.name.isEmpty, workout.exercises.allSatisfy({ $0.cardio != nil }) {
             lines.append("Cardio")
         } else if !workout.name.isEmpty {
-            lines.append(exerciseNames.contains(workout.name.lowercased()) ? workout.name + " day" : workout.name)
+            lines.append((exerciseNames.contains(workout.name.lowercased()) ? workout.name + " day" : workout.name) + tagText(workout.tags))
         }
         let groups = workout.exercises.map(\.superset)
         var before = ""

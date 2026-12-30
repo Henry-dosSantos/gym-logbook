@@ -55,7 +55,7 @@ final class ImportKeepsTests: XCTestCase {
         Dips-12 (drop bw-6)/10/
 
         12/3/26
-        Pull
+        Pull (light, place: Hotel)
         Assisted Pull Ups-60-8/
 
         """
@@ -66,6 +66,8 @@ final class ImportKeepsTests: XCTestCase {
             XCTAssertEqual(exercisesOf(a, defaultSettings).map(\.key), exercisesOf(b, defaultSettings).map(\.key))
             XCTAssertEqual(exercisesOf(a, defaultSettings).map(\.sets), exercisesOf(b, defaultSettings).map(\.sets))
             XCTAssertEqual(exercisesOf(a, defaultSettings).map(\.rpes), exercisesOf(b, defaultSettings).map(\.rpes))
+            XCTAssertEqual(tagsOf(a), tagsOf(b))
+            XCTAssertEqual(a.dayKey, b.dayKey)
             XCTAssertEqual(warmups(a, "Bench", defaultSettings), warmups(b, "Bench", defaultSettings))
         }
         XCTAssertEqual(was.entries.count, back.entries.count)
