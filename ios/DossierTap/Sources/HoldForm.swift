@@ -161,7 +161,8 @@ struct HoldForm: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .holdToRepeat(action)
+        // The slider under it ticks with the value.
+        .holdToRepeat(haptic: false, action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }
 }

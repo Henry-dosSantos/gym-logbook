@@ -92,6 +92,33 @@ import Foundation
     expect(m.currentSets.count == 1 && m.currentSets[0].drops.count == 2, "in its own set")
     m.undoFromWatch(m.lastLogged?.id)
 
+    // Off to another exercise with nothing dropped, the rest goes on.
+    m.logDraft()
+    let resting = m.restEnds
+    m.beginDrop()
+    expect(resting != nil && m.restEnds == nil, "the rest waits")
+    m.select("Zz Curl")
+    expect(m.restEnds == resting, "the rest goes on with another exercise")
+    m.select("Zz Extension")
+    // Another name for the exercise takes the drop, or the warm-up, along.
+    let next = m.draft
+    m.beginDrop()
+    let tiles = m.draft
+    m.renameExercise("Zz Extension", to: "Zz Kickback")
+    expect(m.dropMode && m.draft == tiles, "renamed, the drop still is one")
+    m.leaveDrop()
+    expect(m.draft == next, "renamed, and back to the working set")
+    m.setWarmupMode(true)
+    m.draft = lb(45, 8)
+    m.renameWithUndo("Zz Kickback", to: "Zz Extension", merged: false)
+    expect(m.warmupMode && m.draft == lb(45, 8), "renamed, the warm-up still is one")
+    m.undoRename()
+    expect(m.warmupMode && m.draft == lb(45, 8), "the name taken back")
+    m.setWarmupMode(false)
+    expect(m.draft == next, "renamed twice, and back to the working set")
+    m.renameExercise("Zz Kickback", to: "Zz Extension")
+    m.undo()
+
     // In a superset the page has moved on: the drop goes with the set just done.
     m.joinSuperset("Zz Curl", onto: "Zz Extension")
     m.select("Zz Extension")

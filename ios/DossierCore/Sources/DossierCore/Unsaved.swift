@@ -108,3 +108,47 @@ public struct UnloggedSets: Codable, Equatable, Sendable {
     /// Nothing on the tiles was changed.
     public var isEmpty: Bool { next.isEmpty && rpe == nil && aside == nil && staged == nil }
 }
+
+/// The rest under way, or the one that ran out last, so that it goes on when iOS closes the app in the middle of it. Without
+/// it the app opened again with no rest, and took the notification for the end of it off with it.
+public struct KeptRest: Codable, Equatable, Sendable {
+    /// Which workout it belongs to (`AppModel.sessionID`).
+    public var session: String
+    public var end: Date
+    /// The time a full ring stands for, and how long the rest is from its first second to its last.
+    public var total: TimeInterval
+    public var length: TimeInterval
+    public var source: RestSource?
+    /// The exercise it comes after, the longest rest of the others in a superset round, and whether it was changed by hand.
+    public var exercise: String?
+    public var floor: Int
+    public var changed: Bool
+
+    public init(session: String, end: Date, total: TimeInterval, length: TimeInterval, source: RestSource?,
+                exercise: String?, floor: Int, changed: Bool) {
+        self.session = session
+        self.end = end
+        self.total = total
+        self.length = length
+        self.source = source
+        self.exercise = exercise
+        self.floor = floor
+        self.changed = changed
+    }
+
+    public enum Now: Equatable, Sendable {
+        case running
+        /// It ran out while the app was closed, and the next set is still to come.
+        case over
+        case gone
+    }
+
+    /// What it is at `date`. `limit`: how long after its end it still counts as a rest that is over. One that ends later
+    /// than a whole rest from now is from before the clock was set back.
+    public func state(at date: Date, session now: String, limit: TimeInterval) -> Now {
+        guard session == now else { return .gone }
+        let left = end.timeIntervalSince(date)
+        if left > 0 { return left <= max(total, length) + 1 ? .running : .gone }
+        return -left < limit ? .over : .gone
+    }
+}

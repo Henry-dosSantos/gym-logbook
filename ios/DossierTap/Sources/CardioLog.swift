@@ -365,7 +365,7 @@ struct CardioForm: View {
 
     /// A class logged right after it ended: it began its length ago, on a 5-minute mark.
     static func startGuess(minutes: Double, now: Date = Date()) -> Double {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let c = Calendar.log.dateComponents([.hour, .minute], from: now)
         let clock = Double((c.hour ?? 0) * 60 + (c.minute ?? 0)) - minutes
         let day = 24.0 * 60
         return ((clock.truncatingRemainder(dividingBy: day) + day).truncatingRemainder(dividingBy: day) / 5).rounded(.down) * 5
@@ -374,7 +374,7 @@ struct CardioForm: View {
     /// "6:05 PM" for minutes after midnight.
     static func clockText(_ clock: Double) -> String {
         let total = Int(clock)
-        let date = Calendar.current.date(bySettingHour: total / 60, minute: total % 60, second: 0, of: Date()) ?? Date()
+        let date = Calendar.log.date(bySettingHour: total / 60, minute: total % 60, second: 0, of: Date()) ?? Date()
         return date.formatted(date: .omitted, time: .shortened)
     }
 
@@ -447,7 +447,7 @@ struct CardioForm: View {
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .picked(on, in: Theme.squircleSmall, off: Theme.tile, fill: Theme.accent)
+            .picked(on, in: Theme.squircleSmall, off: Theme.tile, fill: Theme.accent, ink: Theme.onAccent)
             .contentShape(Theme.squircleSmall)
         }
         .buttonStyle(.fluid)
@@ -455,7 +455,7 @@ struct CardioForm: View {
             typedName = item.name
             renaming = item
         })
-        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name)
+        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name) { _, new in new != nil }
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityAction(named: "Rename") { typedName = item.name; renaming = item }
@@ -551,7 +551,8 @@ struct CardioForm: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .holdToRepeat(action)
+        // The slider under it ticks with the value.
+        .holdToRepeat(haptic: false, action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }
 
@@ -699,7 +700,7 @@ struct CardioForm: View {
 
     /// When the class began. A time still to come today was yesterday's: logged after midnight.
     private var began: Date {
-        let calendar = Calendar.current, now = Date()
+        let calendar = Calendar.log, now = Date()
         let today = calendar.date(bySettingHour: Int(startClock) / 60, minute: Int(startClock) % 60, second: 0, of: now) ?? now
         return today <= now ? today : calendar.date(byAdding: .day, value: -1, to: today) ?? today
     }
@@ -944,7 +945,10 @@ struct CardioCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { offers = currentOffers }
-        .task { await health.refreshRecorded() }
+        .task {
+            await health.refreshRecorded()
+            if await health.askAgain() { await health.refreshRecorded() }
+        }
         .onChange(of: health.recorded) {
             withAnimation(reduceMotion ? nil : Theme.snappy) { offers = currentOffers }
         }
@@ -967,13 +971,16 @@ struct CardioCard: View {
                 watchRow(bout).transition(Theme.unfold)
             }
             if !showsAll, offers.count > 3 {
-                Button("Show \(offers.count - 3) more") {
+                Button {
                     withAnimation(reduceMotion ? nil : Theme.snappy) { showsAll = true }
+                } label: {
+                    Text("Show \(offers.count - 3) more")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
                 .buttonStyle(.press)
-                .frame(minHeight: Theme.tap)
                 .transition(Theme.unfold)
             }
         }
@@ -1031,7 +1038,7 @@ struct CardioCard: View {
 
     /// "Today, 5:10 PM", "Yesterday, 5:10 PM", "Wed, 5:10 PM".
     private static func when(_ date: Date) -> String {
-        let day = Calendar.current.isDateInToday(date) ? "Today" : Calendar.current.isDateInYesterday(date) ? "Yesterday"
+        let day = Calendar.log.isDateInToday(date) ? "Today" : Calendar.log.isDateInYesterday(date) ? "Yesterday"
             : date.formatted(.dateTime.weekday(.abbreviated))
         return "\(day), \(date.formatted(date: .omitted, time: .shortened))"
     }

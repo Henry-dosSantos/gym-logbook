@@ -107,11 +107,25 @@ final class CloudSync: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.joinedKey) }
     }
 
+    /// The log had workouts in it on this phone, and the last of them was deleted or undone here (not lost with a damaged file:
+    /// that log comes back from iCloud).
+    private static let emptiedKey = "icloud.emptied"
+    private var hadWorkouts = false
+
+    /// After every save and check, also while iCloud can't be reached.
+    private func noteEmptied(_ log: String) {
+        let emptied = log.isEmpty && hadWorkouts
+        if !log.isEmpty { hadWorkouts = true }
+        guard emptied || !log.isEmpty, emptied != UserDefaults.standard.bool(forKey: Self.emptiedKey) else { return }
+        UserDefaults.standard.set(emptied, forKey: Self.emptiedKey)
+    }
+
     /// Backs up after a local save: the latest copy and today's copy, of the log and of the setup that goes with it.
     /// An empty log is never backed up, so it can never replace a real backup. What was read from Apple Health is
     /// taken off first (`logForICloud`), so the copies there carry everything else.
     /// The setup is made, and everything compared and written, off the main thread.
     func push(_ log: String, _ makeSetup: @escaping AppModel.SetupMaker) {
+        noteEmptied(log)
         guard joined, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
@@ -156,17 +170,33 @@ final class CloudSync: ObservableObject {
             /// settings.
             var day: String?
         }
+        /// The log this phone last put there or took from there (`logFingerprint`), also after the app was closed.
+        private static let key = "icloud.pushed"
         private let lock = NSLock()
         private var copy = Copy()
         var last: Copy {
             get { lock.lock(); defer { lock.unlock() }; return copy }
-            set { lock.lock(); copy = newValue; lock.unlock() }
+            set {
+                lock.lock()
+                let same = copy.log == newValue.log
+                copy = newValue
+                lock.unlock()
+                if !same { note(newValue.log) }
+            }
+        }
+        func isOwn(_ log: String?) -> Bool {
+            guard let log, let own = UserDefaults.standard.string(forKey: Self.key) else { return false }
+            return logFingerprint(log) == own
+        }
+        private func note(_ log: String?) {
+            if let log { UserDefaults.standard.set(logFingerprint(log), forKey: Self.key) }
         }
         func found(_ log: String, _ setup: Data?) {
             lock.lock()
             copy.log = log
             copy.setup = setup
             lock.unlock()
+            note(log)
         }
     }
 
@@ -210,13 +240,16 @@ final class CloudSync: ObservableObject {
         // What this phone's log looks like in iCloud (see push), so an unchanged log is not mistaken
         // for another phone's.
         let shared = logForICloud(local)
+        noteEmptied(local)
         for conflict in result.conflicts where !conflict.isEmpty && conflict != shared {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
         let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
         // A log with only walks from the Watch looks empty there. It isn't: iCloud's must not take its place.
         switch cloudStep(local: shared.isEmpty ? local : shared, cloud: result.text, cloudIsNewer: cloudIsNewer || first,
-                         restoredWithoutSetup: bareLog == logFingerprint(shared), cloudHasSetup: result.setup != nil) {
+                         restoredWithoutSetup: bareLog == logFingerprint(shared),
+                         emptiedHere: UserDefaults.standard.bool(forKey: Self.emptiedKey) && pushed.isOwn(result.text),
+                         cloudHasSetup: result.setup != nil) {
         case .wait:
             break
         case .restore:

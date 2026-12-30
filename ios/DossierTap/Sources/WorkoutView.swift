@@ -121,6 +121,9 @@ struct WorkoutView: View {
     @State private var timeDragStart: SetMeasure?
     /// Which way the name last moved, so the slide comes from that side.
     @State private var way = PageWay()
+    /// The exercise's name under a finger, and how wide its line is with the buttons.
+    @State private var liftSlide = LiftSlide()
+    @State private var headerWidth: CGFloat = 360
     /// The rep range steppers are open under "To beat".
     @State private var rangeOpen = false
     @State private var rangePlace = RangePlace()
@@ -371,7 +374,7 @@ struct WorkoutView: View {
                     // Large text on a small phone: the count leaves room for no word at all.
                     Image(systemName: symbol).fontWeight(.semibold)
                 }
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentInk)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(reason.text)
                 if noteSpot == .folded, model.lastNote(name) != nil { noteToggle(name, wordless: true) }
@@ -424,7 +427,7 @@ struct WorkoutView: View {
         .buttonStyle(.press)
         .padding(-12)
         // Without the icon's own name in front.
-        .accessibilityLabel("Last time's note")
+        .accessibilityLabel("Last time’s note")
         .accessibilityHint(open ? "Closes it" : "Opens it")
     }
 
@@ -1012,7 +1015,7 @@ struct WorkoutView: View {
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { way.forward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
-        if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+        if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
@@ -1157,7 +1160,7 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(model.restRemaining)"))
                     .animation(Theme.snappy, value: model.restRemaining)
                     .fixedSize()
                     .transition(Theme.grow(.leading))
@@ -1297,7 +1300,7 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(model.restRemaining)"))
                     .animation(Theme.snappy, value: model.restRemaining)
             }
             .foregroundStyle(Theme.text)
@@ -1431,16 +1434,11 @@ struct WorkoutView: View {
         return droppedSupersets.first { $0.contains { model.key($0) == model.key(name) } } ?? []
     }
 
-    /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
-    /// Taps share the same band with swipes.
-    private var pageSwipe: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .local)
-            .onEnded { value in
-                // A touch the tab pager claimed is never also an exercise swipe.
-                guard !PageGesture.ownsRecentTouch,
-                      let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
-                turnPage(forward: forward)
-            }
+    /// Only a sideways drag on the name turns the page; an upright one scrolls. Taps share the same band with swipes.
+    private func liftSwipe(_ now: LiftName) -> LiftSwipe {
+        LiftSwipe(slide: liftSlide, now: now, beside: {
+            (model.workoutName(forward: false).map(properName), model.workoutName(forward: true).map(properName))
+        }, turn: { turnPage(forward: $0) })
     }
 
     // MARK: Header
@@ -1449,15 +1447,8 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
-                    headerName(name)
-                        .font((crowded ? name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
-                        .fontDesign(.rounded)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(3).minimumScaleFactor(0.6)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
-                        // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
-                        .rolls(namePrefix, past: 48)
+                    let now = LiftName(name: name, prefix: namePrefix)
+                    liftNames(now)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
                         // Further right belongs to the tab pager, so a swipe there changes tabs.
@@ -1478,14 +1469,17 @@ struct WorkoutView: View {
                             }
                         }, changed: { _ in }, ended: { _ in }))
                         .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
-                        .simultaneousGesture(pageSwipe)
+                        .gesture(liftSwipe(now))
                         .reservesHorizontalDrag()
                         // Takes back the band's room in the layout: the name wraps where it did, and the buttons
                         // beside it (drawn above) keep their taps.
                         .padding(.trailing, -Self.nameSwipeReach)
-                        .id(name)
                         .transition(Theme.transition(.push(way)))
+                        // One element, also while two names share the line.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(namePrefix + name)
                         .accessibilityAddTraits([.isHeader, .isButton])
+                        .accessibilityAction { if trashShown { hideTrash() } else { cover = .picker } }
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
                         // Where it is in today's workout ("Set 2 of 3, Exercise 2 of 5"), read with the swipe up/down hint.
@@ -1516,6 +1510,10 @@ struct WorkoutView: View {
                 }
             }
 
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            headerWidth = $0
+            liftSlide.span = $0
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
         .sensoryFeedback(.impact(weight: .medium), trigger: trashShown) { _, new in new }
@@ -1721,10 +1719,29 @@ struct WorkoutView: View {
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
     private static let nameSwipeReach: CGFloat = 32
 
+    /// The name showing, and under a finger the one beside it.
+    private func liftNames(_ now: LiftName) -> some View {
+        LiftNames(slide: liftSlide, now: now, span: headerWidth,
+                  room: max(0, headerWidth - (cardioSpec(now.name) == nil ? Theme.tap * 2 + 8 : 0))) { lift in
+            headerName(lift)
+                .font((crowded ? lift.name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
+                .fontDesign(.rounded)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3).minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
+                // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
+                // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
+                .rolls(lift.prefix, past: 48)
+                // Changed without a swipe (Skip, the list), it is pushed out by the next one.
+                .id(lift.name)
+                .transition(Theme.transition(.push(way)))
+        }
+    }
+
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
-    private func headerName(_ name: String) -> Text {
-        guard !namePrefix.isEmpty else { return Text(name) }
-        return Text("\(Text(namePrefix).foregroundStyle(Theme.warmup))\(name)")
+    private func headerName(_ lift: LiftName) -> Text {
+        guard !lift.prefix.isEmpty else { return Text(lift.name) }
+        return Text("\(Text(lift.prefix).foregroundStyle(Theme.accentInk))\(lift.name)")
     }
 
     private var namePrefix: String {
@@ -1786,13 +1803,11 @@ struct WorkoutView: View {
                     Button {
                         makeWorking(editing, leaving: true)
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 5) {
                             Text("Not a warm-up?").font(.subheadline.weight(.medium))
                             Text("Make set 1")
                                 .font(.headline)
-                                .padding(.horizontal, 8)
-                                .padding(.bottom, 2)
-                                .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                                .modifier(TapPill())
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
@@ -1807,13 +1822,11 @@ struct WorkoutView: View {
             }
             if !model.warmupMode, let deleted = deletedHere, deleted.fromTiles {
                 Button { undoWarmupDelete() } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Warm-up deleted").font(.subheadline.weight(.medium))
                         Text("Undo")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .modifier(TapPill())
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -1827,14 +1840,12 @@ struct WorkoutView: View {
                 Button {
                     if rangePlace.opens { closeRange() } else { openRange() }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Range").font(.subheadline.weight(.medium))
                         Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
-                            .contentTransition(.numericText())
+                            .modifier(TapPill())
+                            .contentTransition(.digits("\(range.lowerBound)\u{2013}\(range.upperBound)"))
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -1852,7 +1863,6 @@ struct WorkoutView: View {
                     comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
                                // Tired from the set before it, a drop says nothing about a one-rep max.
                                model.needsWeight || model.dropMode ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
-                        .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
                         .contentShape(Rectangle())
                 }
@@ -1965,13 +1975,13 @@ struct WorkoutView: View {
 
     /// `kind`: labels that say the same about another weight, and only roll their digits.
     private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 5) {
             Text(label).font(.subheadline.weight(.medium))
-                .contentTransition(.numericText())
+                .contentTransition(.digits(label))
                 .minimumScaleFactor(0.9)
             Text(value).font(.headline)
                 // Another weight or unit for the same set rolls its digits.
-                .contentTransition(.numericText())
+                .contentTransition(.digits(value))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.9)
         }
@@ -2025,7 +2035,7 @@ struct WorkoutView: View {
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: model.showsBand ? "band" : "weight",
                 spoken: spokenWeight,
-                tapHint: model.showsBand ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
+                tapHint: model.showsBand ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
@@ -2230,7 +2240,7 @@ struct WorkoutView: View {
                     .accessibilityElement(children: .contain)
                 } else if !rows.isEmpty {
                     HStack(spacing: 8) {
-                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
+                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.accentInk)
                             .accessibilityHidden(true)
                         if rows.contains(where: { $0.set.weight?.value != nil }) {
                             Text(model.liftUnit).font(.subheadline).foregroundStyle(Theme.mid)
@@ -2442,7 +2452,7 @@ struct WorkoutView: View {
                     let short = Format.short(set)
                     Text(short)
                         .font(.subheadline.weight(.medium).monospacedDigit())
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(short))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 11)
@@ -2475,7 +2485,7 @@ struct WorkoutView: View {
     /// A lift never done before: the last set of the closest one, to start from.
     private func closestCard(_ closest: Substitute) -> some View {
         let set = Format.short(model.displaySet(closest.last)), date = closest.day.date()
-        let thisYear = Calendar.current.isDate(date, equalTo: model.now, toGranularity: .year)
+        let thisYear = Calendar.log.isDate(date, equalTo: model.now, toGranularity: .year)
         let day = date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         let name = properName(closest.name)
         return HStack(spacing: Theme.group) {
@@ -2709,7 +2719,8 @@ struct WorkoutView: View {
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
-                                                tint: warmsUp ? Theme.warmup : Theme.text))
+                                                tint: warmsUp ? Theme.warmup : Theme.text,
+                                                ink: warmsUp ? Theme.onAccent : Theme.onText))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
                     if logs { Button("Log as warm-up") { enterWarmupMode() } }
@@ -2918,7 +2929,7 @@ struct ValueTile: View {
                             .rolls(switchTitle ?? label, alignment: .center)
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(switchTitle ?? label))
                             .contentShape(Capsule())
                             .background(labelFill, in: Capsule())
                     }
@@ -3014,12 +3025,22 @@ struct ValueTile: View {
             Image(systemName: symbol)
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
-        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusInLarge, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
-        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
+        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
+    }
+}
+
+/// A value to tap in the row under the tiles: in a pill, as a set is. The pill takes no height, so its words stay level
+/// with the ones beside it.
+private struct TapPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .background { Capsule().fill(Theme.text.opacity(0.1)).padding(.vertical, -3) }
     }
 }
 
@@ -3153,7 +3174,7 @@ struct WeightEntrySheet: View {
             let first = model.today.setCount == 0
             dismiss {
                 withAnimation(Theme.spring) { model.logDraft() }
-                if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+                if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
             }
         } else {
             dismiss()
@@ -3174,7 +3195,7 @@ private struct BandEntryCard: View {
             guard logAfter else { return }
             let first = model.today.setCount == 0
             withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
         }
     }
 }
@@ -4041,7 +4062,7 @@ struct DeleteExerciseSheet: View {
 
     var body: some View {
         ConfirmCard(title: "Delete \(name)?",
-                    message: sets == 0 ? "It comes off today's workout."
+                    message: sets == 0 ? "It comes off today’s workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
                     confirmTitle: "Yes, delete",
                     confirm: { dismiss { onConfirm() } },
@@ -4703,7 +4724,7 @@ private struct WorkoutOptionsSheet: View {
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
-                if on { RestNotifications.requestPermission() }
+                if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                 model.setRestTimer(on)
             })) {
                 Label("Rest timer", systemImage: "timer")
@@ -4777,7 +4798,7 @@ struct WorkoutProgressCard: View {
         .frame(maxWidth: .infinity)
         .background(Theme.background)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }
@@ -4909,7 +4930,7 @@ struct UndoBar: View {
                 guard !leaving else { return }
                 let down = value.translation.height
                 // In the gesture's own transaction, what follows takes over its speed (see `CardStage`).
-                withTransaction(Transaction()) { pull = down > 0 ? down : down * 0.12 }
+                withTransaction(Transaction()) { pull = down > 0 ? down : rubber(down, room: 30) }
             }
             .onEnded { value in
                 guard !leaving else { return }

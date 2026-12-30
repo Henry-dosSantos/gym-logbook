@@ -85,8 +85,7 @@ struct SettingsScreen: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(Theme.snappy, value: search.isEmpty)
@@ -110,7 +109,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak each every exercise main compound lifts")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
+        let appearance = matches("display appearance light dark auto system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
@@ -342,7 +341,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Look and devices") {
             destination("Workout colors", "paintpalette", blurb: "A color for each workout on Today and in History.", value: colorsValue) { colorsCard }
             rowDivider()
-            destination("Today's workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
+            destination("Today’s workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
                         value: model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
             rowDivider()
             destination("Live Activity", "platter.filled.top.iphone", blurb: "Your workout on the Lock Screen and Dynamic Island.", value: liveValue) { liveCard }
@@ -399,7 +398,7 @@ extension SettingsScreen {
                         .font(.title3.bold())
                         .fontDesign(.rounded)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(seconds)"))
                         .fixedSize()
                         .frame(maxWidth: .infinity)
                     Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
@@ -444,7 +443,7 @@ extension SettingsScreen {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
-                    if on { RestNotifications.requestPermission() }
+                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                     withAnimation(Theme.spring) { model.setRestTimer(on) }
                 }))
             SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
@@ -688,8 +687,8 @@ extension SettingsScreen {
     @ViewBuilder
     fileprivate var appearanceCard: some View {
         SettingsCard(title: "Appearance",
-                     explain: "Dark, Light, or System to match your \(Device.name).") {
-            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
+                     explain: "Dark, Light, or Auto to match your \(Device.name).") {
+            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run(to: value) { model.setAppearance(value) } }))
         }
@@ -699,7 +698,7 @@ extension SettingsScreen {
 
     fileprivate var colorsCard: some View {
         SettingsSection(title: "Workout colors") {
-            SettingsCard(explain: "Color gives each workout its own color, in Today's week and on the History calendar. Plain leaves them all alike.") {
+            SettingsCard(explain: "Color gives each workout its own color, in Today’s week and on the History calendar. Plain leaves them all alike.") {
                 ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                           selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
@@ -715,7 +714,7 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsSection(title: "Today's workout") {
+        SettingsSection(title: "Today’s workout") {
             SettingsCard(explain: "How Today lists your sets, in the plan before a workout and in the recap after it. Set by set gives each set its own line, and a long recap ends in \"+ more\" so the week still fits.") {
                 HStack(spacing: 12) {
                     finishedChoice(FinishedLayout.line, "Sets in a line")
@@ -748,18 +747,18 @@ extension SettingsScreen {
                 HStack(spacing: 6) {
                     // In the locale's week order (Monday first where that is the custom).
                     ForEach(0..<7, id: \.self) { i in
-                        let weekday = (i + Calendar.current.firstWeekday - 1) % 7 + 1
+                        let weekday = (i + Calendar.log.firstWeekday - 1) % 7 + 1
                         let on = days.contains(weekday)
                         Button {
                             var next = days
                             if on { next.remove(weekday) } else { next.insert(weekday) }
                             withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
                         } label: {
-                            Text(Calendar.current.veryShortStandaloneWeekdaySymbols[weekday - 1])
+                            Text(Calendar.log.veryShortStandaloneWeekdaySymbols[weekday - 1])
                         }
                         .buttonStyle(DayToggleStyle(selected: on))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[weekday - 1])
+                        .accessibilityLabel(Calendar.log.weekdaySymbols[weekday - 1])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -781,25 +780,27 @@ extension SettingsScreen {
                     .frame(minHeight: Theme.tap)
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
-                        let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
+                        let day = (i + Calendar.log.firstWeekday - 1) % 7 + 1
                         let selected = entry.days.contains(day)
                         Button {
                             withAnimation(Theme.spring) {
                                 binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
                             }
-                        } label: { Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day - 1]) }
+                        } label: { Text(Calendar.log.veryShortStandaloneWeekdaySymbols[day - 1]) }
                         .buttonStyle(DayToggleStyle(selected: selected))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+                        .accessibilityLabel(Calendar.log.weekdaySymbols[day - 1])
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
-                Button("Remove activity", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     withAnimation(Theme.spring) {
                         model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
                     }
-                }.frame(minHeight: Theme.tap)
+                } label: {
+                    Label("Remove activity", systemImage: "trash").frame(minHeight: Theme.tap).contentShape(Rectangle())
+                }
             }
         }
         Button("Add training session", systemImage: "plus") {
@@ -837,8 +838,9 @@ extension SettingsScreen {
                                increase: { setRestEvery(model.schedule.restEvery + 1) })
                         .transition(Theme.swap(.leading))
                 } else {
-                    let weekdays = Calendar.current.weekdaySymbols
-                    ForEach(0..<7, id: \.self) { i in
+                    let weekdays = Calendar.log.weekdaySymbols
+                    // In the locale's week order, as the days of Other training under it.
+                    ForEach((0..<7).map { ($0 + Calendar.log.firstWeekday - 1) % 7 }, id: \.self) { i in
                         HStack {
                             Text(weekdays[i]).font(.body.weight(.semibold))
                             Spacer(minLength: 8)
@@ -1029,6 +1031,7 @@ extension SettingsScreen {
     private func watchChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.watchLayout == value
         return Button {
+            Haptics.lightTap()
             withAnimation(Theme.snappy) { model.setWatchLayout(value) }
         } label: {
             VStack(spacing: 8) {
@@ -1075,7 +1078,14 @@ extension SettingsScreen {
     private var liveCard: some View {
         SettingsSection(title: "Live Activity") {
             visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
-            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+            VStack(alignment: .leading, spacing: 0) {
+                visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app’s icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+                // No gap of its own while there is nothing to say.
+                if model.prefs.lockScreen != .off || model.prefs.island != .off {
+                    PhoneOffNote(about: .activities).padding(.horizontal, 16).transition(Theme.unfold)
+                }
+            }
+            .animation(Theme.spring, value: model.prefs.lockScreen == .off && model.prefs.island == .off)
         }
     }
 
@@ -1093,20 +1103,25 @@ extension SettingsScreen {
             SettingToggle("Rest timer", "Starts by itself when you log a set, and counts down so you know when to go again.", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
-                    if on { RestNotifications.requestPermission() }
+                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                     withAnimation(Theme.spring) { model.setRestTimer(on) }
                 }
             ))
             if model.prefs.restTimer {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     restLengthCard
-                    SettingToggle("Notify when rest ends", "A notification with your next set when you are out of the app or the screen is off.", isOn: Binding(
-                        get: { model.prefs.restNotify },
-                        set: { on in
-                            if on { RestNotifications.requestPermission() }
-                            model.setRestNotify(on)
+                    SettingsCard(explain: "A notification with your next set when you are out of the app or the screen is off.", rows: true) {
+                        SettingSwitch("Notify when rest ends", isOn: Binding(
+                            get: { model.prefs.restNotify },
+                            set: { on in
+                                if on { RestNotifications.requestPermission() }
+                                withAnimation(Theme.spring) { model.setRestNotify(on) }
+                            }
+                        ))
+                        if model.prefs.restNotify {
+                            PhoneOffNote(about: .notifications, divided: true).transition(Theme.unfold)
                         }
-                    ))
+                    }
                     SettingToggle("Tap at ten seconds", "One light tap ten seconds before the rest ends, on your iPhone with Dossier on screen and on your Apple Watch.", isOn: Binding(
                         get: { model.prefs.restHeadsUp },
                         set: { model.setRestHeadsUp($0) }
@@ -1215,7 +1230,7 @@ extension SettingsScreen {
 
     fileprivate var feedbackCard: some View {
         SettingsSection(title: "Feedback") {
-            SettingsCard(explain: "Write what went wrong, or what you'd like to see.", rows: true) {
+            SettingsCard(explain: "Write what went wrong, or what you’d like to see.", rows: true) {
                 Button {
                     feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
                 } label: {
@@ -1467,7 +1482,7 @@ private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<
                 guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, written, .away) }
                 guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, written, .unreadable) }
                 // Saved some time that day: the day's own workout counts as past.
-                let made = Calendar.current.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
+                let made = Calendar.log.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
                 return (copy.url, written, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
             }
         }.value
@@ -1545,7 +1560,7 @@ private struct CopyRow: View {
         switch facts {
         case nil: return " "
         case .away: return "In iCloud. Downloads when you put it back."
-        case .unreadable: return "This copy can't be read."
+        case .unreadable: return "This copy can’t be read."
         case .read(let copy):
             guard let date = copy.lastDate else { return "No workouts" }
             let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
@@ -1554,7 +1569,7 @@ private struct CopyRow: View {
         }
     }
 
-    private func sameYear(_ date: Date) -> Bool { Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) }
+    private func sameYear(_ date: Date) -> Bool { Calendar.log.isDate(date, equalTo: .now, toGranularity: .year) }
 
     /// "Thu, Dec 24", with the year when it is another one.
     private func day(_ date: Date, year: Bool) -> String {
@@ -1727,6 +1742,7 @@ private struct SnapshotList: View {
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
             case "icloud other phone": return "From another device"
+            case "files": return "Changed in the Files app"
             default: return "Before change"
             }
         }
@@ -1808,7 +1824,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

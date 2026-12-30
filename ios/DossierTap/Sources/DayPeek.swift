@@ -395,7 +395,7 @@ extension PeekDay.Row {
             return PeekDay.Line(short: Format.short(scale.set(set), after: rpe),
                                 long: Format.set(scale.set(set), units: unit) + rpe, number: number + 1)
         }
-        count = exercise.sets.isEmpty ? "No sets yet"
+        count = exercise.sets.isEmpty ? (cardioSpec(exercise.name) == nil ? "No sets yet" : "Cardio")
             : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")
     }
 
@@ -551,10 +551,11 @@ private struct Released: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(on && !up && !Theme.reduceMotion ? 0.965 : 1)
+            // A day in the strip is about 48 points across, not measured yet as this copy comes up.
+            .scaleEffect(on && !up && !Theme.reduceMotion ? 1 - PressScale.depth(48) : 1)
             .onAppear {
                 guard on else { return }
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.5)) { up = true }
+                withAnimation(PressScale.back) { up = true }
             }
     }
 }
@@ -937,7 +938,7 @@ struct PeekRow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
-                        ForEach(line.drops, id: \.self) { drop in
+                        ForEach(Array(line.drops.enumerated()), id: \.offset) { _, drop in
                             Text(drop).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
                                 .foregroundStyle(Theme.mid)
                                 .fixedSize(horizontal: false, vertical: true)

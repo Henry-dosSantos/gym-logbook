@@ -16,6 +16,9 @@ struct StripPoint: Equatable {
     var shown: ClosedRange<Date>?
     /// How the chart follows them there. It changes only together with `shown`, and stays for the last of its glide.
     @ObservationIgnored var glide: ZoomGlide?
+    /// Changes once a finger that raced along stops without lifting: the height fits what is shown again.
+    private(set) var rests = 0
+    @ObservationIgnored private var rest: Task<Void, Never>?
     /// How many fingers hold the window on the strip. Only that window reads it.
     private(set) var fingers = 0
     /// What they hold. Nothing is drawn from it.
@@ -25,6 +28,19 @@ struct StripPoint: Equatable {
 
     func hold(_ count: Int) {
         if fingers != count { withAnimation(Theme.quick) { fingers = count } }
+    }
+
+    /// The chart looks far past its sides only while it races (`ZoomGlide`). A finger held still sends nothing more, so
+    /// this asks again a moment after its last move. `change`: how the plot takes it.
+    func looksAgain(_ change: @escaping @MainActor (() -> Void) -> Void) {
+        rest?.cancel()
+        guard let window = shown, let margin = glide?.margin, margin > 0.7 else { return }
+        rest = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, shown == window, glide != nil else { return }
+            glide?.rest()
+            change { self.rests += 1 }
+        }
     }
 
     /// The fingers on the strip are gone.

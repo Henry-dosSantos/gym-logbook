@@ -32,7 +32,7 @@ struct DossierToggleStyle: ToggleStyle {
             .frame(minHeight: Theme.tap)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .sensoryFeedback(.selection, trigger: configuration.isOn)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }
@@ -361,6 +361,26 @@ struct EffortDial: View {
     }
 }
 
+// MARK: - Search
+
+/// The x that empties a search field, the same in all of them: a touch anywhere in the field's last 44 points is enough,
+/// and it takes no more room than its icon. The field animates `text.isEmpty`.
+struct ClearButton: View {
+    @Binding var text: String
+
+    var body: some View {
+        Button { text = "" } label: {
+            Image(systemName: "xmark.circle.fill")
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .padding(.horizontal, -12)
+        .accessibilityLabel("Clear search")
+        .transition(Theme.grow())
+    }
+}
+
 // MARK: - Typed numbers
 
 /// A number field whose digits move as they are typed: a new digit rolls in, a deleted one rolls out and the others
@@ -474,7 +494,7 @@ struct StepperRow: View {
                 Text(value)
                     .font(.title3.bold())
                     .fontDesign(.rounded)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(value))
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -744,7 +764,7 @@ struct SettingsListRow: View {
             // neither is ever cut short at large text sizes.
             VStack(alignment: .leading, spacing: 2) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         name.lineLimit(1).fixedSize()
                         Spacer(minLength: 0)
                         detail.lineLimit(1).fixedSize()

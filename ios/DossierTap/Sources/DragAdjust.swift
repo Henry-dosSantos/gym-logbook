@@ -52,7 +52,7 @@ struct DragAdjust: ViewModifier {
         step = 0
         active = true
         Self.holding = true
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.hold()
     }
 
     private func moved(_ point: CGPoint) {
@@ -63,7 +63,7 @@ struct DragAdjust: ViewModifier {
         step = next
         apply(next)
         if haptic, Date().timeIntervalSince(lastTick) > 0.05 {
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.tick()
             lastTick = Date()
         }
     }

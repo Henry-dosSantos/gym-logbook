@@ -1,3 +1,4 @@
+import DossierLink
 import SwiftUI
 import UIKit
 
@@ -13,9 +14,16 @@ import UIKit
 //   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
 //   one drawing over another             .transition(Theme.sweep)
 //   words that change                    Text(words).rolls(words)
+//   a number that changes                Text(number).contentTransition(.digits(number))
 //   a choice that is on or off           label.picked(on, in: Capsule()); a row of them, one on: ChoiceBar
 //
 // Each needs an animated change (`withAnimation`, `.animation(_, value:)`), like any transition.
+
+extension ContentTransition {
+    /// Digits that roll up as the number in `words` grows and down as it shrinks (`rollValue`). `.numericText()` alone
+    /// rolls up either way: − moved the same as +.
+    static func digits(_ words: String) -> ContentTransition { .numericText(value: rollValue(words)) }
+}
 
 extension Theme {
     /// Grows out of a point, and shrinks back into it.

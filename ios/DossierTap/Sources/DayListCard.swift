@@ -132,7 +132,6 @@ struct DayListCard: View {
             }
             .buttonStyle(GlassCircleStyle(size: 36))
             .frame(width: Theme.tap, height: Theme.tap)
-            .contentShape(Rectangle())
             // Today always has a workout to start.
             .disabled(row.listed && only)
             .accessibilityLabel(row.listed ? "Remove \(row.name)" : "Put \(row.name) back")
