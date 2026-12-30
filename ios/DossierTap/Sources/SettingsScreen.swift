@@ -443,7 +443,7 @@ extension SettingsScreen {
             lookTile
             orderTile
             if LayoutTrial.has("switches") {
-                AnyView(SettingsCard(title: "While you train", explain: "The rest timer starts by itself when you log a set. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once.", rows: true) {
+                AnyView(SettingsCard(title: "While you train", explain: "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once.", rows: true) {
                     Group {
                     SettingSwitch("Rest timer", isOn: Binding(
                         get: { model.prefs.restTimer },
@@ -465,6 +465,7 @@ extension SettingsScreen {
                     SettingSwitch("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                                 set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
                     }
+                    .environment(\.settingsRow, Theme.row)
                 })
             } else {
                 SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(

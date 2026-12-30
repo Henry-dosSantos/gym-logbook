@@ -701,6 +701,7 @@ struct SettingToggle: View {
 struct SettingSwitch: View {
     let title: String
     @Binding var isOn: Bool
+    @Environment(\.settingsRow) private var height
 
     init(_ title: String, isOn: Binding<Bool>) {
         self.title = title
@@ -712,6 +713,7 @@ struct SettingSwitch: View {
             Text(title).fixedSize(horizontal: false, vertical: true)
         }
         .toggleStyle(.dossier)
+        .frame(minHeight: height)
         .accessibilityLabel(title)
     }
 }
