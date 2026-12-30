@@ -17,6 +17,28 @@ final class UnsavedTests: XCTestCase {
         XCTAssertTrue(read.value("goal", as: Int.self) == nil)
     }
 
+    func testSameDraftUsedOnANewDaySurvivesTheCutoff() {
+        var book = UnsavedBook()
+        let tomorrow = today.adding(days: 1)
+        book.keep("goal", 100, on: today)
+        XCTAssertTrue(book.keep("goal", 100, on: tomorrow))
+        book.clear(before: tomorrow, lasting: [])
+        XCTAssertEqual(book.value("goal", as: Int.self), 100)
+    }
+
+    func testCutoffIsFourOnBothClockChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for (month, day) in [(3, 8), (11, 1)] {
+            let today = DayDate(year: 2026, month: month, day: day)
+            for hour in [3, 4] {
+                let time = DateComponents(year: 2026, month: month, day: day, hour: hour, minute: 30)
+                let now = try XCTUnwrap(calendar.date(from: time))
+                XCTAssertEqual(UnsavedBook.cutoff(at: now, calendar: calendar), hour < 4 ? today.adding(days: -1, calendar) : today)
+            }
+        }
+    }
+
     func testDroppedIsGone() {
         var book = UnsavedBook()
         book.keep("card", "225", on: today)

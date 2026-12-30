@@ -30,7 +30,7 @@ import UIKit
             guard let store, !store.isLocked(file) else { return UnsavedBook() }
             var read = store.loadJSON(file, as: UnsavedBook.self).value ?? UnsavedBook()
             // Until 4 am the day before still counts, as for a workout.
-            read.clear(before: DayDate(Date().addingTimeInterval(-4 * 3600)), lasting: lasting)
+            read.clear(before: UnsavedBook.cutoff(at: Date()), lasting: lasting)
             loaded = read
             return read
         }
