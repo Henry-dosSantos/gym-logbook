@@ -462,9 +462,9 @@ public struct WeekDay: Equatable, Sendable {
         case done(String)
         /// A workout is planned or suggested by the schedule (its day type).
         case planned(String)
-        /// A rest day, planned or suggested.
+        /// A rest day: planned, suggested, or gone by with nothing logged.
         case rest
-        /// Nothing logged or planned: a past day without a workout, or no day type to suggest.
+        /// Nothing logged or planned: a day before the first workout of the log, or no day type to suggest.
         case none
     }
 
@@ -477,8 +477,8 @@ public struct WeekDay: Equatable, Sendable {
 
 /// The seven days of the calendar week that holds today (it starts on the calendar's first weekday), or of the one
 /// `weeks` after it (before it, below 0), each as done, planned, rest or none. A logged workout wins; then a plan in
-/// `planned` (day type by date); then the schedule's suggestion. Past days without a workout are none (or rest when they
-/// were planned as rest). `away`: the days of trips.
+/// `planned` (day type by date); then the schedule's suggestion. A past day with nothing logged was a rest day, whatever it
+/// was planned as (`wasRestDay`). `away`: the days of trips.
 public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ now: Date, split: [String]? = nil,
                       planned: [DayDate: String] = [:], away: Set<DayDate> = [], weeks: Int = 0,
                       calendar: Calendar = .log) -> [WeekDay] {
@@ -494,6 +494,12 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
         let raw = worked.entries(on: day).last { $0.dayKey ?? "" == main }!.dayRaw ?? ""
         done[day] = raw.trimmingCharacters(in: .whitespaces).isEmpty ? "Workout" : raw
     }
+    // A class or cardio on its own doesn't move the schedule on, but its day was no rest day.
+    for (entry, day) in zip(doc.entries, doc.cache.dates(doc, on: today))
+    where day < today && day >= week[0] && day <= week[6] && !worked.has(day) && entry.hasActivity {
+        let raw = (entry.dayRaw ?? "").trimmingCharacters(in: .whitespaces)
+        done[day] = raw.isEmpty ? "Workout" : raw
+    }
     let suggested = scheduleSuggestions(schedule, doc, settings, now, split: split, planned: planned, through: week[6],
                                         calendar: calendar)
     return week.map { d in
@@ -501,7 +507,7 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
         if let name = done[d] {
             state = .done(name)
         } else if d < today {
-            state = planned[d].map { isRestDay($0) ? WeekDay.State.rest : .none } ?? .none
+            state = isRestDay(planned[d]) || wasRestDay(doc, d, now, calendar: calendar) ? .rest : .none
         } else if let name = planned[d] ?? suggested[d] {
             state = isRestDay(name) ? .rest : .planned(name)
         } else {
@@ -509,6 +515,14 @@ public func weekStrip(_ doc: Doc, _ settings: Settings, _ schedule: Schedule, _ 
         }
         return WeekDay(date: d, isToday: d == today, state: state, away: state == .rest && away.contains(d))
     }
+}
+
+/// Whether a day with nothing logged on it was a rest day: it has gone by, and the log had begun. The app needn't have
+/// been opened that day. Days before the first workout are simply before the log.
+public func wasRestDay(_ doc: Doc, _ day: DayDate, _ now: Date, calendar: Calendar = .log) -> Bool {
+    let today = DayDate(now, calendar: calendar)
+    guard day < today else { return false }
+    return zip(doc.entries, doc.cache.dates(doc, on: today)).contains { $1 < day && $0.hasActivity }
 }
 
 /// The first day of the week `day` is in, as the calendar starts its weeks.

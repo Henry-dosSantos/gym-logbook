@@ -412,6 +412,11 @@ extension AppModel {
                               away: Set(plans.plans.values.lazy.filter(\.isAway).map(\.date)), weeks: weeks)
     }
 
+    /// A past day with nothing logged on it: a rest day, unless it is before the first workout.
+    func wasRestDay(_ date: DayDate) -> Bool {
+        date < todayDate && (plans.plan(on: date)?.isRest == true || DossierCore.wasRestDay(doc, date, now))
+    }
+
     // MARK: Time away
 
     /// The trip today belongs to, while nothing is logged today.
