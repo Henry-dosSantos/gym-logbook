@@ -29,13 +29,21 @@ public struct UnsavedBook: Codable, Equatable, Sendable {
         let encoder = JSONEncoder()
         // The same value is the same data, whatever order its parts come in.
         encoder.outputFormatting = .sortedKeys
-        guard let data = try? encoder.encode(value), slots[slot]?.value != data else { return false }
-        slots[slot] = Slot(day: day, value: data)
+        guard let data = try? encoder.encode(value) else { return false }
+        let next = Slot(day: day, value: data)
+        guard slots[slot] != next else { return false }
+        slots[slot] = next
         return true
     }
 
     @discardableResult
     public mutating func drop(_ slot: String) -> Bool { slots.removeValue(forKey: slot) != nil }
+
+    /// Keep yesterday's drafts until 4 am local time, even when the clocks change.
+    public static func cutoff(at now: Date, calendar: Calendar = .log) -> DayDate {
+        let today = DayDate(now, calendar: calendar)
+        return calendar.component(.hour, from: now) < 4 ? today.adding(days: -1, calendar) : today
+    }
 
     /// Lets go of what was last changed before `day`, but for what is in `lasting`.
     public mutating func clear(before day: DayDate, lasting: Set<String>) {

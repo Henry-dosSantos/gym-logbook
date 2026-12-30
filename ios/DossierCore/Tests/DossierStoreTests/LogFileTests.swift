@@ -215,6 +215,83 @@ final class LogFileTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).count, 1)
     }
 
+    func testEditWhileBackingUpIsNotOverwritten() throws {
+        var file = LogFile(store: store)
+        _ = file.load()
+        try store.save(logFileName, "outside")
+        XCTAssertThrowsError(try file.save(sample) { first in
+            XCTAssertEqual(first, "outside")
+            try self.store.save(logFileName, "revised")
+        })
+        XCTAssertEqual(try store.load(logFileName), "revised")
+        try file.save(sample) { XCTAssertEqual($0, "revised") }
+        XCTAssertEqual(try store.load(logFileName), sample)
+    }
+
+    func testFailedSnapshotKeepsExternalEditUntilRetry() throws {
+        var log = LogFile(store: store)
+        try store.save(logFileName, sample)
+        XCTAssertThrowsError(try log.save("before load"))
+        _ = log.load()
+        let outside = sample + "Rows-120-8/"
+        try store.save(logFileName, outside)
+        XCTAssertThrowsError(try log.save("new") { _ in throw CocoaError(.fileWriteOutOfSpace) })
+        XCTAssertEqual(try store.load(logFileName), outside)
+        var saved: String?
+        try log.save("retry") { saved = $0 }
+        XCTAssertEqual(saved, outside)
+        XCTAssertEqual(try store.load(logFileName), "retry")
+    }
+
+    func testDamagedReplacementIsSetAsideAsItIs() throws {
+        var log = LogFile(store: store)
+        _ = log.load()
+        let bytes = try writeDamaged()
+        var aside: URL?
+        try log.save(sample, changed: { _ in XCTFail("lossy snapshot") }, aside: { aside = $0 })
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(aside)), bytes)
+        XCTAssertEqual(try store.load(logFileName), sample)
+        try log.save("next", aside: { _ in XCTFail("set aside twice") })
+        XCTAssertEqual(try store.load(logFileName), "next")
+    }
+
+    func testSetAsideDoesNotBringBackAnOlderLogOnRelaunch() throws {
+        try legacy.save("text", sample)
+        try makeUnreadable(logURL)
+        var log = LogFile(store: store, legacy: legacy)
+        _ = log.load()
+        _ = try log.setAside(now: now)
+        XCTAssertFalse(try LogLocation.migrate(from: legacy, to: store))
+        var reopened = LogFile(store: store, legacy: legacy)
+        XCTAssertEqual(reopened.load(), "")
+        XCTAssertEqual(try legacy.load("text"), sample)
+    }
+
+    func testNewLogAppearingDuringLegacyRecoveryIsNeverLost() throws {
+        let bytes = Data([65, 255, 66])
+        try legacy.saveData("text", bytes, ext: "txt")
+        var file = LogFile(store: store, legacy: legacy)
+        _ = file.load()
+        try store.save(logFileName, sample)
+        XCTAssertThrowsError(try file.setAside(now: now))
+        XCTAssertEqual(try store.load(logFileName), sample)
+        let recovered = try XCTUnwrap(file.recoverable)
+        XCTAssertEqual(recovered, String(decoding: bytes, as: UTF8.self))
+        try file.save(recovered) { XCTAssertEqual($0, self.sample) }
+        XCTAssertEqual(try store.load(logFileName), recovered)
+    }
+
+    func testEditsAfterRecoveryAreDetected() throws {
+        _ = try writeDamaged()
+        var log = LogFile(store: store)
+        _ = log.load()
+        _ = try log.setAside(now: now)
+        try store.save(logFileName, sample)
+        var outside: String?
+        try log.save("new") { outside = $0 }
+        XCTAssertEqual(outside, sample)
+    }
+
     /// Edited in the Files app while the app is open: the app's own next save must not be the end of that version.
     func testAnEditOutsideIsHandedOver() throws {
         var file = LogFile(store: store)

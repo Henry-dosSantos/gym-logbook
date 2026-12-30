@@ -5270,12 +5270,11 @@ final class AppModel: ObservableObject {
     /// `setup` is the backup's plans, goals and settings; nil keeps the ones here.
     private func replaceLog(_ new: String, reason: String, setup: Data? = nil, mirror: Bool = true) throws {
         guard logProblem == nil else { throw LogFileError.notLoaded }
-        guard let logStore else { throw CocoaError(.fileWriteUnknown) }
+        guard let logFile else { throw CocoaError(.fileWriteUnknown) }
         // An earlier save still under way never lands on the new log.
         Disk.finish()
-        try BackupStore.replaceLog(in: logStore, backups: backups, current: text, setup: setupBackup(),
+        try BackupStore.replaceLog(in: logFile, backups: backups, current: text, setup: setupBackup(),
                                    replacement: new, reason: reason, now: now)
-        logFile?.wrote(new)
         saveTask?.cancel()
         undoOrigin = nil
         // Numbers on the tiles that weren't logged belong to the log that goes. Kept, a warm-up on screen brought its
@@ -5718,7 +5717,7 @@ final class AppModel: ObservableObject {
         guard logProblem == nil, let logFile else { return }
         let persisted = persistedText
         let keep = keepEditedFile()
-        Disk.write("log") { try logFile.save(persisted, changed: keep) } done: { [weak self] error in
+        Disk.write("log") { try logFile.save(persisted, changed: keep, aside: Self.tellAside) } done: { [weak self] error in
             if let error { self?.blockSaves(error) } else { self?.logSaved() }
         }
         saveTask?.cancel()
@@ -5759,7 +5758,7 @@ final class AppModel: ObservableObject {
             logFile = file
             if file.problem == nil {
                 // The file is safely aside; only saving the readable part failed.
-                adoptLoadedLog("")
+                adoptLoadedLog(file.recoverable ?? "")
                 blockSaves(error)
             } else {
                 logProblemNote = "Couldn’t move the file. Nothing was changed."
@@ -5788,7 +5787,7 @@ final class AppModel: ObservableObject {
         do {
             let persisted = persistedText
             let keep = keepEditedFile()
-            try Disk.writeNow("log") { try logFile.save(persisted, changed: keep) }
+            try Disk.writeNow("log") { try logFile.save(persisted, changed: keep, aside: Self.tellAside) }
             logSaved()
             onSaved?(persisted, setupMaker())
             return true
@@ -5800,13 +5799,22 @@ final class AppModel: ObservableObject {
 
     /// The log was changed in the Files app while this one was open: that version goes to Earlier versions before the one
     /// here is written over it.
-    private func keepEditedFile() -> @Sendable (String) -> Void {
+    private func keepEditedFile() -> @Sendable (String) throws -> Void {
         let backups = backups, now = now
         return { other in
-            guard (try? backups?.snapshotBefore("files", other, now)) != nil else { return }
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("files", other, now)
             Task { @MainActor in
                 StorageProblem.report("Your log was also changed in the Files app. That version is in Settings, under Earlier versions.")
             }
+        }
+    }
+
+    /// Changed there into something that can't be read as text: the file itself stays, next to the log.
+    private nonisolated static let tellAside: @Sendable (URL) -> Void = { url in
+        let name = url.deletingPathExtension().lastPathComponent
+        Task { @MainActor in
+            StorageProblem.report("Your log was changed in the Files app and part of it can’t be read. That file is now “\(name)” in Files.")
         }
     }
 

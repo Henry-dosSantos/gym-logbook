@@ -336,8 +336,10 @@ private func csvWeightUnit(_ word: String) -> String? {
 
 private func csvNumber(_ s: String) -> Double? {
     var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    // "1,102.5"
-    if t.contains(","), t.contains("."), t.lastIndex(of: ",")! < t.lastIndex(of: ".")! { t = t.replacingOccurrences(of: ",", with: "") }
+    // "1,102.5" or "1.102,5": the last separator is the decimal one.
+    if let comma = t.lastIndex(of: ","), let dot = t.lastIndex(of: ".") {
+        t = t.replacingOccurrences(of: comma < dot ? "," : ".", with: "")
+    }
     // "102,5": a decimal comma.
     if t.contains(","), !t.contains(".") { t = t.replacingOccurrences(of: ",", with: ".") }
     guard let value = Double(t), value.isFinite else { return nil }
@@ -432,7 +434,7 @@ private struct CSVExercise {
 /// A Strong, Hevy or similar CSV export as a Dossier log, or nil when the text is not a CSV with an exercise
 /// column (so any other text, a Dossier log included, falls through quickly). The delimiter is ";" when the header
 /// line has more of them than commas. Columns are found by name, ignoring case and spaces (see the alias lists
-/// above). Rows become workouts by calendar day and workout name, oldest first; each workout is a dated line (with
+/// above). Rows group by day, workout name and session start when known, oldest first; each workout is a dated line (with
 /// the year), the workout name as the day, one line per exercise in the order first seen with its sets as
 /// `weight-reps/`, and the workout notes as a last `Note:` line. A weight of 0 with reps is a bodyweight set (reps
 /// only). RPE, notes, drops and Hevy's supersets come along. Warm-ups retain their own tagged lines. A row with a time or a distance in place of reps is a set that says so
@@ -459,6 +461,8 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     }
     guard let exerciseColumn = find(csvExerciseAliases) else { return nil }
     let dateColumn = find(csvDateAliases)
+    let startColumn = find(["start_time", "start time"])
+    let sessionColumn = find(["workout session"])
     let workoutColumn = find(csvWorkoutAliases)
     let weightColumn = find(csvWeightAliases)
     let weightUnitColumn = find(csvWeightUnitAliases)
@@ -478,6 +482,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
 
     let source = names.contains("workout name") && names.contains("set order") ? "Strong"
         : names.contains("exercise_title") ? "Hevy" : "CSV"
+    let sessionStart = startColumn ?? (source == "Strong" ? dateColumn : nil)
     var outUnits = units
     var unitKnown = false
     if let weightColumn {
@@ -543,7 +548,9 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         }
 
         let day = csvDayName(cell(row, workoutColumn))
-        let key = "\(when.year)-\(when.month)-\(when.day)|\(day.lowercased())"
+        // Strong repeats the workout start in Date. A generic Date may instead time individual sets.
+        let start = cell(row, sessionStart) + "|" + cell(row, sessionColumn)
+        let key = "\(when.year)-\(when.month)-\(when.day)|\(start)|\(day.lowercased())"
         var index = byKey[key]
         if index == nil {
             index = workouts.count
@@ -626,10 +633,15 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     for workout in workouts { for exercise in workout.exercises where exercise.cardio == nil { exerciseNames.insert(csvBareName(exercise.name)) } }
 
     var blocks: [String] = []
+    var lastDate = "", session = 0
     for workout in workouts {
         let yy = workout.year % 100
         let year = (2000..<2100).contains(workout.year) ? (yy < 10 ? "0\(yy)" : "\(yy)") : "\(workout.year)"
-        var lines = ["\(workout.month)/\(workout.day)/\(year)"]
+        let date = "\(workout.month)/\(workout.day)/\(year)"
+        session = date == lastDate ? session + 1 : 1
+        lastDate = date
+        let numbered = session > 1 && (sessionStart != nil || sessionColumn != nil)
+        var lines = [numbered ? "\(date) #\(session)" : date]
         if workout.name.isEmpty, workout.exercises.allSatisfy({ $0.cardio != nil }) {
             lines.append("Cardio")
         } else if !workout.name.isEmpty {

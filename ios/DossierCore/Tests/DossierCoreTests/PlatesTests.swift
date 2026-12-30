@@ -2,6 +2,45 @@ import XCTest
 @testable import DossierCore
 
 final class PlatesTests: XCTestCase {
+    func testManualLoadDoesNotFollowADifferentBarOrUnit() {
+        let side = BuiltSide(plates: [45], unit: "lb", bar: 45, weightUnit: "lb")
+        XCTAssertEqual(Plates.load(135, in: "lb", unit: "lb", bar: 35, built: side).loaded, 135)
+        XCTAssertEqual(Plates.load(135, in: "kg", unit: "lb", bar: 45, built: side).loaded, 295)
+        XCTAssertEqual(Plates.load(165, unit: "lb").plates, [45, 10, 5])
+        XCTAssertEqual(Plates.load(260, unit: "lb").plates, [45, 45, 10, 5, 2.5])
+        XCTAssertEqual(Plates.change(to: 184.99, after: [165, 185], unit: "lb")?.changes, false)
+    }
+
+    func testInvalidWeightsCannotOverflowTheLoader() {
+        XCTAssertEqual(Plates.load(-Double.greatestFiniteMagnitude, unit: "lb").plates, [])
+        XCTAssertEqual(Plates.load(135, unit: "lb", bar: .nan, plates: [.infinity, .nan, 45]).plates, [45])
+    }
+
+    func testStandardRacksMatchAnIndependentMinimumPlateCount() {
+        // 2 racks, 4 bars and 12,500 targets each. Compare with every smaller solution,
+        // including targets between two possible weights.
+        for unit in ["lb", "kg"] {
+            let sizes = Plates.standard(unit)
+            let smallest = sizes.min()!
+            let steps = sizes.map { Int($0 / smallest) }
+            var minimum = [0]
+            for i in 1...500 {
+                minimum.append(1 + steps.filter { $0 <= i }.map { minimum[i - $0] }.min()!)
+            }
+            for bar in Plates.bars(unit) {
+                for tenths in 0..<12_500 {
+                    let load = Plates.load(bar + Double(tenths) / 10, unit: unit, bar: bar)
+                    let index = tenths / Int(smallest * 20)
+                    XCTAssertEqual(load.loaded, bar + 2 * smallest * Double(index))
+                    // In pounds the 45 goes on first: a side of 60 to 62.5 over any 45s takes one more than it could.
+                    let side = Double(index) * smallest
+                    let more = unit == "lb" && side >= 60 && [15, 17.5].contains(side.truncatingRemainder(dividingBy: 45))
+                    XCTAssertEqual(load.plates.count, minimum[index] + (more ? 1 : 0))
+                }
+            }
+        }
+    }
+
     func testPoundsExact() {
         XCTAssertEqual(Plates.load(225, unit: "lb").plates, [45, 45])
         XCTAssertEqual(Plates.load(245, unit: "lb").plates, [45, 45, 10])

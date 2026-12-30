@@ -87,5 +87,19 @@ import Foundation
     let kept = m.snapshots.filter { $0.reason == "files" }
     expect(kept.count == 1 && (try? m.backups!.read(kept[0])) == typed, "typed in from Files")
     expect((try? String(contentsOf: file, encoding: .utf8)) == m.text, "the file is the app's again")
+    // Import and restore replace the log themselves, without going through the normal tap save.
+    let changed = typed + "Zz U-50-8/\n"
+    try! Data(changed.utf8).write(to: file, options: .atomic)
+    try! m.importLog("12/29/20\nZz Fourth\nZz D-120-5/\n", merge: true)
+    let saved = m.snapshots.filter { $0.reason == "files" }.compactMap { try? m.backups!.read($0) }
+    expect(saved.contains(changed) && saved.contains(typed), "edits made in Files before import")
+    expect(m.saveNow() && m.text.contains("Zz Fourth"), "the imported file remains writable")
+    // Changed there into something that isn't text: what is logged goes on being saved, and that file stays as it is.
+    let bytes = Data([0xFF, 0xFE, 0x31, 0x00])
+    try! bytes.write(to: file, options: .atomic)
+    expect(m.saveNow(), "saving goes on after a damaged edit in Files")
+    expect((try? String(contentsOf: file, encoding: .utf8)) == m.text, "the log is whole again")
+    let beside = try! FileManager.default.contentsOfDirectory(at: file.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+    expect(beside.contains { $0.lastPathComponent.contains("set aside") && (try? Data(contentsOf: $0)) == bytes }, "the damaged edit is kept")
     print("ok: no workout shows through another")
 }

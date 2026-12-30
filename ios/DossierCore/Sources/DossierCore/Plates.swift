@@ -66,22 +66,23 @@ public enum Plates {
     /// The bars offered, heaviest first: the men's and women's Olympic bars, then the usual EZ and T bars.
     public static func bars(_ unit: String) -> [Double] { unit == "kg" ? [20, 15, 10, 7.5] : [45, 35, 25, 15] }
 
-    /// The fewest plates per side, heaviest first, that load `total` (in `unit`) or the closest weight under it.
+    /// The plates per side, as many of the heaviest as fit and then the next, that load `total` (in `unit`) or the
+    /// closest weight under it. A side of 60 lb is 45, 10 and 5, the way a gym loads it, though 35 and 25 is one fewer.
     /// Unlimited plates of each size. Works in thousandths so 2.5 and 1.25 never drift.
     public static func load(_ total: Double, unit: String, bar: Double? = nil, plates: [Double]? = nil) -> PlateLoad {
-        let barWeight = bar ?? Self.bar(unit)
-        let sizes = (plates ?? standard(unit)).sorted(by: >)
-        guard total.isFinite, total < 1_000_000 else { return PlateLoad(plates: [], loaded: barWeight, target: 0, bar: barWeight) }
+        let barWeight = bar.flatMap { (0..<1_000_000).contains($0) ? $0 : nil } ?? Self.bar(unit)
+        let sizes = plates?.filter { (0.001..<1_000_000).contains($0) }.sorted(by: >) ?? standard(unit)
+        guard (0..<1_000_000).contains(total) else { return PlateLoad(plates: [], loaded: barWeight, target: 0, bar: barWeight) }
         // A hair of tolerance: a weight kept to two decimals in the other unit (110 kg as 242.51 lb) is up to 0.011 off.
         var side = Int((((total - barWeight) / 2) * 1000 + 6).rounded(.down))
         var out: [Double] = []
         for size in sizes {
             let step = Int((size * 1000).rounded())
             guard step > 0 else { continue }
-            while side >= step {
-                out.append(size)
-                side -= step
-            }
+            let count = side / step
+            guard count > 0 else { continue }
+            out.append(contentsOf: repeatElement(size, count: count))
+            side -= count * step
         }
         let loaded = barWeight + 2 * out.reduce(0, +)
         return PlateLoad(plates: out, loaded: loaded, target: total, bar: barWeight)
@@ -96,7 +97,10 @@ public enum Plates {
     public static func load(_ weight: Double?, in weightUnit: String, unit: String, bar: Double, built: BuiltSide?) -> PlateLoad {
         if let built, built.unit == unit, let weight, abs(weight - built.weight) < 0.005 {
             let loaded = bar + 2 * built.plates.reduce(0, +)
-            return PlateLoad(plates: built.plates, loaded: loaded, target: loaded, bar: bar)
+            // The digits alone can stay the same across a change of bar or input unit.
+            if abs(converted(loaded, from: unit, to: weightUnit) - weight) <= 0.005 {
+                return PlateLoad(plates: built.plates, loaded: loaded, target: loaded, bar: bar)
+            }
         }
         return load(weight.map { converted($0, from: weightUnit, to: unit) } ?? bar, unit: unit, bar: bar)
     }
@@ -133,7 +137,7 @@ public enum Plates {
                 return
             }
             let rest = total - 2 * kept.reduce(0, +)
-            guard rest > bar - 0.001 else { return }
+            guard rest >= bar - 0.012 else { return }
             let add = load(max(bar, rest), unit: unit, bar: bar)
             guard add.short == 0 else { return }
             let plates = (kept + add.plates).sorted(by: >)

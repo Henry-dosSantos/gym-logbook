@@ -136,11 +136,27 @@ public struct BackupStore: Sendable {
     /// Leave the live log untouched if its recovery copy cannot be written and read back.
     public static func replaceLog(in store: TextStore, backups: BackupStore?, current: String, setup: Data? = nil,
                                   replacement: String, reason: String, now: Date) throws {
+        var file = LogFile(store: store)
+        let loaded = file.load()
+        guard file.writable, loaded.isEmpty || loaded.utf8.elementsEqual(current.utf8) else {
+            throw LogFileError.notLoaded
+        }
+        try replaceLog(in: file, backups: backups, current: current, setup: setup, replacement: replacement,
+                       reason: reason, now: now)
+    }
+
+    /// Use the same file the app opened. An edit made in Files while previewing an import
+    /// or choosing a restore must be kept before the replacement is published.
+    public static func replaceLog(in file: LogFile, backups: BackupStore?, current: String, setup: Data? = nil,
+                                  replacement: String, reason: String, now: Date) throws {
         if !current.isEmpty {
             guard let backups else { throw CocoaError(.fileWriteUnknown) }
             try backups.snapshotBefore(reason, current, setup: setup, now)
         }
-        try store.save(logFileName, replacement)
+        try file.save(replacement) { outside in
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("files", outside, now)
+        }
     }
 
     /// Every snapshot, newest first.
@@ -161,8 +177,10 @@ public struct BackupStore: Sendable {
             let setup = setups.contains(beside.lastPathComponent) ? beside : nil
             if let range = rest.range(of: " before ") {
                 guard let date = stamp.date(from: String(rest[..<range.lowerBound])) else { continue }
-                out.append(Snapshot(url: url, date: date, kind: .before, reason: String(rest[range.upperBound...]),
-                                    setup: setup))
+                // The counter for two copies in one second belongs to the file name, not the reason.
+                let reason = String(rest[range.upperBound...]).replacingOccurrences(
+                    of: #" \([0-9]+\)$"#, with: "", options: .regularExpression)
+                out.append(Snapshot(url: url, date: date, kind: .before, reason: reason, setup: setup))
             } else if let date = day.date(from: rest) {
                 out.append(Snapshot(url: url, date: date, kind: .daily, reason: nil, setup: setup))
             }

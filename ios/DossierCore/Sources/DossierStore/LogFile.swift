@@ -31,10 +31,12 @@ private final class KnownFile: @unchecked Sendable {
     private struct Stamp: Equatable {
         let date: Date?
         let size: Int?
+        let fileNumber: UInt64?
 
         init?(_ url: URL) {
             guard let of = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
             (date, size) = (of[.modificationDate] as? Date, (of[.size] as? NSNumber)?.intValue)
+            fileNumber = (of[.systemFileNumber] as? NSNumber)?.uint64Value
         }
     }
 
@@ -52,13 +54,20 @@ private final class KnownFile: @unchecked Sendable {
     }
 
     /// What is in the file, when that isn't what the app left there.
-    func changed(_ url: URL) -> String? {
+    func changed(_ url: URL) throws -> String? {
         lock.lock()
         let (asked, stamp, text) = (self.asked, self.stamp, self.text)
         lock.unlock()
-        guard asked, let now = Stamp(url), now != stamp, let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
-        let there = String(decoding: data, as: UTF8.self)
-        return there == text ? nil : there
+        guard asked else { throw LogFileError.notLoaded }
+        if let now = Stamp(url), now == stamp { return nil }
+        // The Files app can replace a log while Dossier is open. A damaged or
+        // locked replacement cannot be preserved faithfully as a text snapshot.
+        switch LogFile.read(url) {
+        case .missing: return nil
+        case .unreadable: throw CocoaError(.fileReadUnknown)
+        case .damaged: throw CocoaError(.fileReadCorruptFile)
+        case .text(let there): return there.isEmpty || there.utf8.elementsEqual(text.utf8) ? nil : there
+        }
     }
 }
 
@@ -82,7 +91,8 @@ public struct LogFile: Sendable {
     public private(set) var problemURL: URL?
     /// The system's description of a failed read.
     public private(set) var problemReason: String?
-    private var recoverable: String?
+    /// Remains available for retry if writing the recovered text fails after the move.
+    public private(set) var recoverable: String?
     private let known = KnownFile()
 
     public init(store: TextStore, legacy: TextStore? = nil, key: String = logFileName, legacyKey: String = "text") {
@@ -155,10 +165,30 @@ public struct LogFile: Sendable {
 
     /// Saves the log. Refuses while the log has not loaded, so a failed read can never be written over. `changed` gets what
     /// is in the file first when someone else wrote it since the app last read or saved it: it was edited in the Files app.
-    public func save(_ text: String, changed: (String) -> Void = { _ in }) throws {
+    /// Edited into something that isn't all text, it is moved next to the log as it is, and `aside` gets where: refusing
+    /// to save would lose the sets logged since.
+    public func save(_ text: String, changed: (String) throws -> Void = { _ in throw CocoaError(.fileWriteUnknown) },
+                     aside: (URL) -> Void = { _ in }) throws {
         guard writable else { throw LogFileError.notLoaded }
         let url = store.url(for: key)
-        if let other = known.changed(url), other != text { changed(other) }
+        let other: String?
+        do { other = try known.changed(url) } catch let error as CocoaError where error.code == .fileReadCorruptFile {
+            let target = asideURL(now: Date(), calendar: .current)
+            try FileManager.default.moveItem(at: url, to: target)
+            do { try store.save(key, text) } catch {
+                try? FileManager.default.moveItem(at: target, to: url)
+                throw error
+            }
+            known.set(text, url)
+            return aside(target)
+        }
+        if let other, !other.utf8.elementsEqual(text.utf8) {
+            try changed(other)
+            // Making and verifying the backup can take time. A second edit needs its own backup.
+            guard case .text(let current) = Self.read(url), current.utf8.elementsEqual(other.utf8) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
         try store.save(key, text)
         known.set(text, url)
     }
@@ -174,18 +204,7 @@ public struct LogFile: Sendable {
         guard problem != nil, let source = problemURL else { throw LogFileError.notSetAside }
         let fm = FileManager.default
         try fm.createDirectory(at: store.directory, withIntermediateDirectories: true)
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = calendar.timeZone
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = "\(key) set aside \(f.string(from: now))"
-        var target = store.url(for: name)
-        var count = 1
-        while fm.fileExists(atPath: target.path) {
-            count += 1
-            target = store.url(for: "\(name) (\(count))")
-        }
+        let target = asideURL(now: now, calendar: calendar)
         try fm.moveItem(at: source, to: target)
         guard fm.fileExists(atPath: target.path), !fm.fileExists(atPath: source.path) else {
             throw LogFileError.notSetAside
@@ -194,8 +213,27 @@ public struct LogFile: Sendable {
         problem = nil
         problemURL = nil
         problemReason = nil
+        if source == store.url(for: key) { known.set("", source) }
+        // An explicit empty log keeps migration from reviving an old copy at launch.
+        if !text.isEmpty || (source == store.url(for: key) && legacy != nil) { try save(text) }
         recoverable = nil
-        if !text.isEmpty { try store.save(key, text) }
         return (target, text)
+    }
+
+    /// A free name next to the log for a file set aside.
+    private func asideURL(now: Date, calendar: Calendar) -> URL {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let name = "\(key) set aside \(f.string(from: now))"
+        var target = store.url(for: name)
+        var count = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            count += 1
+            target = store.url(for: "\(name) (\(count))")
+        }
+        return target
     }
 }
