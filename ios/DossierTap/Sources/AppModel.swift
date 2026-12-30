@@ -34,7 +34,7 @@ struct Prefs: Codable, Equatable {
     var exerciseUnits: [String: String] = [:]
 
     func training(on date: Date) -> [ExtraTraining] {
-        let weekday = Calendar.current.component(.weekday, from: date)
+        let weekday = Calendar.log.component(.weekday, from: date)
         var sessions = additionalTraining.filter { $0.days.contains(weekday) && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
         if sportDays.contains(weekday) {
             sessions.insert(ExtraTraining(name: sportName.isEmpty ? "Other training" : sportName, days: sportDays, effort: sportEffort), at: 0)
@@ -5214,6 +5214,8 @@ final class AppModel: ObservableObject {
         if route.tab == .today { endIfNothingLeft() }
         onWake?()
         if Calendar.log != datedBy { zoneChanged() } else { refresh() }
+        // A place is picked for the day, kept without its year: a year on, that pick was made again.
+        if let picked = prefs.apartmentDate, picked != today.date { setPrefs { $0.apartmentDate = nil } }
         rerunStartingEffort()
         tickRest()
         if let end = restOverSince { countRestOver(from: end) }
@@ -5290,7 +5292,7 @@ final class AppModel: ObservableObject {
     private func snapshotToday() {
         guard !isSample else { return }
         let before = persistedText, now = self.now
-        let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let day = Calendar.log.dateComponents([.year, .month, .day], from: now)
         guard !before.isEmpty, day != copiedDay else { return }
         guard let backups else { return StorageProblem.report(Self.noCopyToday) }
         copiedDay = day

@@ -365,7 +365,7 @@ struct CardioForm: View {
 
     /// A class logged right after it ended: it began its length ago, on a 5-minute mark.
     static func startGuess(minutes: Double, now: Date = Date()) -> Double {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let c = Calendar.log.dateComponents([.hour, .minute], from: now)
         let clock = Double((c.hour ?? 0) * 60 + (c.minute ?? 0)) - minutes
         let day = 24.0 * 60
         return ((clock.truncatingRemainder(dividingBy: day) + day).truncatingRemainder(dividingBy: day) / 5).rounded(.down) * 5
@@ -374,7 +374,7 @@ struct CardioForm: View {
     /// "6:05 PM" for minutes after midnight.
     static func clockText(_ clock: Double) -> String {
         let total = Int(clock)
-        let date = Calendar.current.date(bySettingHour: total / 60, minute: total % 60, second: 0, of: Date()) ?? Date()
+        let date = Calendar.log.date(bySettingHour: total / 60, minute: total % 60, second: 0, of: Date()) ?? Date()
         return date.formatted(date: .omitted, time: .shortened)
     }
 
@@ -699,7 +699,7 @@ struct CardioForm: View {
 
     /// When the class began. A time still to come today was yesterday's: logged after midnight.
     private var began: Date {
-        let calendar = Calendar.current, now = Date()
+        let calendar = Calendar.log, now = Date()
         let today = calendar.date(bySettingHour: Int(startClock) / 60, minute: Int(startClock) % 60, second: 0, of: now) ?? now
         return today <= now ? today : calendar.date(byAdding: .day, value: -1, to: today) ?? today
     }
@@ -1031,7 +1031,7 @@ struct CardioCard: View {
 
     /// "Today, 5:10 PM", "Yesterday, 5:10 PM", "Wed, 5:10 PM".
     private static func when(_ date: Date) -> String {
-        let day = Calendar.current.isDateInToday(date) ? "Today" : Calendar.current.isDateInYesterday(date) ? "Yesterday"
+        let day = Calendar.log.isDateInToday(date) ? "Today" : Calendar.log.isDateInYesterday(date) ? "Yesterday"
             : date.formatted(.dateTime.weekday(.abbreviated))
         return "\(day), \(date.formatted(date: .omitted, time: .shortened))"
     }

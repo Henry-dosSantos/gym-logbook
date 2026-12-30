@@ -2475,7 +2475,7 @@ struct WorkoutView: View {
     /// A lift never done before: the last set of the closest one, to start from.
     private func closestCard(_ closest: Substitute) -> some View {
         let set = Format.short(model.displaySet(closest.last)), date = closest.day.date()
-        let thisYear = Calendar.current.isDate(date, equalTo: model.now, toGranularity: .year)
+        let thisYear = Calendar.log.isDate(date, equalTo: model.now, toGranularity: .year)
         let day = date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         let name = properName(closest.name)
         return HStack(spacing: Theme.group) {
