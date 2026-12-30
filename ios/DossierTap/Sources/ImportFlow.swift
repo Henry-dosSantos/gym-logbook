@@ -77,7 +77,7 @@ struct ImportFlow: View {
     @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
-    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     /// A focused single-task screen: on a wide window the column stays 640 pt, centred (as in Apple's setup screens).
     private var columnWidth: CGFloat { hSize == .regular ? 640 : .infinity }
 

@@ -15,8 +15,8 @@ struct ScreenSize {
     var short: Bool { vertical == .compact }
     /// Wide or short: lay a screen out as two columns instead of one tall stack.
     var columns: Bool { wide || short }
-    /// 20 pt on compact width, 32 pt on regular width.
-    var margin: CGFloat { wide ? 32 : 20 }
+    /// 16 pt on compact width, 32 pt on regular width.
+    var margin: CGFloat { wide ? 32 : Theme.margin }
 }
 
 extension View {

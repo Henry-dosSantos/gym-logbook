@@ -448,7 +448,7 @@ struct WorkoutView: View {
         }
     }
 
-    private var pageGap: CGFloat { crowded ? 4 : snug ? 7 : Theme.group }
+    private var pageGap: CGFloat { crowded ? 4 : snug ? 7 : lowPage ? Theme.group : Theme.block }
 
     /// Compact width, portrait: the name, then the weight and reps with Log set toward the middle,
     /// and the sets below that.
@@ -488,7 +488,7 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, screen.margin)
             .padding(.top, 4)
-            .padding(.bottom, Theme.group)
+            .padding(.bottom, Theme.block)
             .modifier(RangePage(place: rangePlace, room: rangeRoom))
             .frame(minHeight: undoLeast, alignment: .top)
         }
@@ -496,9 +496,9 @@ struct WorkoutView: View {
         // An empty workout (nothing on screen, nothing to start): one full-width Add exercise at the bottom.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.current == nil {
-                GlassEffectContainer(spacing: Theme.group) { actions }
+                GlassEffectContainer(spacing: Theme.near) { actions }
                     .padding(.horizontal, screen.margin)
-                    .padding(.bottom, Theme.group)
+                    .padding(.bottom, Theme.block)
                     .transition(Theme.rise)
             }
         }
@@ -733,7 +733,7 @@ struct WorkoutView: View {
 
     /// The action buttons, in one glass container so they render together and morph as they come and go.
     private var bottomArea: some View {
-        GlassEffectContainer(spacing: Theme.group) {
+        GlassEffectContainer(spacing: Theme.near) {
             actions
         }
         .animation(Theme.spring, value: model.currentDone)
@@ -1724,7 +1724,7 @@ struct WorkoutView: View {
         LiftNames(slide: liftSlide, now: now, span: headerWidth,
                   room: max(0, headerWidth - (cardioSpec(now.name) == nil ? Theme.tap * 2 + 8 : 0))) { lift in
             headerName(lift)
-                .font((crowded ? lift.name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
+                .font((crowded ? lift.name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold().leading(.tight))
                 .fontDesign(.rounded)
                 .multilineTextAlignment(.leading)
                 .lineLimit(3).minimumScaleFactor(0.6)
@@ -2023,7 +2023,7 @@ struct WorkoutView: View {
 
     /// Both tiles at the height their contents need: no stretching to fill the screen.
     private var tiles: some View {
-        HStack(spacing: Theme.group) {
+        HStack(spacing: Theme.near) {
             ValueTile(
                 label: model.showsBand ? "Band" : model.draft.pair ? "\(model.liftUnit) each" : model.liftUnit,
                 // A lift with no weight yet shows a dash, not a "0" that reads like a real value.
@@ -2089,7 +2089,7 @@ struct WorkoutView: View {
     private var saveProblem: some View {
         if model.saveBlocked != nil {
             SaveProblemCard()
-                .padding(.horizontal, 18).padding(.vertical, 16)
+                .padding(.horizontal, Theme.inset).padding(.vertical, Theme.block)
                 .background(Theme.tile, in: Theme.squircle)
                 .transition(Theme.unfold)
         }
@@ -2455,14 +2455,14 @@ struct WorkoutView: View {
                         .contentTransition(.digits(short))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 12)
                         .frame(minHeight: 30)
                         .overlay { Capsule().strokeBorder(Theme.mid, lineWidth: 1) }
                         .transition(Theme.grow())
                 }
             }
             .animation(reduceMotion ? nil : Theme.spring, value: sets)
-            HStack(spacing: Theme.group) {
+            HStack(spacing: Theme.near) {
                 Button { enterWarmupMode() } label: { rampAction("Do my own") }
                     .buttonStyle(.press)
                     .accessibilityHint("Type the warm-ups yourself")
@@ -2477,7 +2477,7 @@ struct WorkoutView: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .padding(14)
+        .padding(.horizontal, Theme.inset).padding(.vertical, Theme.block)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -2512,7 +2512,7 @@ struct WorkoutView: View {
             .accessibilityLabel("Use \(set) from \(name)")
         }
         .foregroundStyle(Theme.text)
-        .padding(14)
+        .padding(.horizontal, Theme.inset).padding(.vertical, Theme.block)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
@@ -2532,9 +2532,9 @@ struct WorkoutView: View {
             .rolls(title, alignment: .center)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.text.opacity(0.1), in: Theme.squircleSmall)
-            .contentShape(Theme.squircleSmall)
+            .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            .background(Theme.text.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
     }
 
     /// While typing them one at a time, the rest of the ramp still goes in with one tap.
@@ -2548,9 +2548,9 @@ struct WorkoutView: View {
                     .rolls(fillWords(sets.count), alignment: .center)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 8).padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .contentShape(Theme.squircleSmall)
+                    .frame(maxWidth: .infinity, minHeight: Theme.secondHeight)
+                    .background(Theme.tile, in: RoundedRectangle(cornerRadius: Theme.radiusSecond, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.radiusSecond, style: .continuous))
             }
             .buttonStyle(.press)
             .accessibilityValue(sets.map { Format.set($0, units: model.liftUnit) }.joined(separator: ", "))
@@ -2640,9 +2640,9 @@ struct WorkoutView: View {
             .foregroundStyle(Theme.text)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 8).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Theme.tile, in: Theme.squircleSmall)
-            .contentShape(Theme.squircleSmall)
+            .frame(maxWidth: .infinity, minHeight: Theme.secondHeight)
+            .background(Theme.tile, in: RoundedRectangle(cornerRadius: Theme.radiusSecond, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusSecond, style: .continuous))
     }
 
     /// What the main button does now. One button whatever it says: its words roll over and it grows, shrinks or takes
@@ -2712,8 +2712,8 @@ struct WorkoutView: View {
         let saves = logs || main == .logDrop
         // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
         let skips = logs || main == .logWarmup(editing: false)
-        return VStack(spacing: Theme.group) {
-            HStack(spacing: Theme.group) {
+        return VStack(spacing: Theme.near) {
+            HStack(spacing: Theme.near) {
                 Button { press(main) } label: {
                     Text(words(main)).rolls(words(main), alignment: .center, past: 32, room: 8)
                 }
@@ -2740,7 +2740,7 @@ struct WorkoutView: View {
             }
             .modifier(KeepsHeight(on: steadyPage))
             if showsUndo {
-                HStack(spacing: Theme.group) {
+                HStack(spacing: Theme.near) {
                     if case .next = main { oneMoreSet.transition(Theme.grow(.leading)) }
                     if model.dropMode || model.canDrop {
                         dropButton(wordless: typeSize > .xLarge && main != .logDrop && main != .logSet)
@@ -2760,7 +2760,7 @@ struct WorkoutView: View {
             }
             if warmsUp {
                 // Warm-up mode: the same two buttons in the same places, in the warm-up colour.
-                HStack(spacing: Theme.group) {
+                HStack(spacing: Theme.near) {
                     // Typing them one at a time can still be finished with one tap.
                     if let editing = model.warmupEditing {
                         Button {
@@ -2971,8 +2971,8 @@ struct ValueTile: View {
                             BandFace(band: band, height: geo.size.height).transition(Theme.grow())
                         } else {
                             Text(value)
+                                // Each digit as wide as it is: at this size equal widths left holes around every 1 (115).
                                 .font(Theme.number(min(numberSize, geo.size.height * 0.8)))
-                                .monospacedDigit()
                                 .contentTransition(.numericText(value: numeric))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.4)
