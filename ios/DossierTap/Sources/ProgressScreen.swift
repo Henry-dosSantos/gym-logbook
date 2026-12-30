@@ -2703,7 +2703,13 @@ private struct TrendExplorer: View {
             ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog ? fullDate(start) : formatted(start)
         let endText = Calendar.log.isDate(end, inSameDayAs: now) ? "Today" : zoom != nil ? fullDate(end) : formatted(target ?? end)
-        let place: String? = focusDate.flatMap { easy.contains($0) ? "Easier day" : order?($0) }
+        // Under a finger, the usual range: its dotted edges on the chart, and the word for a day over it. None for one under
+        // it: the edges show that, and nobody needs to be told.
+        let usual = inspection == nil ? [] : usualRanges(series, easier: easier)
+        let aboveUsual = !onGoal && zip(series, usual).contains { point, range in
+            point.date == focusDate && range.map { point.load > $0.high } == true
+        }
+        let place: String? = aboveUsual ? "Above usual" : focusDate.flatMap { easy.contains($0) ? "Easier day" : order?($0) }
         let written = held.flatMap { note?($0.date) }
         let detail: String = held.map(heldDetail) ?? subtitle(visible, line: visible.filter { !easy.contains($0.date) }, shown: shown)
         let records = recordMarks(series)
@@ -2806,7 +2812,8 @@ private struct TrendExplorer: View {
                                              holdsSpot: zoomGlides, goalShown: 0, goalTime: target,
                                              goalLoad: goal.map { goalLoad($0, full) } ?? steady.last?.load(full) ?? 0,
                                              inspecting: inspection != nil || held != nil, selected: shown?.date,
-                                             goalSelected: onGoal, lead: lead, note: written))
+                                             goalSelected: onGoal, lead: lead, note: written,
+                                             usual: duration <= Self.usualSpan ? usual : []))
                         .id(line)
                         .transition(Theme.change)
                 }
@@ -2930,6 +2937,9 @@ private struct TrendExplorer: View {
     }
 
     // MARK: Hold, then swipe to zoom
+
+    /// The longest stretch the usual range's edges are drawn on: over years they only crowd the line.
+    static let usualSpan: TimeInterval = 550 * 86400
 
     /// How long a finger that was sliding stays still before it can zoom. One that came down and stayed can at once: the
     /// chart only takes it after a rest.
@@ -3536,6 +3546,8 @@ private struct TrendPlot: View, Animatable {
     var lead: CGFloat = 0
     /// What was written on the selected session's day, beside its point.
     var note: String? = nil
+    /// The usual range around each session's day (`usualRanges`), its edges dotted while a finger is on the chart. Empty: none.
+    var usual: [UsualRange?] = []
 
     func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double,
               within whole: ClosedRange<Date>) -> TrendPlot {
@@ -3777,6 +3789,15 @@ private struct TrendPlot: View, Animatable {
                 dot(highlight, 5, Theme.accent)
             }
         }
+        // Behind the chart, so the line, its fade and the dots stay as they are.
+        .background {
+            ZStack {
+                if usual.contains(where: { $0 != nil }) { usualEdges.transition(Theme.change) }
+            }
+            .animation(Theme.snappy, value: usual.isEmpty)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .overlay {
             // Goes with its point as the chart zooms, and from one point to the next.
             GeometryReader { geo in
@@ -3790,6 +3811,32 @@ private struct TrendPlot: View, Animatable {
             .accessibilityHidden(true)
         }
         .clipped()
+    }
+
+    /// The top and bottom of the usual range, dotted from session to session. The chart's scale never makes room for them.
+    private var usualEdges: some View {
+        Canvas { context, size in
+            guard usual.count == series.count else { return }
+            let scales = fit(size)
+            context.clip(to: Path(CGRect(x: scales.left - 6, y: 0, width: size.width - scales.left + 6, height: size.height)))
+            var edges = Path()
+            for side in [\UsualRange.high, \UsualRange.low] {
+                var drawing = false
+                for (place, i) in scales.onLine.enumerated() {
+                    // On screen, and one past each side, so they run off it.
+                    let before = scales.onLine[max(0, place - 1)], after = scales.onLine[min(scales.onLine.count - 1, place + 1)]
+                    guard let range = usual[i], scales.fractions[after] >= 0, scales.fractions[before] <= 1 else {
+                        drawing = false
+                        continue
+                    }
+                    let point = CGPoint(x: scales.left + scales.width * scales.fractions[i], y: scales.y(range[keyPath: side]))
+                    if drawing { edges.addLine(to: point) } else { edges.move(to: point) }
+                    drawing = true
+                }
+            }
+            context.stroke(edges, with: .color(Theme.text.opacity(0.6)),
+                           style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [0.5, 5.5]))
+        }
     }
 
     /// Solid, so the line and its weights don't run through the words.
