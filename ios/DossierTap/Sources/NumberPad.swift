@@ -240,7 +240,7 @@ private struct PadKeyStyle: ButtonStyle {
             .foregroundStyle(filled ? Theme.onText : Theme.text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(filled ? Theme.text : down ? PadColor.pressed : PadColor.key, in: shape)
-            .modifier(ContrastEdge(shape: shape))
+            .modifier(ContrastEdge(shape: shape, glass: false))
             .contentShape(shape)
             .scaleEffect(down && !reduceMotion ? 0.95 : 1)
             .animation(down ? .spring(duration: 0.08, bounce: 0) : .spring(duration: 0.24, bounce: 0.2), value: down)

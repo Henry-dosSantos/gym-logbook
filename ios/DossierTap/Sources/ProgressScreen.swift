@@ -572,7 +572,7 @@ struct ProgressScreen: View {
                 VStack(spacing: 0) {
                     ForEach(rows, id: \.item.key) { row in
                         VStack(spacing: 0) {
-                            if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
+                            if row.item.key != rows.first?.item.key { Divider().padding(.leading, 16) }
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
@@ -1103,7 +1103,7 @@ private struct ProgressOrganizer: View {
             }
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 20) }
                     row(item)
                 }
                 .slidesOver(fill: Theme.tile)
@@ -1182,7 +1182,7 @@ private struct ProgressOrganizer: View {
             Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(layout.allGroups.enumerated()), id: \.element) { i, group in
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 20) }
                     let on = draft.contains(group)
                     Button {
                         withAnimation(motion) {
@@ -1205,17 +1205,15 @@ private struct ProgressOrganizer: View {
     }
 }
 
-/// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
-/// still stands out from the white screen). Unpicked: the tile colour.
+/// A picked filter chip: solid in the text color, as every other choice in the app. Unpicked: the tile color.
 /// Turned on and off in an animated change. With an animation of its own a chip grew to its new width faster than the
 /// ones beside it made room, and lay over them on the way.
 struct ChipStyle: ViewModifier {
     let active: Bool
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
+            .spreads(active, off: Theme.tile)
     }
 }
 
@@ -2467,7 +2465,7 @@ private struct ReachedBadge: View {
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)
             GoalCheckmark()
                 .trim(from: 0, to: phase >= 2 ? 1 : 0)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .stroke(Theme.onText, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .frame(width: 12, height: 9)
                 .animation(motion(.easeOut(duration: 0.3)), value: phase)
         }
@@ -2489,7 +2487,7 @@ struct GoalBar: View {
         GeometryReader { geo in
             let x = (geo.size.width - Self.dot) * progress
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 3)
+                Capsule().fill(Theme.text.opacity(0.18)).frame(height: 3)
                 Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
                 // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
                 ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
@@ -2817,7 +2815,7 @@ private struct TrendExplorer: View {
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
                                 .contentTransition(.numericText())
                                 .lineLimit(1).minimumScaleFactor(0.46)
-                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accentInk)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
                                 // the words after it jumped aside.
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3349,7 +3347,7 @@ private struct TrendExplorer: View {
     /// The line under the readout, with what was gained since (or "Heaviest yet") in orange.
     private func subtitleWords(_ words: String, detail: String, gain: String?) -> Text {
         guard let gain else { return Text(words) }
-        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accent))")
+        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accentInk))")
     }
 
     /// A point left on: its day, and on a line of estimates the set the estimate is from.
@@ -3833,7 +3831,7 @@ private struct TrendPlot: View, Animatable {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Theme.tile, in: shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.15), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
@@ -3907,7 +3905,6 @@ struct ProgressUnitSwitch: View {
     let choose: (String) -> Void
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var other: String { unit == "kg" ? "lb" : "kg" }
 
@@ -3922,15 +3919,12 @@ struct ProgressUnitSwitch: View {
                 Button { pick(option) } label: {
                     Text(option)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(on ? Color.black : Theme.text)
+                        .foregroundStyle(on ? Theme.onText : Theme.text)
                         .fixedSize()
                         .frame(minWidth: 38, minHeight: 38)
                         .background {
                             if on {
-                                Capsule().fill(Color.white)
-                                    .overlay {
-                                        if scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
-                                    }
+                                Capsule().fill(Theme.ink)
                                     .matchedGeometryEffect(id: "lit", in: space)
                             }
                         }

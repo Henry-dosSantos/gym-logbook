@@ -90,7 +90,7 @@ struct GroupSheet: View {
             VStack(spacing: 0) {
                 ForEach(Array(members.enumerated()), id: \.element) { i, member in
                     VStack(spacing: 0) {
-                        if i > 0 { Divider().padding(.leading, 18) }
+                        if i > 0 { Divider().padding(.leading, 20) }
                         HStack {
                             Text(properName(member)).font(.body.weight(.semibold))
                             Spacer()
@@ -141,7 +141,7 @@ struct GroupSheet: View {
             }
             ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 20) }
                     let on = picked.contains(ex.name)
                     Button {
                         withAnimation(reduceMotion ? nil : Theme.snappy) {

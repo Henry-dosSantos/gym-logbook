@@ -578,7 +578,7 @@ struct SuggestedTag: View {
     var body: some View {
         Text("Suggested")
             .font(.caption.bold())
-            .foregroundStyle(.black)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())

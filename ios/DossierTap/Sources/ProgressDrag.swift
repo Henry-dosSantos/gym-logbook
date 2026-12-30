@@ -272,7 +272,7 @@ struct GroupTray: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.background, in: Theme.squircle)
-                .overlay { Theme.squircle.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                .overlay { Theme.squircle.strokeBorder(Theme.edge, lineWidth: 1) }
                 .shadow(color: .black.opacity(0.3), radius: 14, y: 4)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { drag.tray = $0 }
                 .padding(.bottom, 8)

@@ -371,7 +371,7 @@ struct WorkoutView: View {
                     // Large text on a small phone: the count leaves room for no word at all.
                     Image(systemName: symbol).fontWeight(.semibold)
                 }
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentInk)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(reason.text)
                 if noteSpot == .folded, model.lastNote(name) != nil { noteToggle(name, wordless: true) }
@@ -1724,7 +1724,7 @@ struct WorkoutView: View {
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
     private func headerName(_ name: String) -> Text {
         guard !namePrefix.isEmpty else { return Text(name) }
-        return Text("\(Text(namePrefix).foregroundStyle(Theme.warmup))\(name)")
+        return Text("\(Text(namePrefix).foregroundStyle(Theme.accentInk))\(name)")
     }
 
     private var namePrefix: String {
@@ -1786,13 +1786,11 @@ struct WorkoutView: View {
                     Button {
                         makeWorking(editing, leaving: true)
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 5) {
                             Text("Not a warm-up?").font(.subheadline.weight(.medium))
                             Text("Make set 1")
                                 .font(.headline)
-                                .padding(.horizontal, 8)
-                                .padding(.bottom, 2)
-                                .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                                .modifier(TapPill())
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
@@ -1807,13 +1805,11 @@ struct WorkoutView: View {
             }
             if !model.warmupMode, let deleted = deletedHere, deleted.fromTiles {
                 Button { undoWarmupDelete() } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Warm-up deleted").font(.subheadline.weight(.medium))
                         Text("Undo")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .modifier(TapPill())
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -1827,13 +1823,11 @@ struct WorkoutView: View {
                 Button {
                     if rangePlace.opens { closeRange() } else { openRange() }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Range").font(.subheadline.weight(.medium))
                         Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .modifier(TapPill())
                             .contentTransition(.numericText())
                     }
                     .frame(maxWidth: .infinity)
@@ -1965,7 +1959,7 @@ struct WorkoutView: View {
 
     /// `kind`: labels that say the same about another weight, and only roll their digits.
     private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 5) {
             Text(label).font(.subheadline.weight(.medium))
                 .contentTransition(.numericText())
                 .minimumScaleFactor(0.9)
@@ -2230,7 +2224,7 @@ struct WorkoutView: View {
                     .accessibilityElement(children: .contain)
                 } else if !rows.isEmpty {
                     HStack(spacing: 8) {
-                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
+                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.accentInk)
                             .accessibilityHidden(true)
                         if rows.contains(where: { $0.set.weight?.value != nil }) {
                             Text(model.liftUnit).font(.subheadline).foregroundStyle(Theme.mid)
@@ -2709,7 +2703,8 @@ struct WorkoutView: View {
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
-                                                tint: warmsUp ? Theme.warmup : Theme.text))
+                                                tint: warmsUp ? Theme.warmup : Theme.text,
+                                                ink: warmsUp ? Theme.onAccent : Theme.onText))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
                     if logs { Button("Log as warm-up") { enterWarmupMode() } }
@@ -3014,12 +3009,22 @@ struct ValueTile: View {
             Image(systemName: symbol)
         }
         // No press haptic: the draft's selection tick already fires once per value, and holding repeats it.
-        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusSmall + 6, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusInLarge, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
-        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusSmall + 6)
+        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
+    }
+}
+
+/// A value to tap in the row under the tiles: in a pill, as a set is. The pill takes no height, so its words stay level
+/// with the ones beside it.
+private struct TapPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .background { Capsule().fill(Theme.text.opacity(0.1)).padding(.vertical, -3) }
     }
 }
 
@@ -4777,7 +4782,7 @@ struct WorkoutProgressCard: View {
         .frame(maxWidth: .infinity)
         .background(Theme.background)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }

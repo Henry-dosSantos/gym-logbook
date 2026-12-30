@@ -46,7 +46,7 @@ struct ShareCard: View {
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) { bar }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .tint(.primary)
         .sensoryFeedback(.success, trigger: saved) { _, now in now }
         .task {
@@ -99,7 +99,7 @@ struct ShareCard: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 8)
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 
     private func workout(_ day: NoteDay, undated: Bool) -> some View {
@@ -215,7 +215,7 @@ private struct ShareTile<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
     }
 }
 
@@ -244,7 +244,7 @@ private struct ShareDone: ButtonStyle {
             .foregroundStyle(enabled ? Color(uiColor: .systemBackground) : ShareLook.mid)
             .padding(.horizontal, 20)
             .frame(minHeight: 44)
-            .background(Capsule().fill(enabled ? Color.primary : Color(uiColor: .secondarySystemBackground)))
+            .background(Capsule().fill(enabled ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground)))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.snappy(duration: 0.14), value: configuration.isPressed)

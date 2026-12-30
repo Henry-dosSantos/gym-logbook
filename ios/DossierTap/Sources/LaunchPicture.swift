@@ -75,10 +75,11 @@ enum LaunchPicture {
 
     /// The grey of a picture, 0 to 255. iOS keeps one picture for a Light iPhone and one for a Dark one, under names that
     /// don't say which, and Auto needs to know. So each has a shade of its own, too close for the eye: the asset gives a
-    /// Light iPhone 6 and a Dark one 0, and what is painted here keeps them apart too.
+    /// Light iPhone 6 and a Dark one 0, and what is painted here keeps them apart too. Light is the page's own gray
+    /// (`Theme.background`, #F2F2F7); up to build 44 it was white, 255 and 252.
     static func level(_ look: String, lightPhone: Bool) -> Int {
         let light = look == "light" || (look == "system" && lightPhone)
-        return light ? (lightPhone ? 255 : 252) : (lightPhone ? 6 : 0)
+        return light ? (lightPhone ? 244 : 241) : (lightPhone ? 6 : 0)
     }
 
     /// One kept picture. Nil for anything that isn't one plain near-black or near-white, which is left alone.
@@ -87,7 +88,7 @@ enum LaunchPicture {
         let width: Int, height: Int
         let type: CFString
 
-        var lightPhone: Bool { level < 128 ? level >= 3 : level >= 254 }
+        var lightPhone: Bool { level < 128 ? level >= 3 : level >= 254 || (243...248).contains(level) }
 
         init?(_ file: URL) {
             guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
@@ -168,7 +169,7 @@ enum LaunchPicture {
                     }
                 }
             }
-            return high - low <= 1 && (high <= 12 || low >= 246) ? high : nil
+            return high - low <= 1 && (high <= 12 || low >= 238) ? high : nil
         }
 
         /// With alpha, so that what is painted is written as solid: a skipped byte can be read back as see-through.

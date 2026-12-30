@@ -265,7 +265,7 @@ private struct MenuPanel: ViewModifier {
             .mask { GeometryReader { shape($0) } }
             .background { GeometryReader { shape($0).fill(MenuMotion.fill) } }
             .overlay {
-                GeometryReader { shape($0).strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+                GeometryReader { shape($0).strokeBorder(Theme.edge, lineWidth: 1) }
                     .allowsHitTesting(false)
             }
     }
@@ -313,7 +313,7 @@ private struct MenuCapsule: ViewModifier {
             .spreads(selected, off: MenuMotion.fill)
             .clipShape(shape)
             // Not seen on the chosen one, which is filled with the same color.
-            .overlay { shape.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1) }
+            .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
             .contentShape(Capsule())
     }
 }
@@ -388,7 +388,6 @@ private struct Spreads: ViewModifier {
     let off: Color
     let fill: Color
     let ink: Color
-    let edge: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -399,7 +398,6 @@ private struct Spreads: ViewModifier {
                 content
                     .foregroundStyle(ink)
                     .background(fill, in: Capsule())
-                    .overlay { if let edge { Capsule().strokeBorder(edge, lineWidth: 1.5) } }
                     .mask { Spot(share: on || reduceMotion ? 1 : 0) }
                     .opacity(on || !reduceMotion ? 1 : 0)
                     .allowsHitTesting(false)
@@ -452,9 +450,8 @@ extension View {
     }
 
     /// A round button or a capsule that is on or off. Set in an animated change.
-    func spreads(_ on: Bool, off: Color, fill: Color = Theme.text, ink: Color = Theme.onText,
-                 edge: Color? = nil) -> some View {
-        modifier(Spreads(on: on, off: off, fill: fill, ink: ink, edge: edge))
+    func spreads(_ on: Bool, off: Color, fill: Color = Theme.text, ink: Color = Theme.onText) -> some View {
+        modifier(Spreads(on: on, off: off, fill: fill, ink: ink))
     }
 }
 
