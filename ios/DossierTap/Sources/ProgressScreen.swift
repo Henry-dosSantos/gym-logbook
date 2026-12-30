@@ -579,7 +579,8 @@ struct ProgressScreen: View {
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
-                                        assisted: isAssisted(row.item.key) && row.goal.repsOf != .time)
+                                        assisted: isAssisted(row.item.key) && row.goal.repsOf != .time,
+                                        showsLikely: model.prefs.goalLikely)
                             }
                             .accessibilityIdentifier("progress.goal")
                         }
@@ -2177,7 +2178,7 @@ struct ExerciseDetail: View {
             .font(.headline)
 
             VStack(alignment: .leading, spacing: 14) {
-                GoalStairsChart(steps: steps, assisted: assisted)
+                GoalStairsChart(steps: steps, assisted: assisted, likely: model.prefs.goalLikely ? standing.likely : nil)
 
                 // Reached: the line on top says the goal, and a lighter day since must not stand beside it.
                 if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted) {
@@ -2198,7 +2199,7 @@ struct ExerciseDetail: View {
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.repsOf != nil ? "" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(standing).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.repsOf != nil ? "" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(standing).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")\(likelySentence(standing))")
     }
 
     /// How it is going, and what it takes each week: side by side when both fit on a line.
@@ -2223,8 +2224,15 @@ struct ExerciseDetail: View {
         .monospacedDigit()
     }
 
+    private func likelySentence(_ standing: GoalStanding) -> String {
+        guard model.prefs.goalLikely, let likely = standing.likely else { return "" }
+        return " \(GoalStairsDrawing.words(likely))."
+    }
+
     /// "Needs 2 lb a week": what to add each week from now to be there on the goal's day.
     private func goalPace(_ status: GoalStatus, _ steps: GoalSteps) -> String? {
+        // Within reach says what is left itself.
+        if case .withinReach = status { return nil }
         guard status != .reached, let perWeek = steps.perWeek else { return nil }
         if let counts = goal?.repsOf { return "Needs \(GoalStanding.amount(perWeek: perWeek, counts))" }
         let amount = perWeek < 1 ? "under 1" : jsNumber(perWeek.rounded(.up))
@@ -2256,7 +2264,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case .behind: return "Behind."
-        case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf)
+        case .past, .withinReach: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf)
         case .noTrend: return "Not enough data yet."
         }
     }

@@ -117,6 +117,7 @@ struct SettingsScreen: View {
         let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio heart rate zones bpm class pilates core private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let graph = matches("training progress graph line chart steady estimated max 1rm")
+        let likely = matches("training progress goal goals likely dates date range graph")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup", explain: "Your workout days, rest days and other training.", rows: true) {
@@ -138,6 +139,7 @@ struct SettingsScreen: View {
         if progression { progressionCard }
         if matches("training rep ranges reps progression every exercise") { repRangesCard }
         if graph { graphCard }
+        if likely { likelyCard }
         if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
@@ -330,7 +332,7 @@ extension SettingsScreen {
             destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
                         value: "\(model.places.count)") { PlacesList() }
             rowDivider()
-            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; graphCard; advancedCard }
+            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; graphCard; likelyCard; advancedCard }
             rowDivider()
             destination("Rep ranges", "arrow.up.and.down.text.horizontal", blurb: "How many reps to aim for on each exercise.", scrollBar: true) { RepRangeList() }
             rowDivider()
@@ -640,6 +642,12 @@ extension SettingsScreen {
                       selection: Binding(get: { model.prefs.chartsEstimate ? "estimate" : "steady" },
                                          set: { model.setChartsEstimate($0 == "estimate") }))
         }
+    }
+
+    /// On from the start (Henry, 2026-12-30).
+    fileprivate var likelyCard: some View {
+        SettingToggle("Likely dates on goals", "When you’ll probably reach a goal, from your last three months. Shows once a lift has 8 sessions and is clearly going up. It’s an estimate, and progress often slows down.",
+                      isOn: Binding(get: { model.prefs.goalLikely }, set: { on in withAnimation(Theme.snappy) { model.setGoalLikely(on) } }))
     }
 
     private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."

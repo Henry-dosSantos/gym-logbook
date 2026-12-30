@@ -8,6 +8,8 @@ struct GoalStanding {
     let status: GoalStatus
     /// The latest session on the goal's own measure, in the log's units. Nil before one counts.
     let latest: ProgressPoint?
+    /// The days the goal is likely to be reached (`GoalOutlook`).
+    let likely: ClosedRange<Date>?
     /// The sessions the graph covers and the goal, at the goal's own reps and in the log's units. Below zero for an
     /// assisted exercise.
     private let sessions: [GoalSteps.Moment]
@@ -23,6 +25,7 @@ struct GoalStanding {
         let measured = pacePoints(points, goal)
         status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
         latest = measured.last
+        likely = status == .reached ? nil : GoalOutlook(goal, measured, now: now)?.likely
         (sessions, target) = goalMoments(goal, points, now: now, calendar: .log)
         day = goal.date
         reachedOn = goal.reachedOn
@@ -76,12 +79,18 @@ struct GoalStanding {
         if let counts {
             if case let .behind(perWeek) = status { return "Behind \u{00B7} \(amount(perWeek: perWeek, counts)) needed" }
             if case let .past(left?) = status { return "\(toGo(left, counts)). The date has passed." }
+            if case let .withinReach(left) = status { return "Within reach \u{00B7} \(toGo(left, counts))" }
         }
         switch status {
         case .reached: return "Reached"
         case .onPace: return "On pace"
         case let .behind(perWeek):
             return "Behind \u{00B7} \(weekly(perWeek * share, scale: scale)) \(units) \(assisted ? "less " : "")a week needed"
+        case let .withinReach(toGo):
+            // Rounded up, or 320 would be 3 lb from 316.
+            let step = units == "kg" ? 0.5 : 1
+            let left = max(step, (scale.shown(toGo) / step - 0.001).rounded(.up) * step)
+            return "Within reach \u{00B7} \(jsNumber(left)) \(units) \(assisted ? "less help" : "to go")"
         case let .past(toGo):
             guard let toGo else { return "The date has passed." }
             // Whole pounds or half kilos, and never "0 to go".
@@ -101,6 +110,8 @@ struct GoalRow: View {
     let scale: WeightScale
     let units: String
     let assisted: Bool
+    /// Settings, Likely dates.
+    let showsLikely: Bool
 
     private var reached: Bool { standing.status == .reached }
 
@@ -118,6 +129,11 @@ struct GoalRow: View {
 
     private var words: String { GoalStanding.words(standing.status, share: assisted ? 1 : goal.share, scale: scale, units: units, assisted: assisted, counts: goal.repsOf) }
 
+    private var likelyWords: String {
+        guard showsLikely, let likely = standing.likely else { return "" }
+        return ". \(GoalStairsDrawing.words(likely))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             // A long name takes the line for itself.
@@ -133,7 +149,7 @@ struct GoalRow: View {
                 }
             }
             let steps = standing.steps(scale: scale, units: units)
-            GoalStairsChart(steps: steps, assisted: assisted)
+            GoalStairsChart(steps: steps, assisted: assisted, likely: showsLikely ? standing.likely : nil)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     if let now {
@@ -156,7 +172,8 @@ struct GoalRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), goal \(asked.replacingOccurrences(of: "\u{00D7}", with: "for"))\(day)"
                             + (now.map { ", \($0.replacingOccurrences(of: "\u{00D7}", with: "for").replacingOccurrences(of: "\u{2248}", with: "is about"))" } ?? "")
-                            + ". \(words.replacingOccurrences(of: " \u{00B7}", with: ","))")
+                            + ". \(words.replacingOccurrences(of: " \u{00B7}", with: ","))"
+                            + likelyWords)
     }
 
     private var title: some View { Text(name).font(.body.weight(.semibold)) }

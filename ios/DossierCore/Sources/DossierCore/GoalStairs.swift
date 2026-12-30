@@ -22,6 +22,8 @@ public struct GoalStairs: Hashable, Sendable {
     public let goal: Place
     public let goalDate: Date
     public let reached: Bool
+    /// The days the goal is likely to be reached (`GoalOutlook`). The graph runs on to the last of them.
+    public let likely: ClosedRange<Date>?
     /// The first and the last day of the graph.
     public let from: Date
     public let to: Date
@@ -30,7 +32,7 @@ public struct GoalStairs: Hashable, Sendable {
     private let over: Bool
 
     /// Nil when nothing says when: no session, and a goal without a day.
-    public init?(_ way: GoalSteps) {
+    public init?(_ way: GoalSteps, likely: ClosedRange<Date>? = nil) {
         guard let last = way.stops.last, let day = last.date ?? way.latest else { return nil }
         let reached = last.done
         let nowDate = reached ? day : way.latest
@@ -51,10 +53,13 @@ public struct GoalStairs: Hashable, Sendable {
             }
         }
         let from = steps.first?.date ?? min(nowDate ?? day, day)
-        let to = max(day, nowDate ?? day)
+        // Nothing left to expect of a goal that is reached or whose day is over.
+        let likely = reached || way.over ? nil : likely
+        let to = max(day, nowDate ?? day, likely?.upperBound ?? day)
         let low = min(way.goal, nowWeight ?? way.goal, steps.first?.weight ?? way.goal)
         self.steps = steps
         self.reached = reached
+        self.likely = likely
         self.from = from
         self.to = to
         self.low = low

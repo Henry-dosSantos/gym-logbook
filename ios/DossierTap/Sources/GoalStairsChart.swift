@@ -7,22 +7,25 @@ import SwiftUI
 struct GoalStairsChart: View {
     let steps: GoalSteps
     let assisted: Bool
+    /// The days the goal is likely to be reached. Nil with too little to go by, or turned off in Settings.
+    var likely: ClosedRange<Date>? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 124
 
     var body: some View {
-        let stairs = GoalStairs(steps)
+        let stairs = GoalStairs(steps, likely: likely)
         // A stop more or less, or another unit, makes other stairs: they take the old ones' place.
         ZStack {
             if let stairs {
-                Canvas { context, size in Drawing(stairs: stairs, steps: steps, assisted: assisted, size: size).draw(context) }
+                Canvas { context, size in GoalStairsDrawing(stairs: stairs, steps: steps, assisted: assisted, size: size).draw(context) }
                     .id(stairs)
                     .transition(Theme.change)
             }
         }
         .frame(maxWidth: .infinity)
         // Without a climb there is only the goal's own line and the days under it.
-        .frame(height: min(height, 200) * (stairs?.steps.isEmpty == false ? 1 : 0.45))
+        // The likely days stand over the goal's line, in room of their own.
+        .frame(height: min(height, 200) * ((stairs?.steps.isEmpty == false ? 1 : 0.45) + (stairs?.likely == nil ? 0 : 0.15)))
         .animation(reduceMotion ? nil : Theme.spring, value: stairs)
         // The words around it say it all.
         .accessibilityHidden(true)
@@ -30,7 +33,7 @@ struct GoalStairsChart: View {
 }
 
 /// One drawing of the stairs. Words that would touch others, the dot or the ring are left out.
-private struct Drawing {
+struct GoalStairsDrawing {
     let stairs: GoalStairs
     let steps: GoalSteps
     let assisted: Bool
@@ -42,6 +45,14 @@ private struct Drawing {
 
     private func weight(_ value: Double) -> String { assisted && value == 0 ? "No help" : steps.label(value) }
     private func day(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
+
+    /// "Likely Jan 29 to Jun 14", "Likely by Mar 19" when it could be any day now.
+    static func words(_ likely: ClosedRange<Date>, now: Date = Date()) -> String {
+        func day(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
+        if likely.lowerBound <= now { return "Likely by \(day(likely.upperBound))" }
+        let one = Calendar.log.isDate(likely.lowerBound, inSameDayAs: likely.upperBound)
+        return one ? "Likely \(day(likely.lowerBound))" : "Likely \(day(likely.lowerBound)) to \(day(likely.upperBound))"
+    }
 
     func draw(_ context: GraphicsContext) {
         func words(_ text: String, bright: Bool) -> GraphicsContext.ResolvedText {
@@ -56,8 +67,9 @@ private struct Drawing {
         let wide = sides.map { measure($0.text).width }.max() ?? 0
         let tall = measure(words("0", bright: false)).height
         let left = wide + 8, reach = Self.dot / 2 + 2
-        let plot = CGRect(x: left + reach, y: tall / 2 + 2, width: max(1, size.width - left - reach * 2),
-                          height: max(1, size.height - tall * 1.5 - 8))
+        let over = stairs.likely == nil ? 0 : tall * 0.5 + 7
+        let plot = CGRect(x: left + reach, y: tall / 2 + 2 + over, width: max(1, size.width - left - reach * 2),
+                          height: max(1, size.height - tall * 1.5 - 8 - over))
         // The lowest step stands a little over the floor.
         let climb = plot.height * 0.9
         func point(_ place: GoalStairs.Place) -> CGPoint {
@@ -100,8 +112,22 @@ private struct Drawing {
         }
         context.stroke(path(climbed), with: .color(Theme.ink), style: StrokeStyle(lineWidth: Self.line, lineCap: .round, lineJoin: .round))
 
-        // The goal's ring, but for one the dot would run into on the last days.
         var taken: [CGRect] = []
+        // The days the goal is likely to be reached: a soft bar on its line, the words over it.
+        if let likely = stairs.likely {
+            let from = plot.minX + plot.width * stairs.across(likely.lowerBound), to = plot.minX + plot.width * stairs.across(likely.upperBound)
+            let thick: CGFloat = 9, middle = (from + to) / 2, long = max(thick, to - from)
+            let bar = CGRect(x: min(middle - long / 2, size.width - long), y: plot.minY - thick / 2, width: long, height: thick)
+            context.fill(Path(roundedRect: bar, cornerRadius: thick / 2), with: .color(Theme.ink.opacity(0.26)))
+            taken.append(bar)
+            let text = words(Self.words(likely), bright: true), room = measure(text)
+            if room.width <= size.width {
+                let start = max(0, min(size.width - room.width, middle - room.width / 2))
+                context.draw(text, at: CGPoint(x: start, y: bar.minY - room.height - 1), anchor: .topLeading)
+            }
+        }
+
+        // The goal's ring, but for one the dot would run into on the last days.
         func circle(_ center: CGPoint, _ width: CGFloat) -> CGRect {
             CGRect(x: center.x - width / 2, y: center.y - width / 2, width: width, height: width)
         }

@@ -449,6 +449,8 @@ public enum GoalStatus: Equatable, Sendable {
     case onPace
     /// The estimated 1RM to gain each week from now to reach the goal on time.
     case behind(perWeekNeeded: Double)
+    /// Behind by no more than a normal session's swing on the goal's day (`GoalOutlook`): what is left at the goal's reps.
+    case withinReach(toGo: Double)
     /// The goal's day is over and it was not reached: what is left at the goal's reps, nil with nothing to measure.
     case past(toGo: Double?)
     case noTrend
@@ -546,12 +548,17 @@ public func goalStatus(_ goal: Goal, _ points: [ProgressPoint], pace: [ProgressP
     if estimated ? latest.oneRm >= target : points.contains(where: { $0.oneRm >= target }) { return .reached }
     let gap = target - latest.oneRm
     // An estimate says what is missing at one rep; the goal's own reps ask for less.
-    if past { return .past(toGo: gap <= 0 ? nil : estimated && target > 0 ? gap * goal.weight / target : gap) }
+    let left = estimated && target > 0 ? gap * goal.weight / target : gap
+    if past { return .past(toGo: gap <= 0 ? nil : left) }
     // Strong enough on paper: only the lift itself is missing.
     if gap <= 0 { return .onPace }
     guard trendPerWeek(pace) != nil else { return .noTrend }
     let weeksLeft = goal.date.timeIntervalSince(now) / week
     if let projected = projectedOneRm(pace, on: goal.date), projected >= target { return .onPace }
+    // A weaker day inside the normal swing is no setback (Henry, 2026-12-30).
+    if let outlook = GoalOutlook(goal, pace, now: now, calendar: calendar), outlook.trend(on: goal.date) + outlook.swing >= target {
+        return .withinReach(toGo: left)
+    }
     return .behind(perWeekNeeded: gap / max(1, weeksLeft))
 }
 

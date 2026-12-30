@@ -62,7 +62,7 @@ extension RandomUse {
         case 18: m.setWeightToAdd(pick([1, 2.5, 5, 10])!); return ("weight to add", 0...0)
         case 19: m.setProgressUnit(pick(["lb", "kg"])!); return ("Progress's unit", 0...0)
         case 20: if lifting { m.toggleLiftUnit() }; return ("the lift's unit", 0...0)
-        case 21: m.setChartsEstimate(chance(2)); return ("graph line", 0...0)
+        case 21: m.setChartsEstimate(chance(2)); m.setGoalLikely(chance(2)); return ("graph line", 0...0)
         case 22: if let name { m.setHidden(name, chance(2)) }; return ("hide", 0...0)
         case 23, 24:
             guard let item = pick(m.progressExercises) else { return ("nothing", 0...0) }
