@@ -2115,7 +2115,7 @@ struct ExerciseDetail: View {
             goalButtons { oneLine in
                 Button {
                     var longer = goal
-                    longer.date = Calendar.current.date(byAdding: .day, value: 28, to: Calendar.current.startOfDay(for: now)) ?? now
+                    longer.date = Calendar.log.date(byAdding: .day, value: 28, to: Calendar.log.startOfDay(for: now)) ?? now
                     setGoal(longer)
                 } label: {
                     Text("Four more weeks").font(.headline).fixedSize(horizontal: oneLine, vertical: false)
@@ -2239,7 +2239,7 @@ struct ExerciseDetail: View {
     /// "21 weeks left", "6 days left", "Last day". Nil once reached; the status says when the day has passed.
     private func goalTimeLeft(_ goal: Goal, _ status: GoalStatus) -> String? {
         if status == .reached { return nil }
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: goal.date)).day ?? 0
         if days < 0 { return nil }
         if days == 0 { return "Last day" }
@@ -3105,11 +3105,12 @@ private struct TrendExplorer: View {
     private func show(_ next: ClosedRange<Date>, from: ClosedRange<Date>, onStrip: Bool = false) {
         guard live.shown != next else { return }
         var glide = live.shown == nil ? ZoomGlide(from) : live.glide ?? ZoomGlide(from)
-        glide.move(to: next)
+        glide.move(to: next, at: CACurrentMediaTime())
         live.glide = glide
         var move = Transaction(animation: nil)
         move.chartHand = ChartHand(glides: onStrip || glide.widened, widens: glide.widens)
         withTransaction(move) { live.shown = next }
+        live.looksAgain { change in withTransaction(move, change) }
     }
 
     /// The fingers lifted: the stretch they left is the chart's own now.
@@ -3314,7 +3315,7 @@ private struct TrendExplorer: View {
     }
 
     private func formatted(_ date: Date) -> String {
-        if Calendar.current.isDate(date, equalTo: now, toGranularity: .year) {
+        if Calendar.log.isDate(date, equalTo: now, toGranularity: .year) {
             return date.formatted(.dateTime.month(.abbreviated).day())
         }
         return date.formatted(.dateTime.month(.abbreviated).year())
@@ -3391,7 +3392,7 @@ extension Date {
     /// "Jul 11", with the year when it isn't this one: "since Jul 11" on a chart of four years named the wrong summer.
     var dayAndYear: String {
         let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        return formatted(Calendar.current.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
+        return formatted(Calendar.log.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
     }
 }
 
@@ -3453,6 +3454,8 @@ private struct LivePlot: View {
         let window = live.shown ?? window
         let duration = max(86400, window.upperBound.timeIntervalSince(window.lowerBound))
         let end = window.lowerBound.addingTimeInterval(duration)
+        // Read for `rests`: the glide itself is not watched.
+        let _ = live.rests
         let glide = live.glide
         let now = plot.over(duration, until: end, holdsSpot: live.shown == nil ? plot.holdsSpot : glide?.byRatio != true,
                             still: glide?.still ?? 1, goalShown: goalShown(end))
@@ -3648,11 +3651,12 @@ private struct TrendPlot: View, Animatable {
         // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,
         // going full screen) a fixed 14 pt each side put the line under the bottom edge, where it was cut off.
         // The line may only leave through the sides (the time period), never the top or bottom: a scale still gliding
-        // gives way to what is on screen now.
+        // gives way to what is on screen now, unless that is gone again before it is seen (`chartGive`).
         let inset = min(14, size.height / 6)
         let height = max(1, size.height - inset * 2)
         let needed = reach(loads, fractions, max(0, margin))
-        let low = min(low, needed.low), high = max(high, needed.high)
+        let give = chartGive(margin)
+        let low = low + give * min(0, needed.low - low), high = high + give * max(0, needed.high - high)
         return Fit(loads: loads, fractions: fractions, onLine: series.indices.filter { !easier[$0] }, left: left, width: width,
                    inset: inset, height: height, low: low, high: high, pad: max((high - low) * 0.12, high * 0.02, 1))
     }
