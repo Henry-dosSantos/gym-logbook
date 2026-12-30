@@ -45,6 +45,9 @@ RULES = [
     ("a haptic made as it is needed comes late, the Taptic Engine is still waking up: Haptics.tick, .lightTap or .hold "
      "(Haptics.swift), which stay ready",
      r"FeedbackGenerator\(.*\)\.", {}),
+    ("a press moves every button by the same few points: PressScale (Theme.swift), by way of .press, .fluid or .glassPress. "
+     "By one share of the width a wide button lurches and a small one hardly answers (Henry, 2026-12-30)",
+     r"\.scaleEffect\(.*(?<!\w)(isPressed|pressed)\b.*\d\.\d", {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",

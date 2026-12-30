@@ -211,11 +211,35 @@ struct GlassPress: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .modifier(PressScale(isPressed: isPressed && !reduceMotion, grows: true))
             .brightness(isPressed ? 0.06 : 0)
-            .animation(isPressed ? .spring(duration: 0.16, bounce: 0)
-                                 : .spring(response: 0.38, dampingFraction: 0.55),
-                       value: isPressed)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : PressScale.back, value: isPressed)
+    }
+}
+
+/// Every button moves by about the same few points under the finger, whatever its size (Henry's pick, 2026-12-30). By
+/// one share of its width, Log set grew by 14 points and a round button by not quite 2.
+struct PressScale: ViewModifier {
+    let isPressed: Bool
+    /// Glass swells, everything else gives.
+    let grows: Bool
+    var anchor: UnitPoint = .center
+    /// How long the longer side is. Only read as a finger lands: nothing is drawn again for it.
+    @State private var side = Side()
+
+    final class Side { var length: CGFloat = 0 }
+
+    /// Back up with one soft swing, not a wobble.
+    static let back = Animation.spring(response: 0.34, dampingFraction: 0.72)
+
+    /// What a press adds to or takes from a side of `length`, as a share of it: 6 points, and never more than 6%.
+    nonisolated static func depth(_ length: CGFloat) -> CGFloat { length > 0 ? min(0.06, 6 / length) : 0.035 }
+
+    func body(content: Content) -> some View {
+        let depth = Self.depth(side.length)
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed ? grows ? 1 + depth : 1 - depth : 1, anchor: anchor)
     }
 }
 
@@ -509,9 +533,8 @@ struct FluidButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
-            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
-                                                           : .spring(response: 0.38, dampingFraction: 0.5),
+            .modifier(PressScale(isPressed: configuration.isPressed && !reduceMotion, grows: false, anchor: anchor))
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back,
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }

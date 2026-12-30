@@ -219,16 +219,22 @@ private struct ShareTile<Content: View>: View {
     }
 }
 
-/// The app's own press (Sources/Theme.swift, GlassPress): a button swells a little and springs back.
+/// The app's own press (Sources/Theme.swift, GlassPress and PressScale): a button swells by a few points, whatever its
+/// size, and springs back.
 private struct SharePress: ViewModifier {
     let isPressed: Bool
+    @State private var side = Side()
+
+    private final class Side { var length: CGFloat = 0 }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed && !reduceMotion ? 1 + (side.length > 0 ? min(0.06, 6 / side.length) : 0.035) : 1)
             .brightness(isPressed ? 0.06 : 0)
-            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : .spring(response: 0.38, dampingFraction: 0.55),
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : .spring(response: 0.34, dampingFraction: 0.72),
                        value: isPressed)
     }
 }

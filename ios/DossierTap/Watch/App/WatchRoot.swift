@@ -40,13 +40,26 @@ private func cornerClearance(height: CGFloat, bottom: CGFloat) -> CGFloat {
 /// (at 4 pt everywhere it was 70% of the screen's width on the 49 mm watch).
 private let watchBottomGap: CGFloat = (4 + max(0, watchCorner - 30) * 0.15).rounded()
 
-/// Every watch button dips a little while pressed, like the phone's .press style.
+/// Every watch button dips by a few points while pressed, whatever its size, like the phone's .press style (PressScale
+/// in Sources/Theme.swift).
 private struct WatchPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(watchMotion(.snappy(duration: 0.15)), value: configuration.isPressed)
+        configuration.label.modifier(WatchDip(isPressed: configuration.isPressed))
+    }
+}
+
+private struct WatchDip: ViewModifier {
+    let isPressed: Bool
+    @State private var side = Side()
+
+    private final class Side { var length: CGFloat = 0 }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed ? 1 - (side.length > 0 ? min(0.06, 6 / side.length) : 0.035) : 1)
+            .opacity(isPressed ? 0.8 : 1)
+            .animation(watchMotion(.snappy(duration: 0.15)), value: isPressed)
     }
 }
 
