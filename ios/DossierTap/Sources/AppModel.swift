@@ -779,6 +779,7 @@ final class AppModel: ObservableObject {
         self.prefs = prefs
         learnRenamedActivities(prefs.renamedActivities)
         doc = parseDoc(text)
+        doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
         route.sample = self
         watchStores()
@@ -832,7 +833,23 @@ final class AppModel: ObservableObject {
         ]
     }
 
-    var now: Date { Date() }
+    var now: Date { heldNow ?? Date() }
+    private var heldNow: Date?
+
+    /// A workout begun before midnight belongs to its day until 4 am. Still on screen after that, what is tapped there goes
+    /// with it, and then it ends: at 4 o'clock sharp a set was dropped without a word.
+    private func beforeFour<T>(_ act: () -> T) -> T {
+        let time = now
+        guard heldNow == nil, today.started, opening == nil, todayEntry(doc, time) == nil,
+              let last = doc.entries.last, "\(last.month)/\(last.day)" == today.date,
+              let held = Calendar.log.date(bySettingHour: 3, minute: 59, second: 0, of: time),
+              todayEntry(doc, held) != nil else { return act() }
+        heldNow = held
+        let out = act()
+        heldNow = nil
+        wake()
+        return out
+    }
 
     /// The workout screen is showing: a session is underway and the user is on it (the Workout tab on iPhone).
     var inWorkout: Bool { sessionActive && !atHome }
@@ -1734,6 +1751,8 @@ final class AppModel: ObservableObject {
         if newSession, !prefs.swaps.isEmpty { setPrefs { $0.swaps = [:] } }
         if newSession, !prefs.added.isEmpty { setPrefs { $0.added = [] } }
         if newSession, !prefs.keptList.isEmpty { setPrefs { $0.keptList = [] } }
+        // Those of a workout left, or deleted, earlier today: it had the same number.
+        if newSession, !prefs.supersetDate.isEmpty { setPrefs { ($0.supersets, $0.supersetDate) = ([], "") } }
         if staged != text {
             selectedDayKey = nil
             text = staged
@@ -2558,7 +2577,7 @@ final class AppModel: ObservableObject {
     /// leaving puts that working set back.
     func setWarmupMode(_ on: Bool) {
         guard on != warmupMode || warmupEditing != nil else { return }
-        if on { endDrop() }
+        if on { setDropAside() }
         editsOneWarmup = false
         if on {
             guard let current, cardioSpec(current) == nil else { return }
@@ -2576,7 +2595,7 @@ final class AppModel: ObservableObject {
     /// Warm-up mode, changing warm-up `index`: its values go on the tiles and the button saves them.
     func beginEditingWarmup(_ index: Int) {
         guard let current, currentWarmups.indices.contains(index) else { return }
-        endDrop()
+        setDropAside()
         if !warmupMode {
             workingDraft = draft
             editsOneWarmup = true
@@ -2688,8 +2707,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Puts the log back as it was at `since` (History's Edit workout closed with X): every change made there is
-    /// undone. Sets logged on the watch meanwhile were not made there, so they stay. `marks`: as they were then, when the
-    /// workout was moved to another day.
+    /// undone. Sets logged meanwhile on the watch, the Lock Screen or by Siri were not made there, so they stay.
+    /// `marks`: as they were then, when the workout was moved to another day.
     func revertLog(to snapshot: String, since: Date, marks: WorkoutMarks? = nil) {
         if let marks { putBack(marks) }
         guard snapshot != text else { return }
@@ -3047,7 +3066,7 @@ final class AppModel: ObservableObject {
 
     func select(_ name: String) {
         arrivedFrom = nil
-        endDrop()
+        setDropAside()
         rememberDraft()
         let selected = key(name)
         // Picked again after it was deleted: it is part of the workout again.
@@ -3338,7 +3357,9 @@ final class AppModel: ObservableObject {
         saveNow()
     }
 
-    func logDraft() {
+    func logDraft() { beforeFour(logTiles) }
+
+    private func logTiles() {
         // The Watch and the Lock Screen log what the tiles show: in warm-up mode that is a warm-up.
         if warmupMode { logWarmupDraft(); return }
         if dropMode { logDrop(); return }
@@ -3501,6 +3522,19 @@ final class AppModel: ObservableObject {
             select(partner.name)
             arrivedFrom = partner.from
         }
+        goOnResting(held)
+    }
+
+    /// The drop is left for something else, another exercise or a warm-up: nothing was dropped, so the rest goes on.
+    private func setDropAside() {
+        guard dropMode else { return }
+        tickRest()
+        guard let held = dropHeld else { return }
+        endDrop()
+        goOnResting(held)
+    }
+
+    private func goOnResting(_ held: DropHeld) {
         guard let rest = held.rest, rest.end > now else { return }
         restSource = rest.source
         restExercise = rest.exercise
@@ -3924,7 +3958,7 @@ final class AppModel: ObservableObject {
         endDrop()
         if current.map(key) != key(logged.exercise) { select(logged.exercise) }
         arrivedFrom = nil
-        // Edit workout closed with X puts the sets from the watch back: not this one.
+        // Edit workout closed with X puts the sets from outside back: not this one.
         arrivals.removeAll { $0.ticket.warmup == logged.warmup && key($0.ticket.exercise) == key(logged.exercise)
             && $0.number == logged.sets.count && $0.ticket.drop == (set.drops.isEmpty ? nil : set.drops.count) }
         guard logged.warmup else { return undoLastSet() }
@@ -3941,8 +3975,16 @@ final class AppModel: ObservableObject {
     private(set) var watchLedger = WatchLedger()
     /// Logged, but the log's file could not be written yet: sent again, they only need saving.
     private var unsavedTaps: Set<String> = []
-    /// The watch sets logged since the app opened, for `revertLog`.
+    /// The sets logged away from the app's own screen since it opened (the watch, the Lock Screen, Siri), for `revertLog`.
     private var arrivals: [(at: Date, ticket: WatchTicket, number: Int)] = []
+
+    /// Logs the tiles with `log`, for `logRemotely`, and keeps that they came from there.
+    func arriving(_ log: () -> Bool) -> Bool {
+        let ticket = watchTicket, number = buildingNumber
+        guard log() else { return false }
+        if let ticket { arrivals = (arrivals + [(now, ticket, number)]).suffix(100) }
+        return true
+    }
 
     /// The workout and numbers a Log set tap on the watch is for, handed to the watch with the state.
     var watchTicket: WatchTicket? {
@@ -3998,6 +4040,7 @@ final class AppModel: ObservableObject {
             switch logFromWatch(text, ticket, number: tap.number, superset: group, settings, now) {
             case let .logged(revised):
                 applyLate(revised, tap, ticket)
+                arrivals = (arrivals + [(now, ticket, tap.number)]).suffix(100)
             case .already:
                 receipt = .skipped
                 // A fresh tap sees at once, on the wrist, that the phone was further along.
@@ -4019,7 +4062,6 @@ final class AppModel: ObservableObject {
         remember(tap)
         // The watch forgets the set once it has the answer, so its id is in the file before that.
         Disk.finish()
-        if receipt == .saved { arrivals = (arrivals + [(now, ticket, tap.number)]).suffix(100) }
         return receipt
     }
 
@@ -4200,11 +4242,33 @@ final class AppModel: ObservableObject {
             }
         }
         let onScreen = current.map { key($0) == oldKey } ?? false
+        // Numbers changed for it and not logged yet.
+        if let kept = editedDrafts.removeValue(forKey: oldKey), editedDrafts[newKey] == nil { editedDrafts[newKey] = kept }
+        let tiles = tilesNow
         apply(DossierCore.renameExercise(text, from: old, to: name, settings))
         if onScreen {
             current = canonicalName(name)
+            putBack(tiles)
             refreshCurrent()
         }
+    }
+
+    /// What stands on the tiles beside the working set. Another name for the exercise on screen takes it along: the warm-up or
+    /// the drop that was on them became the next working set.
+    private typealias Tiles = (warmup: Bool, editing: Int?, warmups: Int, draft: SetInput, working: SetInput?, rpe: Double?,
+                               drop: DropHeld?)
+
+    private var tilesNow: Tiles { (warmupMode, warmupEditing, currentWarmups.count, draft, workingDraft, draftRPE, dropHeld) }
+
+    private func putBack(_ tiles: Tiles) {
+        warmupMode = tiles.warmup
+        // Combined with another one its warm-ups are counted anew.
+        warmupEditing = currentWarmups.count == tiles.warmups ? tiles.editing : nil
+        workingDraft = tiles.working
+        draftRPE = tiles.rpe
+        dropHeld = tiles.drop
+        // Gone back to the working set while the log had no such exercise.
+        if tilesAside { draft = tiles.draft }
     }
 
     /// The rename to undo, for `RenamedExercise.time`: on the page or card it was made on, and on the Workout page.
@@ -4272,7 +4336,9 @@ final class AppModel: ObservableObject {
         // Unless another exercise was picked since.
         if onScreen, let shown = undo.current, [undo.from, undo.to].contains(where: { key($0) == key(shown) }) {
             if restExercise.map(key) == key(undo.to) { restExercise = shown }
+            let tiles = tilesNow
             current = shown
+            putBack(tiles)
         }
         refreshCurrent()
         objectWillChange.send()
@@ -4558,14 +4624,19 @@ final class AppModel: ObservableObject {
     }
 
     /// Whether `finish` completes a workout: not one only looked at, or with nothing left in it.
-    var finishCompletes: Bool { opening == nil && !(nothingLeft && logProblem == nil && todayIndex != nil) }
+    var finishCompletes: Bool { opening == nil && today.started && !(nothingLeft && logProblem == nil && todayIndex != nil) }
 
     /// `end`: when the workout ended, for one finished long after its last set (`forgottenFinish`).
-    func finish(at end: Date? = nil) -> Bool {
+    func finish(at end: Date? = nil) -> Bool { beforeFour { finishNow(at: end) } }
+
+    private func finishNow(at end: Date?) -> Bool {
         if opening != nil {
             leaveWorkout()
             return false
         }
+        // Its workout is gone already. Between midnight and 4 am, yesterday's finished one was under way again, and Start
+        // did nothing.
+        guard today.started else { return false }
         // All of it taken back: nothing was completed, so no summary either.
         if endIfNothingLeft() { return false }
         endDrop()
@@ -5024,23 +5095,20 @@ final class AppModel: ObservableObject {
             try backups.snapshotBefore("import original", original, now)
         }
         let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
-        try replaceLog(new, reason: "import")
-        setPrefs { $0.onboarded = true }
-    }
-
-    /// Adds the workouts of a shared note (`NoteInbox`). One dated today is a finished workout, never one under way.
-    func addShared(_ log: String) throws {
+        // One dated today is a finished workout, never one under way. The one that is under way stays so.
         let finished = prefs.finished
-        if parseDoc(log).entries.contains(where: {
-            $0.month == todayDate.month && $0.day == todayDate.day && ($0.year ?? todayDate.year) % 100 == todayDate.year % 100
-        }) {
-            setPrefs { $0.finished = "\(todayDate.month)/\(todayDate.day)" }
+        if !sessionActive, let entry = todayEntry(parseDoc(new), now) {
+            setPrefs { $0.finished = "\(entry.month)/\(entry.day)" }
         }
-        do { try importLog(log, merge: true) } catch {
+        do { try replaceLog(new, reason: "import") } catch {
             setPrefs { $0.finished = finished }
             throw error
         }
+        setPrefs { $0.onboarded = true }
     }
+
+    /// Adds the workouts of a shared note (`NoteInbox`).
+    func addShared(_ log: String) throws { try importLog(log, merge: true) }
 
     func restore(_ snapshot: Snapshot) throws {
         guard let backups else { throw CocoaError(.fileReadUnknown) }
@@ -5087,6 +5155,8 @@ final class AppModel: ObservableObject {
         }
         let restored = prefs.restoring(saved.prefs)
         // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        // A name given since that backup is no class any more.
+        for name in prefs.renamedActivities.keys where restored.renamedActivities[name] == nil { forgetRenamedActivity(name) }
         learnRenamedActivities(restored.renamedActivities)
         if let rules = saved.settings {
             settings = rules
@@ -5120,6 +5190,7 @@ final class AppModel: ObservableObject {
         Disk.finish()
         try BackupStore.replaceLog(in: logStore, backups: backups, current: text, setup: setupBackup(),
                                    replacement: new, reason: reason, now: now)
+        logFile?.wrote(new)
         saveTask?.cancel()
         undoOrigin = nil
         // Numbers on the tiles that weren't logged belong to the log that goes. Kept, a warm-up on screen brought its
@@ -5542,7 +5613,8 @@ final class AppModel: ObservableObject {
     private func scheduleSave() {
         guard logProblem == nil, let logFile else { return }
         let persisted = persistedText
-        Disk.write("log") { try logFile.save(persisted) } done: { [weak self] error in
+        let keep = keepEditedFile()
+        Disk.write("log") { try logFile.save(persisted, changed: keep) } done: { [weak self] error in
             if let error { self?.blockSaves(error) } else { self?.logSaved() }
         }
         saveTask?.cancel()
@@ -5611,13 +5683,26 @@ final class AppModel: ObservableObject {
         saveTask?.cancel()
         do {
             let persisted = persistedText
-            try Disk.writeNow("log") { try logFile.save(persisted) }
+            let keep = keepEditedFile()
+            try Disk.writeNow("log") { try logFile.save(persisted, changed: keep) }
             logSaved()
             onSaved?(persisted, setupMaker())
             return true
         } catch {
             blockSaves(error)
             return false
+        }
+    }
+
+    /// The log was changed in the Files app while this one was open: that version goes to Earlier versions before the one
+    /// here is written over it.
+    private func keepEditedFile() -> @Sendable (String) -> Void {
+        let backups = backups, now = now
+        return { other in
+            guard (try? backups?.snapshotBefore("files", other, now)) != nil else { return }
+            Task { @MainActor in
+                StorageProblem.report("Your log was also changed in the Files app. That version is in Settings, under Earlier versions.")
+            }
         }
     }
 

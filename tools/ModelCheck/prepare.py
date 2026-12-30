@@ -15,6 +15,8 @@ for name in ["AppModel.swift", "AppModel+Plans.swift", "RestDayPhrases.swift", "
     text = (app / name).read_text().replace("import Foundation\n", "import Combine\nimport Foundation\n", 1)
     if name == "CloudSync.swift":  # A property Foundation on Linux lacks: every file is on this machine.
         text = re.sub(r"        let status = try.*\n        return status != .notDownloaded\n", "        return true\n", text)
+    # The time the check says it is, so it can go past midnight, 4 am and New Year.
+    text = text.replace("Date()", "Clock.now")
     (out / name.split("/")[-1]).write_text(text)
 
 

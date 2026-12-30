@@ -1727,6 +1727,7 @@ private struct SnapshotList: View {
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
             case "icloud other phone": return "From another device"
+            case "files": return "Changed in the Files app"
             default: return "Before change"
             }
         }
