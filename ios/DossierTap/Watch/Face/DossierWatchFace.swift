@@ -55,7 +55,7 @@ private struct WorkoutFace: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WatchFace.kind, provider: FaceProvider()) { FaceView(glance: $0.glance) }
             .configurationDisplayName("Workout")
-            .description("Today's workout, your rest and what you did.")
+            .description("Today’s workout, your rest and what you did.")
             .supportedFamilies([.accessoryRectangular, .accessoryCircular, .accessoryCorner, .accessoryInline])
     }
 }

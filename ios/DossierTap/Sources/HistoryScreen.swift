@@ -130,7 +130,7 @@ struct HistoryScreen: View {
         }
         .cardCover(item: $repeating) { past in
             ClosesCard { dismiss in
-                ConfirmCard(title: "Replace today's plan?", message: "You planned today by hand. These exercises take its place.",
+                ConfirmCard(title: "Replace today’s plan?", message: "You planned today by hand. These exercises take its place.",
                             confirmTitle: "Replace", confirm: { dismiss { repeatWorkout(past.entry) } }, cancel: { dismiss() })
             }
         }
@@ -1070,7 +1070,7 @@ struct HistoryScreen: View {
             Label("Do it again", systemImage: "arrow.counterclockwise").fixedSize()
         }
         .buttonStyle(.glassSquircle)
-        .accessibilityHint("Plans today with these exercises at today's weights")
+        .accessibilityHint("Plans today with these exercises at today’s weights")
         // Offered its room first: shared evenly, its words ran out of their half on a narrow phone.
         .layoutPriority(1)
         let share = picture.map { picture in

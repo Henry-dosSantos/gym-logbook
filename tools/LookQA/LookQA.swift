@@ -213,7 +213,7 @@ final class LookQA: XCTestCase {
         guard tap(["Start ", "Continue workout", "Back to workout", "Train anyway"]) else { shot("no-start"); return }
         shot("note-1"); logSetClear("note-1")
         for i in 2...3 { if !tap(["Skip exercise"]) { _ = tap(["Next"]) }; sleep(1); shot("note-\(i)"); logSetClear("note-\(i)")
-            if tap(["Last time's note"], wait: 1) { shot("note-\(i)-open"); _ = tap(["Last time's note"]); shot("note-\(i)-shut") } }
+            if tap(["Last time’s note"], wait: 1) { shot("note-\(i)-open"); _ = tap(["Last time’s note"]); shot("note-\(i)-shut") } }
         for _ in 0..<2 { let name = app.descendants(matching: .any)["workout.exercise"].firstMatch; if name.exists { name.swipeRight(); sleep(1) } }
         shot("note-again"); _ = tap(["Log set"])
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
@@ -843,7 +843,7 @@ final class LookQA: XCTestCase {
         }
 
         tab("settings"); shot("settings"); scrolled("settings", pages: 3)
-        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Today's workout",
+        for page in env["LOOK_SHORT"] == "1" ? ["Rest timer"] : ["Schedule", "Progression", "Rep ranges", "Rest timer", "Units", "Workout colors", "Today’s workout",
                      "Live Activity", "Apple Watch", "Apple Health", "Your log", "Backups", "Help and tips", "Feedback"] {
             tab("settings")
             for _ in 0..<5 { scroll(up: false, fast: true) }
@@ -1286,7 +1286,7 @@ final class LookQA: XCTestCase {
             shot("tutorial-\(i)")
             if app.buttons["Start logging"].exists { app.buttons["Start logging"].tap(); break }
             // The list of topics, after the practice workout.
-            if app.buttons["I'm ready to train"].exists { app.buttons["I'm ready to train"].tap(); sleep(2); continue }
+            if app.buttons["I’m ready to train"].exists { app.buttons["I’m ready to train"].tap(); sleep(2); continue }
             guard app.buttons["Next"].exists else { break }
             app.buttons["Next"].tap(); usleep(900_000)
         }

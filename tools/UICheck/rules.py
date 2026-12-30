@@ -53,6 +53,9 @@ RULES = [
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
      r"\bmodel\.(setPlace|chooseEffort)\((?!entry)",
      {"HomeView.swift": 2, "WorkoutView.swift": 1, "PlaceFinder.swift": 1}),  # in MenuPick.pick; no menu in PlaceFinder
+    ("San Francisco spaces its letters for each size by itself: no spacing set by hand", r"\.(tracking|kerning)\(", {}),
+    ("words on screen have a curly apostrophe (\u2019) and one ellipsis character (\u2026), as iOS itself writes them",
+     r"\"(?:[^\"\\]|\\.)*[A-Za-z)]'[a-z]|[A-Za-z]\.\.\.\"", {"RestSpeech.swift": 1}),  # the old defaults, as they were saved
 ]
 
 # Dark/Light and the choices in Settings do fade: Henry's pick on 2026-12-26, over the rule above. No circle that opens,

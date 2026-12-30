@@ -764,7 +764,7 @@ struct SettingsListRow: View {
             // neither is ever cut short at large text sizes.
             VStack(alignment: .leading, spacing: 2) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         name.lineLimit(1).fixedSize()
                         Spacer(minLength: 0)
                         detail.lineLimit(1).fixedSize()

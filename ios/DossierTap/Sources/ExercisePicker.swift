@@ -690,9 +690,11 @@ struct ExercisePicker: View {
                 }
             } label: {
                 HStack {
-                    Text(group.title).font(.body.weight(.semibold))
-                    Spacer()
-                    Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(group.title).font(.body.weight(.semibold))
+                        Spacer()
+                        Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                    }
                     Image(systemName: "chevron.down")
                         .font(.footnote.bold()).foregroundStyle(Theme.mid)
                         .rotationEffect(.degrees(open ? 180 : 0))

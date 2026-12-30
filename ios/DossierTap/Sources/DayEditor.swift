@@ -309,7 +309,7 @@ struct DayEditor: View {
             Text("Day")
                 .font(.footnote.weight(.bold))
                 .textCase(.uppercase)
-            TextField("Push, Legs, Upper A...", text: $dayName)
+            TextField("Push, Legs, Upper A…", text: $dayName)
                 .font(.title3.weight(.semibold))
                 .fontDesign(.rounded)
                 .textInputAutocapitalization(.words)

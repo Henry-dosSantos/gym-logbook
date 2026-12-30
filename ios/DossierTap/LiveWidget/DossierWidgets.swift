@@ -70,7 +70,7 @@ struct NextWorkoutWidget: Widget {
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Workout")
-        .description("Today's workout: what is next, or how far you are.")
+        .description("Today’s workout: what is next, or how far you are.")
         .supportedFamilies(Self.families)
     }
 
@@ -365,7 +365,7 @@ private struct ScheduleWidgetView: View {
                 Text("Today").font(.system(.headline, design: .rounded)).fontWeight(.bold)
                 Text(date.formatted(.dateTime.weekday(small ? .abbreviated : .wide)
                     .month(small ? .abbreviated : .wide).day()))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(mid)
+                    .font(.system(.subheadline, design: .rounded)).fontWeight(.medium).foregroundStyle(mid)
                     .lineLimit(1).minimumScaleFactor(0.76)
                 Spacer(minLength: 2)
                 if columns {
@@ -373,7 +373,7 @@ private struct ScheduleWidgetView: View {
                         today.frame(maxWidth: .infinity, alignment: .leading)
                         Divider().frame(height: 48)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tomorrow:").font(.subheadline).foregroundStyle(mid)
+                            Text("Tomorrow:").font(.system(.subheadline, design: .rounded)).foregroundStyle(mid)
                             Text(tomorrow).font(.system(.title2, design: .rounded)).fontWeight(.bold)
                                 .lineLimit(2).minimumScaleFactor(0.6)
                         }
@@ -384,7 +384,7 @@ private struct ScheduleWidgetView: View {
                     Spacer(minLength: 2)
                     if !small { Divider().padding(.bottom, 4) }
                     Text("Tomorrow: \(Text(tomorrow).bold().foregroundStyle(.primary))")
-                        .font(small ? .footnote : .subheadline)
+                        .font(.system(small ? .footnote : .subheadline, design: .rounded))
                         .foregroundStyle(mid).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
