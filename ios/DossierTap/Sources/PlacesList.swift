@@ -57,7 +57,7 @@ struct PlacesList: View {
             SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-            SettingBlurb("Pick a place with the button beside the workout's name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
+            SettingBlurb("Pick a place with the button beside the workout’s name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
                 .padding(.horizontal, 16)
         }
         .animation(Theme.spring, value: finder.trouble)
@@ -327,10 +327,7 @@ private struct PlaceIconCard: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 32, height: Theme.tap) }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)

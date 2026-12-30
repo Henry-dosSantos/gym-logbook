@@ -235,10 +235,15 @@ struct DayEditor: View {
                             Text(bout.summary).font(.subheadline)
                         }
                         Spacer()
-                        Button("Remove \(bout.name)", systemImage: "minus.circle") {
+                        Button {
                             withAnimation(Theme.spring) { _ = bouts.remove(at: index) }
+                        } label: {
+                            Image(systemName: "minus.circle").font(.title3)
+                                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                                .contentShape(Rectangle())
                         }
-                        .labelStyle(.iconOnly).font(.title3).frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Remove \(bout.name)")
                     }
                     .padding(16)
                     .background(Theme.tile, in: Theme.squircle)
@@ -304,7 +309,7 @@ struct DayEditor: View {
             Text("Day")
                 .font(.footnote.weight(.bold))
                 .textCase(.uppercase)
-            TextField("Push, Legs, Upper A...", text: $dayName)
+            TextField("Push, Legs, Upper A…", text: $dayName)
                 .font(.title3.weight(.semibold))
                 .fontDesign(.rounded)
                 .textInputAutocapitalization(.words)

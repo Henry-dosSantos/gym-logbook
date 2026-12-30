@@ -1815,7 +1815,7 @@ struct HomeView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(value)
                         .font(number)
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(value))
                         .animation(Theme.snappy, value: value)
                     if let unit {
                         Text(unit)
@@ -1836,7 +1836,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
     }
 
@@ -1845,7 +1845,7 @@ struct HomeView: View {
         let current = model.current.map(model.key)
         let sets = left.reduce(0) { $0 + $1.left }
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Still to do").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if sets > 0 {
@@ -2025,13 +2025,14 @@ struct HomeView: View {
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
     private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
                               brief: Bool = false) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
                         Text("Completed").lineLimit(1).minimumScaleFactor(0.5)
                     }
@@ -2076,7 +2077,7 @@ struct HomeView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     }
-                    .contentShape(Rectangle())
+                    .touchable(Rectangle(), short: 4, .vertical)
                 }
                 .buttonStyle(.press)
                 .accessibilityHint("Show this workout in History")
@@ -2418,7 +2419,6 @@ struct WorkoutList: View {
                         if joined, group?.first == key {
                             Text("SUPERSET")
                                 .font(.caption.weight(.bold))
-                                .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
                                 .grown(!loose, .leading)
@@ -2813,7 +2813,7 @@ struct WorkoutList: View {
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
-                        Text(prefix).contentTransition(.numericText()).rolls(logged.isEmpty)
+                        Text(prefix).contentTransition(.digits(prefix)).rolls(logged.isEmpty)
                             .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
@@ -2841,13 +2841,13 @@ struct WorkoutList: View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 18).padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
+        .background(Theme.tile, in: Theme.squircleSmall)
         // Never see-through: carried over another card, the sets of both ran into each other.
         .background(Theme.background, in: Theme.squircleSmall)
         .overlay {
             // One outline that moves to the exercise picked.
             if selected {
-                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5)
+                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 2)
                     .matchedGeometryEffect(id: "selected", in: marks)
                     .transition(Theme.transition(.identity))
             }
@@ -2970,7 +2970,7 @@ private extension WorkoutList {
                     // last left.
                     ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
                         SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(Format.short(scale.set(row.value))))
                             .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
                             // Out of its corner, so it only fills the room the ones after it have left.
                             .transition(Theme.grow(.topLeading))
@@ -3202,7 +3202,7 @@ struct Stat: View {
     var number: Double?
 
     private var transition: ContentTransition {
-        number.map { ContentTransition.numericText(value: $0) } ?? .numericText()
+        number.map { ContentTransition.numericText(value: $0) } ?? .digits(value)
     }
 
     var body: some View {
@@ -3650,7 +3650,7 @@ struct WeekCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Shows this day's workout")
+        .accessibilityHint("Shows this day’s workout")
     }
 }
 

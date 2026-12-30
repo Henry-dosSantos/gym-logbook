@@ -116,7 +116,6 @@ struct SetupFlow: View {
                 .frame(maxWidth: .infinity)
                 .background(Theme.background.ignoresSafeArea(edges: .bottom))
         }
-        .sensoryFeedback(.selection, trigger: step)
     }
 
     private var topBar: some View {
@@ -177,7 +176,7 @@ struct SetupFlow: View {
                                 detail: "From any app or notes, with a chatbot."),
                     SetupOption(.file, "Import a file", symbol: "doc",
                                 detail: "From Strong, Hevy, Excel or a Dossier backup."),
-                    SetupOption(.fresh, hasLog ? "Keep what's here" : "Start fresh", symbol: "plus",
+                    SetupOption(.fresh, hasLog ? "Keep what’s here" : "Start fresh", symbol: "plus",
                                 detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "No history yet. Dossier learns as you go."),
                 ], suggested: .fresh, selection: $history)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,13 +225,13 @@ struct SetupFlow: View {
                 }))
             }
         case .tour:
-            SetupPage(paired: paired, title: "You're set", line: training == .classes ? "One more choice, then you're ready for class."
+            SetupPage(paired: paired, title: "You’re set", line: training == .classes ? "One more choice, then you’re ready for class."
                           : "One more choice, then straight to your first workout.") {
                 SetupChoices(options: [
                     SetupOption(true, "Start the tutorial", symbol: "hand.tap",
                                 detail: "A short practice workout, about a minute. It runs on sample workouts, not your own, and nothing you do in it is saved to your log."),
                     SetupOption(false, "Skip the tutorial", symbol: "forward",
-                                detail: "It's in Settings any time, under Help and tips."),
+                                detail: "It’s in Settings any time, under Help and tips."),
                 ], suggested: true, selection: $tour)
                 Text(startsWith)
                     .font(.subheadline.weight(.medium))
@@ -309,7 +308,7 @@ struct SetupFlow: View {
             }
             .contentShape(Theme.squircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(suggested ? "Suggested" : "")
@@ -566,7 +565,7 @@ struct SetupChoiceRow: View {
             }
             .contentShape(Theme.squircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(suggested ? "Suggested" : "")
@@ -578,7 +577,7 @@ struct SuggestedTag: View {
     var body: some View {
         Text("Suggested")
             .font(.caption.bold())
-            .foregroundStyle(.black)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Theme.accent, in: Capsule())

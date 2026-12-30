@@ -52,8 +52,8 @@ for look in ["dark", "light", "system", "dark", "system", "light", "dark"] {
     LaunchPicture.paint(folder, look, phoneIsLight: false)
     let onLight = light.map(level), onDark = dark.map(level)
     let white = look == "light"
-    check(onLight.allSatisfy { white || look == "system" ? $0 == 255 : $0 == 6 }, "\(look) on a Light iPhone: \(onLight)")
-    check(onDark.allSatisfy { white ? $0 == 252 : $0 == 0 }, "\(look) on a Dark iPhone: \(onDark)")
+    check(onLight.allSatisfy { white || look == "system" ? $0 == 244 : $0 == 6 }, "\(look) on a Light iPhone: \(onLight)")
+    check(onDark.allSatisfy { white ? $0 == 241 : $0 == 0 }, "\(look) on a Dark iPhone: \(onDark)")
     check(LaunchPicture.paint(folder, look, phoneIsLight: false) == 0, "\(look) again changes nothing")
 }
 
@@ -64,13 +64,13 @@ print("kind after painting a KTX: \(kept?.type as String? ?? "none"), \((try? Da
 // iOS draws one again, as after an update.
 Thread.sleep(forTimeInterval: 0.05)
 write(6, ktx, to: light[0])
-check(LaunchPicture.paint(folder, "light", phoneIsLight: false) == 1 && level(light[0]) == 255, "a picture drawn again is painted again")
+check(LaunchPicture.paint(folder, "light", phoneIsLight: false) == 1 && level(light[0]) == 244, "a picture drawn again is painted again")
 check(try! Data(contentsOf: other) == otherBefore, "a picture that isn't plain is left alone")
 check(try! Data(contentsOf: otherKTX) == otherKTXBefore, "a KTX that isn't plain is left alone")
 let shown = (light + dark).map { file in
     CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(LaunchPicture.Picture.drawn)
 }
-check(shown == [255, 255, 252, 252], "what was painted also draws white, over anything: \(shown)")
+check(shown == [244, 244, 241, 241], "what was painted also draws light gray, over anything: \(shown)")
 check(try! String(contentsOf: text, encoding: .utf8) == "not a picture", "another file is left alone")
 check(LaunchPicture.paint(folder.appendingPathComponent("missing"), "light", phoneIsLight: true) == 0, "no folder, no harm")
 
@@ -79,10 +79,16 @@ for file in light + dark { write(0, ktx, to: file) }
 for phoneIsLight in [true, false, true] {
     LaunchPicture.paint(folder, "system", phoneIsLight: phoneIsLight)
     let levels = (light + dark).map(level)
-    check(levels.allSatisfy { phoneIsLight ? $0 >= 252 : $0 == 0 }, "Auto, old pictures, iPhone \(phoneIsLight ? "Light" : "Dark"): \(levels)")
+    check(levels.allSatisfy { phoneIsLight ? $0 >= 241 : $0 == 0 }, "Auto, old pictures, iPhone \(phoneIsLight ? "Light" : "Dark"): \(levels)")
 }
 LaunchPicture.paint(folder, "dark", phoneIsLight: true)
 check((light + dark).map(level).allSatisfy { $0 == 0 }, "old pictures, Dark app on a Light iPhone: black")
+
+// White ones an earlier build painted, in both shades: Auto still knows which is which, and they turn light gray.
+for file in light { write(255, ktx, to: file) }
+for file in dark { write(252, ktx, to: file) }
+LaunchPicture.paint(folder, "system", phoneIsLight: true)
+check(light.map(level) == [244, 244] && dark.map(level) == [0, 0], "white pictures from before, Auto: \((light + dark).map(level))")
 
 try? FileManager.default.removeItem(at: folder)
 print(wrong == 0 ? "Launch pictures: all right" : "Launch pictures: \(wrong) wrong")

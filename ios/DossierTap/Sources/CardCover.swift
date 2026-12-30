@@ -204,7 +204,7 @@ struct CardStage<Card: View>: View {
                 .overlay {
                     if floats {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(Theme.text.opacity(0.16), lineWidth: 1)
+                            .strokeBorder(Theme.edge, lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
@@ -1197,7 +1197,7 @@ extension View {
     func cardSurface() -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
         return background(Theme.background, in: shape)
-            .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+            .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
     }
@@ -1436,10 +1436,13 @@ struct PromptCard: View {
                 .disabled(empty)
                 .opacity(empty ? 0.4 : 1)
                 .animation(Theme.quick, value: empty)
-            Button("Cancel", action: cancel)
-                .buttonStyle(.press)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            Button(action: cancel) {
+                Text("Cancel")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
         }
         .padding(20)
         .padding(.top, 4)

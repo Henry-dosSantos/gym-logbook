@@ -365,7 +365,7 @@ struct ProgressScreen: View {
                         Group {
                             goalsSection(all)
                             pinSection(all)
-                            HStack {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text("By muscle group").font(.headline)
                                 Spacer()
                                 Text("\(all.count) \(all.count == 1 ? "exercise" : "exercises")")
@@ -572,7 +572,7 @@ struct ProgressScreen: View {
                 VStack(spacing: 0) {
                     ForEach(rows, id: \.item.key) { row in
                         VStack(spacing: 0) {
-                            if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, 16) }
+                            if row.item.key != rows.first?.item.key { Divider().padding(.leading, 16) }
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
@@ -695,10 +695,12 @@ struct ProgressScreen: View {
                     }
                 } label: {
                     HStack {
-                        Text(group.id).font(.body.weight(.semibold))
-                        Spacer()
-                        Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                            .contentTransition(.numericText())
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(group.id).font(.body.weight(.semibold))
+                            Spacer()
+                            Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                                .contentTransition(.digits("\(group.items.count)"))
+                        }
                         Image(systemName: "chevron.down")
                             .font(.footnote.bold()).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -752,11 +754,13 @@ struct ProgressScreen: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text("\(group.older.count) older").font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
-                    Spacer(minLength: 8)
-                    if let since {
-                        Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(group.older.count) older").font(.body.weight(.semibold))
+                            .contentTransition(.digits("\(group.older.count)"))
+                        Spacer(minLength: 8)
+                        if let since {
+                            Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+                        }
                     }
                     Image(systemName: "chevron.down")
                         .font(.footnote.bold()).foregroundStyle(Theme.mid)
@@ -1054,7 +1058,7 @@ private struct ProgressOrganizer: View {
                     Haptics.success()
                     dismiss()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(draft.count)"))
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
@@ -1080,10 +1084,7 @@ private struct ProgressOrganizer: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $query)
             }
         }
         .padding(.horizontal, 16)
@@ -1098,12 +1099,12 @@ private struct ProgressOrganizer: View {
                 Text("No exercises match")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
+                    .padding(16)
                     .slidesOver(fill: Theme.tile)
             }
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 16) }
                     row(item)
                 }
                 .slidesOver(fill: Theme.tile)
@@ -1124,7 +1125,7 @@ private struct ProgressOrganizer: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .contentShape(Rectangle())
@@ -1139,7 +1140,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
             .accessibilityAddTraits(pinned ? .isSelected : [])
         }
@@ -1158,7 +1159,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: on ? "checkmark.circle.fill" : "circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .disabled(included)
             .opacity(included ? 0.5 : 1)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1182,7 +1183,7 @@ private struct ProgressOrganizer: View {
             Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(layout.allGroups.enumerated()), id: \.element) { i, group in
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 16) }
                     let on = draft.contains(group)
                     Button {
                         withAnimation(motion) {
@@ -1191,7 +1192,7 @@ private struct ProgressOrganizer: View {
                     } label: {
                         rowLabel(group, symbol: on ? "checkmark.circle.fill" : "circle")
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -1205,17 +1206,15 @@ private struct ProgressOrganizer: View {
     }
 }
 
-/// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
-/// still stands out from the white screen). Unpicked: the tile colour.
+/// A picked filter chip: solid in the text color, as every other choice in the app. Unpicked: the tile color.
 /// Turned on and off in an animated change. With an animation of its own a chip grew to its new width faster than the
 /// ones beside it made room, and lay over them on the way.
 struct ChipStyle: ViewModifier {
     let active: Bool
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
+            .spreads(active, off: Theme.tile)
     }
 }
 
@@ -1252,9 +1251,7 @@ private struct SearchRow: View {
                     .submitLabel(.search)
                     .onSubmit { searching.wrappedValue = false }
                 if !query.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $query)
                 }
             }
             .padding(.horizontal, 12)
@@ -1353,7 +1350,8 @@ private struct FilterOpening: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                 Spacer()
                 Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
-                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+                    .font(.subheadline.bold())
+                    .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             }
             .foregroundStyle(Theme.text)
             .padding(.bottom, 9)
@@ -1542,6 +1540,7 @@ private struct PlaceFilter: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
                 .animation(MenuMotion.button(on, calm: true), value: on)
+                .contentShape(Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
@@ -1999,7 +1998,6 @@ struct ExerciseDetail: View {
             GroupSheet(name: name)
                 .environmentObject(model)
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
         .fullScreenCover(isPresented: $fullChart, onDismiss: {
@@ -2181,7 +2179,7 @@ struct ExerciseDetail: View {
                 if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
                     AlongBar {
                         Text(now)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(now))
                             .layoutValue(key: AlongBar.Place.self, value: progress)
                     }
                     .font(.subheadline.weight(.semibold))
@@ -2198,7 +2196,8 @@ struct ExerciseDetail: View {
 
             goalStanding(status, steps)
         }
-        .padding(20)
+        // The same edge as the cards above and below it.
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
@@ -2296,11 +2295,12 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.semibold))
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
-                .contentTransition(.numericText())
+                .contentTransition(.digits(value))
             Text(date).font(.footnote)
                 .rolls(date)
         }
-        .padding(16)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
@@ -2474,7 +2474,7 @@ private struct ReachedBadge: View {
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)
             GoalCheckmark()
                 .trim(from: 0, to: phase >= 2 ? 1 : 0)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .stroke(Theme.onText, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .frame(width: 12, height: 9)
                 .animation(motion(.easeOut(duration: 0.3)), value: phase)
         }
@@ -2496,7 +2496,7 @@ struct GoalBar: View {
         GeometryReader { geo in
             let x = (geo.size.width - Self.dot) * progress
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(uiColor: .systemGray5)).frame(height: 3)
+                Capsule().fill(Theme.text.opacity(0.18)).frame(height: 3)
                 Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
                 // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
                 ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
@@ -2538,7 +2538,7 @@ struct GoalWeights: View {
                     }
                 }
                 .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(steps.label(stop.weight)))
                 .fixedSize()
                 .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
                 .transition(Theme.grow())
@@ -2822,9 +2822,9 @@ private struct TrendExplorer: View {
                             Text("0").font(Theme.number(regular ? 40 : 30)).hidden()
                             Text(readout)
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
-                                .contentTransition(.numericText())
+                                .contentTransition(.digits(readout))
                                 .lineLimit(1).minimumScaleFactor(0.46)
-                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accentInk)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
                                 // the words after it jumped aside.
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3357,7 +3357,7 @@ private struct TrendExplorer: View {
     /// The line under the readout, with what was gained since (or "Heaviest yet") in orange.
     private func subtitleWords(_ words: String, detail: String, gain: String?) -> Text {
         guard let gain else { return Text(words) }
-        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accent))")
+        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accentInk))")
     }
 
     /// A point left on: its day, and on a line of estimates the set the estimate is from.
@@ -3844,7 +3844,7 @@ private struct TrendPlot: View, Animatable {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Theme.tile, in: shape)
-        .overlay { shape.strokeBorder(Theme.text.opacity(0.15), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
@@ -3918,7 +3918,6 @@ struct ProgressUnitSwitch: View {
     let choose: (String) -> Void
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var other: String { unit == "kg" ? "lb" : "kg" }
 
@@ -3933,21 +3932,19 @@ struct ProgressUnitSwitch: View {
                 Button { pick(option) } label: {
                     Text(option)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(on ? Color.black : Theme.text)
+                        .foregroundStyle(on ? Theme.onText : Theme.text)
                         .fixedSize()
                         .frame(minWidth: 38, minHeight: 38)
                         .background {
                             if on {
-                                Capsule().fill(Color.white)
-                                    .overlay {
-                                        if scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
-                                    }
+                                Capsule().fill(Theme.ink)
                                     .matchedGeometryEffect(id: "lit", in: space)
                             }
                         }
-                        .contentShape(Capsule())
+                        // With the capsule's edge around it, 44.
+                        .touchable(Capsule(), short: 6, .vertical)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
             }
         }
         .padding(4)

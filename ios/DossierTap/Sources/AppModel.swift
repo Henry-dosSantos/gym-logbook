@@ -4614,11 +4614,14 @@ final class AppModel: ObservableObject {
     var orderedToday: [TodayExercise] { loggedSteps.compactMap(\.lift) }
 
     /// The exercise a forward swipe or Next would land on.
-    var workoutNextName: String? {
+    var workoutNextName: String? { workoutName(forward: true) }
+
+    /// The one a swipe either way would land on. Nil at the end of the list.
+    func workoutName(forward: Bool) -> String? {
         let steps = workoutSteps
         guard let index = workoutIndex, steps.count > 1 else { return nil }
         let missed = notDoneToday
-        let result = swipeWorkout(steps, from: index, forward: true) { missed[key($0.name)] != nil }
+        let result = swipeWorkout(steps, from: index, forward: forward) { missed[key($0.name)] != nil }
         let name = result.order[result.index].name
         return key(name) == key(current ?? "") ? nil : name
     }
@@ -4706,7 +4709,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Whether `finish` completes a workout: not one only looked at, or with nothing left in it.
-    var finishCompletes: Bool { opening == nil && !(nothingLeft && logProblem == nil && todayIndex != nil) }
+    var finishCompletes: Bool { opening == nil && today.started && !(nothingLeft && logProblem == nil && todayIndex != nil) }
 
     /// `end`: when the workout ended, for one finished long after its last set (`forgottenFinish`).
     func finish(at end: Date? = nil) -> Bool { beforeFour { finishNow(at: end) } }
@@ -4716,6 +4719,9 @@ final class AppModel: ObservableObject {
             leaveWorkout()
             return false
         }
+        // Its workout is gone already. Between midnight and 4 am, yesterday's finished one was under way again, and Start
+        // did nothing.
+        guard today.started else { return false }
         // All of it taken back: nothing was completed, so no summary either.
         if endIfNothingLeft() { return false }
         endDrop()
@@ -5234,6 +5240,8 @@ final class AppModel: ObservableObject {
         }
         let restored = prefs.restoring(saved.prefs)
         // Before anything is worked out again, or a renamed class in the log is taken for a lifting day.
+        // A name given since that backup is no class any more.
+        for name in prefs.renamedActivities.keys where restored.renamedActivities[name] == nil { forgetRenamedActivity(name) }
         learnRenamedActivities(restored.renamedActivities)
         if let rules = saved.settings {
             settings = rules

@@ -219,6 +219,31 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
+/// What a drag past its end gives: less and less the further it is pulled, up to `room` points, as a page pulled past its
+/// top does. In place of a fixed part of the way, which either ran on or came to a dead stop.
+func rubber(_ over: CGFloat, room: CGFloat) -> CGFloat {
+    guard over != 0, room > 0 else { return 0 }
+    return over / (1 / 0.55 + abs(over) / room)
+}
+
+/// How a row with buttons behind it moves, the same in every list.
+enum RowPull {
+    /// Where the row stands for a finger that has taken it to `raw`: under it as far as the buttons, then giving a little,
+    /// as it does to the right of closed.
+    static func place(_ raw: CGFloat, reveal: CGFloat) -> CGFloat {
+        raw > 0 ? rubber(raw, room: 60) : raw < -reveal ? -reveal + rubber(raw + reveal, room: 60) : raw
+    }
+
+    /// Let go at `from`, on its way to `to`: it goes on at the finger's own `speed` (points a second). From rest, a
+    /// flicked row stopped for a moment under the finger and then set out again. Held to what barely passes the end.
+    static func settle(from: CGFloat = 0, to: CGFloat = 0, speed: CGFloat = 0) -> Animation? {
+        guard !Theme.reduceMotion else { return nil }
+        let way = to - from
+        let start = abs(way) < 1 ? 0 : min(24, max(-8, speed / way))
+        return .interpolatingSpring(duration: 0.32, bounce: 0.14, initialVelocity: start)
+    }
+}
+
 /// Swipe left to reveal a red Delete, then tap it to delete. A swipe alone never deletes: the row stops a little
 /// past the button however far it is pulled (a full swipe used to delete, which a slanted scroll could do by
 /// accident). Tap the row to act on it, tap it while Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its sideways
@@ -241,7 +266,6 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
 
     private let reveal: CGFloat = 88
     private var isOpen: Bool { open == id }
-    private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -255,7 +279,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                         .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel(deleteLabel)
                 // The drag uncovers it; the row coming back covers it again.
                 .transition(.asymmetric(insertion: .identity, removal: Theme.uncover(.trailing)))
@@ -269,7 +293,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                             .background(Theme.tile)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 } else {
                     content()
                 }
@@ -281,7 +305,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         .gesture(RowSwipe(allowsRightward: isOpen || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0, dragBase == nil, !removing { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil, !removing { withAnimation(RowPull.settle()) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: removing) { _, new in new }
         .accessibilityAction(named: deleteLabel) { delete() }
@@ -294,15 +318,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         if open != nil, open != id { open = nil }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
-        // Follows the finger to the button, then resists; rubber-bands to the right of closed.
-        let raw = base + dx
-        if raw > 0 {
-            offset = raw * 0.2
-        } else if raw < -reveal {
-            offset = -reveal - min(40, (-raw - reveal) * 0.25)
-        } else {
-            offset = raw
-        }
+        offset = RowPull.place(base + dx, reveal: reveal)
     }
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
@@ -310,15 +326,15 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         guard !removing else { return }
         // Opens only when pulled most of the way to the button, or flicked there deliberately.
         if offset < -reveal * 0.7 || (velocity < -700 && offset < -reveal * 0.4) {
-            withAnimation(settle) { offset = -reveal }
+            withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { offset = -reveal }
             open = id
         } else {
-            close()
+            close(velocity)
         }
     }
 
-    private func close() {
-        withAnimation(settle) { offset = 0 }
+    private func close(_ speed: CGFloat = 0) {
+        withAnimation(RowPull.settle(from: offset, speed: speed)) { offset = 0 }
         if open == id { open = nil }
     }
 
@@ -353,11 +369,9 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     @State private var dragBase: CGFloat?
     /// The buttons are there from the first swipe on.
     @State private var swiped = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let slot: CGFloat = 54
     private var reveal: CGFloat { slot * CGFloat(actions.count) }
-    private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -392,7 +406,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
         .gesture(RowSwipe(allowsRightward: open == id || offset < 0, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
-            if now != id, offset != 0, dragBase == nil { withAnimation(settle) { offset = 0 } }
+            if now != id, offset != 0, dragBase == nil { withAnimation(RowPull.settle()) { offset = 0 } }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: open == id) { _, new in new }
         .accessibilityActions {
@@ -408,23 +422,22 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
         if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)
         dragBase = base
-        let raw = base + dx
-        offset = raw > 0 ? raw * 0.2 : max(raw, -reveal - 40)
+        offset = RowPull.place(base + dx, reveal: reveal)
     }
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
         guard !actions.isEmpty else { return }
         if offset < -reveal * 0.4 || velocity < -400 {
-            withAnimation(settle) { offset = -reveal }
+            withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { offset = -reveal }
             open = id
         } else {
-            close()
+            close(velocity)
         }
     }
 
-    private func close() {
-        withAnimation(settle) { offset = 0 }
+    private func close(_ speed: CGFloat = 0) {
+        withAnimation(RowPull.settle(from: offset, speed: speed)) { offset = 0 }
         if open == id { open = nil }
     }
 }

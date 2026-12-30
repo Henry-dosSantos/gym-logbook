@@ -254,13 +254,13 @@ extension Walkthrough {
     private static func charts() -> [CoachStep] {
         let bench = SampleLog.featured
         return [
-            CoachStep(id: "progress", target: .tab(.progress), title: "See how far you've come",
+            CoachStep(id: "progress", target: .tab(.progress), title: "See how far you’ve come",
                       text: "Every exercise has its own chart. Tap Progress.",
                       tab: .today,
                       done: { model, _ in model.route.tab == .progress },
                       perform: { $0.route.tab = .progress }),
             CoachStep(id: "lift", target: .marks([.lift]), title: "Open a lift",
-                      text: "Tap \(bench). It's pinned, so it stays on top.",
+                      text: "Tap \(bench). It’s pinned, so it stays on top.",
                       tab: .progress, pause: 0.5,
                       unless: { CoachMarkView.find(.plot) != nil },
                       prepare: { $0.route.progressExercise = nil },

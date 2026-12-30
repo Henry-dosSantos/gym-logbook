@@ -85,8 +85,7 @@ struct SettingsScreen: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(Theme.snappy, value: search.isEmpty)
@@ -342,7 +341,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Look and devices") {
             destination("Workout colors", "paintpalette", blurb: "A color for each workout on Today and in History.", value: colorsValue) { colorsCard }
             rowDivider()
-            destination("Today's workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
+            destination("Today’s workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
                         value: model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
             rowDivider()
             destination("Live Activity", "platter.filled.top.iphone", blurb: "Your workout on the Lock Screen and Dynamic Island.", value: liveValue) { liveCard }
@@ -399,7 +398,7 @@ extension SettingsScreen {
                         .font(.title3.bold())
                         .fontDesign(.rounded)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(seconds)"))
                         .fixedSize()
                         .frame(maxWidth: .infinity)
                     Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
@@ -699,7 +698,7 @@ extension SettingsScreen {
 
     fileprivate var colorsCard: some View {
         SettingsSection(title: "Workout colors") {
-            SettingsCard(explain: "Color gives each workout its own color, in Today's week and on the History calendar. Plain leaves them all alike.") {
+            SettingsCard(explain: "Color gives each workout its own color, in Today’s week and on the History calendar. Plain leaves them all alike.") {
                 ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                           selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
@@ -715,7 +714,7 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsSection(title: "Today's workout") {
+        SettingsSection(title: "Today’s workout") {
             SettingsCard(explain: "How Today lists your sets, in the plan before a workout and in the recap after it. Set by set gives each set its own line, and a long recap ends in \"+ more\" so the week still fits.") {
                 HStack(spacing: 12) {
                     finishedChoice(FinishedLayout.line, "Sets in a line")
@@ -795,11 +794,13 @@ extension SettingsScreen {
                     }
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
-                Button("Remove activity", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     withAnimation(Theme.spring) {
                         model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
                     }
-                }.frame(minHeight: Theme.tap)
+                } label: {
+                    Label("Remove activity", systemImage: "trash").frame(minHeight: Theme.tap).contentShape(Rectangle())
+                }
             }
         }
         Button("Add training session", systemImage: "plus") {
@@ -1030,6 +1031,7 @@ extension SettingsScreen {
     private func watchChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.watchLayout == value
         return Button {
+            Haptics.lightTap()
             withAnimation(Theme.snappy) { model.setWatchLayout(value) }
         } label: {
             VStack(spacing: 8) {
@@ -1077,7 +1079,7 @@ extension SettingsScreen {
         SettingsSection(title: "Live Activity") {
             visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
             VStack(alignment: .leading, spacing: 0) {
-                visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+                visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app’s icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
                 // No gap of its own while there is nothing to say.
                 if model.prefs.lockScreen != .off || model.prefs.island != .off {
                     PhoneOffNote(about: .activities).padding(.horizontal, 16).transition(Theme.unfold)
@@ -1228,7 +1230,7 @@ extension SettingsScreen {
 
     fileprivate var feedbackCard: some View {
         SettingsSection(title: "Feedback") {
-            SettingsCard(explain: "Write what went wrong, or what you'd like to see.", rows: true) {
+            SettingsCard(explain: "Write what went wrong, or what you’d like to see.", rows: true) {
                 Button {
                     feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
                 } label: {
@@ -1558,7 +1560,7 @@ private struct CopyRow: View {
         switch facts {
         case nil: return " "
         case .away: return "In iCloud. Downloads when you put it back."
-        case .unreadable: return "This copy can't be read."
+        case .unreadable: return "This copy can’t be read."
         case .read(let copy):
             guard let date = copy.lastDate else { return "No workouts" }
             let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
@@ -1822,7 +1824,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

@@ -551,10 +551,11 @@ private struct Released: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(on && !up && !Theme.reduceMotion ? 0.965 : 1)
+            // A day in the strip is about 48 points across, not measured yet as this copy comes up.
+            .scaleEffect(on && !up && !Theme.reduceMotion ? 1 - PressScale.depth(48) : 1)
             .onAppear {
                 guard on else { return }
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.5)) { up = true }
+                withAnimation(PressScale.back) { up = true }
             }
     }
 }

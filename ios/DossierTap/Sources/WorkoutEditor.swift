@@ -655,7 +655,6 @@ private struct DeleteWorkoutButton: View {
         }
         .buttonStyle(.fluid)
         .onChange(of: disarmed) { _, other in if other { on = false } }
-        .sensoryFeedback(.impact(weight: .light), trigger: on) { _, now in now }
     }
 }
 

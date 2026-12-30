@@ -355,7 +355,7 @@ struct SetRows: View {
             Text("\(i + 1)")
                 .font(.footnote.bold())
                 .monospacedDigit()
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(i + 1)"))
                 .foregroundStyle(Theme.text)
                 .frame(width: circle, height: circle)
                 .background(Theme.text.opacity(0.12), in: Circle())

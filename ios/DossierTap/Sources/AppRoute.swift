@@ -311,7 +311,7 @@ final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
 
 struct StartWorkoutIntent: AppIntent {
     static var title: LocalizedStringResource = "Start workout"
-    static var description = IntentDescription("Opens Dossier on today's workout, starting the suggested day.")
+    static var description = IntentDescription("Opens Dossier on today’s workout, starting the suggested day.")
     static var openAppWhenRun = true
     init() {}
 
