@@ -2695,13 +2695,13 @@ struct WorkoutList: View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 18).padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(selected ? Theme.text.opacity(0.17) : Theme.tile, in: Theme.squircleSmall)
+        .background(Theme.tile, in: Theme.squircleSmall)
         // Never see-through: carried over another card, the sets of both ran into each other.
         .background(Theme.background, in: Theme.squircleSmall)
         .overlay {
             // One outline that moves to the exercise picked.
             if selected {
-                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 1.5)
+                Theme.squircleSmall.strokeBorder(Theme.text, lineWidth: 2)
                     .matchedGeometryEffect(id: "selected", in: marks)
                     .transition(Theme.transition(.identity))
             }
