@@ -1136,7 +1136,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
             .accessibilityAddTraits(pinned ? .isSelected : [])
         }
@@ -1155,7 +1155,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: on ? "checkmark.circle.fill" : "circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .disabled(included)
             .opacity(included ? 0.5 : 1)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1188,7 +1188,7 @@ private struct ProgressOrganizer: View {
                     } label: {
                         rowLabel(group, symbol: on ? "checkmark.circle.fill" : "circle")
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -1996,7 +1996,6 @@ struct ExerciseDetail: View {
             GroupSheet(name: name)
                 .environmentObject(model)
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
         .fullScreenCover(isPresented: $fullChart, onDismiss: {
@@ -3908,7 +3907,7 @@ struct ProgressUnitSwitch: View {
                         // With the capsule's edge around it, 44.
                         .touchable(Capsule(), short: 6, .vertical)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
             }
         }
         .padding(4)

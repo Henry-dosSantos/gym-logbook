@@ -520,7 +520,7 @@ struct FluidButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
-    /// gives under the finger.
+    /// gives under the finger. Also for a choice, which ticks as it changes: with `.fluid` one tap was felt twice.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
     /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
     /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.

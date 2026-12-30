@@ -161,7 +161,7 @@ struct GroupSheet: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 .slidesOver(fill: Theme.tile)

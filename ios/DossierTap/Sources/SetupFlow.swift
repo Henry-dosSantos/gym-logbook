@@ -116,7 +116,6 @@ struct SetupFlow: View {
                 .frame(maxWidth: .infinity)
                 .background(Theme.background.ignoresSafeArea(edges: .bottom))
         }
-        .sensoryFeedback(.selection, trigger: step)
     }
 
     private var topBar: some View {
@@ -309,7 +308,7 @@ struct SetupFlow: View {
             }
             .contentShape(Theme.squircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(suggested ? "Suggested" : "")
@@ -566,7 +565,7 @@ struct SetupChoiceRow: View {
             }
             .contentShape(Theme.squircle)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(suggested ? "Suggested" : "")

@@ -796,7 +796,8 @@ struct ExercisePicker: View {
             .background(inGroup ? Color.clear : Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.fluid)
+        // A tick has its own haptic (`picked`).
+        .buttonStyle(FluidButtonStyle(haptic: !ticks || listed))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityHint(listed ? "Goes to it" : "")
         // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.
