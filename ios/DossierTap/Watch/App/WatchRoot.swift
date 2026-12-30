@@ -292,7 +292,7 @@ struct WatchRoot: View {
             MessageScreen(title: state.exercise, message: "Log cardio on your iPhone.")
         case .held:
             MessageScreen(title: shown.waiting == 1 ? "Set saved here" : "\(shown.waiting) sets saved here",
-                          message: "What's next shows up when your iPhone answers.")
+                          message: "What’s next shows up when your iPhone answers.")
         // Use the whole screen: the navigation container's top band is taller than the set count beside the clock
         // needs, and it keeps room at the bottom these pages don't need. Each starts just under the clock row itself
         // (`watchTopInset`).
@@ -553,7 +553,7 @@ private struct NameButton: View {
         .buttonStyle(WatchPress())
         .padding(.vertical, -12)
         .disabled(!opens)
-        .accessibilityHint(opens ? "Opens today's exercises" : "")
+        .accessibilityHint(opens ? "Opens today’s exercises" : "")
     }
 }
 

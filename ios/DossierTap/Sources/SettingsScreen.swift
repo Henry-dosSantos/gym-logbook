@@ -342,7 +342,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Look and devices") {
             destination("Workout colors", "paintpalette", blurb: "A color for each workout on Today and in History.", value: colorsValue) { colorsCard }
             rowDivider()
-            destination("Today's workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
+            destination("Today’s workout", "checkmark.square", blurb: "How Today lists your sets, planned and done.",
                         value: model.prefs.finishedLayout == FinishedLayout.rows ? "Set by set" : "In a line") { finishedCard }
             rowDivider()
             destination("Live Activity", "platter.filled.top.iphone", blurb: "Your workout on the Lock Screen and Dynamic Island.", value: liveValue) { liveCard }
@@ -699,7 +699,7 @@ extension SettingsScreen {
 
     fileprivate var colorsCard: some View {
         SettingsSection(title: "Workout colors") {
-            SettingsCard(explain: "Color gives each workout its own color, in Today's week and on the History calendar. Plain leaves them all alike.") {
+            SettingsCard(explain: "Color gives each workout its own color, in Today’s week and on the History calendar. Plain leaves them all alike.") {
                 ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                           selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
@@ -715,7 +715,7 @@ extension SettingsScreen {
     }
 
     fileprivate var finishedCard: some View {
-        SettingsSection(title: "Today's workout") {
+        SettingsSection(title: "Today’s workout") {
             SettingsCard(explain: "How Today lists your sets, in the plan before a workout and in the recap after it. Set by set gives each set its own line, and a long recap ends in \"+ more\" so the week still fits.") {
                 HStack(spacing: 12) {
                     finishedChoice(FinishedLayout.line, "Sets in a line")
@@ -1075,7 +1075,7 @@ extension SettingsScreen {
     private var liveCard: some View {
         SettingsSection(title: "Live Activity") {
             visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
-            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app’s icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
         }
     }
 
@@ -1215,7 +1215,7 @@ extension SettingsScreen {
 
     fileprivate var feedbackCard: some View {
         SettingsSection(title: "Feedback") {
-            SettingsCard(explain: "Write what went wrong, or what you'd like to see.", rows: true) {
+            SettingsCard(explain: "Write what went wrong, or what you’d like to see.", rows: true) {
                 Button {
                     feedback = ShakeDraft(image: nil, context: ShakeContext.describe(model: model, route: model.route), when: Date())
                 } label: {
@@ -1545,7 +1545,7 @@ private struct CopyRow: View {
         switch facts {
         case nil: return " "
         case .away: return "In iCloud. Downloads when you put it back."
-        case .unreadable: return "This copy can't be read."
+        case .unreadable: return "This copy can’t be read."
         case .read(let copy):
             guard let date = copy.lastDate else { return "No workouts" }
             let format = Date.FormatStyle.dateTime.month(.abbreviated).day()

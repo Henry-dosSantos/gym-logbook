@@ -3501,7 +3501,7 @@ struct WeekCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Shows this day's workout")
+        .accessibilityHint("Shows this day’s workout")
     }
 }
 

@@ -193,8 +193,8 @@ struct ImportFlow: View {
                             .font(.headline)
                         if csv.skipped > 0 {
                             Text(csv.skipped == 1
-                                 ? "1 row left out: its date couldn't be read."
-                                 : "\(csv.skipped) rows left out: their dates couldn't be read.")
+                                 ? "1 row left out: its date couldn’t be read."
+                                 : "\(csv.skipped) rows left out: their dates couldn’t be read.")
                                 .font(.subheadline.weight(.semibold))
                         }
                         if csv.noReps > 0 {
@@ -266,7 +266,7 @@ struct ImportFlow: View {
             Text(open.count == 1 ? "1 line needs a look" : "\(open.count) lines need a look")
                 .font(.headline)
                 .contentTransition(.numericText())
-            Text("Nothing changes unless you approve it. Lines you leave are imported exactly as written, but won't count toward stats until you fix them.")
+            Text("Nothing changes unless you approve it. Lines you leave are imported exactly as written, but won’t count toward stats until you fix them.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             if !ready.isEmpty {
@@ -450,7 +450,7 @@ struct ImportFlow: View {
                     .padding(8)
                     .frame(minHeight: 160)
                     .background(Theme.tile, in: Theme.squircleSmall)
-                    .accessibilityLabel("The chatbot's log")
+                    .accessibilityLabel("The chatbot’s log")
                 if !aiText.isEmpty {
                     Button("Clear", systemImage: "xmark.circle") { aiText = "" }
                         .buttonStyle(GlassCapsuleStyle())
@@ -687,13 +687,13 @@ struct ImportFlow: View {
         if looksLikeZip(data) {
             switch readXlsx(data) {
             case let .csv(text)?, let .log(text)?: show(text)
-            case nil: showUnreadable("Dossier can't read that file. Save it from Excel as .xlsx or CSV, then import that.")
+            case nil: showUnreadable("Dossier can’t read that file. Save it from Excel as .xlsx or CSV, then import that.")
             }
             return
         }
         // The old Excel format (.xls).
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) {
-            showUnreadable("That's an older Excel file (.xls). In Excel, save it as .xlsx or CSV, then import that.")
+            showUnreadable("That’s an older Excel file (.xls). In Excel, save it as .xlsx or CSV, then import that.")
             return
         }
         show(cleanImportedText(data) ?? "")

@@ -424,7 +424,7 @@ struct WorkoutView: View {
         .buttonStyle(.press)
         .padding(-12)
         // Without the icon's own name in front.
-        .accessibilityLabel("Last time's note")
+        .accessibilityLabel("Last time’s note")
         .accessibilityHint(open ? "Closes it" : "Opens it")
     }
 
@@ -2025,7 +2025,7 @@ struct WorkoutView: View {
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: model.showsBand ? "band" : "weight",
                 spoken: spokenWeight,
-                tapHint: model.showsBand ? "Pick the band's color and thickness" : "Type the weight, or change its unit",
+                tapHint: model.showsBand ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
@@ -4041,7 +4041,7 @@ struct DeleteExerciseSheet: View {
 
     var body: some View {
         ConfirmCard(title: "Delete \(name)?",
-                    message: sets == 0 ? "It comes off today's workout."
+                    message: sets == 0 ? "It comes off today’s workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
                     confirmTitle: "Yes, delete",
                     confirm: { dismiss { onConfirm() } },

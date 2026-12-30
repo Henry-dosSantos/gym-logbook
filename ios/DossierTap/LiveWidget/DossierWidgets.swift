@@ -70,7 +70,7 @@ struct NextWorkoutWidget: Widget {
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Workout")
-        .description("Today's workout: what is next, or how far you are.")
+        .description("Today’s workout: what is next, or how far you are.")
         .supportedFamilies(Self.families)
     }
 

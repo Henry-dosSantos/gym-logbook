@@ -10,9 +10,9 @@ import UIKit
 enum RestSpeech {
     static let enabledKey = "speakWhenRestEnds"
     static let phraseKey = "restSpeechPhrase"
-    static let defaultOpening = "Time's up."
-    /// The whole cue before it said the set. Saved as the user's words by a tap on the field, so it counts as the default.
-    private static let oldDefault = "Time's up. Next set."
+    static let defaultOpening = "Time’s up."
+    /// The defaults before this one. A tap on the field saved them as the user's words, so they count as the default.
+    private static let oldDefaults = ["Time's up. Next set.", "Time's up."]
     static let voiceKey = "restSpeechVoice"
 
     /// How many voices Settings offers (Henry, 2026-12-23: three, no more).
@@ -42,7 +42,7 @@ enum RestSpeech {
 
     /// Looks the voices up ahead of the cue, once.
     @MainActor static func prepare() {
-        if UserDefaults.standard.string(forKey: phraseKey) == oldDefault {
+        if let saved = UserDefaults.standard.string(forKey: phraseKey), oldDefaults.contains(saved) {
             UserDefaults.standard.removeObject(forKey: phraseKey)
         }
         guard choices.isEmpty else { return }
@@ -126,7 +126,7 @@ enum RestSpeech {
     static var opening: String {
         let raw = UserDefaults.standard.string(forKey: phraseKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return raw.isEmpty || raw == oldDefault ? defaultOpening : raw
+        return raw.isEmpty || oldDefaults.contains(raw) ? defaultOpening : raw
     }
 }
 

@@ -323,7 +323,7 @@ private extension Walkthrough.Topic {
         case .basics: "Start, log a set, finish"
         case .workout: "Warm-ups, drop sets, rest, supersets"
         case .history: "Fix or move a workout, change your plan"
-        case .progress: "Read a lift's line, zoom in, set a goal"
+        case .progress: "Read a lift’s line, zoom in, set a goal"
         case .classes: "Log a class after it"
         case .beyond: "Log sets without opening the app"
         }
@@ -396,11 +396,11 @@ private struct CoachCard: View {
                 if tour.finished.isEmpty {
                     words("Tutorial", "Pick what to see. It runs on sample workouts, so your own log stays as it is.")
                 } else if tour.finished == [.basics] {
-                    words("That's a workout", "You're ready for your own. Want to see more first? Each takes under a minute.")
+                    words("That’s a workout", "You’re ready for your own. Want to see more first? Each takes under a minute.")
                 } else if tour.finished.isSuperset(of: tour.topics) {
-                    words("That's all of it", "You've seen everything here. Time for your own workout.")
+                    words("That’s all of it", "You’ve seen everything here. Time for your own workout.")
                 } else {
-                    words("What's next?", "Pick another, or go and train.")
+                    words("What’s next?", "Pick another, or go and train.")
                 }
                 topicList
                 if tour.firstTime {
@@ -429,7 +429,7 @@ private struct CoachCard: View {
                 VStack(alignment: .leading, spacing: 14) {
                     outside("applewatch", "Apple Watch", "Log sets and see your rest on your wrist. Not there yet? Add Dossier in the Watch app on this iPhone.")
                     outside("lock.fill", "Lock Screen", "Shows your rest and the next set. Log set can be one of its corner buttons too.")
-                    outside("square.grid.2x2.fill", "Widgets", "Today's workout on your Home Screen. Hold an empty spot, tap Edit, then Add Widget.")
+                    outside("square.grid.2x2.fill", "Widgets", "Today’s workout on your Home Screen. Hold an empty spot, tap Edit, then Add Widget.")
                     outside("mic.fill", "Siri", "\u{201C}Log my set in Dossier.\u{201D} It says back what it logged.")
                 }
             case .done:
@@ -444,7 +444,7 @@ private struct CoachCard: View {
                     Spacer(minLength: 0)
                 }
                 words("I need your feedback",
-                      "Don't like something? Need another button or a new feature? Does an animation look terrible? Whatever it is, \(tour.shakeIsOff ? "turn on Shake to report in Settings, under Feedback, then " : "")shake your \(Device.name) right on that screen and tell me.\n\nThe report shows me the screen and what you were doing. You see all of it before you send it.")
+                      "Don’t like something? Need another button or a new feature? Does an animation look terrible? Whatever it is, \(tour.shakeIsOff ? "turn on Shake to report in Settings, under Feedback, then " : "")shake your \(Device.name) right on that screen and tell me.\n\nThe report shows me the screen and what you were doing. You see all of it before you send it.")
                 Text("Your own log is just as you left it. To do this tutorial again, open Settings, then Help and tips.")
                     .font(.footnote)
                     .foregroundStyle(Theme.mid)
@@ -458,7 +458,7 @@ private struct CoachCard: View {
         switch card {
         case .welcome: action("Start tutorial", id: "coach.start", skip: true) { tour.choose(.basics) }
         case .topics:
-            action(tour.firstTime ? "I'm ready to train" : tour.finished.isEmpty ? "Close" : "Done", id: "coach.ready", skip: false) { tour.closeCard() }
+            action(tour.firstTime ? "I’m ready to train" : tour.finished.isEmpty ? "Close" : "Done", id: "coach.ready", skip: false) { tour.closeCard() }
         case .beyond: action("Got it", id: "coach.beyond.next", skip: false) { tour.closeCard() }
         case .done: action("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
         }
