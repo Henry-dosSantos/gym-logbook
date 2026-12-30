@@ -71,6 +71,8 @@ func sets(_ log: String) -> Int {
     let store = try! TextStore.applicationSupport(), log = (try! LogLocation.documents().load(logFileName)) ?? ""
     let prefs = store.loadJSON("prefs", as: Prefs.self).value ?? Prefs(), settings: Settings? = store.loadJSON("settings").value
     let m = AppModel(sample: log, prefs: prefs, settings: settings ?? defaultSettings)
+    // As opened: the workout that is finished, and the effort the day starts at.
+    m.setSportName(prefs.sportName)
     try! m.plans.replace(PlanStore.shared.plans)
     // The app has its plans before it works out the days. That may tidy a plan, and the files' are what is compared.
     m.refreshAll()

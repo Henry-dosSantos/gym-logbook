@@ -5,8 +5,8 @@ import Foundation
 @testable import Model
 
 @MainActor final class RandomUse {
-    private var random: SplitMix
-    private let m = opened()
+    var random: SplitMix
+    let m = opened()
     private let files = try! LogLocation.documents()
     private var deleted: DeletedExercise?
     private var switched: SwitchedExercise?
@@ -24,13 +24,13 @@ import Foundation
     /// Lets the app do what it left for later: hear from the writer, work out the tabs, back up.
     private func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
-    private func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &random) == 0 }
-    private func pick<T>(_ all: [T]) -> T? { all.randomElement(using: &random) }
+    func chance(_ n: Int) -> Bool { Int.random(in: 0..<n, using: &random) == 0 }
+    func pick<T>(_ all: [T]) -> T? { all.randomElement(using: &random) }
 
     func run(steps: Int) {
         for step in 1...steps {
             let before = m.persistedText, had = sets(before)
-            let (what, change) = act()
+            let (what, change) = chance(3) ? arrange() : act()
             done[what, default: 0] += 1
             trail = trail.suffix(11) + ["\(what) (\(m.current ?? "none"))"]
             let place = "step \(step), after \(trail.joined(separator: ", "))"
@@ -78,7 +78,7 @@ import Foundation
         let copy = URL(fileURLWithPath: folder + "/Documents/\(logFileName).txt")
         let log = m.persistedText
         guard !log.isEmpty else { return }
-        guard (try? Data(contentsOf: copy)) == Data(CardioEntry.withoutHeartRate(log).utf8) else { fail("iCloud's copy of the log is an old one") }
+        guard (try? Data(contentsOf: copy)) == Data(logForICloud(log).utf8) else { fail("iCloud's copy of the log is an old one") }
         guard (try? Data(contentsOf: setupURL(besideLog: copy))) == m.setupBackup() else { fail("iCloud's copy of the setup is an old one") }
     }
 
@@ -96,6 +96,8 @@ import Foundation
         // The same exercise on screen in both.
         let shown = m.today.started ? pick(m.workoutSteps)?.name : nil
         if let shown { m.select(shown) }
+        // The effort a day starts at follows the days off: worked out when the app is opened, not after each change.
+        m.setSportName(m.prefs.sportName)
         Disk.finish()
         let copy = home + "-copy"
         try? FileManager.default.removeItem(atPath: copy)
@@ -114,7 +116,7 @@ import Foundation
 
     // MARK: What a person might do
 
-    private func anySet() -> SetInput {
+    func anySet() -> SetInput {
         switch Int.random(in: 0..<10, using: &random) {
         case 9: return SetInput(weight: nil, measure: .seconds(Double(Int.random(in: 1...40, using: &random)) * 5))
         case 0: return SetInput(weight: nil, reps: Int.random(in: 1...20, using: &random))
@@ -126,7 +128,7 @@ import Foundation
     }
 
     /// An exercise with sets is on screen: cardio and classes have a card of their own.
-    private var lifting: Bool { m.sessionActive && m.current.map { cardioSpec($0) == nil } ?? false }
+    var lifting: Bool { m.sessionActive && m.current.map { cardioSpec($0) == nil } ?? false }
 
     /// What was done, and how many sets more that may make.
     private func act() -> (String, ClosedRange<Int>?) {
