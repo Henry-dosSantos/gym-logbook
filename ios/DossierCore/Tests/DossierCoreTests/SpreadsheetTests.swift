@@ -47,7 +47,7 @@ final class SpreadsheetTests: XCTestCase {
         let back = try XCTUnwrap(convertCSV(csv, units: "kg"))
         XCTAssertEqual(back.units, "lb")
         XCTAssertTrue(back.unitKnown)
-        XCTAssertTrue(back.log.contains("RDLs-405-4/405-3/385-3/"), back.log)
+        XCTAssertTrue(back.log.contains("RDLs-405-4/405-3 (@9)/385-3/"), back.log)
         XCTAssertTrue(back.log.contains("{cardio}"), back.log)
     }
 

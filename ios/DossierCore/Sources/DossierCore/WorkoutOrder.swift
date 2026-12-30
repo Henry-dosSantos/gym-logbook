@@ -140,7 +140,7 @@ public struct SessionOrder: Equatable, Sendable {
     }
 }
 
-public enum RestSource: Equatable, Sendable {
+public enum RestSource: Codable, Equatable, Sendable {
     case working
     case warmup(String, Int)
 

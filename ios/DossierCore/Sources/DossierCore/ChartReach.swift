@@ -5,6 +5,72 @@ import Foundation
 /// How far past each side of the chart a session still counts while fingers move it, in charts. See `chartReach`.
 public let reachMargin = 0.2
 
+/// How the chart follows the fingers that zoom it. Zooming out fast, a finger adds as much as the whole chart shows between
+/// two frames: sessions were on it before its height had made any room, and the line was thrown to where they fit. So on the
+/// way out the time glides too, evenly by how many times longer the stretch gets, and the height looks further ahead.
+public struct ZoomGlide: Equatable, Sendable {
+    /// Longer or shorter by this much is a zoom, less only a finger that trembles.
+    static let turn = 1.05
+
+    /// It is getting longer, or did last.
+    public private(set) var widens = false
+    /// It got longer at some point since the fingers came down.
+    public private(set) var widened = false
+    /// How far across the chart the day that stands still is while it gets longer: 0 the left side, 1 the right.
+    public private(set) var still = 1.0
+    /// The time glides by its ratio, else by its length. Going out by length, the first frames did nearly all of it.
+    public private(set) var byRatio = true
+    /// The shortest stretch since it last got shorter, and the longest since it last got longer.
+    private var shortest: ClosedRange<Date>
+    private var longest: ClosedRange<Date>
+
+    /// `window`: the stretch shown when the fingers came down.
+    public init(_ window: ClosedRange<Date>) {
+        shortest = window
+        longest = window
+    }
+
+    /// How far past its sides sessions count for its height (`chartReach`).
+    public var margin: Double { widens ? 0.7 : reachMargin }
+
+    /// The fingers show `window` now.
+    public mutating func move(to window: ClosedRange<Date>) {
+        let length = Self.length(window)
+        if widens {
+            if length > Self.length(longest) {
+                longest = window
+            } else if length * Self.turn < Self.length(longest) {
+                widens = false
+                shortest = window
+            }
+        } else if length < Self.length(shortest) {
+            shortest = window
+            if !widened, length * Self.turn < Self.length(longest) { byRatio = false }
+        } else if length > Self.length(shortest) * Self.turn {
+            widens = true
+            widened = true
+            byRatio = true
+            longest = window
+        }
+        if length > Self.length(shortest) * 1.01 {
+            let left = max(0, shortest.lowerBound.timeIntervalSince(window.lowerBound))
+            let right = max(0, window.upperBound.timeIntervalSince(shortest.upperBound))
+            if left + right > 0 { still = left / (left + right) }
+        }
+    }
+
+    private static func length(_ window: ClosedRange<Date>) -> TimeInterval {
+        max(1, window.upperBound.timeIntervalSince(window.lowerBound))
+    }
+}
+
+/// The stretch drawn partway through a glide: its length by the ratio (`length`), with the day `still` across standing where
+/// it is. `end` and `linear`: the right edge and the length, glided evenly. The length by the ratio is never the longer one, so
+/// what is drawn is always inside what the even glide shows: never past today or the first session.
+public func glidedEnd(_ end: Double, linear: Double, length: Double, still: Double) -> Double {
+    end - (1 - still) * (linear - length)
+}
+
 /// The lowest and highest weight the chart has to fit. `loads`: every session, oldest first; `places`: how far across the
 /// chart each stands (0 the left side, 1 the right); `easier`: those the line passes by (`easierDays`). `goal`: where the
 /// goal stands, and how much of the way there from the line's last session is shown (0 to 1).

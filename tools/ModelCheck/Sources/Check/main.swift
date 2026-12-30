@@ -18,7 +18,11 @@ import Foundation
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
+// Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
+// Check damaged SEED COUNT: logs nobody could have written, opened, shown, added to and taken in.
+// Check emptied: the only workout, deleted, doesn't come back from iCloud. (Check seen: the log once the app was opened.)
 // Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
+// Check rests: a rest goes on when iOS closed the app in the middle of it, and the Watch's Undo and Siri's know the last set.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
@@ -49,7 +53,7 @@ func launch(_ arguments: [String], home: String) -> (process: Process, out: Pipe
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
     p.arguments = arguments
-    p.environment = ProcessInfo.processInfo.environment.merging(["HOME": home, "CFFIXED_USER_HOME": home]) { $1 }
+    p.environment = ProcessInfo.processInfo.environment.merging(["HOME": home, "CFFIXED_USER_HOME": home, "AHEAD": "\(Clock.ahead)"]) { $1 }
     p.standardOutput = out
     try! p.run()
     return (p, out)
@@ -89,6 +93,13 @@ MainActor.assumeIsolated {
     case "log": logWithoutPause()
     case "killed": killed(times: Int(arguments[2])!)
     case "adding": adding()
+    case "sessions": sessions()
+    case "damaged": damaged(seed: UInt64(arguments[2])!, count: Int(arguments[3])!)
+    case "emptied": emptied()
+    case "seen":
+        let m = seen()
+        _ = (m.saveNow(), UserDefaults.standard.synchronize())
+        FileHandle.standardOutput.write(Data(m.persistedText.utf8))
     case "holds": holds()
     case "enough": enough()
     case "hearts": hearts()
@@ -97,6 +108,7 @@ MainActor.assumeIsolated {
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
     case "unlogged": unlogged()
+    case "rests": keptRests()
     case "restDays": restDays()
     case "classes": classes()
     case "tutorial": tutorial()

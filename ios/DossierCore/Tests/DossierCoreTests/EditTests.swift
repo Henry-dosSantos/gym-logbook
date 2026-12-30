@@ -186,6 +186,8 @@ final class EditTests: XCTestCase {
         XCTAssertEqual(properName("bench press"), "Bench Press")
         XCTAssertEqual(properName("db  row with pause"), "DB Row with Pause")
         XCTAssertEqual(properName("rdl"), "RDL")
+        XCTAssertEqual(properName("A Day"), "A Day")
+        XCTAssertEqual(properName("A frame push ups"), "A Frame Push Ups")
         XCTAssertEqual(properName("McGill curl up"), "McGill Curl Up")
         XCTAssertEqual(properName("farmer's carry"), "Farmer's Carry")
         XCTAssertEqual(normName(properName("tricep PUSHDOWNS")), normName("tricep pushdowns"), "same key")

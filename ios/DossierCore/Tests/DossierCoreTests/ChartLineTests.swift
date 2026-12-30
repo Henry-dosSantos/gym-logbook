@@ -458,6 +458,97 @@ final class ChartLineTests: XCTestCase {
         }
     }
 
+    func testAZoomKnowsWhichWayItGoes() {
+        let day = 86400.0, end = local(2026, 12, 20)
+        func back(_ days: Double, _ later: Double = 0) -> ClosedRange<Date> {
+            end.addingTimeInterval(-days * day)...end.addingTimeInterval(later * day)
+        }
+        var glide = ZoomGlide(back(100))
+        // A finger that trembles, or only moves the stretch, is no zoom.
+        for i in 0..<50 { glide.move(to: back(i % 2 == 0 ? 102 : 98.5)) }
+        XCTAssertFalse(glide.widens); XCTAssertFalse(glide.widened); XCTAssertEqual(glide.margin, reachMargin)
+        // Longer to the left: the right side stands still. To both sides: the day in between.
+        glide.move(to: back(200))
+        XCTAssertTrue(glide.widens); XCTAssertTrue(glide.byRatio); XCTAssertEqual(glide.still, 1); XCTAssertGreaterThan(glide.margin, reachMargin)
+        glide.move(to: back(198.5, 100))
+        XCTAssertEqual(glide.still, 0.5, accuracy: 0.001)
+        // Back in: not widening, but it has.
+        glide.move(to: back(120))
+        XCTAssertFalse(glide.widens); XCTAssertTrue(glide.widened); XCTAssertTrue(glide.byRatio)
+        // Only ever in: by its length, as before.
+        glide = ZoomGlide(back(100))
+        glide.move(to: back(60))
+        XCTAssertFalse(glide.widens); XCTAssertFalse(glide.widened); XCTAssertFalse(glide.byRatio)
+        glide.move(to: back(100))
+        XCTAssertTrue(glide.widens); XCTAssertTrue(glide.byRatio)
+    }
+
+    /// An end pulled across four years in a fraction of a second, drawn 120 times a second with the app's glides
+    /// (`GlidingPlot`). How much a session's speed up or down changes between two frames is what is seen as a step: until
+    /// December 29, 2026 as much as a third of the chart on a real log.
+    func testZoomingOutFastHasNoSteps() {
+        struct Spring {
+            var value: Double, speed = 0.0
+            init(_ value: Double) { self.value = value }
+            mutating func step(to target: Double, _ response: Double) -> Double {
+                let w = 2 * Double.pi / response, dt = 1.0 / 120, away = value - target, c = speed + w * away, fade = exp(-w * dt)
+                value = target + (away + c * dt) * fade
+                speed = (speed - w * c * dt) * fade
+                return value
+            }
+        }
+        var random = Seeded(state: 9)
+        var days: [Double] = [0], loads: [Double] = [60], easier = [false]
+        while days.last! < 1500 {
+            days.append(days.last! + Double.random(in: 3...12, using: &random))
+            loads.append(60 + days.last! / 15 + Double.random(in: -20...20, using: &random))
+            easier.append(Int.random(in: 0..<8, using: &random) == 0)
+        }
+        let whole = days.last!, tall = 202.0
+        func date(_ day: Double) -> Date { Date(timeIntervalSinceReferenceDate: day * 86400) }
+        func replay(points: Double, toLeft: Bool, glides: Bool) -> Double {
+            var from = toLeft ? whole - 60 : 0, to = toLeft ? whole : 60
+            var glide = ZoomGlide(date(from)...date(to))
+            func reach(_ from: Double, _ to: Double, _ margin: Double) -> (low: Double, high: Double) {
+                chartReach(loads, at: days.map { ($0 - from) / (to - from) }, easier: easier, margin: margin)
+            }
+            let first = reach(from, to, reachMargin)
+            var low = Spring(first.low), high = Spring(first.high), margin = Spring(reachMargin)
+            var length = Spring(Foundation.log(to - from)), linear = Spring(to - from), end = Spring(to)
+            var before: [Int: Double] = [:], speeds: [Int: Double] = [:], worst = 0.0
+            for _ in 0..<160 {
+                let step = points / 120 / 294 * whole
+                if toLeft { from = max(0, from - step) } else { to = min(whole, to + step) }
+                glide.move(to: date(from)...date(to))
+                let out = glides && glide.widens, aim = glides ? glide.margin : reachMargin
+                let wanted = reach(from, to, aim), time = out ? 0.3 : 0.12, height = out ? 0.25 : 0.4
+                let long = linear.step(to: to - from, time), even = exp(length.step(to: Foundation.log(to - from), time))
+                let right = end.step(to: to, time), shown = glides && glide.byRatio ? even : long
+                let edge = glidedEnd(right, linear: long, length: shown, still: glide.still)
+                // Never past what there is.
+                XCTAssertLessThan(edge, whole + 0.01); XCTAssertGreaterThan(edge - shown, -0.01)
+                let needed = reach(edge - shown, edge, margin.step(to: aim, height))
+                let bottom = min(low.step(to: wanted.low, height), needed.low), top = max(high.step(to: wanted.high, height), needed.high)
+                let pad = max((top - bottom) * 0.12, top * 0.02, 1)
+                var now: [Int: Double] = [:], moved: [Int: Double] = [:]
+                for i in days.indices where days[i] >= edge - shown && days[i] <= edge {
+                    now[i] = tall * (top + pad - loads[i]) / (top - bottom + pad * 2)
+                    guard let was = before[i] else { continue }
+                    moved[i] = now[i]! - was
+                    if let speed = speeds[i] { worst = max(worst, abs(moved[i]! - speed)) }
+                }
+                (before, speeds) = (now, moved)
+            }
+            return worst
+        }
+        for points in [600.0, 1500, 3000] {
+            for toLeft in [true, false] {
+                let was = replay(points: points, toLeft: toLeft, glides: false), now = replay(points: points, toLeft: toLeft, glides: true)
+                XCTAssertLessThan(now, 16); XCTAssertLessThan(now, was * 0.6)
+            }
+        }
+    }
+
     func testTwoFingersPinchAndSlideAtOnce() {
         let bounds = local(2022, 9, 1)...local(2026, 12, 20), base = local(2025, 1, 1)...local(2025, 7, 1)
         let length = base.upperBound.timeIntervalSince(base.lowerBound)

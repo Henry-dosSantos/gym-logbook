@@ -13,7 +13,8 @@ they use of iOS. Nothing here ships.
   or Undo in another way than they should.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
-- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear.
+- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the six
+  sleeping dogs comes back before all six, or the same layout or way of lying twice in a row.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
@@ -25,6 +26,12 @@ they use of iOS. Nothing here ships.
   changed or RPE is turned off.
 - **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
   app, turn up for another set, or got into the log.
+- **rests**: a rest under way, one that ran out, or one set aside by a drop isn't there again to the second after iOS closed
+  the app, or one that was skipped is; the Watch's Undo or Siri's doesn't take back the set logged last, or takes two.
+- **sessions**: a workout shows through another of the same day, begins or ends by itself around midnight, 4 am or an import,
+  a set from the Lock Screen goes with X in Edit workout, or a log typed in from the Files app is written over without a copy.
+- **emptied**: the only workout, deleted, comes back from iCloud, or a new phone, or one whose log was lost, doesn't get it.
+- **damaged**: a log nobody could have written stops the app: opened, shown, added to and taken in as an import.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app

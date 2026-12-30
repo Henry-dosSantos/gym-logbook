@@ -216,6 +216,9 @@ private let csvDistanceUnitAliases = ["distance unit", "distance_unit"]
 private let csvOrderAliases = ["set order", "set_index", "set"]
 private let csvTypeAliases = ["set_type", "set type"]
 private let csvNotesAliases = ["workout notes", "description", "workout_notes"]
+private let csvSetNotesAliases = ["exercise_notes", "exercise notes", "notes"]
+private let csvSupersetAliases = ["superset_id"]
+private let csvPairAliases = ["per hand"]
 private let csvWarmups: Set<String> = ["warmup", "warm up", "warm-up", "w"]
 private let csvDrops: Set<String> = ["drop set", "dropset", "drop-set", "drop", "d"]
 
@@ -325,8 +328,16 @@ private func csvRows(_ text: String, delimiter: Unicode.Scalar) -> [[String]] {
     return rows
 }
 
+/// The unit written behind a weight itself: "60 kg".
+private func csvWeightUnit(_ word: String) -> String? {
+    let unit = word.lowercased().drop { !$0.isLetter }
+    return unit.hasPrefix("kg") || unit.hasPrefix("kilo") ? "kg" : unit.hasPrefix("lb") || unit.hasPrefix("pound") ? "lb" : nil
+}
+
 private func csvNumber(_ s: String) -> Double? {
     var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    // "1,102.5"
+    if t.contains(","), t.contains("."), t.lastIndex(of: ",")! < t.lastIndex(of: ".")! { t = t.replacingOccurrences(of: ",", with: "") }
     // "102,5": a decimal comma.
     if t.contains(","), !t.contains(".") { t = t.replacingOccurrences(of: ",", with: ".") }
     guard let value = Double(t), value.isFinite else { return nil }
@@ -389,10 +400,33 @@ private struct CSVWorkout {
     let minutes: Int
     let order: Int
     let name: String
+    var tags = DayTags()
     var note: String?
-    /// Each set as the log writes it, any note on it included; a cardio bout is its whole line and has no sets.
-    var exercises: [(name: String, sets: [String], cardio: String?)] = []
+    var exercises: [CSVExercise] = []
     var positions: [String: Int] = [:]
+}
+
+private struct CSVExercise {
+    let name: String
+    /// Each set as the log writes it, and what goes in its brackets.
+    var sets: [(text: String, words: SetWords)] = []
+    /// A cardio bout's whole line; it has no sets.
+    var cardio: String?
+    var note: String?
+    var superset = ""
+
+    var line: String {
+        if let cardio { return cardio }
+        // The same words on every set are about the exercise.
+        var note = note, sets = sets
+        if sets.count > 1, let same = sets[0].words.note, sets.allSatisfy({ $0.words.note == same }) {
+            note = [note, same].compactMap { $0 }.joined(separator: "; ")
+            for i in sets.indices { sets[i].words.note = nil }
+        }
+        return name + (note.map { " (\($0))" } ?? "") + "-" + sets.map { set in
+            set.text + (set.words.written.map { " (\($0))" } ?? "") + "/"
+        }.joined()
+    }
 }
 
 /// A Strong, Hevy or similar CSV export as a Dossier log, or nil when the text is not a CSV with an exercise
@@ -401,7 +435,7 @@ private struct CSVWorkout {
 /// above). Rows become workouts by calendar day and workout name, oldest first; each workout is a dated line (with
 /// the year), the workout name as the day, one line per exercise in the order first seen with its sets as
 /// `weight-reps/`, and the workout notes as a last `Note:` line. A weight of 0 with reps is a bodyweight set (reps
-/// only). Warm-ups retain their own tagged lines. A row with a time or a distance in place of reps is a set that says so
+/// only). RPE, notes, drops and Hevy's supersets come along. Warm-ups retain their own tagged lines. A row with a time or a distance in place of reps is a set that says so
 /// ("Plank-60s/", "Farmers Walk-70-40m/"), or a cardio line when it is a run, a bike and the like. Rows without an
 /// exercise are skipped, and those with nothing done are counted in `noRepsRows`. Bad dates are counted in
 /// `skippedRows`.
@@ -435,6 +469,12 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     let orderColumn = find(csvOrderAliases)
     let typeColumn = find(csvTypeAliases)
     let notesColumn = find(csvNotesAliases)
+    let setNotesColumn = find(csvSetNotesAliases)
+    let rpeColumn = find(["rpe"])
+    let supersetColumn = find(csvSupersetAliases)
+    let pairColumn = find(csvPairAliases)
+    // Only the app's own spreadsheet has both, and leaves the place empty when there is only the gym.
+    let effortColumn = find(["effort"]), placeColumn = effortColumn == nil ? nil : find(["place"])
 
     let source = names.contains("workout name") && names.contains("set order") ? "Strong"
         : names.contains("exercise_title") ? "Hevy" : "CSV"
@@ -457,8 +497,7 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
     /// The unit a row's own "Weight Unit" column gives.
     func rowUnit(_ row: [String]) -> String? {
         let word = cell(row, weightUnitColumn).lowercased()
-        return word.hasPrefix("kg") || word.hasPrefix("kilo") ? "kg"
-            : word.hasPrefix("lb") || word.hasPrefix("pound") ? "lb" : nil
+        return csvWeightUnit(word) ?? csvWeightUnit(cell(row, weightColumn))
     }
     if !unitKnown, let unit = rows.lazy.compactMap(rowUnit).first { (outUnits, unitKnown) = (unit, true) }
     let metric = outUnits == "kg"
@@ -484,14 +523,20 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             csvNumber(cell(row, column)).flatMap { $0 > 0 && $0 < 1_000_000 ? $0 : nil }
         }
         // A set needs reps, else a time or a distance; no weight, or 0, is a bodyweight set.
-        let reps = amount(repsColumn).flatMap { $0 >= 0.5 ? $0 : nil }
+        // Half reps are the smallest the app counts.
+        let reps = amount(repsColumn).flatMap { $0 >= 0.5 ? ($0 * 2).rounded() / 2 : nil }
+        let failure = cell(row, repsColumn).lowercased() == "failure"
         let seconds = amount(secondsColumn)
         let distance = amount(distanceColumn)
-        if reps == nil, seconds == nil, distance == nil {
+        if reps == nil, !failure, seconds == nil, distance == nil {
             noReps += 1
             continue
         }
-        let weight = csvNumber(cell(row, weightColumn)).flatMap { $0 < 1_000_000 ? $0 : nil } ?? 0
+        let given = cell(row, weightColumn)
+        var weight = csvNumber(csvWeightUnit(given) == nil ? given : String(given.prefix { !$0.isLetter }))
+            .flatMap { $0 < 1_000_000 ? $0 : nil } ?? 0
+        // Help is written as a weight taken off.
+        if weight < 0, isAssisted(name) { weight = -weight }
         guard let when = csvDate(cell(row, dateColumn)) else {
             skipped += 1
             continue
@@ -504,11 +549,15 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             index = workouts.count
             byKey[key] = index
             workouts.append(CSVWorkout(year: when.year, month: when.month, day: when.day, minutes: when.minutes,
-                                       order: workouts.count, name: day))
+                                       order: workouts.count, name: day,
+                                       tags: DayTags(effort: Effort(rawValue: cell(row, effortColumn).lowercased()) ?? .full,
+                                                     place: Place(cell(row, placeColumn)) ?? .gym)))
         }
         let i = index!
         let scale = WeightScale(from: storeIn ?? outUnits, to: rowUnit(row) ?? outUnits)
-        let load: Weight? = weight > 0 ? .number(scale.stored(weight)) : nil
+        let load: Weight? = weight > 0 ? .number(scale.stored(weight))
+            : given.lowercased() == "max" ? .max : Band(logText: given).map { .band($0) }
+        let pair = weight > 0 && cell(row, pairColumn).lowercased() == "yes"
         var went = distance.map { value -> ImportedDistance in
             if let unit = ImportedDistance.unit(cell(row, distanceUnitColumn)) ?? headerDistanceUnit {
                 return ImportedDistance(value: value, unit: unit)
@@ -516,18 +565,13 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             // No unit anywhere: a big number is meters, a small one goes with the weights (miles with pounds).
             return ImportedDistance(value: value, unit: value >= 100 ? "m" : metric ? "km" : "mi")
         }
-        var written = ""
-        // A drop goes with the set above it; with none there it is a set.
-        if let reps, drop, let position = workouts[i].positions[exercise.lowercased()],
-           let set = workouts[i].exercises[position].sets.last,
-           let less = DropSet.write([SetInput(weight: load, reps: Int(reps.rounded()))]) {
-            let last = workouts[i].exercises[position].sets.count - 1
-            workouts[i].exercises[position].sets[last] = set.hasSuffix(")")
-                ? String(set.dropLast()) + "; " + less + ")" : set + " (" + less + ")"
-            continue
-        }
-        if let reps {
-            written = SetInput(weight: load, reps: Int(reps.rounded())).logText
+        var set: SetInput?
+        var cardioLine: String?
+        let remark = cleanNote(cell(row, setNotesColumn))
+        var words = SetWords(rpe: csvNumber(cell(row, rpeColumn)).flatMap { (1...10).contains($0) ? $0 : nil },
+                             note: remark.isEmpty ? nil : normalizeDashes(remark))
+        if failure || reps != nil {
+            set = SetInput(weight: load, pair: pair, count: reps ?? 0, failure: failure)
         } else {
             let cardio = importedCardio(cell(row, exerciseColumn), seconds: seconds ?? 0, weighted: load != nil,
                                         distance: went, metric: metric)
@@ -538,22 +582,34 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
             }
             if guessed, let went, assumedDistanceUnit == nil || went.unit != "m" { assumedDistanceUnit = went.unit }
             if let cardio {
-                workouts[i].exercises.append((exercise, [], cardio.logText))
+                cardioLine = cardio.logText
             } else if let seconds {
-                written = SetInput(weight: load, measure: .seconds((seconds * 10).rounded() / 10)).logText
-                    + (went.map { " (\($0.setMeasure.phrase))" } ?? "")
+                set = SetInput(weight: load, pair: pair, measure: .seconds((seconds * 10).rounded() / 10))
+                if let went { words.note = [went.setMeasure.phrase, words.note].compactMap { $0 }.joined(separator: "; ") }
             } else if let went {
-                written = SetInput(weight: load, measure: went.setMeasure).logText
+                set = SetInput(weight: load, pair: pair, measure: went.setMeasure)
             }
         }
         let exerciseKey = exercise.lowercased()
-        if written.isEmpty {
-            // A cardio line, already in place.
-        } else if let position = workouts[i].positions[exerciseKey] {
-            workouts[i].exercises[position].sets.append(written)
-        } else {
-            workouts[i].positions[exerciseKey] = workouts[i].exercises.count
-            workouts[i].exercises.append((exercise, [written], nil))
+        if let cardioLine {
+            workouts[i].exercises.append(CSVExercise(name: exercise, cardio: cardioLine))
+        } else if let set {
+            let position = workouts[i].positions[exerciseKey] ?? workouts[i].exercises.count
+            if position == workouts[i].exercises.count {
+                workouts[i].positions[exerciseKey] = position
+                workouts[i].exercises.append(CSVExercise(name: exercise, superset: cell(row, supersetColumn)))
+            }
+            // Hevy's note is the exercise's, on every row of it.
+            if let setNotesColumn, names[setNotesColumn].hasPrefix("exercise"), let note = words.note {
+                if workouts[i].exercises[position].note == nil { workouts[i].exercises[position].note = note }
+                words.note = nil
+            }
+            // A drop goes with the set above it; with none there it is a set.
+            if drop, let last = workouts[i].exercises[position].sets.indices.last {
+                workouts[i].exercises[position].sets[last].words.drops.append(set)
+            } else {
+                workouts[i].exercises[position].sets.append((set.logText, words))
+            }
         }
         if workouts[i].note == nil {
             let note = csvNote(cell(row, notesColumn))
@@ -575,10 +631,17 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         if workout.name.isEmpty, workout.exercises.allSatisfy({ $0.cardio != nil }) {
             lines.append("Cardio")
         } else if !workout.name.isEmpty {
-            lines.append(exerciseNames.contains(workout.name.lowercased()) ? workout.name + " day" : workout.name)
+            lines.append((exerciseNames.contains(workout.name.lowercased()) ? workout.name + " day" : workout.name) + tagText(workout.tags))
         }
-        for exercise in workout.exercises {
-            lines.append(exercise.cardio ?? exercise.name + "-" + exercise.sets.map { $0 + "/" }.joined())
+        let groups = workout.exercises.map(\.superset)
+        var before = ""
+        for (i, exercise) in workout.exercises.enumerated() {
+            // Next to another one of the same superset; a blank line ends it.
+            let joined = !groups[i].isEmpty && ((i > 0 && groups[i - 1] == groups[i]) || (i + 1 < groups.count && groups[i + 1] == groups[i]))
+            let group = joined ? groups[i] : ""
+            if group != before { lines.append(joined ? "Superset:" : "") }
+            before = group
+            lines.append(exercise.line)
         }
         if let note = workout.note { lines.append("Note: " + note) }
         blocks.append(lines.joined(separator: "\n"))
@@ -880,7 +943,7 @@ private struct WorkoutShape {
         }
         for line in entry.lines {
             if let cardio = line.cardio {
-                add(cardio.classType ?? cardio.sport ?? cardio.activity.rawValue, "cardio \(Int(cardio.minutes.rounded()))")
+                add(cardio.classType ?? cardio.sport ?? cardio.activity.rawValue, "cardio \(cardio.minutes.rounded())")
             } else if countsForHistory(line), let name = line.name {
                 let key = exerciseKey(name, defaultSettings.aliases)
                 exercises.insert(key)

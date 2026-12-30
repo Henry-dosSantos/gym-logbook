@@ -43,6 +43,10 @@ extension AppModel {
     /// page to swipe (the phone moves with it). True when something was logged.
     func logRemotely(advancing: Bool) -> Bool {
         guard sessionActive, logProblem == nil, let current, cardioSpec(current) == nil, !needsWeight else { return false }
+        return arriving { logTiles(of: current, advancing: advancing) }
+    }
+
+    private func logTiles(of current: String, advancing: Bool) -> Bool {
         if warmupMode { return logWarmupDraft() }
         // A drop goes with its set, so the count stays.
         let before = text

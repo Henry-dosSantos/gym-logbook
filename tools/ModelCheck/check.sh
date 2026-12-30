@@ -63,8 +63,22 @@ run rpe "$work/1.txt" rpe
 echo "== Numbers not logged when iOS closes the app"
 run unlogged "$work/1.txt" unlogged
 
+echo "== A rest when iOS closes the app"
+run rests "$work/1.txt" rests
+
 echo "== The heart rate of a class"
 run hearts "$work/1.txt" hearts
+
+echo "== Two workouts on a day, over midnight and 4 am, and a log changed from outside"
+run sessions "$work/1.txt" sessions
+
+echo "== The only workout deleted, with a copy in iCloud"
+run emptied "" emptied
+
+echo "== Damaged logs"
+running=()
+for seed in 1 2 3 4; do run "damaged$seed" "$work/1.txt" damaged "$seed" 250 & running+=($!); done
+for one in "${running[@]}"; do wait "$one"; done
 
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20

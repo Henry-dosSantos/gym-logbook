@@ -172,7 +172,7 @@ final class DropSetTests: XCTestCase {
                        parseDoc(text).entries.map { exercisesOf($0, defaultSettings).map(\.sets) })
         let csv = "Date,Workout,Exercise,Set,Weight (lb),Reps,Set type\n2026-12-28,Push,Bench,1,235,8,\n"
             + "2026-12-28,Push,Bench,1,185,7,Drop set\n2026-12-28,Push,Bench,1,145,6,dropset\n2026-12-28,Push,Row,1,100,8,dropset\n"
-        XCTAssertEqual(try XCTUnwrap(convertCSV(csv, units: "lb")).log, "12/28/26\nPush\nBench-235-8 (drop 185-7; drop 145-6)/\nRow-100-8/\n")
+        XCTAssertEqual(try XCTUnwrap(convertCSV(csv, units: "lb")).log, "12/28/26\nPush\nBench-235-8 (drop 185-7, 145-6)/\nRow-100-8/\n")
         XCTAssertEqual(bench(try XCTUnwrap(convertCSV(csv, units: "lb")).log, entry: 0).sets[0].drops, [lb(185, 7), lb(145, 6)])
     }
 

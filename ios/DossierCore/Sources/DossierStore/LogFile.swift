@@ -26,6 +26,42 @@ public enum LogFileError: Error, Equatable {
     case notSetAside
 }
 
+/// The log's file as the app last read or wrote it. Asked at each save, so it goes by the file's date and size first.
+private final class KnownFile: @unchecked Sendable {
+    private struct Stamp: Equatable {
+        let date: Date?
+        let size: Int?
+
+        init?(_ url: URL) {
+            guard let of = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+            (date, size) = (of[.modificationDate] as? Date, (of[.size] as? NSNumber)?.intValue)
+        }
+    }
+
+    private let lock = NSLock()
+    private var asked = false
+    /// Nil while there is no file.
+    private var stamp: Stamp?
+    private var text = ""
+
+    func set(_ text: String, _ url: URL) {
+        let stamp = Stamp(url)
+        lock.lock()
+        (self.asked, self.stamp, self.text) = (true, stamp, text)
+        lock.unlock()
+    }
+
+    /// What is in the file, when that isn't what the app left there.
+    func changed(_ url: URL) -> String? {
+        lock.lock()
+        let (asked, stamp, text) = (self.asked, self.stamp, self.text)
+        lock.unlock()
+        guard asked, let now = Stamp(url), now != stamp, let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        let there = String(decoding: data, as: UTF8.self)
+        return there == text ? nil : there
+    }
+}
+
 public struct LogFile: Sendable {
     public enum Problem: Equatable, Sendable {
         /// The file could not be read at all.
@@ -47,6 +83,7 @@ public struct LogFile: Sendable {
     /// The system's description of a failed read.
     public private(set) var problemReason: String?
     private var recoverable: String?
+    private let known = KnownFile()
 
     public init(store: TextStore, legacy: TextStore? = nil, key: String = logFileName, legacyKey: String = "text") {
         self.store = store
@@ -91,10 +128,12 @@ public struct LogFile: Sendable {
         recoverable = nil
         let main = store.url(for: key)
         switch Self.read(main) {
-        case .text(let text): return text
+        case .text(let text):
+            known.set(text, main)
+            return text
         case .unreadable(let reason): return fail(.unreadable, main, reason: reason)
         case .damaged(let text): return fail(.damaged, main, recoverable: text)
-        case .missing: break
+        case .missing: known.set("", main)
         }
         guard let legacy else { return "" }
         let old = legacy.url(for: legacyKey)
@@ -114,11 +153,18 @@ public struct LogFile: Sendable {
         return ""
     }
 
-    /// Saves the log. Refuses while the log has not loaded, so a failed read can never be written over.
-    public func save(_ text: String) throws {
+    /// Saves the log. Refuses while the log has not loaded, so a failed read can never be written over. `changed` gets what
+    /// is in the file first when someone else wrote it since the app last read or saved it: it was edited in the Files app.
+    public func save(_ text: String, changed: (String) -> Void = { _ in }) throws {
         guard writable else { throw LogFileError.notLoaded }
+        let url = store.url(for: key)
+        if let other = known.changed(url), other != text { changed(other) }
         try store.save(key, text)
+        known.set(text, url)
     }
+
+    /// The log was written past `save` (`BackupStore.replaceLog`).
+    public func wrote(_ text: String) { known.set(text, store.url(for: key)) }
 
     /// The user's choice to carry on without the file that failed: moves it, untouched, next to the log as
     /// "Dossier log set aside 2026-12-18 17.56.05.txt" (never replacing anything), then opens the log for writing.

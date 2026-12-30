@@ -26,6 +26,8 @@ import SwiftUI
         let plan: PlannedWorkout?
         /// The lowest a box may start: under the workout's name.
         let roof: CGFloat
+        /// Room above the days' letters, as in the page (see `WeekCell`).
+        let headroom: CGFloat
         var frame: CGRect
         /// Where the page ends above the button pinned under it, when the week can be partly behind that.
         var floor: CGFloat?
@@ -414,6 +416,8 @@ struct WeekStrip: View {
     let big: Bool
     let plan: PlannedWorkout?
     let roof: CGFloat
+    var perch: AnyView? = nil
+    var headroom: CGFloat = 0
     @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
     @Environment(DayPeek.self) private var peek
@@ -439,10 +443,12 @@ struct WeekStrip: View {
                     .padding(.bottom, 10)
                     .transition(Theme.unfold)
             }
+            perch
             tiles
         }
         .onAppear { getReady() }
-        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big, roof: roof)) { _, _ in getReady() }
+        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big, roof: roof,
+                        headroom: headroom)) { _, _ in getReady() }
         .onReceive(model.objectWillChange) { _ in peek.getReady() }
         .onChange(of: route.tab) { _, tab in
             if tab == .today { return peek.getReady() }
@@ -460,7 +466,8 @@ struct WeekStrip: View {
 
     private var tiles: some View {
         WeekPages(slide: slide) { page in
-            WeekTiles(days: page == 0 ? days : model.weekStrip(page), today: today, tight: tight, big: big, rising: nil) { index in
+            WeekTiles(days: page == 0 ? days : model.weekStrip(page), today: today, tight: tight, big: big, headroom: headroom,
+                      rising: nil) { index in
                 let shown = self.shown
                 guard shown.indices.contains(index), place.frame.width > 0 else { return }
                 // Scrolled up until hardly anything is left above the week (the largest text sizes): straight to History.
@@ -486,16 +493,16 @@ struct WeekStrip: View {
 
     private var week: DayPeek.Week {
         DayPeek.Week(days: shown, today: today, tight: tight, big: big, plan: plan, roof: roof,
-                     frame: place.frame, floor: place.floor)
+                     headroom: headroom, frame: place.frame, floor: place.floor)
     }
 
     /// Has the days laid out before one is tapped, as this strip now shows them.
     private func getReady() {
         let days = shown
-        peek.upcoming = { [route, model, place, days, today, tight, big, plan, roof] in
+        peek.upcoming = { [route, model, place, days, today, tight, big, plan, roof, headroom] in
             guard route.tab == .today, !days.isEmpty, place.frame.width > 0, place.frame.minY > 190 else { return nil }
             return (DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
-                                 frame: place.frame, floor: place.floor), model)
+                                 headroom: headroom, frame: place.frame, floor: place.floor), model)
         }
         peek.getReady()
     }
@@ -505,7 +512,7 @@ struct WeekStrip: View {
         let today: String?
         let plan: PlannedWorkout?
         let tight, big: Bool
-        let roof: CGFloat
+        let roof, headroom: CGFloat
     }
 }
 
@@ -515,6 +522,7 @@ private struct WeekTiles: View {
     let today: String?
     let tight: Bool
     let big: Bool
+    let headroom: CGFloat
     /// The day whose tap brought this copy up: it goes on from where the finger left the one under it.
     let rising: Int?
     let tap: (Int) -> Void
@@ -524,7 +532,8 @@ private struct WeekTiles: View {
         HStack(spacing: WeekTiles.gap(big)) {
             ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
                 Button { tap(index) } label: {
-                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big)
+                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big,
+                             headroom: headroom)
                 }
                 .buttonStyle(.fluid)
                 .modifier(Released(on: rising == index))
@@ -598,7 +607,8 @@ private struct DayPeekLayer: View {
                     .allowsHitTesting(peek.open != nil)
                     .zIndex(1)
                 if let week {
-                    WeekTiles(days: week.days, today: week.today, tight: week.tight, big: week.big, rising: peek.first) {
+                    WeekTiles(days: week.days, today: week.today, tight: week.tight, big: week.big,
+                              headroom: week.headroom, rising: peek.first) {
                         peek.tap($0, in: week, model)
                     }
                     .frame(width: week.frame.width, height: week.frame.height)
