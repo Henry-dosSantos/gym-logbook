@@ -6,7 +6,9 @@ import UIKit
 /// Light Mode (Settings > Appearance; Dark by default), like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 /// The one exception is `reward`.
 enum Theme {
-    static let background = Color(uiColor: .systemBackground)
+    /// The page, and the card a sheet is: black in Dark, Apple's light gray in Light, with white tiles on it (Henry,
+    /// 2026-12-30: white glass on a white page hardly showed).
+    static let background = Color(uiColor: .systemGroupedBackground)
     static let text = Color.primary
     /// The same color for a filled shape in a split view's list column (Progress beside its chart, an open Duo): there
     /// the system greys out shapes filled with `Color.primary`, though text, symbols and outlines stay bright.
@@ -36,8 +38,10 @@ enum Theme {
     static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
-    /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
-    static let tile = Color(uiColor: .secondarySystemBackground)
+    /// Grouped tiles behind the numbers: #1C1C1E in Dark Mode, white in Light.
+    static let tile = Color(uiColor: .secondarySystemGroupedBackground)
+    /// What stands out of the way in a tile: a step lighter than it in Dark, the page's gray in Light.
+    static let well = Color(uiColor: .tertiarySystemGroupedBackground)
 
     /// The hairline around a card or menu that lies over the page.
     static let edge = Color.primary.opacity(0.16)
@@ -244,15 +248,21 @@ extension ButtonStyle where Self == GlassPressStyle {
 
 // MARK: - Buttons
 
-/// Under Increase Contrast, a hairline in the text colour around glass controls: glass on black can be faint.
+/// A hairline around glass controls: in Light, where white glass on a white tile has hardly an edge of its own, and a
+/// strong one under Increase Contrast.
 struct ContrastEdge<S: InsettableShape>: ViewModifier {
     let shape: S
+    /// False for a solid key: it shows without one.
+    var glass = true
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content.overlay {
             if contrast == .increased {
-                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1)
+                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1).allowsHitTesting(false)
+            } else if glass, scheme == .light {
+                shape.strokeBorder(Theme.text.opacity(0.08), lineWidth: 1).allowsHitTesting(false)
             }
         }
     }

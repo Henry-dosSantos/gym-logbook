@@ -376,7 +376,7 @@ struct PlanEditor: View {
     private var resting: Bool { isRestDay(draft.dayName) }
     private var glide: Animation { reduceMotion ? Theme.fade : .smooth(duration: 0.34) }
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
-    private let pillFill = Color(uiColor: .tertiarySystemBackground)
+    private let pillFill = Theme.well
 
     var body: some View {
         VStack(spacing: 0) {
