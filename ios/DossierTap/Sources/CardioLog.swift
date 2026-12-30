@@ -455,7 +455,7 @@ struct CardioForm: View {
             typedName = item.name
             renaming = item
         })
-        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name)
+        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name) { _, new in new != nil }
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityAction(named: "Rename") { typedName = item.name; renaming = item }
@@ -551,7 +551,8 @@ struct CardioForm: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .holdToRepeat(action)
+        // The slider under it ticks with the value.
+        .holdToRepeat(haptic: false, action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }
 

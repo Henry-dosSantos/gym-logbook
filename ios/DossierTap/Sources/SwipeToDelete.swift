@@ -293,7 +293,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                             .background(Theme.tile)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 } else {
                     content()
                 }

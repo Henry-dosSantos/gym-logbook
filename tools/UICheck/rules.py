@@ -42,6 +42,9 @@ RULES = [
       "RestTimer.swift": 1, "SummarySheet.swift": 1}),
     ("the x of every search field is ClearButton (Controls.swift): one look, one movement, 44 points to touch",
      r"xmark\.circle\.fill", {"Controls.swift": 1}),
+    ("a haptic made as it is needed comes late, the Taptic Engine is still waking up: Haptics.tick, .lightTap or .hold "
+     "(Haptics.swift), which stay ready",
+     r"FeedbackGenerator\(.*\)\.", {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",

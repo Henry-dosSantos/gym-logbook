@@ -32,7 +32,7 @@ struct DossierToggleStyle: ToggleStyle {
             .frame(minHeight: Theme.tap)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .sensoryFeedback(.selection, trigger: configuration.isOn)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }

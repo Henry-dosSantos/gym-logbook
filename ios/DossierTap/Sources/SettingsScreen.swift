@@ -1030,6 +1030,7 @@ extension SettingsScreen {
     private func watchChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.watchLayout == value
         return Button {
+            Haptics.lightTap()
             withAnimation(Theme.snappy) { model.setWatchLayout(value) }
         } label: {
             VStack(spacing: 8) {
@@ -1809,7 +1810,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

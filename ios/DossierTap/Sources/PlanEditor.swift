@@ -1199,7 +1199,7 @@ struct PlanEditor: View {
                     : allowsBodyweight(name) ? nil : scale.input(.number(size))
             }
         }
-        if draft != before { UISelectionFeedbackGenerator().selectionChanged() }
+        if draft != before { Haptics.tick() }
     }
 
     /// A number is held. False when there is nothing to slide (Max).
@@ -1225,7 +1225,7 @@ struct PlanEditor: View {
         memo.slideStart = point.y
         memo.slideStep = 0
         sliding = PlanNumber(set: set.id, weight: weight)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.hold()
     }
 
     private func moveHold(_ row: UUID, _ ids: [UUID], to point: CGPoint) {
@@ -1235,7 +1235,7 @@ struct PlanEditor: View {
         memo.slideStep = next
         slide(PlanPick(row: row, set: sliding.set), weight: sliding.weight, steps: next)
         if Date().timeIntervalSince(memo.ticked) > 0.05 {
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.tick()
             memo.ticked = Date()
         }
     }

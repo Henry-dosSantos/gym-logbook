@@ -1002,7 +1002,6 @@ struct HistoryScreen: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)
-        .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }
 
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {
