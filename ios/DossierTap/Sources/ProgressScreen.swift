@@ -2337,7 +2337,9 @@ struct ExerciseDetail: View {
                         sessionCards(sessions, focused: focused)
                     }
                 } else {
-                    LazyVStack(alignment: .leading, spacing: Theme.group) { sessionCards(sessions, focused: focused) }
+                    // One list on one card, a line between two days.
+                    LazyVStack(alignment: .leading, spacing: 0) { sessionCards(sessions, focused: focused, list: true) }
+                        .background(Theme.tile, in: Theme.squircle)
                 }
             }
         }
@@ -2354,7 +2356,8 @@ struct ExerciseDetail: View {
             .accessibilityIdentifier("progress.orangeNote")
     }
 
-    private func sessionCards(_ sessions: [RecentSession], focused: Int?) -> some View {
+    /// `list`: rows on the card of the whole list. Side by side (iPad, an open Duo) each has its own.
+    private func sessionCards(_ sessions: [RecentSession], focused: Int?, list: Bool = false) -> some View {
         ForEach(sessions, id: \.entryIndex) { session in
             // A tap slides to History on that session's day with the whole workout showing.
             Button { openWorkout(entry: session.entryIndex) } label: {
@@ -2370,6 +2373,9 @@ struct ExerciseDetail: View {
                 .padding(.horizontal, Theme.inset)
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .top) {
+                    if list, session.entryIndex != sessions.first?.entryIndex { Divider().padding(.leading, Theme.inset) }
+                }
                 .background(Theme.tile, in: Theme.squircle)
                 // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
                 .clipShape(Theme.squircle)
