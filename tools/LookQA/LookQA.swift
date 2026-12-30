@@ -1004,7 +1004,8 @@ final class LookQA: XCTestCase {
             shot("logging-\(side)")
         }
         // To the end of the workout, with the first idea on: Finish turns solid once nothing is left.
-        for _ in 0..<40 {
+        let stop = Date().addingTimeInterval(420)  // a slow Mac: no longer than this
+        while Date() < stop {
             if app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch.exists { _ = tap(["Next: "]); continue }
             guard tap(["Log set"], wait: 4) else { break }
             if app.buttons["Finish workout"].firstMatch.exists, !app.buttons["Skip exercise"].firstMatch.exists,
