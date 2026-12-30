@@ -25,6 +25,8 @@ they use of iOS. Nothing here ships.
   changed or RPE is turned off.
 - **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
   app, turn up for another set, or got into the log.
+- **rests**: a rest under way, one that ran out, or one set aside by a drop isn't there again to the second after iOS closed
+  the app, or one that was skipped is; the Watch's Undo or Siri's doesn't take back the set logged last, or takes two.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
