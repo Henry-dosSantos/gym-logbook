@@ -26,6 +26,12 @@ struct StripPoint: Equatable {
     /// They came down while others had the chart: they hold nothing until they have all lifted.
     @ObservationIgnored var idle = false
 
+    /// How many times longer a stretch the chart shows while the window races along the strip (`ZoomGlide.opening`).
+    func opening(within whole: ClosedRange<Date>) -> Double {
+        guard let shown, pull != nil else { return 0 }
+        return glide?.opening(of: shown, within: whole) ?? 0
+    }
+
     func hold(_ count: Int) {
         if fingers != count { withAnimation(Theme.quick) { fingers = count } }
     }

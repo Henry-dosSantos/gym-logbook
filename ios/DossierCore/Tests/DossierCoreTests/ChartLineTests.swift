@@ -620,6 +620,50 @@ final class ChartLineTests: XCTestCase {
         }
     }
 
+    /// Henry's pick (2026-12-30): racing along the strip it shows a longer stretch, and its own again as it slows down.
+    func testRacingShowsALongerStretch() {
+        let day = 86400.0, first = local(2022, 9, 1), whole = first...first.addingTimeInterval(1500 * day)
+        func window(_ from: Double, _ length: Double = 45) -> ClosedRange<Date> {
+            first.addingTimeInterval(from * day)...first.addingTimeInterval((from + length) * day)
+        }
+        var glide = ZoomGlide(window(0)), time = 0.0
+        // As slowly as one looks at it: its own stretch.
+        for i in 0..<120 { time += 1.0 / 120; glide.move(to: window(Double(i)), at: time) }
+        XCTAssertEqual(glide.opening(of: window(119), within: whole), 0)
+        // Ten days a frame: what passes in a fifth of a second is on it.
+        for i in 0..<120 { time += 1.0 / 120; glide.move(to: window(120 + Double(i) * 10), at: time) }
+        XCTAssertEqual(exp(glide.opening(of: window(1310), within: whole)) * 45, 240, accuracy: 2)
+        // Never more than there is.
+        XCTAssertEqual(exp(glide.opening(of: window(1310), within: window(1200, 200))) * 45, 200, accuracy: 0.001)
+        glide.rest()
+        XCTAssertEqual(glide.opening(of: window(1310), within: whole), 0)
+        // One end pulled is a zoom of one's own.
+        glide = ZoomGlide(window(0)); time = 0
+        for i in 0..<30 { time += 1.0 / 120; glide.move(to: window(0, 45 + Double(i) * 15), at: time) }
+        XCTAssertEqual(glide.opening(of: window(0, 480), within: whole), 0)
+    }
+
+    func testTheLongerStretchStaysInsideWhatThereIs() {
+        // Around its middle, up against either end, and whole.
+        let middle = openedStretch(end: 545, length: 45, opening: Foundation.log(4), within: 0...1000)
+        XCTAssertEqual(middle.length, 180, accuracy: 1e-9); XCTAssertEqual(middle.end - 90, 522.5, accuracy: 1e-9)
+        XCTAssertEqual(openedStretch(end: 1000, length: 45, opening: 1, within: 0...1000).end, 1000)
+        let left = openedStretch(end: 45, length: 45, opening: 1, within: 0...1000)
+        XCTAssertEqual(left.end - left.length, 0, accuracy: 1e-9)
+        XCTAssertEqual(openedStretch(end: 545, length: 45, opening: 9, within: 0...1000).length, 1000)
+        XCTAssertEqual(openedStretch(end: 545, length: 45, opening: 0, within: 0...1000).end, 545)
+        // It opens and closes with no jump, also at an end.
+        for from in [0.0, 20, 500, 955] {
+            var last = openedStretch(end: from + 45, length: 45, opening: 0, within: 0...1000)
+            for i in 1...400 {
+                let next = openedStretch(end: from + 45, length: 45, opening: Double(i) / 100, within: 0...1000)
+                XCTAssertLessThan(abs(next.end - last.end), next.length * 0.011)
+                XCTAssertGreaterThanOrEqual(next.end - next.length, -1e-9); XCTAssertLessThanOrEqual(next.end, 1000 + 1e-9)
+                last = next
+            }
+        }
+    }
+
     func testTheHeightLooksAheadOnlyWhileTheWindowRaces() {
         let day = 86400.0, end = local(2026, 12, 20)
         func window(_ back: Double, _ length: Double = 60) -> ClosedRange<Date> {

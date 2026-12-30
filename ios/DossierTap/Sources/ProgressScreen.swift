@@ -2909,7 +2909,7 @@ private struct TrendExplorer: View {
                 // Another unit or place is another line: it takes over from the old one from left to right (a canvas
                 // can't bend between them).
                 ZStack {
-                    LivePlot(live: live, window: start...max(start, end), lineEnd: steady.last?.date,
+                    LivePlot(live: live, window: start...max(start, end), whole: whole, lineEnd: steady.last?.date,
                              plot: TrendPlot(series: series, easier: easier, full: full, endTime: 0, logDuration: 0, duration: 0,
                                              holdsSpot: zoomGlides, goalShown: 0, goalTime: target,
                                              goalLoad: goal.map { goalLoad($0, full) } ?? steady.last?.load(full) ?? 0,
@@ -2962,7 +2962,7 @@ private struct TrendExplorer: View {
                 }
                 .animation(Theme.snappy, value: wholeLog)
                 // Under a finger the dates keep up with it.
-                .modifier(LiveDates(live: live, now: now))
+                .modifier(LiveDates(live: live, whole: whole, now: now))
                 .font(.footnote.weight(.semibold))
             }
             if stops.count > 1 {
@@ -3482,6 +3482,8 @@ private extension Transaction {
 private struct LivePlot: View {
     let live: LiveWindow
     let window: ClosedRange<Date>
+    /// Everything the strip runs over.
+    let whole: ClosedRange<Date>
     /// The line's last session, which the goal's line comes out of.
     let lineEnd: Date?
     /// Everything about it but the time.
@@ -3495,10 +3497,15 @@ private struct LivePlot: View {
         // Read for `rests`: the glide itself is not watched.
         let _ = live.rests
         let glide = live.glide
+        // Racing along the strip it shows a longer stretch. Not under Reduce Motion: that is a zoom nobody asked for.
+        let opening = reduceMotion ? 0 : live.opening(within: whole)
+        let shownEnd = whole.opened(window, by: opening).upperBound
         let now = plot.over(duration, until: end, holdsSpot: live.shown == nil ? plot.holdsSpot : glide?.byRatio != true,
-                            still: glide?.still ?? 1, goalShown: goalShown(end))
-        let margin = live.shown == nil ? 0 : glide?.margin ?? reachMargin, (low, high) = now.reach(margin)
-        GlidingPlot(low: low, high: high, margin: margin, plot: now)
+                            still: glide?.still ?? 1, goalShown: goalShown(opening > 0 ? shownEnd : end), within: whole)
+        // The longer stretch has room for what comes in already.
+        let ahead = glide?.margin ?? reachMargin, margin = live.shown == nil ? 0 : opening > 0 ? min(ahead, 0.7) : ahead
+        let (low, high) = now.opened(opening).reach(margin)
+        GlidingPlot(low: low, high: high, margin: margin, opening: opening, plot: now)
             // Under fingers the time follows them and the weights glide after it (see `GlidingPlot`).
             .transaction {
                 // Zooming out or racing, the height is in a hurry: it makes room for what comes in.
@@ -3521,20 +3528,24 @@ private struct GlidingPlot: View, Animatable {
     var high: Double
     /// How far past its sides sessions count (`chartReach`): not at all once it stands still.
     var margin: Double
+    /// How much longer the stretch is while the window races along the strip (`ZoomGlide.opening`). It opens and closes
+    /// together with the height, which has to fit what comes into view.
+    var opening: Double
     let plot: TrendPlot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
-        get { AnimatablePair(AnimatablePair(low, high), margin) }
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(AnimatablePair(low, high), AnimatablePair(margin, opening)) }
         set {
             low = newValue.first.first
             high = newValue.first.second
-            margin = newValue.second
+            margin = newValue.second.first
+            opening = newValue.second.second
         }
     }
 
     var body: some View {
-        plot.reaching(low, high, margin)
+        plot.opened(opening).reaching(low, high, margin)
             // A pixel on the strip can be days on the chart: from one to the next it glides, a few frames behind the
             // finger, which is on the strip and not on it. Fingers on the chart itself keep the day they hold under them:
             // exactly until they zoom out, and then because that is the day standing still (`ZoomGlide.still`).
@@ -3550,10 +3561,14 @@ private struct GlidingPlot: View, Animatable {
 /// narrower date lays nothing out again.
 private struct LiveDates: ViewModifier {
     let live: LiveWindow
+    let whole: ClosedRange<Date>
     let now: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let shown = live.shown
+        // Read for `rests`, as in `LivePlot`: they name what the chart shows, also while it races.
+        let _ = live.rests
+        let shown = live.shown.map { whole.opened($0, by: reduceMotion ? 0 : live.opening(within: whole)) }
         content
             .opacity(shown == nil ? 1 : 0)
             .animation(nil, value: shown == nil)
@@ -3577,6 +3592,18 @@ private struct LiveDates: ViewModifier {
     }
 }
 
+private extension ClosedRange<Date> {
+    /// `window`, that much longer and inside this (`openedStretch`).
+    func opened(_ window: ClosedRange<Date>, by opening: Double) -> ClosedRange<Date> {
+        guard opening > 0 else { return window }
+        let next = openedStretch(end: window.upperBound.timeIntervalSinceReferenceDate,
+                                 length: window.upperBound.timeIntervalSince(window.lowerBound), opening: opening, within: seconds)
+        return Date(timeIntervalSinceReferenceDate: next.end - next.length)...Date(timeIntervalSinceReferenceDate: next.end)
+    }
+
+    var seconds: ClosedRange<Double> { lowerBound.timeIntervalSinceReferenceDate...upperBound.timeIntervalSinceReferenceDate }
+}
+
 /// One continuous path in date coordinates. Moving the viewing window never reindexes points.
 /// Off-screen extremes gradually lose influence on the vertical scale as they leave the plot (`chartReach`).
 private struct TrendPlot: View, Animatable {
@@ -3598,6 +3625,9 @@ private struct TrendPlot: View, Animatable {
     var holdsSpot: Bool
     /// By the logarithm: how far across the day is that stands still (`ZoomGlide.still`). 1 is the right edge.
     var still = 1.0
+    /// It shows this much more around that stretch, inside `whole` (`openedStretch`). Animated by `GlidingPlot`.
+    var opening = 0.0
+    var whole: ClosedRange<Double> = 0...0
     /// How far the goal's line has come out of the last session: 0 with no goal, 1 all the way. It grows out of that
     /// point and draws back into it.
     var goalShown: Double
@@ -3615,7 +3645,8 @@ private struct TrendPlot: View, Animatable {
     /// What was written on the selected session's day, beside its point.
     var note: String? = nil
 
-    func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double) -> TrendPlot {
+    func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double,
+              within whole: ClosedRange<Date>) -> TrendPlot {
         var plot = self
         plot.endTime = end.timeIntervalSinceReferenceDate
         plot.logDuration = log(duration)
@@ -3623,6 +3654,13 @@ private struct TrendPlot: View, Animatable {
         plot.holdsSpot = holdsSpot
         plot.still = still
         plot.goalShown = goalShown
+        plot.whole = whole.seconds
+        return plot
+    }
+
+    func opened(_ opening: Double) -> TrendPlot {
+        var plot = self
+        plot.opening = opening
         return plot
     }
 
@@ -3634,17 +3672,16 @@ private struct TrendPlot: View, Animatable {
         return plot
     }
 
-    /// How long a stretch is shown, in seconds.
-    private var seconds: Double { holdsSpot ? max(1, duration) : exp(logDuration) }
-
-    /// The right edge drawn, as seconds since the reference date.
-    private var rightEdge: Double {
-        holdsSpot ? endTime : glidedEnd(endTime, linear: duration, length: seconds, still: still)
+    /// The stretch drawn: its right edge as seconds since the reference date, and how long it is.
+    private var stretch: (end: Double, length: Double) {
+        let length = holdsSpot ? max(1, duration) : exp(logDuration)
+        let end = holdsSpot ? endTime : glidedEnd(endTime, linear: duration, length: length, still: still)
+        return openedStretch(end: end, length: length, opening: opening, within: whole)
     }
 
     /// How far across every session stands: 0 the left side, 1 the right.
     private var places: [Double] {
-        let end = Date(timeIntervalSinceReferenceDate: rightEdge), seconds = seconds
+        let (edge, seconds) = stretch, end = Date(timeIntervalSinceReferenceDate: edge)
         return series.map { 1 - end.timeIntervalSince($0.date) / seconds }
     }
 
@@ -3713,7 +3750,7 @@ private struct TrendPlot: View, Animatable {
             let scales = fit(size)
             let loads = scales.loads, fractions = scales.fractions, low = scales.low, high = scales.high, pad = scales.pad
             let left = scales.left, width = scales.width, inset = scales.inset, height = scales.height
-            let shown = max(0, goalShown)
+            let shown = max(0, goalShown), (rightEdge, seconds) = stretch
             // Drawn: the points on screen and one past each edge, so the line runs off the sides.
             let onLine = scales.onLine
             let first = max(0, (onLine.firstIndex { fractions[$0] >= -0.25 } ?? onLine.count) - 1)

@@ -45,6 +45,14 @@ public struct ZoomGlide: Sendable {
     /// 0: the finger moves the chart as slowly as a hand does; 1: it zooms out, or slides two charts a second or more.
     private var hurry: Double { widens ? 1 : max(0, min(1, (speed * Self.ahead - 0.25) / 0.45)) }
 
+    /// While the window races along the strip the chart shows a longer stretch, always at least what passes in a fifth of a
+    /// second, and comes back to `window` as it slows down (Henry's pick, 2026-12-30). At its own zoom most of what was on
+    /// it was gone by the next frame, which no glide makes even. How many times longer, as a logarithm: 0 is `window` itself.
+    public func opening(of window: ClosedRange<Date>, within whole: ClosedRange<Date>) -> Double {
+        guard !widens else { return 0 }
+        return log(max(1, min(speed * 0.2, Self.length(whole) / Self.length(window))))
+    }
+
     /// How far ahead the height looks while the window slides, in seconds at its speed.
     static let ahead = 0.3
     /// How fast it slides, in charts a second. A zoom by one end is no slide.
@@ -106,6 +114,15 @@ public func chartGive(_ margin: Double) -> Double { max(0, min(1, (3 - margin) /
 /// what is drawn is always inside what the even glide shows: never past today or the first session.
 public func glidedEnd(_ end: Double, linear: Double, length: Double, still: Double) -> Double {
     end - (1 - still) * (linear - length)
+}
+
+/// The stretch `opening` times longer (`ZoomGlide.opening`) than the one that ends at `end` and is `length` long, around its
+/// middle and never past either end of `whole`. All in seconds since the reference date.
+public func openedStretch(end: Double, length: Double, opening: Double, within whole: ClosedRange<Double>) -> (end: Double, length: Double) {
+    let most = whole.upperBound - whole.lowerBound
+    guard opening > 0, length < most else { return (end, length) }
+    let long = min(most, length * exp(opening))
+    return (max(whole.lowerBound + long, min(whole.upperBound, end - length / 2 + long / 2)), long)
 }
 
 /// The lowest and highest weight the chart has to fit. `loads`: every session, oldest first; `places`: how far across the
