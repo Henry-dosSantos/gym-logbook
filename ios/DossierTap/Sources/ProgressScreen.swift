@@ -2158,7 +2158,6 @@ struct ExerciseDetail: View {
 
     private func goalCard(_ goal: Goal, _ standing: GoalStanding) -> some View {
         let status = standing.status
-        let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
@@ -2172,30 +2171,23 @@ struct ExerciseDetail: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
-                // The day itself stands at the bar's end.
+                // The day itself stands at the graph's end.
                 if let left = goalTimeLeft(goal, status) { Text(left).lineLimit(1).layoutPriority(1) }
             }
             .font(.headline)
 
-            // The lift now over the dot, the weights on the way and their days under the bar.
-            VStack(spacing: 5) {
-                // Reached: the line on top says the goal, and a lighter day since must not stand over its end.
-                if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
-                    AlongBar {
-                        Text(now)
-                            .contentTransition(.digits(now))
-                            .layoutValue(key: AlongBar.Place.self, value: progress)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .transition(Theme.unfold)
+            VStack(alignment: .leading, spacing: 14) {
+                GoalStairsChart(steps: steps, assisted: assisted)
+
+                // Reached: the line on top says the goal, and a lighter day since must not stand beside it.
+                if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted) {
+                    Text(now)
+                        .rolls(now)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .transition(Theme.unfold)
                 }
-                GoalBar(progress: progress, reached: reached, steps: steps)
-                GoalWeights(steps: steps, assisted: assisted)
             }
-            .animation(reduceMotion ? nil : Theme.spring, value: progress)
             .animation(reduceMotion ? nil : Theme.spring, value: steps)
 
             goalStanding(status, steps)
@@ -2484,102 +2476,6 @@ private struct ReachedBadge: View {
         }
         .frame(width: 26, height: 26)
         .accessibilityHidden(true)
-    }
-}
-
-/// How far the lift is on its way to the goal: a line with a stop at each weight (`GoalSteps`), filled once it is done,
-/// and a dot where the lift stands.
-struct GoalBar: View {
-    static let dot: CGFloat = 14
-    private static let stop: CGFloat = 9
-    let progress: Double
-    let reached: Bool
-    let steps: GoalSteps
-
-    var body: some View {
-        GeometryReader { geo in
-            let x = (geo.size.width - Self.dot) * progress
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.text.opacity(0.18)).frame(height: 3)
-                Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
-                // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
-                ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
-                    let place = (geo.size.width - Self.dot) * (index == 0 ? 1 : steps.position(stop.weight))
-                    // Under the dot, or so near that only a sliver of it would show.
-                    let size: CGFloat = abs(place - x) < 13 ? 0 : Self.stop
-                    Circle().fill(stop.done ? Theme.text : Color(uiColor: .systemGray2))
-                        .frame(width: size, height: size)
-                        .offset(x: place + (Self.dot - size) / 2)
-                        .transition(Theme.grow())
-                }
-                Circle().fill(reached ? Theme.success : Theme.timer)
-                    .frame(width: Self.dot, height: Self.dot)
-                    // A gap in the card's own color sets the dot off from the bar.
-                    .background { Circle().fill(Theme.tile).padding(-3) }
-                    .offset(x: x)
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: Self.dot)
-    }
-}
-
-/// Under each stop of a goal's bar: the weight, and the day it was done or is to be done by. The next one and the goal
-/// stand out.
-struct GoalWeights: View {
-    let steps: GoalSteps
-    let assisted: Bool
-
-    var body: some View {
-        // The goal first: with little room (large text) the ones nearest to it are kept.
-        let next = steps.stops.first { !$0.done }?.weight
-        AlongBar {
-            ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
-                VStack(spacing: 0) {
-                    Text(assisted && stop.weight == 0 ? "No help" : steps.label(stop.weight)).fontWeight(.semibold)
-                    if let date = stop.date {
-                        Text(date.formatted(.dateTime.month(.abbreviated).day())).transition(Theme.unfold)
-                    }
-                }
-                .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
-                .contentTransition(.digits(steps.label(stop.weight)))
-                .fixedSize()
-                .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
-                .transition(Theme.grow())
-            }
-        }
-        .font(.footnote)
-        .monospacedDigit()
-        .clipShape(Rectangle().inset(by: -2))
-        .accessibilityHidden(true)
-    }
-}
-
-/// Words along a goal's bar, each centered on its place as far as the ends allow. One that would touch those before it
-/// is left out.
-struct AlongBar: Layout {
-    /// 0 at the bar's start, 1 at its end.
-    struct Place: LayoutValueKey { static let defaultValue = 0.0 }
-    private static let gap: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width
-        let row = ProposedViewSize(width: width, height: nil)
-        return CGSize(width: width, height: subviews.map { $0.sizeThatFits(row).height }.max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var taken: [ClosedRange<CGFloat>] = []
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            let middle = GoalBar.dot / 2 + (bounds.width - GoalBar.dot) * view[Place.self]
-            let x = max(0, min(bounds.width - size.width, middle - size.width / 2))
-            let fits = !taken.contains { x < $0.upperBound + Self.gap && x + size.width + Self.gap > $0.lowerBound }
-            if fits { taken.append(x...(x + size.width)) }
-            // Left out: under the row, where the clip hides it.
-            view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + (fits ? 0 : bounds.height * 2)), anchor: .topLeading,
-                       proposal: ProposedViewSize(size))
-        }
     }
 }
 

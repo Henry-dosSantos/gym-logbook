@@ -8,9 +8,7 @@ struct GoalStanding {
     let status: GoalStatus
     /// The latest session on the goal's own measure, in the log's units. Nil before one counts.
     let latest: ProgressPoint?
-    /// How far along the bar the lift is, from where it stood three months ago to the goal.
-    let progress: Double
-    /// The sessions the bar covers and the goal, at the goal's own reps and in the log's units. Below zero for an
+    /// The sessions the graph covers and the goal, at the goal's own reps and in the log's units. Below zero for an
     /// assisted exercise.
     private let sessions: [GoalSteps.Moment]
     private let target: Double
@@ -30,11 +28,9 @@ struct GoalStanding {
         reachedOn = goal.reachedOn
         today = now
         counts = goal.repsOf
-        let base = sessions.first?.value ?? 0, span = target - base
-        progress = status == .reached ? 1 : span > 0 ? min(1, max(0, ((sessions.last?.value ?? base) - base) / span)) : 0
     }
 
-    /// The bar's stops in the unit shown.
+    /// The graph's stops in the unit shown.
     func steps(scale: WeightScale, units: String) -> GoalSteps {
         func shown(_ value: Double) -> Double { counts != nil ? value : scale.shown(value) }
         return GoalSteps(sessions: sessions.map { .init(date: $0.date, value: shown($0.value), estimated: $0.estimated) }, goal: shown(target),
@@ -42,13 +38,13 @@ struct GoalStanding {
                          units: counts == .time ? GoalSteps.time : counts != nil ? GoalSteps.reps : units)
     }
 
-    /// "205 now" (`short`) or "205 \u{00D7} 5 now". A set of other reps than the goal's stands where it is worth at the
+    /// "205 \u{00D7} 5 now". A set of other reps than the goal's stands where it is worth at the
     /// goal's: "290 \u{00D7} 4 \u{2248} 316 \u{00D7} 1" for a goal of 1. Nil before a session counts.
-    func nowWords(_ goal: Goal, scale: WeightScale, units: String, assisted: Bool, short: Bool = false) -> String? {
+    func nowWords(_ goal: Goal, scale: WeightScale, units: String, assisted: Bool) -> String? {
         guard let set = latest.map({ scale.set($0.best) }) else { return nil }
-        if let counts { return "\(short && counts != .time ? set.countText : set.repsPhrase) now" }
+        if counts != nil { return "\(set.repsPhrase) now" }
         let asked = goal.set(assisted: assisted).countText
-        if assisted || set.countText == asked { return (short && set.countText == asked ? set.weightText ?? Format.short(set) : Format.short(set)) + " now" }
+        if assisted || set.countText == asked { return Format.short(set) + " now" }
         let steps = self.steps(scale: scale, units: units)
         guard let worth = steps.now else { return Format.short(set) + " now" }
         return "\(Format.short(set)) \u{2248} \(steps.label(worth)) \u{00D7} \(asked)"
@@ -97,7 +93,7 @@ struct GoalStanding {
     }
 }
 
-/// One goal on Progress: the exercise and what is asked of it, the bar, then the lift now and how it is going.
+/// One goal on Progress: the exercise and what is asked of it, the climb, then the lift now and how it is going.
 struct GoalRow: View {
     let name: String
     let goal: Goal
@@ -115,7 +111,7 @@ struct GoalRow: View {
         return "\(weight) \u{00D7} \(set.countText)"
     }
 
-    /// Read out only: the bar's end shows it. A goal that was reached has no day to be reached by.
+    /// Read out only: the graph's end shows it. A goal that was reached has no day to be reached by.
     private var day: String { reached ? "" : " by \(goal.date.formatted(.dateTime.month(.abbreviated).day()))" }
 
     private var now: String? { standing.nowWords(goal, scale: scale, units: units, assisted: assisted) }
@@ -137,10 +133,7 @@ struct GoalRow: View {
                 }
             }
             let steps = standing.steps(scale: scale, units: units)
-            VStack(spacing: 4) {
-                GoalBar(progress: standing.progress, reached: reached, steps: steps)
-                GoalWeights(steps: steps, assisted: assisted)
-            }
+            GoalStairsChart(steps: steps, assisted: assisted)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     if let now {
