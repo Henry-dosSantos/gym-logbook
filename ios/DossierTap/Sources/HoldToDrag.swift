@@ -299,7 +299,8 @@ extension View {
 /// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift. `HoldToDrag` says when.
 @MainActor
 enum HoldGate {
-    private static var holding = false
+    /// A finger is holding something now.
+    private(set) static var holding = false
     private static var lastEnded = Date.distantPast
 
     static var justHeld: Bool { holding || Date().timeIntervalSince(lastEnded) < 0.4 }

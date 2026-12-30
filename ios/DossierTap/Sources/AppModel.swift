@@ -4466,11 +4466,14 @@ final class AppModel: ObservableObject {
     var orderedToday: [TodayExercise] { loggedSteps.compactMap(\.lift) }
 
     /// The exercise a forward swipe or Next would land on.
-    var workoutNextName: String? {
+    var workoutNextName: String? { workoutName(forward: true) }
+
+    /// The one a swipe either way would land on. Nil at the end of the list.
+    func workoutName(forward: Bool) -> String? {
         let steps = workoutSteps
         guard let index = workoutIndex, steps.count > 1 else { return nil }
         let missed = notDoneToday
-        let result = swipeWorkout(steps, from: index, forward: true) { missed[key($0.name)] != nil }
+        let result = swipeWorkout(steps, from: index, forward: forward) { missed[key($0.name)] != nil }
         let name = result.order[result.index].name
         return key(name) == key(current ?? "") ? nil : name
     }

@@ -121,6 +121,9 @@ struct WorkoutView: View {
     @State private var timeDragStart: SetMeasure?
     /// Which way the name last moved, so the slide comes from that side.
     @State private var way = PageWay()
+    /// The exercise's name under a finger, and how wide its line is with the buttons.
+    @State private var liftSlide = LiftSlide()
+    @State private var headerWidth: CGFloat = 360
     /// The rep range steppers are open under "To beat".
     @State private var rangeOpen = false
     @State private var rangePlace = RangePlace()
@@ -1431,16 +1434,11 @@ struct WorkoutView: View {
         return droppedSupersets.first { $0.contains { model.key($0) == model.key(name) } } ?? []
     }
 
-    /// Runs beside the scroll view, so a vertical drag still scrolls. Only a sideways drag on the name turns the page.
-    /// Taps share the same band with swipes.
-    private var pageSwipe: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .local)
-            .onEnded { value in
-                // A touch the tab pager claimed is never also an exercise swipe.
-                guard !PageGesture.ownsRecentTouch,
-                      let forward = horizontalPage(dx: value.translation.width, dy: value.translation.height) else { return }
-                turnPage(forward: forward)
-            }
+    /// Only a sideways drag on the name turns the page; an upright one scrolls. Taps share the same band with swipes.
+    private func liftSwipe(_ now: LiftName) -> LiftSwipe {
+        LiftSwipe(slide: liftSlide, now: now, beside: {
+            (model.workoutName(forward: false).map(properName), model.workoutName(forward: true).map(properName))
+        }, turn: { turnPage(forward: $0) })
     }
 
     // MARK: Header
@@ -1449,15 +1447,8 @@ struct WorkoutView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 4) {
                 if let name = model.current {
-                    headerName(name)
-                        .font((crowded ? name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
-                        .fontDesign(.rounded)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(3).minimumScaleFactor(0.6)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
-                        // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
-                        .rolls(namePrefix, past: 48)
+                    let now = LiftName(name: name, prefix: namePrefix)
+                    liftNames(now)
                         // The name owns touches (at least 44 pt tall and 88 pt wide) plus a band just past its
                         // last letter, so a swipe that starts a little right of the name still changes exercise.
                         // Further right belongs to the tab pager, so a swipe there changes tabs.
@@ -1478,14 +1469,17 @@ struct WorkoutView: View {
                             }
                         }, changed: { _ in }, ended: { _ in }))
                         .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
-                        .simultaneousGesture(pageSwipe)
+                        .gesture(liftSwipe(now))
                         .reservesHorizontalDrag()
                         // Takes back the band's room in the layout: the name wraps where it did, and the buttons
                         // beside it (drawn above) keep their taps.
                         .padding(.trailing, -Self.nameSwipeReach)
-                        .id(name)
                         .transition(Theme.transition(.push(way)))
+                        // One element, also while two names share the line.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(namePrefix + name)
                         .accessibilityAddTraits([.isHeader, .isButton])
+                        .accessibilityAction { if trashShown { hideTrash() } else { cover = .picker } }
                         .accessibilityHint("Tap to change exercise or swipe for the next or previous exercise")
                         .accessibilityIdentifier("workout.exercise")
                         // Where it is in today's workout ("Set 2 of 3, Exercise 2 of 5"), read with the swipe up/down hint.
@@ -1516,6 +1510,10 @@ struct WorkoutView: View {
                 }
             }
 
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            headerWidth = $0
+            liftSlide.span = $0
         }
         .animation(reduceMotion ? nil : Theme.spring, value: model.current)
         .sensoryFeedback(.impact(weight: .medium), trigger: trashShown) { _, new in new }
@@ -1721,10 +1719,29 @@ struct WorkoutView: View {
     /// How far right of the exercise name a sideways swipe still changes exercise instead of tabs.
     private static let nameSwipeReach: CGFloat = 32
 
+    /// The name showing, and under a finger the one beside it.
+    private func liftNames(_ now: LiftName) -> some View {
+        LiftNames(slide: liftSlide, now: now, span: headerWidth,
+                  room: max(0, headerWidth - (cardioSpec(now.name) == nil ? Theme.tap * 2 + 8 : 0))) { lift in
+            headerName(lift)
+                .font((crowded ? lift.name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold())
+                .fontDesign(.rounded)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3).minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
+                // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
+                // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
+                .rolls(lift.prefix, past: 48)
+                // Changed without a swipe (Skip, the list), it is pushed out by the next one.
+                .id(lift.name)
+                .transition(Theme.transition(.push(way)))
+        }
+    }
+
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
-    private func headerName(_ name: String) -> Text {
-        guard !namePrefix.isEmpty else { return Text(name) }
-        return Text("\(Text(namePrefix).foregroundStyle(Theme.warmup))\(name)")
+    private func headerName(_ lift: LiftName) -> Text {
+        guard !lift.prefix.isEmpty else { return Text(lift.name) }
+        return Text("\(Text(lift.prefix).foregroundStyle(Theme.warmup))\(lift.name)")
     }
 
     private var namePrefix: String {
