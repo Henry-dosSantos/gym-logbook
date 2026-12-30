@@ -4908,7 +4908,7 @@ struct UndoBar: View {
                 guard !leaving else { return }
                 let down = value.translation.height
                 // In the gesture's own transaction, what follows takes over its speed (see `CardStage`).
-                withTransaction(Transaction()) { pull = down > 0 ? down : down * 0.12 }
+                withTransaction(Transaction()) { pull = down > 0 ? down : rubber(down, room: 30) }
             }
             .onEnded { value in
                 guard !leaving else { return }

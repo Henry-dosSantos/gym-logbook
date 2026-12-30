@@ -141,7 +141,6 @@ struct NoteDeleteSwipe<Content: View>: View {
     private let gap: CGFloat = 8
     private var reveal: CGFloat { (slot + gap) * (onNote == nil ? 1 : 2) }
     private var isOpen: Bool { open.key == id }
-    private var settle: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -168,7 +167,7 @@ struct NoteDeleteSwipe<Content: View>: View {
         .reservesLeftwardDrag(enabled)
         .background { if isOpen { Color.clear.reservesHorizontalDrag() } }
         .onChange(of: open.key) { _, now in
-            if now != id, place.x != 0, dragBase == nil, !removing { withAnimation(settle) { place.move(to: 0) } }
+            if now != id, place.x != 0, dragBase == nil, !removing { withAnimation(RowPull.settle()) { place.move(to: 0) } }
         }
         // Its buttons changed under it, or it can't be swiped any more.
         .onChange(of: reveal) { _, _ in if isOpen { close() } }
@@ -205,7 +204,7 @@ struct NoteDeleteSwipe<Content: View>: View {
                 .background(fill, in: Theme.squircleSmall)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(label)
     }
 
@@ -217,9 +216,7 @@ struct NoteDeleteSwipe<Content: View>: View {
             if open.key != nil, open.key != id { open.key = nil }
             dragBase = place.x <= -reveal + 1 ? -reveal : 0
         }
-        // Under the finger as far as the buttons, then it resists; a little give to the right of closed.
-        let raw = (dragBase ?? 0) + dx
-        place.move(to: raw > 0 ? raw * 0.2 : raw < -reveal ? -reveal - min(40, (-raw - reveal) * 0.25) : raw)
+        place.move(to: RowPull.place((dragBase ?? 0) + dx, reveal: reveal))
     }
 
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
@@ -229,13 +226,13 @@ struct NoteDeleteSwipe<Content: View>: View {
         let offset = place.x
         let opens = base < 0 ? offset < -reveal * 0.75 && velocity < 400
                              : offset < -slot * 0.7 || velocity < -700 && offset < -slot * 0.35
-        guard opens else { return close() }
-        withAnimation(settle) { place.move(to: -reveal) }
+        guard opens else { return close(velocity) }
+        withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { place.move(to: -reveal) }
         open.key = id
     }
 
-    private func close() {
-        withAnimation(settle) { place.move(to: 0) }
+    private func close(_ speed: CGFloat = 0) {
+        withAnimation(RowPull.settle(from: place.x, speed: speed)) { place.move(to: 0) }
         if isOpen { open.key = nil }
     }
 
@@ -255,7 +252,7 @@ struct NoteDeleteSwipe<Content: View>: View {
             // It could not be deleted: the card is still there, and comes back.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 removing = false
-                withAnimation(settle) { place.move(to: 0) }
+                withAnimation(RowPull.settle()) { place.move(to: 0) }
             }
         }
     }
