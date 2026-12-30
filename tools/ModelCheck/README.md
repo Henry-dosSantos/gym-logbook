@@ -13,8 +13,8 @@ they use of iOS. Nothing here ships.
   or Undo in another way than they should.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
-- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the nine
-  sleeping dogs comes back before all nine, or the same layout or pose twice in a row.
+- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the six
+  sleeping dogs comes back before all six, or the same layout or way of lying twice in a row.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the

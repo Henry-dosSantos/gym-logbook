@@ -1,7 +1,7 @@
 import DossierCore
 import Foundation
 
-/// Which of the nine pictures a rest day gets: all nine before one comes back.
+/// Which of the six pictures a rest day gets: all six before one comes back.
 enum RestDayRotation {
     private struct Cycle: Codable {
         let day: DayDate
@@ -9,7 +9,7 @@ enum RestDayRotation {
         let bag: [RestScene]
     }
 
-    private static let key = "restDay.scene.v2"
+    private static let key = "restDay.scene.v3"
 
     static func scene(on day: DayDate, defaults: UserDefaults = .standard) -> RestScene {
         let last = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Cycle.self, from: $0) }
@@ -21,7 +21,7 @@ enum RestDayRotation {
         return scene
     }
 
-    /// A random order in which two rest days in a row share neither the layout nor the pose.
+    /// A random order in which two rest days in a row share neither the layout nor the way the dog lies.
     private static func order(_ scenes: [RestScene], after last: RestScene?) -> [RestScene]? {
         if scenes.isEmpty { return [] }
         for next in scenes.shuffled() where next.style != last?.style && next.pose != last?.pose {

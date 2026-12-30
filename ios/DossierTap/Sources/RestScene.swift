@@ -4,16 +4,16 @@ enum RestStyle: String, CaseIterable, Codable, Sendable {
     case steps, lettering, week
 }
 
-/// How the dog lies: tail hanging down, tail around its side, or curled up.
+/// Which way the dog lies: its head at the left end or at the right end.
 enum RestPose: String, CaseIterable, Codable, Sendable {
-    case tail, side, curl
+    case left, right
 }
 
-/// One of the nine rest day pictures. The dog is already asleep in all of them.
+/// One of the six rest day pictures, two for each layout. The dog is already asleep in all of them.
 ///
-/// Every pose has its own drawing for every layout: its fur, paws and chin were fitted to those letters or day tiles.
-/// So a drawing may only stand where it was made to stand. All numbers are in a page 360 wide, with y from the edge
-/// the dog lies on: the top of DAY, of the small letters in "Rest day", or of the day tiles.
+/// Each picture has its own drawing: chin, paws, belly and tail were laid on those very letters or day tiles. So a
+/// drawing may only stand where it was made to stand. All numbers are in a page 360 wide, with y from the edge the
+/// dog lies on: the top of DAY, of the small letters in "Rest day", or of the day tiles.
 struct RestScene: Hashable, Codable, Sendable {
     let style: RestStyle
     let pose: RestPose
@@ -33,34 +33,29 @@ struct RestScene: Hashable, Codable, Sendable {
     /// Where the dog's edge runs in the picture, and how tall the picture is.
     var ledge: Double { style == .steps ? 159 : style == .lettering ? 64 : 0 }
     var height: Double { style == .steps ? 240 : style == .lettering ? 128 : 245 }
-    var facesLeft: Bool { style == .lettering }
+    /// How far the Z drifts up. Above this dog's head stands REST, so there it stays below the letters.
+    var rise: Double { style == .steps && pose == .left ? 18 : 36 }
 
-    /// The week was drawn with a paw in the gap before the last tile. When Saturday comes earlier the dog moves over by
-    /// whole tiles, so the paw, belly and tail still meet the gaps.
+    /// The week was drawn with the dog across the last three tiles. When Saturday comes earlier the dog moves over by
+    /// whole tiles, so chin, paws and tail still lie on a tile.
     static func shift(saturday: Int, gap: Double) -> Double {
         saturday == 5 ? -(360 + gap) / 7 : 0
     }
 
     private var drawing: (dog: Box, chest: Box) {
-        switch (pose, style) {
-        case (.tail, .steps): return (Box(x: 127.24, y: -50.53, width: 221.76, height: 85.88),
-                                Box(x: 204.88, y: -49.94, width: 81.47, height: 54.71))
-        case (.side, .steps): return (Box(x: 118.71, y: -53.35, width: 190, height: 85),
-                                Box(x: 187.82, y: -52.18, width: 66.47, height: 44.71))
-        case (.curl, .steps): return (Box(x: 138.18, y: -56.12, width: 160.29, height: 87.65),
-                                Box(x: 199.65, y: -55.53, width: 44.71, height: 40.88))
-        case (.tail, .lettering): return (Box(x: 4.06, y: -58.41, width: 209.12, height: 90.88),
-                                Box(x: 63.18, y: -54.88, width: 76.76, height: 55))
-        case (.side, .lettering): return (Box(x: 3.41, y: -61.88, width: 188.82, height: 85.29),
-                                Box(x: 57.53, y: -59.82, width: 65.88, height: 52.35))
-        case (.curl, .lettering): return (Box(x: 14.65, y: -60.94, width: 151.76, height: 83.53),
-                                Box(x: 65.82, y: -55.94, width: 42.35, height: 40.29))
-        case (.tail, .week): return (Box(x: 197.06, y: -37.71, width: 165.59, height: 64.12),
-                                Box(x: 255, y: -37.12, width: 60.59, height: 36.76))
-        case (.side, .week): return (Box(x: 199.71, y: -44.53, width: 158.53, height: 70.88),
-                                Box(x: 257.35, y: -43.65, width: 55.29, height: 34.71))
-        case (.curl, .week): return (Box(x: 217.71, y: -41.94, width: 120, height: 67.65),
-                                Box(x: 263.88, y: -41.35, width: 33.24, height: 29.71))
+        switch (style, pose) {
+        case (.steps, .left): return (Box(x: 153.18, y: -52.35, width: 203.82, height: 87.06),
+                                    Box(x: 227.29, y: -47.06, width: 63.82, height: 44.41))
+        case (.steps, .right): return (Box(x: 138.47, y: -44.71, width: 219.41, height: 79.71),
+                                    Box(x: 206.71, y: -43.53, width: 67.35, height: 41.76))
+        case (.lettering, .left): return (Box(x: 8.24, y: -61.18, width: 178.24, height: 66.47),
+                                    Box(x: 73.24, y: -49.71, width: 60.29, height: 46.18))
+        case (.lettering, .right): return (Box(x: 40.59, y: -59.71, width: 223.53, height: 81.47),
+                                    Box(x: 115.88, y: -37.35, width: 74.41, height: 39.12))
+        case (.week, .left): return (Box(x: 216.41, y: -36.18, width: 137.65, height: 42.65),
+                                    Box(x: 258.47, y: -35, width: 53.24, height: 31.47))
+        case (.week, .right): return (Box(x: 215.82, y: -37.94, width: 130.88, height: 55.29),
+                                    Box(x: 244.06, y: -32.65, width: 53.24, height: 34.41))
         }
     }
 }

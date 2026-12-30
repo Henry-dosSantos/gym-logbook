@@ -10,7 +10,7 @@ struct RestIllustration: UIViewRepresentable {
     let scene: RestScene
     let active: Bool
     var part = Part.whole
-    /// The day tile the dog's chin lies on, and the gap between two tiles in points.
+    /// Where Saturday stands in the week, and the gap between two tiles in points.
     var saturday = 6
     var gap = 4.0
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -212,8 +212,8 @@ final class RestCanvas: UIView {
         dog.addSublayer(z)
         let rise = CAKeyframeAnimation(keyPath: "transform")
         rise.values = [0.0, 0.22, 0.75, 1].map { u -> NSValue in
-            let x = (scene.facesLeft ? scene.dog.x + 24 : scene.dog.maxX - 24) + 6 * sin(u * 4)
-            let y = scene.ledge + scene.dog.y - 6 - 36 * u
+            let x = (scene.pose == .left ? scene.dog.x + 24 : scene.dog.maxX - 24) + 6 * sin(u * 4)
+            let y = scene.ledge + scene.dog.y - 6 - scene.rise * u
             let size = min(1, min(u, 1 - u) * 5)
             return NSValue(caTransform3D: CATransform3DMakeAffineTransform(
                 CGAffineTransform(translationX: x, y: y).scaledBy(x: size, y: size)))

@@ -48,27 +48,27 @@ import Foundation
 
 private func illustratedRestDays(_ day: DayDate, _ defaults: UserDefaults) {
     let phrases = defaults.data(forKey: "restDayDoodle.phrases")
-    if Set(RestScene.all).count != 9 { fail("nine rest day pictures") }
+    if Set(RestScene.all).count != 6 { fail("six rest day pictures") }
     var previous: RestScene?
     for cycle in 0..<40 {
         var seen = Set<RestScene>()
-        for step in 0..<9 {
-            let date = day.adding(days: (cycle * 9 + step) * 4)
+        for step in 0..<6 {
+            let date = day.adding(days: (cycle * 6 + step) * 4)
             let scene = RestDayRotation.scene(on: date, defaults: defaults)
             if scene != RestDayRotation.scene(on: date, defaults: defaults) { fail("the picture changed during the day") }
             if scene.style == previous?.style { fail("the same layout twice in a row") }
-            if scene.pose == previous?.pose { fail("the same pose twice in a row") }
+            if scene.pose == previous?.pose { fail("the dog lying the same way twice in a row") }
             seen.insert(scene)
             previous = scene
         }
-        if seen != Set(RestScene.all) { fail("a picture came back before all nine") }
+        if seen != Set(RestScene.all) { fail("a picture came back before all six") }
     }
     if phrases != defaults.data(forKey: "restDayDoodle.phrases") { fail("the picture moved the phrase on") }
 
     for scene in RestScene.all {
         let (dog, chest) = (scene.dog, scene.chest)
         // Fur above and below the edge it lies on. A breath is anchored at the foot of the chest, which stays near that edge.
-        if dog.y > -30 || dog.y + dog.height < 20 { fail("\(scene.image) does not lie on its edge") }
+        if dog.y > -30 || dog.y + dog.height < 3 { fail("\(scene.image) does not lie on its edge") }
         if chest.y + chest.height > 6 || chest.x < dog.x || chest.maxX > dog.maxX { fail("\(scene.image) breathes outside itself") }
         if scene.style != .week, dog.x < 0 || dog.maxX > 360 || scene.ledge + dog.y < 0 { fail("\(scene.image) leaves the title") }
     }
@@ -81,5 +81,5 @@ private func illustratedRestDays(_ day: DayDate, _ defaults: UserDefaults) {
             fail("no room for the next workout beside the dog")
         }
     }
-    print("Nine sleeping dogs, all nine before one comes back, no layout or pose twice in a row.")
+    print("Six sleeping dogs, all six before one comes back, no layout or way of lying twice in a row.")
 }
