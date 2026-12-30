@@ -729,7 +729,6 @@ struct PlanEditor: View {
                 HStack {
                     Text("SUPERSET")
                         .font(.caption.weight(.bold))
-                        .tracking(0.6)
                     Spacer()
                     Button("Split") { split(group) }
                         .buttonStyle(.glassCapsule)

@@ -261,7 +261,7 @@ struct RestVoicePicker: View {
                     withAnimation(Theme.snappy) { open.toggle() }
                 }
             } label: {
-                HStack(spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("Voice").font(.body.weight(.semibold)).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(open ? "Done" : current)

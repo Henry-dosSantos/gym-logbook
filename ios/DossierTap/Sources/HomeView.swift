@@ -1699,7 +1699,7 @@ struct HomeView: View {
         let current = model.current.map(model.key)
         let sets = left.reduce(0) { $0 + $1.left }
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Still to do").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if sets > 0 {
@@ -1879,13 +1879,14 @@ struct HomeView: View {
     /// `shown` lines (Set by set) or exercises (Sets in a line) of `total`; the rest are counted in a last row.
     private func finishedCard(byRow: Bool, shown: Int, total: Int, roomy: Bool, close: Bool = false,
                               brief: Bool = false) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         let steps = model.loggedSteps
         let unit = byRow ? nil : sharedUnit(steps.compactMap(\.lift).map { ($0.name, warmups($0.name) + $0.sets) })
         return VStack(alignment: .leading, spacing: 0) {
             Button { openCompleted() } label: {
                 layout {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
                         Text("Completed").lineLimit(1).minimumScaleFactor(0.5)
                     }
@@ -2272,7 +2273,6 @@ struct WorkoutList: View {
                         if joined, group?.first == key {
                             Text("SUPERSET")
                                 .font(.caption.weight(.bold))
-                                .tracking(0.6)
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
                                 .grown(!loose, .leading)

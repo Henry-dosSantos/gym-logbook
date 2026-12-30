@@ -365,7 +365,7 @@ struct ProgressScreen: View {
                         Group {
                             goalsSection(all)
                             pinSection(all)
-                            HStack {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text("By muscle group").font(.headline)
                                 Spacer()
                                 Text("\(all.count) \(all.count == 1 ? "exercise" : "exercises")")
@@ -695,10 +695,12 @@ struct ProgressScreen: View {
                     }
                 } label: {
                     HStack {
-                        Text(group.id).font(.body.weight(.semibold))
-                        Spacer()
-                        Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                            .contentTransition(.numericText())
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(group.id).font(.body.weight(.semibold))
+                            Spacer()
+                            Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                                .contentTransition(.numericText())
+                        }
                         Image(systemName: "chevron.down")
                             .font(.footnote.bold()).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -752,11 +754,13 @@ struct ProgressScreen: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text("\(group.older.count) older").font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
-                    Spacer(minLength: 8)
-                    if let since {
-                        Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(group.older.count) older").font(.body.weight(.semibold))
+                            .contentTransition(.numericText())
+                        Spacer(minLength: 8)
+                        if let since {
+                            Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
+                        }
                     }
                     Image(systemName: "chevron.down")
                         .font(.footnote.bold()).foregroundStyle(Theme.mid)
@@ -1098,12 +1102,12 @@ private struct ProgressOrganizer: View {
                 Text("No exercises match")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
+                    .padding(16)
                     .slidesOver(fill: Theme.tile)
             }
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 16) }
                     row(item)
                 }
                 .slidesOver(fill: Theme.tile)
@@ -1124,7 +1128,7 @@ private struct ProgressOrganizer: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: Theme.tap)
         .contentShape(Rectangle())
@@ -1182,7 +1186,7 @@ private struct ProgressOrganizer: View {
             Text("Muscle groups").font(.title3.bold()).padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(layout.allGroups.enumerated()), id: \.element) { i, group in
-                    if i > 0 { Divider().padding(.leading, 18) }
+                    if i > 0 { Divider().padding(.leading, 16) }
                     let on = draft.contains(group)
                     Button {
                         withAnimation(motion) {
@@ -2198,7 +2202,8 @@ struct ExerciseDetail: View {
 
             goalStanding(status, steps)
         }
-        .padding(20)
+        // The same edge as the cards above and below it.
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
@@ -2300,7 +2305,8 @@ struct ExerciseDetail: View {
             Text(date).font(.footnote)
                 .rolls(date)
         }
-        .padding(16)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
         .accessibilityElement(children: .combine)
