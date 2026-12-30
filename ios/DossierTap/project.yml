@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "44.2" # last upload: build 44.1
+    CURRENT_PROJECT_VERSION: "45" # last upload: build 44.1
     DEVELOPMENT_TEAM: R723VG82L9 # paid since 2026-12-23; the free Personal Team had the same id
 targets:
   DossierTap:
@@ -129,6 +129,7 @@ targets:
       - path: Share
       - path: Sources/Share/SharedNote.swift
       - path: Sources/Live/Shared/WidgetSnapshot.swift # the user's unit and look
+      - path: Sources/Live/Shared/GregorianDates.swift
     dependencies:
       - package: DossierCore
         product: DossierCore

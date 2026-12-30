@@ -327,10 +327,7 @@ private struct PlaceIconCard: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 32, height: Theme.tap) }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)

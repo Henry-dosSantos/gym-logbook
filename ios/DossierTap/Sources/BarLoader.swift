@@ -386,7 +386,7 @@ struct BarLoader: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(light))
                         .transition(Theme.grow(.trailing))
                 }
             }
@@ -606,7 +606,7 @@ private struct BarDrawing: View {
                         .overlay { shape.strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
                 } else {
                     shape.fill(fill)
-                        .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                        .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
                 }
             }
             .frame(width: width, height: height)

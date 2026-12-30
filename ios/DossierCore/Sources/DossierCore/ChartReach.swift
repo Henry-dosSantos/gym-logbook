@@ -8,7 +8,7 @@ public let reachMargin = 0.2
 /// How the chart follows the fingers that zoom it. Zooming out fast, a finger adds as much as the whole chart shows between
 /// two frames: sessions were on it before its height had made any room, and the line was thrown to where they fit. So on the
 /// way out the time glides too, evenly by how many times longer the stretch gets, and the height looks further ahead.
-public struct ZoomGlide: Equatable, Sendable {
+public struct ZoomGlide: Sendable {
     /// Longer or shorter by this much is a zoom, less only a finger that trembles.
     static let turn = 1.05
 
@@ -31,10 +31,17 @@ public struct ZoomGlide: Equatable, Sendable {
     }
 
     /// How far past its sides sessions count for its height (`chartReach`).
-    public var margin: Double { widens ? 0.7 : reachMargin }
+    public var margin: Double { max(widens ? 0.7 : reachMargin, speed * Self.ahead) }
 
-    /// The fingers show `window` now.
-    public mutating func move(to window: ClosedRange<Date>) {
+    /// How far ahead the height looks while the window slides, in seconds at its speed.
+    static let ahead = 0.3
+    /// How fast it slides, in charts a second. A zoom by one end is no slide.
+    private var speed = 0.0
+    private var last: (window: ClosedRange<Date>, time: TimeInterval)?
+
+    /// The fingers show `window` now, at `time` in seconds.
+    public mutating func move(to window: ClosedRange<Date>, at time: TimeInterval = 0) {
+        slide(to: window, at: time)
         let length = Self.length(window)
         if widens {
             if length > Self.length(longest) {
@@ -59,10 +66,28 @@ public struct ZoomGlide: Equatable, Sendable {
         }
     }
 
+    /// The fingers have stopped where they are.
+    public mutating func rest() { speed = 0 }
+
+    private mutating func slide(to window: ClosedRange<Date>, at time: TimeInterval) {
+        defer { last = (window, time) }
+        guard let last, time > last.time else { return }
+        let left = window.lowerBound.timeIntervalSince(last.window.lowerBound)
+        let right = window.upperBound.timeIntervalSince(last.window.upperBound)
+        let slid = left * right > 0 ? min(abs(left), abs(right)) / Self.length(window) : 0, passed = time - last.time
+        // Over the last tenth of a second: one late frame is no stop, and none is a rush.
+        speed += (slid / passed - speed) * (1 - exp(-passed / 0.1))
+    }
+
     private static func length(_ window: ClosedRange<Date>) -> TimeInterval {
         max(1, window.upperBound.timeIntervalSince(window.lowerBound))
     }
 }
+
+/// How far a height still gliding gives way to what is on the chart now (1: all of it has to fit), by how far ahead it
+/// looks. While the window races along the strip a session is there for a frame or two, and making room for each threw
+/// the whole line up and down; then it may run off the top for those.
+public func chartGive(_ margin: Double) -> Double { max(0, min(1, (3 - margin) / 2)) }
 
 /// The stretch drawn partway through a glide: its length by the ratio (`length`), with the day `still` across standing where
 /// it is. `end` and `linear`: the right edge and the length, glided evenly. The length by the ratio is never the longer one, so

@@ -32,6 +32,11 @@ final class CloudBackupTests: XCTestCase {
         XCTAssertEqual(step("", ""), .backUp)
     }
 
+    func testDeletedWorkoutsStayDeleted() {
+        XCTAssertEqual(cloudStep(local: "", cloud: "log", cloudIsNewer: true, restoredWithoutSetup: false, emptiedHere: true,
+                                 cloudHasSetup: true), .backUp)
+    }
+
     func testAPhoneWithWorkoutsIsNeverReplaced() {
         for cloud in [nil, "", "log", "other"] as [String?] {
             for newer in [true, false] {

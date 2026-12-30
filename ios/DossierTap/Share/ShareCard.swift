@@ -14,14 +14,15 @@ struct ShareCard: View {
     @State private var note: SharedNote?
     @State private var reading: NoteReading?
     @State private var days: [NoteDay] = []
+    /// Asked once: a note of years takes a while to go through.
+    @State private var hasWorkout = false
     @State private var failed = false
     @State private var saved = false
 
-    private var hasWorkout: Bool { reading?.hasWorkout == true }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            // Years of workouts can be in one note: only those on screen are drawn.
+            LazyVStack(alignment: .leading, spacing: 28) {
                 if hasWorkout {
                     ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                         workout(day, undated: reading?.undated == index)
@@ -46,7 +47,7 @@ struct ShareCard: View {
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) { bar }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .tint(.primary)
         .sensoryFeedback(.success, trigger: saved) { _, now in now }
         .task {
@@ -59,6 +60,7 @@ struct ShareCard: View {
         let read = new.read()
         note = new
         reading = read
+        hasWorkout = read.hasWorkout
         days = read.days(new.shared)
     }
 
@@ -99,7 +101,7 @@ struct ShareCard: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 8)
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 
     private func workout(_ day: NoteDay, undated: Bool) -> some View {
@@ -215,7 +217,27 @@ private struct ShareTile<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
+    }
+}
+
+/// The app's own press (Sources/Theme.swift, GlassPress and PressScale): a button swells by a few points, whatever its
+/// size, and springs back.
+private struct SharePress: ViewModifier {
+    let isPressed: Bool
+    @State private var side = Side()
+
+    private final class Side { var length: CGFloat = 0 }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed && !reduceMotion ? 1 + (side.length > 0 ? min(0.06, 6 / side.length) : 0.035) : 1)
+            .brightness(isPressed ? 0.06 : 0)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : .spring(response: 0.34, dampingFraction: 0.72),
+                       value: isPressed)
     }
 }
 
@@ -231,8 +253,7 @@ private struct ShareCircle: ButtonStyle {
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .glassEffect(.regular, in: Circle())
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .modifier(SharePress(isPressed: configuration.isPressed))
     }
 }
 
@@ -244,10 +265,9 @@ private struct ShareDone: ButtonStyle {
             .foregroundStyle(enabled ? Color(uiColor: .systemBackground) : ShareLook.mid)
             .padding(.horizontal, 20)
             .frame(minHeight: 44)
-            .background(Capsule().fill(enabled ? Color.primary : Color(uiColor: .secondarySystemBackground)))
+            .background(Capsule().fill(enabled ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground)))
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .modifier(SharePress(isPressed: configuration.isPressed))
     }
 }
 

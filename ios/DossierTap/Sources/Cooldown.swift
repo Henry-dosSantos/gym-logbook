@@ -206,9 +206,10 @@ private struct CooldownRoutine: View {
             HStack {
                 Button(action: back) {
                     Label("Cooldown", systemImage: "chevron.left").font(.body.weight(.semibold))
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
-                .frame(minHeight: Theme.tap)
                 Spacer()
             }
             Text(kind.title).font(.title2.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)

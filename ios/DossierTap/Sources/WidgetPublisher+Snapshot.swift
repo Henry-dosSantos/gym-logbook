@@ -9,6 +9,16 @@ extension WidgetPublisher {
         }
     }
 
+    /// What comes after today's workout, as Today will show it then: at that day's effort. With today's own, the easy one after
+    /// two weeks away stayed on the widgets for a day the app opened at full weights.
+    private static func next(_ day: DayChoice, _ model: AppModel) -> [WidgetSnapshot.Item] {
+        let coming = model.todayDate.adding(days: 1)
+        let saved = model.savedPlan(on: coming).flatMap { normalizeDay($0.dayName).key == day.key ? $0 : nil }
+        return (saved ?? model.suggestedPlan(day.name, on: coming)).exercises.prefix(14).map { item in
+            .init(name: item.name, detail: item.sets.first.map { Format.short(model.scale(for: item.name).set($0)) })
+        }
+    }
+
     static func snapshot(of model: AppModel) -> WidgetSnapshot {
         var s = WidgetSnapshot()
         s.units = model.prefs.units
@@ -47,7 +57,7 @@ extension WidgetPublisher {
                 : Calendar.current.date(byAdding: DateComponents(day: sameDay ? 1 : 0, hour: hour), to: start)
             if s.phase == .finished, let day = model.selectedChoice {
                 s.nextDay = day.name
-                s.nextItems = Array(plan(for: day, model).prefix(14))
+                s.nextItems = next(day, model)
             }
         }
         s.items = Array(s.items.prefix(14)) // the extra large widget shows up to 14

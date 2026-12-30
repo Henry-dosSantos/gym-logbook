@@ -6,7 +6,9 @@ import UIKit
 /// Light Mode (Settings > Appearance; Dark by default), like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 /// The one exception is `reward`.
 enum Theme {
-    static let background = Color(uiColor: .systemBackground)
+    /// The page, and the card a sheet is: black in Dark, Apple's light gray in Light, with white tiles on it (Henry,
+    /// 2026-12-30: white glass on a white page hardly showed).
+    static let background = Color(uiColor: .systemGroupedBackground)
     static let text = Color.primary
     /// The same color for a filled shape in a split view's list column (Progress beside its chart, an open Duo): there
     /// the system greys out shapes filled with `Color.primary`, though text, symbols and outlines stay bright.
@@ -14,29 +16,43 @@ enum Theme {
     /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
     /// white in Light Mode.
     static let onText = Color(uiColor: .systemBackground)
-    /// Apple's Dark Mode systemGreen. Only a finished workout and a reached goal.
-    static let success = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// Apple's systemGreen, its darker one in Light Mode: the bright one was hard to see on white. Only a finished
+    /// workout and a reached goal. What stands on it is `onText`.
+    static let success = Color(light: 0x248A3D, dark: 0x30D158)
     /// Same green. Older call sites; new ones use `success`.
     static let reward = success
     /// Shared with the rest timer and Live Activity.
     static let accent = LivePalette.timer
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
     static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
+    /// The accent as words and symbols. `accent`, `warmup` and `timer` are for fills, lines and dots: on white their orange
+    /// is too pale to read (2:1).
+    static let accentInk = finished
+    /// Words on something filled with the bright orange, in Dark and Light: white on it is too pale.
+    static let onAccent = Color.black
     /// The "Rest over" pill: solid, so the time reads over whatever scrolls under it (white Log set too).
     static let restOver = Color(light: 0xA84600, dark: 0xFF9F0A)
     static let restOverFill = Color(light: 0xFFF1E0, dark: 0x2B1C05)
-    /// Warm-up mode on the workout screen: its title prefix, tiles and button.
+    /// Warm-up mode on the workout screen: its tiles and button.
     static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
-    /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
-    static let tile = Color(uiColor: .secondarySystemBackground)
+    /// Grouped tiles behind the numbers: #1C1C1E in Dark Mode, white in Light.
+    static let tile = Color(uiColor: .secondarySystemGroupedBackground)
+    /// What stands out of the way in a tile: a step lighter than it in Dark, the page's gray in Light.
+    static let well = Color(uiColor: .tertiarySystemGroupedBackground)
+
+    /// The hairline around a card or menu that lies over the page.
+    static let edge = Color.primary.opacity(0.16)
 
     /// Corner radii, all continuous (squircles).
     static let radiusLarge: CGFloat = 36
     static let radius: CGFloat = 26
     static let radiusSmall: CGFloat = 18
+    /// The step buttons in the weight and reps tiles: the tile's corner less the 10 pt between them, so the two curves run
+    /// side by side.
+    static let radiusInLarge: CGFloat = radiusLarge - 10
     /// Every 60 pt action button (primary and wide secondary) shares this radius, so they morph into each other.
     static let radiusButton: CGFloat = 22
     static let actionHeight: CGFloat = 60
@@ -211,11 +227,35 @@ struct GlassPress: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .modifier(PressScale(isPressed: isPressed && !reduceMotion, grows: true))
             .brightness(isPressed ? 0.06 : 0)
-            .animation(isPressed ? .spring(duration: 0.16, bounce: 0)
-                                 : .spring(response: 0.38, dampingFraction: 0.55),
-                       value: isPressed)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : PressScale.back, value: isPressed)
+    }
+}
+
+/// Every button moves by about the same few points under the finger, whatever its size (Henry's pick, 2026-12-30). By
+/// one share of its width, Log set grew by 14 points and a round button by not quite 2.
+struct PressScale: ViewModifier {
+    let isPressed: Bool
+    /// Glass swells, everything else gives.
+    let grows: Bool
+    var anchor: UnitPoint = .center
+    /// How long the longer side is. Only read as a finger lands: nothing is drawn again for it.
+    @State private var side = Side()
+
+    final class Side { var length: CGFloat = 0 }
+
+    /// Back up with one soft swing, not a wobble.
+    static let back = Animation.spring(response: 0.34, dampingFraction: 0.72)
+
+    /// What a press adds to or takes from a side of `length`, as a share of it: 6 points, and never more than 6%.
+    nonisolated static func depth(_ length: CGFloat) -> CGFloat { length > 0 ? min(0.06, 6 / length) : 0.035 }
+
+    func body(content: Content) -> some View {
+        let depth = Self.depth(side.length)
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed ? grows ? 1 + depth : 1 - depth : 1, anchor: anchor)
     }
 }
 
@@ -232,15 +272,21 @@ extension ButtonStyle where Self == GlassPressStyle {
 
 // MARK: - Buttons
 
-/// Under Increase Contrast, a hairline in the text colour around glass controls: glass on black can be faint.
+/// A hairline around glass controls: in Light, where white glass on a white tile has hardly an edge of its own, and a
+/// strong one under Increase Contrast.
 struct ContrastEdge<S: InsettableShape>: ViewModifier {
     let shape: S
+    /// False for a solid key: it shows without one.
+    var glass = true
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content.overlay {
             if contrast == .increased {
-                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1)
+                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1).allowsHitTesting(false)
+            } else if glass, scheme == .light {
+                shape.strokeBorder(Theme.text.opacity(0.08), lineWidth: 1).allowsHitTesting(false)
             }
         }
     }
@@ -271,11 +317,13 @@ struct PrimaryButtonStyle: ButtonStyle {
     var radius: CGFloat = Theme.radiusButton
     /// The glass tint (the text colour unless a mode asks for another, like warm-up).
     var tint: Color = Theme.text
+    /// Its words, which have to read on the tint.
+    var ink: Color = Theme.onText
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .primaryWords()
+            .primaryWords(ink)
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
@@ -364,10 +412,10 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
 
 extension View {
     /// How the main button sets its words.
-    func primaryWords() -> some View {
+    func primaryWords(_ ink: Color = Theme.onText) -> some View {
         font(.title3.weight(.semibold))
             .fontDesign(.rounded)
-            .foregroundStyle(Theme.onText)
+            .foregroundStyle(ink)
             // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
             // workout name shrinks further: at 0.85 it ended in dots.
             .lineLimit(2)
@@ -418,7 +466,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
-            .contentShape(Capsule())
+            .touchable(Capsule(), short: Theme.tap - height, .vertical)
             .glassEffect(.regular, in: Capsule())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Capsule()))
@@ -439,7 +487,7 @@ struct GlassCircleStyle: ButtonStyle {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
-            .contentShape(Circle())
+            .touchable(Circle(), short: Theme.tap - size)
             .glassEffect(.regular, in: Circle())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Circle()))
@@ -509,9 +557,8 @@ struct FluidButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
-            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
-                                                           : .spring(response: 0.38, dampingFraction: 0.5),
+            .modifier(PressScale(isPressed: configuration.isPressed && !reduceMotion, grows: false, anchor: anchor))
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back,
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
@@ -520,7 +567,7 @@ struct FluidButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
-    /// gives under the finger.
+    /// gives under the finger. Also for a choice, which ticks as it changes: with `.fluid` one tap was felt twice.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
     /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
     /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.
@@ -528,6 +575,13 @@ extension ButtonStyle where Self == FluidButtonStyle {
 }
 
 extension View {
+    /// Answers a touch in `shape`. A control drawn `short` of 44 points takes the rest from the space around it, which
+    /// it leaves empty: a frame outside the button gives its picture room and its touch none.
+    func touchable<S: Shape>(_ shape: S, short: CGFloat = 0, _ edges: Edge.Set = .all) -> some View {
+        let more = max(0, short) / 2
+        return padding(edges, more).contentShape(shape).padding(edges, -more)
+    }
+
     /// A button that is only a word in a bar ("Pull") answers a full 44-point touch around it, not just its letters.
     /// It takes no more room across: the reach goes over the gaps beside it.
     @ViewBuilder func wordReach(_ on: Bool = true) -> some View {

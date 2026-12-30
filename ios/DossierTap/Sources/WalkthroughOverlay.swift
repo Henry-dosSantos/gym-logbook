@@ -249,7 +249,7 @@ private struct CoachBubble: View {
         }
         .padding(16)
         .background(Theme.tile, in: Theme.squircle)
-        .overlay { Theme.squircle.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+        .overlay { Theme.squircle.strokeBorder(Theme.edge, lineWidth: 1) }
         .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
         .contentShape(Theme.squircle)
         // It shares the screen with the control it is about: any larger, it covered that on a small iPhone.
@@ -260,7 +260,7 @@ private struct CoachBubble: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: step.gesture.symbol)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentInk)
                 .frame(minWidth: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -437,7 +437,7 @@ private struct CoachCard: View {
                     Spacer(minLength: 0)
                     Image(systemName: "iphone.radiowaves.left.and.right")
                         .font(.system(size: 52, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentInk)
                         // It shakes, like the phone should.
                         .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 1.2)), isActive: tour.cardUp && !reduceMotion)
                         .accessibilityHidden(true)
@@ -476,7 +476,7 @@ private struct CoachCard: View {
                         if !typeSize.isAccessibilitySize {
                             Image(systemName: topic.symbol)
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.accentInk)
                                 .frame(width: 28)
                         }
                         VStack(alignment: .leading, spacing: 2) {
@@ -512,7 +512,7 @@ private struct CoachCard: View {
             if !typeSize.isAccessibilitySize {
                 Image(systemName: symbol)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentInk)
                     .frame(width: 28)
                     .accessibilityHidden(true)
             }

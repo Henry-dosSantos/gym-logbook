@@ -237,7 +237,7 @@ extension AppModel {
         var exercises = workout.exercises.map { ex in
             // Held for a time or carried a distance: there is no next step to work out, so as it was done.
             PlannedExercise(name: properName(ex.name),
-                            sets: ex.sets.allSatisfy { $0.measure != nil } ? ex.sets : suggestedSets(ex.name))
+                            sets: ex.sets.allSatisfy { $0.measure != nil } ? ex.sets : suggestedSets(ex.name, on: todayDate))
         }
         // The class itself is the whole workout; a walk after lifting is one more thing to do.
         if !isActivityDay(name) {
@@ -363,7 +363,8 @@ extension AppModel {
     /// The effort a day's workout is suggested at: today's own effort (Home's choice), else the usual effort,
     /// eased on a weekday with other training (Settings > Other training), as `startingEffort` does for today.
     func dayEffort(on day: DayDate) -> Effort {
-        if day == todayDate { return effort }
+        // Changed during the workout, it is on the day's own line.
+        if day == todayDate { return today.started ? todayEffort : effort }
         let sessions = prefs.training(on: day.date())
         guard !sessions.isEmpty else { return prefs.effort }
         let sport: Effort = sessions.contains { $0.effort == .light } ? .light : .maintain
@@ -503,7 +504,7 @@ extension AppModel {
         if let cachedPreview, cachedPreview.date == day, cachedPreview.dayName == dayName { return cachedPreview }
         if let starter = starterNames(dayName) {
             let result = PlannedWorkout(date: day, dayName: dayName, exercises: starter.map {
-                PlannedExercise(name: $0, sets: starterSets($0))
+                PlannedExercise(name: $0, sets: starterSets($0, on: day))
             })
             cachedPreview = result
             return result
@@ -524,8 +525,9 @@ extension AppModel {
     }
 
     /// The preset's sets for `name`: three, each as the workout screen would fill it in (blank weight on a new
-    /// exercise).
-    func starterSets(_ name: String) -> [SetInput] {
+    /// exercise), at the effort and place of `day`.
+    func starterSets(_ name: String, on day: DayDate) -> [SetInput] {
+        let effort = dayEffort(on: day), place = dayPlace(on: day)
         var sets: [SetInput] = []
         for _ in 0..<PresetProgram.sets(starterSplit) {
             sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
@@ -534,13 +536,16 @@ extension AppModel {
         return sets
     }
 
-    /// The sets an exercise added to a plan or a past day starts with: what the workout screen would offer.
-    func suggestedSets(_ name: String) -> [SetInput] {
+    /// The sets an exercise added to the plan of `day` or to a past day starts with: what the workout screen would offer
+    /// there. At the day's own effort and place, as the rest of its list (`suggestedPlan`): today's light day says nothing
+    /// about Friday, and its numbers would pass for typed ones there.
+    func suggestedSets(_ name: String, on day: DayDate) -> [SetInput] {
+        let effort = dayEffort(on: day), place = dayPlace(on: day)
         if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                          units: prefs.logUnit) { return predicted }
         let n = targetSets(doc, settings, name, now)
         var sets: [SetInput] = []
-        for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, units: prefs.logUnit)) }
+        for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place, units: prefs.logUnit)) }
         return sets
     }
 

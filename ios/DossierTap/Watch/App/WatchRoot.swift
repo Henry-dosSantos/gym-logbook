@@ -40,14 +40,32 @@ private func cornerClearance(height: CGFloat, bottom: CGFloat) -> CGFloat {
 /// (at 4 pt everywhere it was 70% of the screen's width on the 49 mm watch).
 private let watchBottomGap: CGFloat = (4 + max(0, watchCorner - 30) * 0.15).rounded()
 
-/// Every watch button dips a little while pressed, like the phone's .press style.
+/// Every watch button dips by a few points while pressed, whatever its size, like the phone's .press style (PressScale
+/// in Sources/Theme.swift).
 private struct WatchPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(watchMotion(.snappy(duration: 0.15)), value: configuration.isPressed)
+        configuration.label.modifier(WatchDip(isPressed: configuration.isPressed))
     }
+}
+
+private struct WatchDip: ViewModifier {
+    let isPressed: Bool
+    @State private var side = Side()
+
+    private final class Side { var length: CGFloat = 0 }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed ? 1 - (side.length > 0 ? min(0.06, 6 / side.length) : 0.035) : 1)
+            .opacity(isPressed ? 0.8 : 1)
+            .animation(watchMotion(.snappy(duration: 0.15)), value: isPressed)
+    }
+}
+
+private extension ContentTransition {
+    /// The phone's `digits` (Sources/Moves.swift): up as a number grows, down as it shrinks.
+    static func digits(_ words: String) -> ContentTransition { .numericText(value: rollValue(words)) }
 }
 
 private extension View {
@@ -342,7 +360,7 @@ private struct RestScreen: View {
             Group {
                 if let warning {
                     Text(warning)
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(warning))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(timerOrange)
                         .lineLimit(1)
@@ -380,20 +398,23 @@ private struct RestScreen: View {
                         .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                         // The 40 mm watch's ring has room for the time and the set, not for which set it is.
                         let roomy = diameter >= 84
-                        // Written at its largest and shown smaller until the last seconds, in the same place.
+                        // Its font grows for the last seconds, in the same place: scaled, the gaps between the digits kept
+                        // those of the other size.
                         let small: CGFloat = next == nil ? 0.32 : 0.28, large: CGFloat = 0.4
                         VStack(spacing: 0) {
                             Text(closing ? "\(Int(left.rounded(.up)))" : clock(left))
-                                .font(.system(size: diameter * large, weight: .heavy, design: .rounded))
+                                .font(.system(size: diameter * (closing ? large : small), weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
-                                .contentTransition(.numericText(countsDown: true))
-                                .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
+                                .contentTransition(.digits("\(Int(left.rounded(.up)))"))
+                                // As long as the ring takes to thicken, so they arrive together.
+                                .animation(watchMotion(.snappy(duration: closing ? 0.35 : 0.2)), value: clock(left))
                                 .minimumScaleFactor(0.5)
                                 .lineLimit(1)
-                                .frame(width: diameter * 0.74 * large / small)
-                                .scaleEffect(closing ? 1 : small / large)
-                                .frame(width: diameter * 0.74, height: diameter * small * 1.2)
+                                .frame(width: diameter * 0.74)
+                                // As tall as it is written, or the lower room under it would shrink it.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(height: diameter * small * 1.2)
                                 .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                             if let next {
                                 if let set = next.set {
@@ -401,7 +422,7 @@ private struct RestScreen: View {
                                         .font(.system(size: diameter * 0.16, weight: .bold, design: .rounded))
                                         .monospacedDigit()
                                         .foregroundStyle(.white)
-                                        .contentTransition(.numericText())
+                                        .contentTransition(.digits(set))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.6)
                                         // Grows in and shrinks away: nothing fades on the watch either.
@@ -411,7 +432,7 @@ private struct RestScreen: View {
                                     Text(next.place)
                                         .font(.system(size: max(11, diameter * 0.115), weight: .semibold, design: .rounded))
                                         .foregroundStyle(midInk)
-                                        .contentTransition(.numericText())
+                                        .contentTransition(.digits(next.place))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                         .frame(width: diameter * 0.62)
@@ -616,7 +637,7 @@ private struct BothScreen: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(value))
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
@@ -718,7 +739,7 @@ private struct OneScreen: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(value))
                     .animation(watchMotion(.snappy(duration: 0.2)), value: value)
                 if let unit {
                     Text(unit)
@@ -791,7 +812,7 @@ private struct SetTitle: View {
         // Beside the clock: just the set count, so the time keeps its place. The exercise name runs full width
         // under the bar (`ExerciseName`).
         Text(waiting > 0 ? waitingText(waiting) : reachable ? set : "No iPhone")
-        .contentTransition(.numericText())
+        .contentTransition(.digits(waiting > 0 ? "\(waiting)" : set))
         // Sets to send, the set and no iPhone take each other's place; within one only the number changes.
         .rolls(waiting > 0 ? 0 : reachable ? 1 : 2)
         .font(.headline.weight(.bold))

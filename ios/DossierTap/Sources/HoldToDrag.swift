@@ -220,6 +220,8 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
         self.moved = moved
         if speed == 0 { stop() } else if link == nil {
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            // As a finger's own scroll: at 60 the page went in steps beside the row it carries.
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             self.link = link
         }
@@ -297,7 +299,8 @@ extension View {
 /// tap action that a hold can sit on checks `justHeld` first and does nothing for that lift. `HoldToDrag` says when.
 @MainActor
 enum HoldGate {
-    private static var holding = false
+    /// A finger is holding something now.
+    private(set) static var holding = false
     private static var lastEnded = Date.distantPast
 
     static var justHeld: Bool { holding || Date().timeIntervalSince(lastEnded) < 0.4 }

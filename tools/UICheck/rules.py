@@ -35,6 +35,23 @@ RULES = [
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("a number that can go down too rolls the way it goes: .contentTransition(.digits(words)) (Moves.swift). "
+     ".numericText() alone rolls up on every minus. Left are clocks that only run one way, typing, dates and words",
+     r"\.numericText\((countsDown: \w+)?\)",
+     {"CardioClock.swift": 1, "Controls.swift": 1, "Cooldown.swift": 1, "HomeView.swift": 1, "ProgressScreen.swift": 2,
+      "RestTimer.swift": 1, "SummarySheet.swift": 1}),
+    ("the x of every search field is ClearButton (Controls.swift): one look, one movement, 44 points to touch",
+     r"xmark\.circle\.fill", {"Controls.swift": 1}),
+    ("a haptic made as it is needed comes late, the Taptic Engine is still waking up: Haptics.tick, .lightTap or .hold "
+     "(Haptics.swift), which stay ready",
+     r"FeedbackGenerator\(.*\)\.", {}),
+    ("a press moves every button by the same few points: PressScale (Theme.swift), by way of .press, .fluid or .glassPress. "
+     "By one share of the width a wide button lurches and a small one hardly answers (Henry, 2026-12-30)",
+     r"\.scaleEffect\(.*(?<!\w)(isPressed|pressed)\b.*\d\.\d", {}),
+    ("the bright orange is too pale for words and symbols on white (2:1): Theme.accentInk",
+     r"foregroundStyle\([^)]*(Theme\.(accent|warmup|timer)|LivePalette\.timer)\b", {}),
+    ("white words on the bright orange can't be read in Light: give what stands on it Theme.onAccent",
+     r"\bfill: Theme\.(accent|warmup|timer)\b(?!.*ink: Theme\.onAccent)", {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
@@ -130,6 +147,20 @@ for path in sorted(root.rglob("*.swift")):
             if not re.search(r"minimumScaleFactor|fixedSize|ViewThatFits", near):
                 found.append(f"{path.name}:{i}: one line with no way to shrink cuts long text off with \"...\": add "
                              "minimumScaleFactor, or allow more lines")
+
+# Size given to a button from outside is room for its picture, and a touch in that room did nothing: a 36 point circle in a
+# 44 point frame, a word in a tall one. The size goes on the label, or the style reaches further (`touchable`).
+for path in sorted(root.rglob("*.swift")):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, l in enumerate(lines):
+        if re.match(r"\s*\.buttonStyle\(\.(press|fluid|plain)\)", l):
+            indent = l[:len(l) - len(l.lstrip())]
+            for j in range(i + 1, len(lines)):
+                if not lines[j].startswith(indent + ".") and not lines[j].startswith(indent + " "):
+                    break
+                if re.match(re.escape(indent) + r"\.(frame\(.*minHeight|contentShape\()", lines[j]):
+                    found.append(f"{path.name}:{j + 1}: this makes the button's place larger and leaves its touch as small "
+                                 "as before: put it on the label, before .contentShape")
 
 # One hold or drag calls a stepper's closures many times while the row is not drawn again: a value read into a `let` as
 # the row was drawn moved it a single step.

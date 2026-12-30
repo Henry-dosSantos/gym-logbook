@@ -24,12 +24,21 @@ public enum RepsOf: String, Codable, Sendable {
 public struct Goal: Codable, Equatable, Sendable {
     public var weight: Double
     public var reps: Int
-    /// The target date.
-    public var date: Date
+    /// The target date: the start of its day where the iPhone is now. The day is what is kept. As a moment, Mar 1 set in
+    /// New York was Feb 28 in Los Angeles, and a goal reached there on a day that had no workout was open again.
+    public var date: Date {
+        get { Self.start(day) }
+        set { day = DayDate(newValue) }
+    }
+    private var day: DayDate
     public var mode: GoalMode
     /// The day the goal was reached. It stays reached through later lighter sessions; editing the workout that
     /// reached it so it no longer does opens it again (`reachedChanges`). Nil until reached.
-    public var reachedOn: Date?
+    public var reachedOn: Date? {
+        get { reachedDay.map(Self.start) }
+        set { reachedDay = newValue.map { DayDate($0) } }
+    }
+    private var reachedDay: DayDate?
     /// A goal in reps: `weight` is 0 and `mode` a real set. Nil for a weight. Beside `mode`, so an older version of the
     /// app still reads the file.
     public var repsOf: RepsOf?
@@ -43,22 +52,38 @@ public struct Goal: Codable, Equatable, Sendable {
     public init(weight: Double, reps: Int, date: Date, mode: GoalMode = .estimated, reachedOn: Date? = nil) {
         self.weight = weight
         self.reps = reps
-        self.date = date
+        day = DayDate(date)
         self.mode = mode
-        self.reachedOn = reachedOn
+        reachedDay = reachedOn.map { DayDate($0) }
     }
 
-    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode, reachedOn, repsOf }
+    private static func start(_ day: DayDate) -> Date { Calendar.log.startOfDay(for: day.date()) }
+
+    /// `date` and `reachedOn` are for versions of the app from before the days were written.
+    private enum CodingKeys: String, CodingKey { case weight, reps, date, mode, reachedOn, repsOf, day, reachedDay }
 
     /// Goals saved before `mode` existed read as `.estimated`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         weight = try c.decode(Double.self, forKey: .weight)
         reps = try c.decode(Int.self, forKey: .reps)
-        date = try c.decode(Date.self, forKey: .date)
+        day = try c.decodeIfPresent(DayDate.self, forKey: .day) ?? DayDate(c.decode(Date.self, forKey: .date))
         mode = try c.decodeIfPresent(GoalMode.self, forKey: .mode) ?? .estimated
-        reachedOn = try c.decodeIfPresent(Date.self, forKey: .reachedOn)
+        reachedDay = try c.decodeIfPresent(DayDate.self, forKey: .reachedDay)
+            ?? c.decodeIfPresent(Date.self, forKey: .reachedOn).map { DayDate($0) }
         repsOf = (try? c.decodeIfPresent(RepsOf.self, forKey: .repsOf)) ?? nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(weight, forKey: .weight)
+        try c.encode(reps, forKey: .reps)
+        try c.encode(date, forKey: .date)
+        try c.encode(day, forKey: .day)
+        try c.encode(mode, forKey: .mode)
+        try c.encodeIfPresent(reachedOn, forKey: .reachedOn)
+        try c.encodeIfPresent(reachedDay, forKey: .reachedDay)
+        try c.encodeIfPresent(repsOf, forKey: .repsOf)
     }
 
     /// Same target (weight, reps and measure): editing only the date keeps a reached goal reached.

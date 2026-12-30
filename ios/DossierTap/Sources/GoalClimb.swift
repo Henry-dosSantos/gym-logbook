@@ -54,7 +54,7 @@ struct GoalClimb: View {
             Text(headline)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(headline))
                 .animation(Theme.quick, value: headline)
             if !path.steps.isEmpty {
                 GoalCurveView(curve: curve)
@@ -83,7 +83,7 @@ struct GoalClimb: View {
         }
         Text("\(goal) by \(day)")
             .foregroundStyle(Theme.finished)
-            .contentTransition(.numericText())
+            .contentTransition(.digits(goal))
             .animation(Theme.quick, value: goal + day)
             .fixedSize()
     }

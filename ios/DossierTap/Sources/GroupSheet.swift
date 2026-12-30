@@ -65,7 +65,7 @@ struct GroupSheet: View {
                     Haptics.success()
                     dismiss()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(picked.count)"))
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
@@ -117,10 +117,7 @@ struct GroupSheet: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $query)
             }
         }
         .padding(.horizontal, 16)
@@ -164,7 +161,7 @@ struct GroupSheet: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 .slidesOver(fill: Theme.tile)

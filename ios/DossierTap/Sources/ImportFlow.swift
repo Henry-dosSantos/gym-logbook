@@ -225,7 +225,7 @@ struct ImportFlow: View {
                 Text(s.workouts == 1 ? "1 workout" : "\(s.workouts) workouts")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(s.workouts)"))
                 VStack(alignment: .leading, spacing: 4) {
                     Text((s.exercises == 1 ? "1 exercise" : "\(s.exercises) exercises") + (s.first.map { " since \(Self.day($0))" } ?? ""))
                         .font(.body)
@@ -234,7 +234,7 @@ struct ImportFlow: View {
                     if let counts {
                         let known = counts.sessions - counts.newSessions
                         Text("\(counts.newSessions.formatted()) new" + (known > 0 ? ", \(known.formatted()) already in your log" : ""))
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits("\(counts.newSessions)"))
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -265,7 +265,7 @@ struct ImportFlow: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(open.count == 1 ? "1 line needs a look" : "\(open.count) lines need a look")
                 .font(.headline)
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(open.count)"))
             Text("Nothing changes unless you approve it. Lines you leave are imported exactly as written, but won’t count toward stats until you fix them.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -783,9 +783,8 @@ private struct ReviewChoiceStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .picked(selected, in: Capsule(), off: Theme.background)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Theme.quick, value: configuration.isPressed)
             .contentShape(Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
 
