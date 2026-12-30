@@ -376,7 +376,7 @@ struct PlanEditor: View {
     private var resting: Bool { isRestDay(draft.dayName) }
     private var glide: Animation { reduceMotion ? Theme.fade : .smooth(duration: 0.34) }
     private var settle: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
-    private let pillFill = Color(uiColor: .tertiarySystemBackground)
+    private let pillFill = Theme.well
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1016,7 +1016,7 @@ struct PlanEditor: View {
             let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLarge, topTrailingRadius: Theme.radiusLarge,
                                                style: .continuous)
             shape.fill(Theme.background)
-                .overlay { shape.strokeBorder(Theme.text.opacity(0.16), lineWidth: 1) }
+                .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
                 // Its lower edge is never seen, also as it comes up.
                 .padding(.bottom, -60)
                 .padding(.horizontal, -1)

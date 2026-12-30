@@ -6,7 +6,9 @@ import UIKit
 /// Light Mode (Settings > Appearance; Dark by default), like Apple's own apps. No accent colour, gradients or shadows: depth comes from Liquid Glass.
 /// The one exception is `reward`.
 enum Theme {
-    static let background = Color(uiColor: .systemBackground)
+    /// The page, and the card a sheet is: black in Dark, Apple's light gray in Light, with white tiles on it (Henry,
+    /// 2026-12-30: white glass on a white page hardly showed).
+    static let background = Color(uiColor: .systemGroupedBackground)
     static let text = Color.primary
     /// The same color for a filled shape in a split view's list column (Progress beside its chart, an open Duo): there
     /// the system greys out shapes filled with `Color.primary`, though text, symbols and outlines stay bright.
@@ -14,29 +16,43 @@ enum Theme {
     /// The label on something filled with `text` (a selected chip, the primary button): black in Dark Mode,
     /// white in Light Mode.
     static let onText = Color(uiColor: .systemBackground)
-    /// Apple's Dark Mode systemGreen. Only a finished workout and a reached goal.
-    static let success = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+    /// Apple's systemGreen, its darker one in Light Mode: the bright one was hard to see on white. Only a finished
+    /// workout and a reached goal. What stands on it is `onText`.
+    static let success = Color(light: 0x248A3D, dark: 0x30D158)
     /// Same green. Older call sites; new ones use `success`.
     static let reward = success
     /// Shared with the rest timer and Live Activity.
     static let accent = LivePalette.timer
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
     static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
+    /// The accent as words and symbols. `accent`, `warmup` and `timer` are for fills, lines and dots: on white their orange
+    /// is too pale to read (2:1).
+    static let accentInk = finished
+    /// Words on something filled with the bright orange, in Dark and Light: white on it is too pale.
+    static let onAccent = Color.black
     /// The "Rest over" pill: solid, so the time reads over whatever scrolls under it (white Log set too).
     static let restOver = Color(light: 0xA84600, dark: 0xFF9F0A)
     static let restOverFill = Color(light: 0xFFF1E0, dark: 0x2B1C05)
-    /// Warm-up mode on the workout screen: its title prefix, tiles and button.
+    /// Warm-up mode on the workout screen: its tiles and button.
     static let warmup = LivePalette.timer
     static let timer = LivePalette.timer
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
-    /// Grouped tiles behind the numbers (#1C1C1E in Dark Mode).
-    static let tile = Color(uiColor: .secondarySystemBackground)
+    /// Grouped tiles behind the numbers: #1C1C1E in Dark Mode, white in Light.
+    static let tile = Color(uiColor: .secondarySystemGroupedBackground)
+    /// What stands out of the way in a tile: a step lighter than it in Dark, the page's gray in Light.
+    static let well = Color(uiColor: .tertiarySystemGroupedBackground)
+
+    /// The hairline around a card or menu that lies over the page.
+    static let edge = Color.primary.opacity(0.16)
 
     /// Corner radii, all continuous (squircles).
     static let radiusLarge: CGFloat = 36
     static let radius: CGFloat = 26
     static let radiusSmall: CGFloat = 18
+    /// The step buttons in the weight and reps tiles: the tile's corner less the 10 pt between them, so the two curves run
+    /// side by side.
+    static let radiusInLarge: CGFloat = radiusLarge - 10
     /// Every 60 pt action button (primary and wide secondary) shares this radius, so they morph into each other.
     static let radiusButton: CGFloat = 22
     static let actionHeight: CGFloat = 60
@@ -256,15 +272,21 @@ extension ButtonStyle where Self == GlassPressStyle {
 
 // MARK: - Buttons
 
-/// Under Increase Contrast, a hairline in the text colour around glass controls: glass on black can be faint.
+/// A hairline around glass controls: in Light, where white glass on a white tile has hardly an edge of its own, and a
+/// strong one under Increase Contrast.
 struct ContrastEdge<S: InsettableShape>: ViewModifier {
     let shape: S
+    /// False for a solid key: it shows without one.
+    var glass = true
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content.overlay {
             if contrast == .increased {
-                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1)
+                shape.strokeBorder(Theme.text.opacity(0.6), lineWidth: 1).allowsHitTesting(false)
+            } else if glass, scheme == .light {
+                shape.strokeBorder(Theme.text.opacity(0.08), lineWidth: 1).allowsHitTesting(false)
             }
         }
     }
@@ -295,11 +317,13 @@ struct PrimaryButtonStyle: ButtonStyle {
     var radius: CGFloat = Theme.radiusButton
     /// The glass tint (the text colour unless a mode asks for another, like warm-up).
     var tint: Color = Theme.text
+    /// Its words, which have to read on the tint.
+    var ink: Color = Theme.onText
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .primaryWords()
+            .primaryWords(ink)
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
@@ -388,10 +412,10 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
 
 extension View {
     /// How the main button sets its words.
-    func primaryWords() -> some View {
+    func primaryWords(_ ink: Color = Theme.onText) -> some View {
         font(.title3.weight(.semibold))
             .fontDesign(.rounded)
-            .foregroundStyle(Theme.onText)
+            .foregroundStyle(ink)
             // Two lines before shrinking, so "Next: Romanian Deadlift" stays readable at large text sizes. A very long
             // workout name shrinks further: at 0.85 it ended in dots.
             .lineLimit(2)

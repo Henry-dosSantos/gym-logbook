@@ -48,6 +48,10 @@ RULES = [
     ("a press moves every button by the same few points: PressScale (Theme.swift), by way of .press, .fluid or .glassPress. "
      "By one share of the width a wide button lurches and a small one hardly answers (Henry, 2026-12-30)",
      r"\.scaleEffect\(.*(?<!\w)(isPressed|pressed)\b.*\d\.\d", {}),
+    ("the bright orange is too pale for words and symbols on white (2:1): Theme.accentInk",
+     r"foregroundStyle\([^)]*(Theme\.(accent|warmup|timer)|LivePalette\.timer)\b", {}),
+    ("white words on the bright orange can't be read in Light: give what stands on it Theme.onAccent",
+     r"\bfill: Theme\.(accent|warmup|timer)\b(?!.*ink: Theme\.onAccent)", {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",

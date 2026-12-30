@@ -14,7 +14,7 @@ final class ShareController: UIViewController {
         case "system": break
         default: overrideUserInterfaceStyle = .dark
         }
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
         let items = (extensionContext?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
         let card = ShareCard(units: snapshot?.units ?? (Locale.current.measurementSystem == .us ? "lb" : "kg"),
                              load: { await Self.text(of: items) },
