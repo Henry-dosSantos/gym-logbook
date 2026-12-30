@@ -339,15 +339,14 @@ private struct TurningRing: View {
         RestRing(size: size, lineWidth: lineWidth, held: held?.fraction, turn: turn?.rounds, knob: true, grown: closing)
             // Over the ring, so the largest text sizes don't push it wider.
             .overlay {
-                // The last ten seconds stand alone: "10", not "0:10". Written large and shown smaller until then, so it
-                // is sharp when it has grown.
+                // The last ten seconds stand alone: "10", not "0:10". They grow as letters do, by the size of the font:
+                // drawn large and scaled down, the time stood all the rest long with the narrow gaps of the larger size.
                 Text(closing ? "\(max(0, seconds))" : RestFormat.clock(seconds))
-                    .font(Theme.number(clockSize * size / 240 * Self.growth))
+                    .font(Theme.number(clockSize * size / 240 * (closing ? Self.growth : 1)))
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(seconds)"))
                     .foregroundStyle(closing ? Theme.restOver : Theme.text)
                     .fixedSize()
-                    .scaleEffect(closing ? 1 : 1 / Self.growth)
                     .animation(reduceMotion ? nil : Theme.spring, value: seconds)
             }
             .contentShape(RingBand(width: 56))
@@ -507,7 +506,7 @@ struct RestTimerSheet: View {
             }
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
-            .contentTransition(.numericText())
+            .contentTransition(.digits(time))
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Keep") { withAnimation(Theme.spring) { model.keepRest() } }
                 .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: .impact(weight: .light), fullWidth: false, radius: Theme.tap / 2))

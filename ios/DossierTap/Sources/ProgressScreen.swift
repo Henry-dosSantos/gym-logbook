@@ -698,7 +698,7 @@ struct ProgressScreen: View {
                         Text(group.id).font(.body.weight(.semibold))
                         Spacer()
                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits("\(group.items.count)"))
                         Image(systemName: "chevron.down")
                             .font(.footnote.bold()).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -753,7 +753,7 @@ struct ProgressScreen: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("\(group.older.count) older").font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(group.older.count)"))
                     Spacer(minLength: 8)
                     if let since {
                         Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
@@ -1054,7 +1054,7 @@ private struct ProgressOrganizer: View {
                     Haptics.success()
                     dismiss()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(draft.count)"))
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
@@ -1080,10 +1080,7 @@ private struct ProgressOrganizer: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Clear search")
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $query)
             }
         }
         .padding(.horizontal, 16)
@@ -1139,7 +1136,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
             .accessibilityAddTraits(pinned ? .isSelected : [])
         }
@@ -1158,7 +1155,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: on ? "checkmark.circle.fill" : "circle")
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .disabled(included)
             .opacity(included ? 0.5 : 1)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1191,7 +1188,7 @@ private struct ProgressOrganizer: View {
                     } label: {
                         rowLabel(group, symbol: on ? "checkmark.circle.fill" : "circle")
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -1252,9 +1249,7 @@ private struct SearchRow: View {
                     .submitLabel(.search)
                     .onSubmit { searching.wrappedValue = false }
                 if !query.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: Theme.tap)
-                        .transition(Theme.transition(.scale))
+                    ClearButton(text: $query)
                 }
             }
             .padding(.horizontal, 12)
@@ -1353,7 +1348,8 @@ private struct FilterOpening: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                 Spacer()
                 Button("Clear filters") { withAnimation(Theme.snappy) { filters = [] } }
-                    .font(.subheadline.bold()).frame(minHeight: Theme.tap)
+                    .font(.subheadline.bold())
+                    .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             }
             .foregroundStyle(Theme.text)
             .padding(.bottom, 9)
@@ -1542,6 +1538,7 @@ private struct PlaceFilter: View {
                 .frame(width: Theme.tap, height: Theme.tap)
                 .spreads(on, off: Theme.tile)
                 .animation(MenuMotion.button(on, calm: true), value: on)
+                .contentShape(Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
@@ -1999,7 +1996,6 @@ struct ExerciseDetail: View {
             GroupSheet(name: name)
                 .environmentObject(model)
         }
-        .sensoryFeedback(.impact(weight: .medium), trigger: period)
         .sensoryFeedback(.selection, trigger: reveal)
         .onAppear(perform: startCelebration)
         .fullScreenCover(isPresented: $fullChart, onDismiss: {
@@ -2181,7 +2177,7 @@ struct ExerciseDetail: View {
                 if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
                     AlongBar {
                         Text(now)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(now))
                             .layoutValue(key: AlongBar.Place.self, value: progress)
                     }
                     .font(.subheadline.weight(.semibold))
@@ -2296,7 +2292,7 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.semibold))
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
-                .contentTransition(.numericText())
+                .contentTransition(.digits(value))
             Text(date).font(.footnote)
                 .rolls(date)
         }
@@ -2531,7 +2527,7 @@ struct GoalWeights: View {
                     }
                 }
                 .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(steps.label(stop.weight)))
                 .fixedSize()
                 .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
                 .transition(Theme.grow())
@@ -2815,7 +2811,7 @@ private struct TrendExplorer: View {
                             Text("0").font(Theme.number(regular ? 40 : 30)).hidden()
                             Text(readout)
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
-                                .contentTransition(.numericText())
+                                .contentTransition(.digits(readout))
                                 .lineLimit(1).minimumScaleFactor(0.46)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
@@ -3934,9 +3930,10 @@ struct ProgressUnitSwitch: View {
                                     .matchedGeometryEffect(id: "lit", in: space)
                             }
                         }
-                        .contentShape(Capsule())
+                        // With the capsule's edge around it, 44.
+                        .touchable(Capsule(), short: 6, .vertical)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
             }
         }
         .padding(4)

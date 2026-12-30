@@ -108,6 +108,7 @@ struct BeginnerTipsButton: View {
                 .foregroundStyle(Theme.text)
                 .frame(width: Theme.tap, height: Theme.tap)
                 .background(Theme.tile, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.fluid)
         .accessibilityLabel("Lifting tips")

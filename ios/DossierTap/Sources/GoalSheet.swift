@@ -197,7 +197,7 @@ struct GoalSheet: View {
             if repsOf != nil {
                 Text(kind == .time ? "Reached when one set lasts \(time.phrase)."
                      : "Reached when you do \(Format.reps(most))\(kind == .max ? " with the whole stack" : "").")
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(most)"))
                     .animation(Theme.quick, value: most)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -218,7 +218,7 @@ struct GoalSheet: View {
                 }
             }
             Text(modeExplanation)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(modeExplanation))
                 .rolls(mode, past: Theme.lines)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -230,7 +230,7 @@ struct GoalSheet: View {
     private var assistedExplanation: some View {
         Text(weight > 0 ? "Reached when you do \(Format.set(SetInput(weight: nil, reps: reps), units: units)) with \(Format.weight(.number(weight))) \(units) of help or less."
              : "Reached when you do \(goalSet) with no help.")
-            .contentTransition(.numericText())
+            .contentTransition(.digits(goalSet))
             .rolls(weight > 0, past: Theme.lines)
             .animation(Theme.quick, value: goalSet)
             .font(.subheadline)

@@ -8,6 +8,7 @@ enum Haptics {
     private static let light = UIImpactFeedbackGenerator(style: .light)
     private static let solid = UIImpactFeedbackGenerator(style: .heavy)
     private static let crisp = UIImpactFeedbackGenerator(style: .rigid)
+    private static let selection = UISelectionFeedbackGenerator()
     private static let notification = UINotificationFeedbackGenerator()
     private static var pattern: Task<Void, Never>?
 
@@ -57,9 +58,22 @@ enum Haptics {
     /// A new-best row appearing.
     static func row() { light.impactOccurred() }
 
-    /// One light tap, from the one shared generator (the day-name swipe).
+    /// One light tap, from the one shared generator: a hold that takes, a choice.
     static func lightTap() {
         light.impactOccurred()
         light.prepare()
+    }
+
+    /// One step of a number under the finger. A generator made for each of them was still waking up as its tick was due, so
+    /// the first ones came late or not at all.
+    static func tick() {
+        selection.selectionChanged()
+        selection.prepare()
+    }
+
+    /// A number is held: the taps of the hold and the first step are on time.
+    static func hold() {
+        lightTap()
+        selection.prepare()
     }
 }

@@ -455,7 +455,7 @@ struct CardioForm: View {
             typedName = item.name
             renaming = item
         })
-        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name)
+        .sensoryFeedback(.impact(weight: .medium), trigger: renaming?.name) { _, new in new != nil }
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityAction(named: "Rename") { typedName = item.name; renaming = item }
@@ -551,7 +551,8 @@ struct CardioForm: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .holdToRepeat(action)
+        // The slider under it ticks with the value.
+        .holdToRepeat(haptic: false, action)
         .accessibilityLabel(symbol == "plus" ? "More" : "Less")
     }
 
@@ -944,7 +945,10 @@ struct CardioCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { offers = currentOffers }
-        .task { await health.refreshRecorded() }
+        .task {
+            await health.refreshRecorded()
+            if await health.askAgain() { await health.refreshRecorded() }
+        }
         .onChange(of: health.recorded) {
             withAnimation(reduceMotion ? nil : Theme.snappy) { offers = currentOffers }
         }
@@ -967,13 +971,16 @@ struct CardioCard: View {
                 watchRow(bout).transition(Theme.unfold)
             }
             if !showsAll, offers.count > 3 {
-                Button("Show \(offers.count - 3) more") {
+                Button {
                     withAnimation(reduceMotion ? nil : Theme.snappy) { showsAll = true }
+                } label: {
+                    Text("Show \(offers.count - 3) more")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: Theme.tap)
+                        .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
                 .buttonStyle(.press)
-                .frame(minHeight: Theme.tap)
                 .transition(Theme.unfold)
             }
         }

@@ -214,4 +214,32 @@ final class LogFileTests: XCTestCase {
         XCTAssertEqual(try store.load(logFileName), sample)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).count, 1)
     }
+
+    /// Edited in the Files app while the app is open: the app's own next save must not be the end of that version.
+    func testAnEditOutsideIsHandedOver() throws {
+        var file = LogFile(store: store)
+        XCTAssertEqual(file.load(), "")
+        var outside: [String] = []
+        func save(_ text: String) throws { try file.save(text) { outside.append($0) } }
+        // Put there before anything was logged here.
+        try store.save(logFileName, sample)
+        try save("")
+        XCTAssertEqual(outside, [sample])
+        for text in ["a", "ab", "abc"] { try save(text) }
+        XCTAssertEqual(outside, [sample])
+        try store.save(logFileName, "abc edited")
+        try save("abcd")
+        try save("abcde")
+        XCTAssertEqual(outside, [sample, "abc edited"])
+        // Written by the app itself on another way.
+        try store.save(logFileName, "imported")
+        file.wrote("imported")
+        try save("imported more")
+        XCTAssertEqual(outside.count, 2)
+        XCTAssertEqual(try store.load(logFileName), "imported more")
+        // The same words written again are no other version.
+        try store.save(logFileName, "imported more")
+        try save("imported more still")
+        XCTAssertEqual(outside.count, 2)
+    }
 }

@@ -211,11 +211,35 @@ struct GlassPress: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .modifier(PressScale(isPressed: isPressed && !reduceMotion, grows: true))
             .brightness(isPressed ? 0.06 : 0)
-            .animation(isPressed ? .spring(duration: 0.16, bounce: 0)
-                                 : .spring(response: 0.38, dampingFraction: 0.55),
-                       value: isPressed)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : PressScale.back, value: isPressed)
+    }
+}
+
+/// Every button moves by about the same few points under the finger, whatever its size (Henry's pick, 2026-12-30). By
+/// one share of its width, Log set grew by 14 points and a round button by not quite 2.
+struct PressScale: ViewModifier {
+    let isPressed: Bool
+    /// Glass swells, everything else gives.
+    let grows: Bool
+    var anchor: UnitPoint = .center
+    /// How long the longer side is. Only read as a finger lands: nothing is drawn again for it.
+    @State private var side = Side()
+
+    final class Side { var length: CGFloat = 0 }
+
+    /// Back up with one soft swing, not a wobble.
+    static let back = Animation.spring(response: 0.34, dampingFraction: 0.72)
+
+    /// What a press adds to or takes from a side of `length`, as a share of it: 6 points, and never more than 6%.
+    nonisolated static func depth(_ length: CGFloat) -> CGFloat { length > 0 ? min(0.06, 6 / length) : 0.035 }
+
+    func body(content: Content) -> some View {
+        let depth = Self.depth(side.length)
+        content
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: { side.length = $0 }
+            .scaleEffect(isPressed ? grows ? 1 + depth : 1 - depth : 1, anchor: anchor)
     }
 }
 
@@ -418,7 +442,7 @@ struct GlassCapsuleStyle: ButtonStyle {
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
-            .contentShape(Capsule())
+            .touchable(Capsule(), short: Theme.tap - height, .vertical)
             .glassEffect(.regular, in: Capsule())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Capsule()))
@@ -439,7 +463,7 @@ struct GlassCircleStyle: ButtonStyle {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Theme.text)
             .frame(width: size, height: size)
-            .contentShape(Circle())
+            .touchable(Circle(), short: Theme.tap - size)
             .glassEffect(.regular, in: Circle())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Circle()))
@@ -509,9 +533,8 @@ struct FluidButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1, anchor: anchor)
-            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0)
-                                                           : .spring(response: 0.38, dampingFraction: 0.5),
+            .modifier(PressScale(isPressed: configuration.isPressed && !reduceMotion, grows: false, anchor: anchor))
+            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back,
                        value: configuration.isPressed)
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
     }
@@ -520,7 +543,7 @@ struct FluidButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == FluidButtonStyle {
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
-    /// gives under the finger.
+    /// gives under the finger. Also for a choice, which ticks as it changes: with `.fluid` one tap was felt twice.
     static var press: FluidButtonStyle { FluidButtonStyle(haptic: false) }
     /// A choice that goes back behind the round button at its trailing end. Pressed around its own middle, with a
     /// bounce, that end was still swinging as it arrived there, and showed past the button's edge.
@@ -528,6 +551,13 @@ extension ButtonStyle where Self == FluidButtonStyle {
 }
 
 extension View {
+    /// Answers a touch in `shape`. A control drawn `short` of 44 points takes the rest from the space around it, which
+    /// it leaves empty: a frame outside the button gives its picture room and its touch none.
+    func touchable<S: Shape>(_ shape: S, short: CGFloat = 0, _ edges: Edge.Set = .all) -> some View {
+        let more = max(0, short) / 2
+        return padding(edges, more).contentShape(shape).padding(edges, -more)
+    }
+
     /// A button that is only a word in a bar ("Pull") answers a full 44-point touch around it, not just its letters.
     /// It takes no more room across: the reach goes over the gaps beside it.
     @ViewBuilder func wordReach(_ on: Bool = true) -> some View {

@@ -617,9 +617,13 @@ private struct SendReportCard: View {
                 Button("Copy", action: copy)
                     .buttonStyle(.primary)
             }
-            Button("Cancel", action: cancel)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: Theme.tap)
+            Button(action: cancel) {
+                Text("Cancel")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
         }
         .padding(20)
         .padding(.top, 4)

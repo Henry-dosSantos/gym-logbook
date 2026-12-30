@@ -417,7 +417,7 @@ extension LaunchTour {
                 f.tap(); pause(1.2)
                 keys("picker search", "cur")
                 shot("picker search")
-                step("morph picker clear", ["Clear"])
+                step("morph picker clear", ["Clear search"])
                 step("morph picker catalog", ["Catalog"])
                 step("morph picker yours", ["Yours"])
                 // On a busy Mac iOS asks this late, over the keyboard.
@@ -730,7 +730,7 @@ extension LaunchTour {
             tapMarked("morph settings search", f)
             keys("settings search", "rest")
             shot("settings searched")
-            step("morph settings search cleared", ["Clear"])
+            step("morph settings search cleared", ["Clear search"])
             app.swipeDown(velocity: .slow); pause(1)
         }
         if step("Settings Rest timer", ["Rest timer"], scroll: true) {

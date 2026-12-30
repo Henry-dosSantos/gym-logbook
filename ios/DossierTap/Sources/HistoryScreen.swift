@@ -40,6 +40,9 @@ struct HistoryScreen: View {
     @State private var undo = DeletedWorkoutState()
     /// One calendar day: scale the text within the available column width.
     @ScaledMetric(relativeTo: .body) private var cellSize: CGFloat = 32
+    /// A day's number, as `.body` and, on a wide screen, `.title3` draw it.
+    @ScaledMetric(relativeTo: .body) private var dayNumber: CGFloat = 17
+    @ScaledMetric(relativeTo: .title3) private var wideDayNumber: CGFloat = 20
     @State private var search = HistorySearchState()
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -359,7 +362,7 @@ struct HistoryScreen: View {
         let range = bounds(days)
         return HStack {
             Button { move(-1, range) } label: {
-                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.left").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(-1, range))
             .accessibilityLabel(jumping ? "Previous year" : "Previous month")
@@ -384,7 +387,7 @@ struct HistoryScreen: View {
             .accessibilityIdentifier("history.month")
             Spacer()
             Button { move(1, range) } label: {
-                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap)
+                Image(systemName: "chevron.right").frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
             }
             .disabled(!canMove(1, range))
             .accessibilityLabel(jumping ? "Next year" : "Next month")
@@ -680,13 +683,14 @@ struct HistoryScreen: View {
             withAnimation(Theme.snappy) { selected = d }
         } label: {
             Text("\(d.day)")
-                .font((screen.wide ? Font.title3 : Font.body).weight(isToday ? .bold : .semibold))
+                // Smaller inside the ring by its font, so the two digits keep the gap that goes with their size.
+                .font(.system(size: (screen.wide ? wideDayNumber : dayNumber) * (ringed ? 0.91 : 1),
+                              weight: isToday ? .bold : .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
                 .frame(maxWidth: ringed ? size - 11 : size)
-                .scaleEffect(ringed ? 0.91 : 1)
                 .frame(height: size)
                 .background {
                     // Today stays today; its check once logged is drawn over the ring (`grid`).
@@ -1002,7 +1006,6 @@ struct HistoryScreen: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: Theme.squircle)
         .overlay(Theme.squircle.strokeBorder(Theme.text.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Theme.group)
-        .sensoryFeedback(.selection, trigger: plans.plan(on: day)?.dayName)
     }
 
     private func switchPlan(_ day: DayDate, to name: String, from current: String) {

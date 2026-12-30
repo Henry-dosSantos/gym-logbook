@@ -847,7 +847,7 @@ struct PlanEditor: View {
                 Text("\(index + 1)")
                     .font(.subheadline.weight(.bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\(index + 1)"))
                     .frame(width: 30, height: 30)
                     .picked(picked, in: Circle(), off: pillFill)
                     .frame(width: 36, height: Theme.tap)
@@ -956,7 +956,7 @@ struct PlanEditor: View {
                         .rolls(row.id, past: Theme.lines)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(label).contentTransition(.numericText()).rolls(every).font(.subheadline)
+                    Text(label).contentTransition(.digits(label)).rolls(every).font(.subheadline)
                 }
                 Spacer(minLength: 0)
                 Button("Close", systemImage: "chevron.down") { withAnimation(glide) { self.pick = nil } }
@@ -1057,7 +1057,7 @@ struct PlanEditor: View {
                 if last { remove(row.id) } else if let id = pick.set { removeSet(row.id, id) }
             } label: {
                 Text(short ? "Remove" : last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits("\((index ?? 0) + 1)"))
                     .rolls(last, alignment: .center)
             }
             .buttonStyle(GlassCapsuleStyle(fullWidth: true))
@@ -1199,7 +1199,7 @@ struct PlanEditor: View {
                     : allowsBodyweight(name) ? nil : scale.input(.number(size))
             }
         }
-        if draft != before { UISelectionFeedbackGenerator().selectionChanged() }
+        if draft != before { Haptics.tick() }
     }
 
     /// A number is held. False when there is nothing to slide (Max).
@@ -1225,7 +1225,7 @@ struct PlanEditor: View {
         memo.slideStart = point.y
         memo.slideStep = 0
         sliding = PlanNumber(set: set.id, weight: weight)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.hold()
     }
 
     private func moveHold(_ row: UUID, _ ids: [UUID], to point: CGPoint) {
@@ -1235,7 +1235,7 @@ struct PlanEditor: View {
         memo.slideStep = next
         slide(PlanPick(row: row, set: sliding.set), weight: sliding.weight, steps: next)
         if Date().timeIntervalSince(memo.ticked) > 0.05 {
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.tick()
             memo.ticked = Date()
         }
     }

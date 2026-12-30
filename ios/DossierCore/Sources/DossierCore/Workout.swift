@@ -1049,10 +1049,10 @@ func writtenName(_ name: String) -> String {
 /// "12/22", sets "Push - 2" or "A-5x5", a "Superset:" line) loses the marks that make it so. Empty when nothing
 /// usable is left.
 public func cleanDayName(_ raw: String) -> String {
-    let typed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    let typed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     if typed.isEmpty || readsAsDay(typed) { return typed }
     let plain = normalizeDashes(typed).map { "-/:().,".contains($0) ? " " : String($0) }.joined()
-        .split(separator: " ").joined(separator: " ")
+        .split(separator: " ").joined(separator: " ").trimmingCharacters(in: .whitespaces)
     return plain.isEmpty || readsAsDay(plain) ? plain : ""
 }
 

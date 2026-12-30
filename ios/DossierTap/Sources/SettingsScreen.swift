@@ -85,8 +85,7 @@ struct SettingsScreen: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
             if !search.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
-                    .transition(Theme.transition(.scale))
+                ClearButton(text: $search)
             }
         }
         .animation(Theme.snappy, value: search.isEmpty)
@@ -399,7 +398,7 @@ extension SettingsScreen {
                         .font(.title3.bold())
                         .fontDesign(.rounded)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(seconds)"))
                         .fixedSize()
                         .frame(maxWidth: .infinity)
                     Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }
@@ -444,7 +443,7 @@ extension SettingsScreen {
             SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
-                    if on { RestNotifications.requestPermission() }
+                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                     withAnimation(Theme.spring) { model.setRestTimer(on) }
                 }))
             SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
@@ -795,11 +794,13 @@ extension SettingsScreen {
                     }
                 }
                 ChoiceBar(options: [("Maintain", Effort.maintain), ("Light", Effort.light)], selection: binding.effort)
-                Button("Remove activity", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     withAnimation(Theme.spring) {
                         model.setExtraTraining(model.prefs.additionalTraining.filter { $0.id != entry.id })
                     }
-                }.frame(minHeight: Theme.tap)
+                } label: {
+                    Label("Remove activity", systemImage: "trash").frame(minHeight: Theme.tap).contentShape(Rectangle())
+                }
             }
         }
         Button("Add training session", systemImage: "plus") {
@@ -1029,6 +1030,7 @@ extension SettingsScreen {
     private func watchChoice(_ value: String, _ name: String) -> some View {
         let on = model.prefs.watchLayout == value
         return Button {
+            Haptics.lightTap()
             withAnimation(Theme.snappy) { model.setWatchLayout(value) }
         } label: {
             VStack(spacing: 8) {
@@ -1075,7 +1077,14 @@ extension SettingsScreen {
     private var liveCard: some View {
         SettingsSection(title: "Live Activity") {
             visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
-            visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+            VStack(alignment: .leading, spacing: 0) {
+                visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app's icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
+                // No gap of its own while there is nothing to say.
+                if model.prefs.lockScreen != .off || model.prefs.island != .off {
+                    PhoneOffNote(about: .activities).padding(.horizontal, 16).transition(Theme.unfold)
+                }
+            }
+            .animation(Theme.spring, value: model.prefs.lockScreen == .off && model.prefs.island == .off)
         }
     }
 
@@ -1093,20 +1102,25 @@ extension SettingsScreen {
             SettingToggle("Rest timer", "Starts by itself when you log a set, and counts down so you know when to go again.", isOn: Binding(
                 get: { model.prefs.restTimer },
                 set: { on in
-                    if on { RestNotifications.requestPermission() }
+                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                     withAnimation(Theme.spring) { model.setRestTimer(on) }
                 }
             ))
             if model.prefs.restTimer {
                 VStack(alignment: .leading, spacing: Theme.section) {
                     restLengthCard
-                    SettingToggle("Notify when rest ends", "A notification with your next set when you are out of the app or the screen is off.", isOn: Binding(
-                        get: { model.prefs.restNotify },
-                        set: { on in
-                            if on { RestNotifications.requestPermission() }
-                            model.setRestNotify(on)
+                    SettingsCard(explain: "A notification with your next set when you are out of the app or the screen is off.", rows: true) {
+                        SettingSwitch("Notify when rest ends", isOn: Binding(
+                            get: { model.prefs.restNotify },
+                            set: { on in
+                                if on { RestNotifications.requestPermission() }
+                                withAnimation(Theme.spring) { model.setRestNotify(on) }
+                            }
+                        ))
+                        if model.prefs.restNotify {
+                            PhoneOffNote(about: .notifications, divided: true).transition(Theme.unfold)
                         }
-                    ))
+                    }
                     SettingToggle("Tap at ten seconds", "One light tap ten seconds before the rest ends, on your iPhone with Dossier on screen and on your Apple Watch.", isOn: Binding(
                         get: { model.prefs.restHeadsUp },
                         set: { model.setRestHeadsUp($0) }
@@ -1727,6 +1741,7 @@ private struct SnapshotList: View {
             case "icloud": return "Before iCloud copy"
             case "icloud conflict": return "iCloud conflict"
             case "icloud other phone": return "From another device"
+            case "files": return "Changed in the Files app"
             default: return "Before change"
             }
         }
@@ -1808,7 +1823,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall, haptic: nil))
+        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

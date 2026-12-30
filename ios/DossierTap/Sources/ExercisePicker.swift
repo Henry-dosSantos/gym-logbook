@@ -431,17 +431,11 @@ struct ExercisePicker: View {
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .onSubmit(submit)
-                Button {
-                    search = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.press)
-                .scaleEffect(search.isEmpty ? 0 : 1)
-                .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
-                .allowsHitTesting(!search.isEmpty)
-                .accessibilityHidden(search.isEmpty)
-                .accessibilityLabel("Clear")
+                ClearButton(text: $search)
+                    .scaleEffect(search.isEmpty ? 0 : 1)
+                    .animation(reduceMotion ? nil : Theme.snappy, value: search.isEmpty)
+                    .allowsHitTesting(!search.isEmpty)
+                    .accessibilityHidden(search.isEmpty)
             }
             .font(.title3.weight(.semibold))
             .foregroundStyle(Theme.text)
@@ -802,7 +796,8 @@ struct ExercisePicker: View {
             .background(inGroup ? Color.clear : Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.fluid)
+        // A tick has its own haptic (`picked`).
+        .buttonStyle(FluidButtonStyle(haptic: !ticks || listed))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityHint(listed ? "Goes to it" : "")
         // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.

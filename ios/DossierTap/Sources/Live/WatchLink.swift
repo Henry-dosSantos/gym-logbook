@@ -46,9 +46,9 @@ final class WatchLink: NSObject {
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
         let state = state
         guard force || state != lastSent else { return }
-        lastSent = state
         let payload = state.payload(done: done)
-        try? session.updateApplicationContext(payload)
+        // Not taken by iOS, it is sent again with the next change.
+        lastSent = (try? session.updateApplicationContext(payload)) == nil ? nil : state
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
         } else if session.isComplicationEnabled, state.faceKey != lastFace, session.remainingComplicationUserInfoTransfers > 0 {
@@ -95,8 +95,9 @@ final class WatchLink: NSObject {
         var payload = state.payload(done: recent + dealtWith.filter { !recent.contains($0) })
         // The saved context follows too: it is what the watch app draws first the next time it opens, and how it hears
         // of a set that reached the phone after it closed.
-        if state != lastSent || !message.sets.isEmpty { try? WCSession.default.updateApplicationContext(payload) }
-        lastSent = state
+        if state != lastSent || !message.sets.isEmpty {
+            lastSent = (try? WCSession.default.updateApplicationContext(payload)) == nil ? nil : state
+        }
         payload[WatchKeys.skipped] = skipped
         return payload
     }

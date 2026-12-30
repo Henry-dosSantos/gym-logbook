@@ -386,7 +386,7 @@ struct BarLoader: View {
                         .fontDesign(.rounded)
                         .foregroundStyle(Theme.mid)
                         .fixedSize()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(light))
                         .transition(Theme.grow(.trailing))
                 }
             }

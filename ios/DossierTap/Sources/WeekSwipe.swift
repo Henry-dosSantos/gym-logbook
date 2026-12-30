@@ -49,8 +49,8 @@ import UIKit
         var to = CGFloat(page) - min(1, max(-1, dx / max(1, span)))
         // Past the first or the last week it gives a little and no more.
         let low = CGFloat(range.lowerBound), high = CGFloat(range.upperBound)
-        if to < low { to = low - (low - to) * 0.2 }
-        if to > high { to = high + (to - high) * 0.2 }
+        if to < low { to = low + rubber((to - low) * span, room: 90) / span }
+        if to > high { to = high + rubber((to - high) * span, room: 90) / span }
         draw(Int(to.rounded(.down))...Int(to.rounded(.up)))
         place = to
     }
