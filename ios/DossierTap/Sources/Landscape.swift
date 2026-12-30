@@ -91,7 +91,8 @@ struct PeriodPills: View {
                         .frame(minWidth: fills ? nil : 34, maxWidth: fills ? .infinity : nil, minHeight: 38)
                         .background {
                             if on {
-                                Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: pill)
+                                // `text` came out dark gray on glass, with black letters on it.
+                                Capsule().fill(Theme.ink).matchedGeometryEffect(id: "selected", in: pill)
                             }
                         }
                         // With the capsule's edge around it, 44.

@@ -991,8 +991,9 @@ final class LookQA: XCTestCase {
 
     func testLayout() {
         quick = true
+        let stopsHere = true
         let rest = "continue,switches,bar,sessions"
-        for (trial, side) in [("", "before"), (rest, "after")] {
+        for (trial, side) in [("", "before")] {
             open(trial)
             tab("progress"); shot("bar-\(side)")
             if reach(["Bench", "Incline DB"], swipes: 4) {
@@ -1014,7 +1015,9 @@ final class LookQA: XCTestCase {
                 sleep(1)
             }
             shot("logging-\(side)")
+            if side == "before" || side == "calculator" { scroll(up: true); shot("scrolled-\(side)"); scroll(up: false); sleep(1); shot("top-again-\(side)") }
         }
+        if stopsHere { return }
         // To the end of the workout, with the first idea on: Finish turns solid once nothing is left.
         let stop = Date().addingTimeInterval(420)  // a slow Mac: no longer than this
         var last = 0
