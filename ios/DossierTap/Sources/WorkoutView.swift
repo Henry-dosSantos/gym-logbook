@@ -1786,13 +1786,11 @@ struct WorkoutView: View {
                     Button {
                         makeWorking(editing, leaving: true)
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 5) {
                             Text("Not a warm-up?").font(.subheadline.weight(.medium))
                             Text("Make set 1")
                                 .font(.headline)
-                                .padding(.horizontal, 8)
-                                .padding(.bottom, 2)
-                                .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                                .modifier(TapPill())
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
@@ -1807,13 +1805,11 @@ struct WorkoutView: View {
             }
             if !model.warmupMode, let deleted = deletedHere, deleted.fromTiles {
                 Button { undoWarmupDelete() } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Warm-up deleted").font(.subheadline.weight(.medium))
                         Text("Undo")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .modifier(TapPill())
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -1827,13 +1823,11 @@ struct WorkoutView: View {
                 Button {
                     if rangePlace.opens { closeRange() } else { openRange() }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 5) {
                         Text("Range").font(.subheadline.weight(.medium))
                         Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
                             .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 2)
-                            .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
+                            .modifier(TapPill())
                             .contentTransition(.numericText())
                     }
                     .frame(maxWidth: .infinity)
@@ -1965,7 +1959,7 @@ struct WorkoutView: View {
 
     /// `kind`: labels that say the same about another weight, and only roll their digits.
     private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 5) {
             Text(label).font(.subheadline.weight(.medium))
                 .contentTransition(.numericText())
                 .minimumScaleFactor(0.9)
@@ -3021,6 +3015,16 @@ struct ValueTile: View {
         .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
+    }
+}
+
+/// A value to tap in the row under the tiles: in a pill, as a set is. The pill takes no height, so its words stay level
+/// with the ones beside it.
+private struct TapPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .background { Capsule().fill(Theme.text.opacity(0.1)).padding(.vertical, -3) }
     }
 }
 
