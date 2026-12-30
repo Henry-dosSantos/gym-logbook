@@ -49,7 +49,7 @@ public struct GoalOutlook: Equatable, Sendable {
             let off = p.y - level - slope * p.x
             return sum + p.pull * off * off
         }
-        let variance = left / (n - 2), t = Self.t80(n - 2)
+        let variance = left / (n - 2), t = student80(n - 2)
         self.slope = slope
         self.level = level
         self.today = today
@@ -73,10 +73,10 @@ public struct GoalOutlook: Equatable, Sendable {
         func day(_ weeks: Double) -> Date { calendar.date(byAdding: .day, value: Int((weeks * 7).rounded()), to: today) ?? today }
         likely = day(max(0, early))...day(late)
     }
+}
 
-    /// Between which bounds 8 of 10 fall with `freedom` degrees of freedom (Student's t). Within 0.002 from 6 on.
-    private static func t80(_ freedom: Double) -> Double {
-        let z = 1.281552
-        return z + (z * z * z + z) / (4 * freedom) + (5 * pow(z, 5) + 16 * z * z * z + 3 * z) / (96 * freedom * freedom)
-    }
+/// Between which bounds 8 of 10 fall with `freedom` degrees of freedom (Student's t). Within 0.002 from 6 on.
+func student80(_ freedom: Double) -> Double {
+    let z = 1.281552
+    return z + (z * z * z + z) / (4 * freedom) + (5 * pow(z, 5) + 16 * z * z * z + 3 * z) / (96 * freedom * freedom)
 }
