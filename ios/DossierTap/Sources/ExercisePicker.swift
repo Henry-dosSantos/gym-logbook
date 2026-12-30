@@ -622,7 +622,7 @@ struct ExercisePicker: View {
     /// "450 × 8" over "Oct 11".
     private func lastTime(_ item: Substitute) -> some View {
         let set = model.scale(for: item.name).set(item.last), date = item.day.date()
-        let thisYear = Calendar.current.isDate(date, equalTo: model.now, toGranularity: .year)
+        let thisYear = Calendar.log.isDate(date, equalTo: model.now, toGranularity: .year)
         let day = date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         return VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
             Text(Format.short(set)).font(.body.weight(.semibold))

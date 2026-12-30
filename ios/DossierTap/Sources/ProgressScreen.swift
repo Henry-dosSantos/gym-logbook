@@ -2110,7 +2110,7 @@ struct ExerciseDetail: View {
             goalButtons { oneLine in
                 Button {
                     var longer = goal
-                    longer.date = Calendar.current.date(byAdding: .day, value: 28, to: Calendar.current.startOfDay(for: now)) ?? now
+                    longer.date = Calendar.log.date(byAdding: .day, value: 28, to: Calendar.log.startOfDay(for: now)) ?? now
                     setGoal(longer)
                 } label: {
                     Text("Four more weeks").font(.headline).fixedSize(horizontal: oneLine, vertical: false)
@@ -2235,7 +2235,7 @@ struct ExerciseDetail: View {
     /// "21 weeks left", "6 days left", "Last day". Nil once reached; the status says when the day has passed.
     private func goalTimeLeft(_ goal: Goal, _ status: GoalStatus) -> String? {
         if status == .reached { return nil }
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: goal.date)).day ?? 0
         if days < 0 { return nil }
         if days == 0 { return "Last day" }
@@ -2427,13 +2427,20 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let values = points.map { $0.load(full) }
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
-        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
+        // One name each: March 5 of two years, or two workouts on a day, were one place on the graph.
+        var times: [String: Int] = [:]
+        let days = points.map { point -> String in
+            let day = point.date.dayAndYear
+            times[day, default: 0] += 1
+            return times[day] == 1 ? day : "\(day), \(times[day] ?? 1)"
+        }
+        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: days)
         let y = AXNumericDataAxisDescriptor(title: "\(points.contains(where: \.atEstimate) ? "Estimated max" : "Best set") (\(units.isEmpty ? "reps" : units))", range: lo...hi, gridlinePositions: []) {
             if let full, $0 >= full.base { return "Max" }
             return "\(jsNumber(abs($0.rounded()))) \(units.isEmpty ? "reps" : units)"
         }
-        let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
-            AXDataPoint(x: $0.dayLabel, y: $0.load(full), label: read($0) + (easier.contains($0.date) ? ", easier day" : ""))
+        let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: zip(days, points).map { day, point in
+            AXDataPoint(x: day, y: point.load(full), label: read(point) + (easier.contains(point.date) ? ", easier day" : ""))
         })
         return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
@@ -2903,7 +2910,7 @@ private struct TrendExplorer: View {
                     .reservesHorizontalDrag()
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "session" : "sessions"), \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
@@ -3102,11 +3109,12 @@ private struct TrendExplorer: View {
     private func show(_ next: ClosedRange<Date>, from: ClosedRange<Date>, onStrip: Bool = false) {
         guard live.shown != next else { return }
         var glide = live.shown == nil ? ZoomGlide(from) : live.glide ?? ZoomGlide(from)
-        glide.move(to: next)
+        glide.move(to: next, at: CACurrentMediaTime())
         live.glide = glide
         var move = Transaction(animation: nil)
         move.chartHand = ChartHand(glides: onStrip || glide.widened, widens: glide.widens)
         withTransaction(move) { live.shown = next }
+        live.looksAgain { change in withTransaction(move, change) }
     }
 
     /// The fingers lifted: the stretch they left is the chart's own now.
@@ -3311,7 +3319,7 @@ private struct TrendExplorer: View {
     }
 
     private func formatted(_ date: Date) -> String {
-        if Calendar.current.isDate(date, equalTo: now, toGranularity: .year) {
+        if Calendar.log.isDate(date, equalTo: now, toGranularity: .year) {
             return date.formatted(.dateTime.month(.abbreviated).day())
         }
         return date.formatted(.dateTime.month(.abbreviated).year())
@@ -3365,8 +3373,8 @@ private struct TrendExplorer: View {
             return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
         }
         // While dragging along the line: the session's day and where it was.
-        if inspection != nil { return "\(shown.dayLabel) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
-        if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
+        if inspection != nil { return "\(shown.date.dayAndYear) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
+        if points.count == 1 { return "\(shown.date.dayAndYear) · Log another session to see a trend" }
         if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
@@ -3388,7 +3396,7 @@ extension Date {
     /// "Jul 11", with the year when it isn't this one: "since Jul 11" on a chart of four years named the wrong summer.
     var dayAndYear: String {
         let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        return formatted(Calendar.current.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
+        return formatted(Calendar.log.isDate(self, equalTo: Date(), toGranularity: .year) ? day : day.year())
     }
 }
 
@@ -3450,6 +3458,8 @@ private struct LivePlot: View {
         let window = live.shown ?? window
         let duration = max(86400, window.upperBound.timeIntervalSince(window.lowerBound))
         let end = window.lowerBound.addingTimeInterval(duration)
+        // Read for `rests`: the glide itself is not watched.
+        let _ = live.rests
         let glide = live.glide
         let now = plot.over(duration, until: end, holdsSpot: live.shown == nil ? plot.holdsSpot : glide?.byRatio != true,
                             still: glide?.still ?? 1, goalShown: goalShown(end))
@@ -3645,11 +3655,12 @@ private struct TrendPlot: View, Animatable {
         // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,
         // going full screen) a fixed 14 pt each side put the line under the bottom edge, where it was cut off.
         // The line may only leave through the sides (the time period), never the top or bottom: a scale still gliding
-        // gives way to what is on screen now.
+        // gives way to what is on screen now, unless that is gone again before it is seen (`chartGive`).
         let inset = min(14, size.height / 6)
         let height = max(1, size.height - inset * 2)
         let needed = reach(loads, fractions, max(0, margin))
-        let low = min(low, needed.low), high = max(high, needed.high)
+        let give = chartGive(margin)
+        let low = low + give * min(0, needed.low - low), high = high + give * max(0, needed.high - high)
         return Fit(loads: loads, fractions: fractions, onLine: series.indices.filter { !easier[$0] }, left: left, width: width,
                    inset: inset, height: height, low: low, high: high, pad: max((high - low) * 0.12, high * 0.02, 1))
     }

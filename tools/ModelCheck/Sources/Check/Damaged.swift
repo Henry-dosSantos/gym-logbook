@@ -75,7 +75,7 @@ import Foundation
         let m = AppModel(sample: log, prefs: Prefs(), settings: defaultSettings)
         _ = answers(m, m.prefs, exercise: true)
         for entry in m.doc.entries.indices { _ = m.workout(entry: entry); _ = m.warmups(entry: entry, "Bench") }
-        for name in m.allNames { _ = m.chart(for: m.key(name)); _ = m.suggestedSets(name); _ = m.repRange(name) }
+        for name in m.allNames { _ = m.chart(for: m.key(name)); _ = m.suggestedSets(name, on: m.todayDate); _ = m.repRange(name) }
         _ = readableExport(m.doc, m.settings, m.now)
         _ = spreadsheetExport(m.doc, m.settings, m.now)
         _ = spreadsheetExport(m.doc, m.settings, m.now, units: "kg", from: "lb")

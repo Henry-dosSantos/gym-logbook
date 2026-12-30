@@ -40,6 +40,7 @@ they use of iOS. Nothing here ships.
   shows, or anything it shows differs from what a second process works out from the files alone. That is how something kept
   from before a change, and no longer true, is found. At the end the log's file can't be written for a moment, and iCloud's
   copy (a folder here, `Sources/Model/iCloud.swift`) has to be the newest.
+  With `TRAVEL=1` hours and days go by between the actions and the iPhone moves to other time zones.
 
 A failure names the seed and the last steps. `./check.sh 300 7` runs seed 7 for 300 steps. When a new thing is shown from the
 log, add it to `answers` in `Sources/Check/Answers.swift`; a new way to change the log goes in `act` in `RandomUse.swift`.

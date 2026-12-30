@@ -45,7 +45,7 @@ struct GoalSheet: View {
         let bodyweight = counted.map(\.charted)
         self.bodyweight = bodyweight
         self.times = times
-        let calendar = Calendar.current
+        let calendar = Calendar.log
         let tomorrow = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
         let scale = model.scale(for: key)
         let weight: Double, reps: Int, date: Date
@@ -126,7 +126,7 @@ struct GoalSheet: View {
         return charted.contains(where: \.isMax) ? .max : points.isEmpty && !bodyweight.isEmpty ? .bodyweight : nil
     }
     private var canSave: Bool { repsOf != nil || weight > 0 || assisted }
-    private var calendar: Calendar { .current }
+    private var calendar: Calendar { .log }
     private var tomorrow: Date {
         calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
     }
@@ -408,6 +408,7 @@ struct GoalSheet: View {
                                 .picked(selected, in: Capsule())
                         }
                         .buttonStyle(.glassPress)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
@@ -466,7 +467,7 @@ struct MonthGrid: View {
     @State private var way = PageWay()
     @Namespace private var marks
 
-    private var calendar: Calendar { .current }
+    private var calendar: Calendar { .log }
 
     private var monthStart: Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month

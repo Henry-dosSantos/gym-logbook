@@ -108,9 +108,11 @@ final class AssistedTests: XCTestCase {
             XCTAssertEqual(reachedChanges(log(["50-8", "40-8", "50-8"]), settings, [key: goal], now).count, 1)
             XCTAssertTrue(reachedChanges(log(["50-8", "60-8"]), settings, [key: goal], now).isEmpty)
         }
-        let soon = Goal(weight: 40, reps: 8, date: Calendar.current.date(byAdding: .day, value: 14, to: now)!)
+        // A goal is for a day, so two whole weeks are counted from a morning.
+        let morning = local(2026, 12, 20)
+        let soon = Goal(weight: 40, reps: 8, date: local(2027, 1, 3))
         let slow = goalPoints(progressPoints(log(["52-8", "51-8", "50-8"]), settings, key, now), soon)
-        XCTAssertEqual(goalStatus(soon, slow, now), .behind(perWeekNeeded: 5))
+        XCTAssertEqual(goalStatus(soon, slow, morning), .behind(perWeekNeeded: 5))
         // No help at all.
         let free = Goal(weight: 0, reps: 5, date: day, mode: .actual)
         let done = goalPoints(progressPoints(log(["10-8", "5"]), settings, key, now), free)

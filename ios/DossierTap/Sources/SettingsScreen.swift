@@ -109,7 +109,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak each every exercise main compound lifts")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
+        let appearance = matches("display appearance light dark auto system week strip colors calendar finished workout completed plan sets today summary cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
@@ -687,8 +687,8 @@ extension SettingsScreen {
     @ViewBuilder
     fileprivate var appearanceCard: some View {
         SettingsCard(title: "Appearance",
-                     explain: "Dark, Light, or System to match your \(Device.name).") {
-            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("System", "system")],
+                     explain: "Dark, Light, or Auto to match your \(Device.name).") {
+            ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run(to: value) { model.setAppearance(value) } }))
         }
@@ -747,18 +747,18 @@ extension SettingsScreen {
                 HStack(spacing: 6) {
                     // In the locale's week order (Monday first where that is the custom).
                     ForEach(0..<7, id: \.self) { i in
-                        let weekday = (i + Calendar.current.firstWeekday - 1) % 7 + 1
+                        let weekday = (i + Calendar.log.firstWeekday - 1) % 7 + 1
                         let on = days.contains(weekday)
                         Button {
                             var next = days
                             if on { next.remove(weekday) } else { next.insert(weekday) }
                             withAnimation(Theme.spring) { model.setSportDays(Array(next)) }
                         } label: {
-                            Text(Calendar.current.veryShortStandaloneWeekdaySymbols[weekday - 1])
+                            Text(Calendar.log.veryShortStandaloneWeekdaySymbols[weekday - 1])
                         }
                         .buttonStyle(DayToggleStyle(selected: on))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[weekday - 1])
+                        .accessibilityLabel(Calendar.log.weekdaySymbols[weekday - 1])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -780,16 +780,16 @@ extension SettingsScreen {
                     .frame(minHeight: Theme.tap)
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
-                        let day = (i + Calendar.current.firstWeekday - 1) % 7 + 1
+                        let day = (i + Calendar.log.firstWeekday - 1) % 7 + 1
                         let selected = entry.days.contains(day)
                         Button {
                             withAnimation(Theme.spring) {
                                 binding.days.wrappedValue = selected ? entry.days.filter { $0 != day } : entry.days + [day]
                             }
-                        } label: { Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day - 1]) }
+                        } label: { Text(Calendar.log.veryShortStandaloneWeekdaySymbols[day - 1]) }
                         .buttonStyle(DayToggleStyle(selected: selected))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+                        .accessibilityLabel(Calendar.log.weekdaySymbols[day - 1])
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
@@ -838,8 +838,9 @@ extension SettingsScreen {
                                increase: { setRestEvery(model.schedule.restEvery + 1) })
                         .transition(Theme.swap(.leading))
                 } else {
-                    let weekdays = Calendar.current.weekdaySymbols
-                    ForEach(0..<7, id: \.self) { i in
+                    let weekdays = Calendar.log.weekdaySymbols
+                    // In the locale's week order, as the days of Other training under it.
+                    ForEach((0..<7).map { ($0 + Calendar.log.firstWeekday - 1) % 7 }, id: \.self) { i in
                         HStack {
                             Text(weekdays[i]).font(.body.weight(.semibold))
                             Spacer(minLength: 8)
@@ -1481,7 +1482,7 @@ private func readCopies(_ copies: [(url: URL, date: Date)], into facts: Binding<
                 guard CloudSync.isOnThisPhone(copy.url) else { return (copy.url, written, .away) }
                 guard let data = try? Data(contentsOf: copy.url) else { return (copy.url, written, .unreadable) }
                 // Saved some time that day: the day's own workout counts as past.
-                let made = Calendar.current.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
+                let made = Calendar.log.startOfDay(for: copy.date).addingTimeInterval(24 * 3600 - 1)
                 return (copy.url, written, .read(summarizeCopy(String(decoding: data, as: UTF8.self), made: made)))
             }
         }.value
@@ -1568,7 +1569,7 @@ private struct CopyRow: View {
         }
     }
 
-    private func sameYear(_ date: Date) -> Bool { Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) }
+    private func sameYear(_ date: Date) -> Bool { Calendar.log.isDate(date, equalTo: .now, toGranularity: .year) }
 
     /// "Thu, Dec 24", with the year when it is another one.
     private func day(_ date: Date, year: Bool) -> String {

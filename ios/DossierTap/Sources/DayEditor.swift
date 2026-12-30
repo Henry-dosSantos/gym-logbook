@@ -444,7 +444,7 @@ struct DayEditor: View {
         guard !exercises.contains(where: { model.key($0.name) == k }) else { return }
         withAnimation(Theme.spring) {
             if resting { dayName = "Workout" }
-            exercises.append(DraftExercise(PlannedExercise(name: name, sets: model.suggestedSets(name))))
+            exercises.append(DraftExercise(PlannedExercise(name: name, sets: model.suggestedSets(name, on: target.date))))
             picking = false
         }
     }
@@ -452,7 +452,7 @@ struct DayEditor: View {
     /// Another set like the last one (or the suggested first set when there is none).
     private func addSet(_ id: UUID) {
         guard let i = exercises.firstIndex(where: { $0.id == id }) else { return }
-        let next = exercises[i].sets.last ?? model.suggestedSets(exercises[i].name).first
+        let next = exercises[i].sets.last ?? model.suggestedSets(exercises[i].name, on: target.date).first
             ?? SetInput(weight: nil, reps: 8)
         withAnimation(Theme.spring) { exercises[i].sets.append(next) }
     }

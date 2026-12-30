@@ -129,6 +129,7 @@ targets:
       - path: Share
       - path: Sources/Share/SharedNote.swift
       - path: Sources/Live/Shared/WidgetSnapshot.swift # the user's unit and look
+      - path: Sources/Live/Shared/GregorianDates.swift
     dependencies:
       - package: DossierCore
         product: DossierCore

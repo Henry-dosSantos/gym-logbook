@@ -1194,7 +1194,7 @@ struct HomeView: View {
     /// "3 sets · lb": the unit only beside pills, whose numbers carry none, and only when the card's heading doesn't
     /// say it for all of them (`shared`).
     private func planCount(_ name: String, _ sets: [SetInput], byRow: Bool, shared: Bool) -> String {
-        guard !sets.isEmpty else { return "No sets yet" }
+        guard !sets.isEmpty else { return cardioSpec(name) == nil ? "No sets yet" : "Cardio" }
         return Format.setCount(sets.count) + (weighed(sets) && !byRow && !shared ? " · \(model.unit(name))" : "")
     }
 

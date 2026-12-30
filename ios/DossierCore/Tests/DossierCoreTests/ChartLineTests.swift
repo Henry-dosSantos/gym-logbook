@@ -549,6 +549,89 @@ final class ChartLineTests: XCTestCase {
         }
     }
 
+    /// The strip's window slid through four years in a flick while zoomed in on two months: every session is on the chart
+    /// for a frame or two, and the height fitted to those alone went up and down with every one of them. Drawn 120 times a
+    /// second with the app's glides, as above.
+    func testSlidingFastCloseInKeepsItsHeight() {
+        var random = Seeded(state: 9)
+        var days: [Double] = [0], loads: [Double] = [60], easier = [false]
+        while days.last! < 1500 {
+            days.append(days.last! + Double.random(in: 3...12, using: &random))
+            loads.append(60 + days.last! / 15 + Double.random(in: -20...20, using: &random))
+            easier.append(Int.random(in: 0..<8, using: &random) == 0)
+        }
+        let whole = days.last!, tall = 202.0
+        func date(_ day: Double) -> Date { Date(timeIntervalSinceReferenceDate: day * 86400) }
+        func spring(_ value: inout Double, _ speed: inout Double, _ target: Double, _ response: Double) {
+            let w = 2 * Double.pi / response, dt = 1.0 / 120, away = value - target, c = speed + w * away, fade = exp(-w * dt)
+            value = target + (away + c * dt) * fade
+            speed = (speed - w * c * dt) * fade
+        }
+        /// The farthest the top or bottom of the height went in one frame, and in all, in points.
+        func replay(points: Double, span: Double, looksAhead: Bool) -> (worst: Double, all: Double) {
+            var from = whole - span
+            var glide = ZoomGlide(date(from)...date(whole)), clock = 0.0
+            func reach(_ from: Double, _ margin: Double) -> (low: Double, high: Double) {
+                chartReach(loads, at: days.map { ($0 - from) / span }, easier: easier, margin: margin)
+            }
+            var (low, high) = reach(from, reachMargin), margin = reachMargin, left = from
+            var speeds = (0.0, 0.0, 0.0, 0.0), worst = 0.0, all = 0.0, before: (Double, Double)?
+            for i in 0..<240 {
+                // Up to speed in a tenth of a second.
+                let hurry = min(1, Double(i) / 12)
+                from = max(0, from - points * hurry / 120 / 294 * whole)
+                clock += 1.0 / 120
+                glide.move(to: date(from)...date(from + span), at: clock)
+                let aim = looksAhead ? glide.margin : reachMargin, wanted = reach(from, aim)
+                spring(&left, &speeds.0, from, 0.12)
+                spring(&margin, &speeds.1, aim, 0.4)
+                spring(&low, &speeds.2, wanted.low, 0.4)
+                spring(&high, &speeds.3, wanted.high, 0.4)
+                let needed = reach(left, max(0, margin))
+                let give = looksAhead ? chartGive(margin) : 1
+                let bottom = low + give * min(0, needed.low - low), top = high + give * max(0, needed.high - high)
+                let pad = max((top - bottom) * 0.12, top * 0.02, 1)
+                // Where the top and the bottom of the last frame stand now.
+                func y(_ load: Double) -> Double { tall * (top + pad - load) / (top - bottom + pad * 2) }
+                if let before {
+                    let moved = max(abs(y(before.0)), abs(y(before.1) - tall))
+                    worst = max(worst, moved)
+                    all += moved
+                }
+                let now = (top + pad, bottom - pad)
+                before = now
+            }
+            return (worst, all)
+        }
+        for span in [45.0, 90, 180] {
+            for points in [150.0, 400, 1000, 3000] {
+                let was = replay(points: points, span: span, looksAhead: false), now = replay(points: points, span: span, looksAhead: true)
+                XCTAssertLessThan(now.worst, was.worst * 0.75)
+                XCTAssertLessThan(now.all, was.all * (span < 60 ? 0.7 : 1))
+            }
+        }
+    }
+
+    func testTheHeightLooksAheadOnlyWhileTheWindowRaces() {
+        let day = 86400.0, end = local(2026, 12, 20)
+        func window(_ back: Double, _ length: Double = 60) -> ClosedRange<Date> {
+            end.addingTimeInterval(-(back + length) * day)...end.addingTimeInterval(-back * day)
+        }
+        var glide = ZoomGlide(window(0)), time = 0.0
+        // A day a frame: two charts a second.
+        for i in 0..<60 { time += 1.0 / 120; glide.move(to: window(Double(i)), at: time) }
+        XCTAssertGreaterThan(glide.margin, 0.5); XCTAssertLessThan(glide.margin, 0.7); XCTAssertEqual(chartGive(glide.margin), 1)
+        for i in 0..<60 { time += 1.0 / 120; glide.move(to: window(60 + Double(i) * 15), at: time) }
+        XCTAssertGreaterThan(glide.margin, 5); XCTAssertEqual(chartGive(glide.margin), 0)
+        // It stopped there.
+        glide.move(to: window(60 + 59 * 15), at: time + 0.5)
+        XCTAssertEqual(glide.margin, reachMargin); XCTAssertEqual(chartGive(glide.margin), 1)
+        // One end pulled, however fast, is a zoom.
+        glide = ZoomGlide(window(0)); time = 0
+        for i in 0..<30 { time += 1.0 / 120; glide.move(to: window(0, 60 + Double(i) * 15), at: time) }
+        XCTAssertEqual(glide.margin, 0.7)
+    }
+
     func testTwoFingersPinchAndSlideAtOnce() {
         let bounds = local(2022, 9, 1)...local(2026, 12, 20), base = local(2025, 1, 1)...local(2025, 7, 1)
         let length = base.upperBound.timeIntervalSince(base.lowerBound)
