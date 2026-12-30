@@ -1794,7 +1794,7 @@ struct WorkoutView: View {
         let best = before.flatMap { model.bestHere(than: $0) }
         let previous = (best ?? before).map(shortSet)
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
-            AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+            AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 8))
         layout {
             // The same words in each case, so they change in place. "To beat" is one line: the tiles above already
             // are this time, so only the number to beat is shown.
@@ -1803,7 +1803,7 @@ struct WorkoutView: View {
             comparison(from != nil ? "Dropped from" : model.warmupMode ? "Warm-up \(warmup):" : previous == nil ? "Set \(number)"
                            : best.map { "Best at \(jsNumber(model.displayWeight($0.weight)?.value ?? 0))" } ?? "To beat",
                        model.warmupMode ? (model.needsWeight ? model.draft.repsPhrase : shortSet(model.draft)) : from.map(shortSet) ?? previous ?? "First time",
-                       is: from == nil && !model.warmupMode && best != nil ? "best" : nil)
+                       is: from == nil && !model.warmupMode && best != nil ? "best" : nil, .lead)
             // What stands beside it takes over in place too: a line runs across from one to the next.
             if model.warmupMode {
                 if let editing = model.warmupEditing {
@@ -1849,9 +1849,9 @@ struct WorkoutView: View {
                     if rangePlace.opens { closeRange() } else { openRange() }
                 } label: {
                     VStack(spacing: 5) {
-                        Text("Range").font(.subheadline.weight(.medium))
+                        Text("Range").font(.footnote.weight(.medium)).foregroundStyle(Theme.mid)
                         Text("\(range.lowerBound)\u{2013}\(range.upperBound)")
-                            .font(.headline)
+                            .font(.subheadline.weight(.semibold))
                             .modifier(TapPill())
                             .contentTransition(.digits("\(range.lowerBound)\u{2013}\(range.upperBound)"))
                     }
@@ -1870,7 +1870,7 @@ struct WorkoutView: View {
                 Button { cover = .calculator } label: {
                     comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
                                // Tired from the set before it, a drop says nothing about a one-rep max.
-                               model.needsWeight || model.dropMode ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
+                               model.needsWeight || model.dropMode ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}", .quiet)
                         .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
                         .contentShape(Rectangle())
                 }
@@ -1981,13 +1981,17 @@ struct WorkoutView: View {
         .background(Theme.tile, in: Theme.squircleSmall)
     }
 
+    /// How much a number under the tiles stands out: the set to beat leads, what stands beside it is quiet.
+    private enum Standing { case lead, plain, quiet }
+
     /// `kind`: labels that say the same about another weight, and only roll their digits.
-    private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
-        VStack(spacing: 5) {
-            Text(label).font(.subheadline.weight(.medium))
+    private func comparison(_ label: String, _ value: String, is kind: String? = nil, _ standing: Standing = .plain) -> some View {
+        VStack(spacing: standing == .lead ? 2 : 5) {
+            Text(label).font(standing == .quiet ? .footnote.weight(.medium) : .subheadline.weight(.medium))
+                .foregroundStyle(standing == .quiet ? Theme.mid : Theme.text)
                 .contentTransition(.digits(label))
                 .minimumScaleFactor(0.9)
-            Text(value).font(.headline)
+            Text(value).font(standing == .lead ? .title2.bold() : standing == .quiet ? .subheadline.weight(.semibold) : .headline)
                 // Another weight or unit for the same set rolls its digits.
                 .contentTransition(.digits(value))
                 .multilineTextAlignment(.center)
@@ -2946,9 +2950,8 @@ struct ValueTile: View {
                     .accessibilityHint(labelHint)
                 } else {
                     // Just the words: the unit is changed on the Weight card (`WeightSwitches`), away from stray taps.
-                    // A unit keeps its small letters.
+                    // Small letters, "reps" as "lb".
                     Text(label)
-                        .textCase(noun == "weight" ? nil : .uppercase)
                         .rolls(label, alignment: .center)
                 }
                 if let platesAction {
