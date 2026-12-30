@@ -915,10 +915,12 @@ private struct SummarySwipeDelete: ViewModifier {
             .background(alignment: .trailing) {
                 Image(systemName: "trash.fill").font(.title2)
                     .foregroundStyle(.white)
-                    .frame(width: 64).frame(maxHeight: .infinity)
-                    .background(.red, in: Theme.squircleSmall)
-                    // As wide as the row has made room for.
-                    .scaleEffect(x: min(1, max(0, -offset / 78)), anchor: .trailing)
+                    .fixedSize()
+                    // As wide as the row has made room for, less the gap. The tile was drawn whole and squeezed: its icon
+                    // came in flat and its corners stretched.
+                    .frame(width: max(0, -offset - 14)).frame(maxHeight: .infinity)
+                    .background(.red)
+                    .clipShape(Theme.squircleSmall)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -926,7 +928,7 @@ private struct SummarySwipeDelete: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 30)
                 .updating($offset) { value, offset, _ in
                     let d = value.translation
-                    if -d.width > abs(d.height) * 4 { offset = max(-78, RowSwipe.follow(d.width)) }
+                    if -d.width > abs(d.height) * 4 { offset = RowPull.place(RowSwipe.follow(d.width), reveal: 78) }
                 }
                 .onEnded { value in
                     let d = value.translation

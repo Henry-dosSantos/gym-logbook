@@ -783,9 +783,8 @@ private struct ReviewChoiceStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
             .picked(selected, in: Capsule(), off: Theme.background)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Theme.quick, value: configuration.isPressed)
             .contentShape(Capsule())
+            .modifier(GlassPress(isPressed: configuration.isPressed))
     }
 }
 

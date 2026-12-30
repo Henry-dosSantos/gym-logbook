@@ -385,20 +385,23 @@ private struct RestScreen: View {
                         .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                         // The 40 mm watch's ring has room for the time and the set, not for which set it is.
                         let roomy = diameter >= 84
-                        // Written at its largest and shown smaller until the last seconds, in the same place.
+                        // Its font grows for the last seconds, in the same place: scaled, the gaps between the digits kept
+                        // those of the other size.
                         let small: CGFloat = next == nil ? 0.32 : 0.28, large: CGFloat = 0.4
                         VStack(spacing: 0) {
                             Text(closing ? "\(Int(left.rounded(.up)))" : clock(left))
-                                .font(.system(size: diameter * large, weight: .heavy, design: .rounded))
+                                .font(.system(size: diameter * (closing ? large : small), weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
                                 .contentTransition(.digits("\(Int(left.rounded(.up)))"))
-                                .animation(watchMotion(.snappy(duration: 0.2)), value: clock(left))
+                                // As long as the ring takes to thicken, so they arrive together.
+                                .animation(watchMotion(.snappy(duration: closing ? 0.35 : 0.2)), value: clock(left))
                                 .minimumScaleFactor(0.5)
                                 .lineLimit(1)
-                                .frame(width: diameter * 0.74 * large / small)
-                                .scaleEffect(closing ? 1 : small / large)
-                                .frame(width: diameter * 0.74, height: diameter * small * 1.2)
+                                .frame(width: diameter * 0.74)
+                                // As tall as it is written, or the lower room under it would shrink it.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(height: diameter * small * 1.2)
                                 .animation(watchMotion(.snappy(duration: 0.35)), value: closing)
                             if let next {
                                 if let set = next.set {

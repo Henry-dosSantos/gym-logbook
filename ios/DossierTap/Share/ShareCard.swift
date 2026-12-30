@@ -219,6 +219,20 @@ private struct ShareTile<Content: View>: View {
     }
 }
 
+/// The app's own press (Sources/Theme.swift, GlassPress): a button swells a little and springs back.
+private struct SharePress: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isPressed && !reduceMotion ? 1.04 : 1)
+            .brightness(isPressed ? 0.06 : 0)
+            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : .spring(response: 0.38, dampingFraction: 0.55),
+                       value: isPressed)
+    }
+}
+
 private struct ShareCircle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
@@ -231,8 +245,7 @@ private struct ShareCircle: ButtonStyle {
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .glassEffect(.regular, in: Circle())
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .modifier(SharePress(isPressed: configuration.isPressed))
     }
 }
 
@@ -246,8 +259,7 @@ private struct ShareDone: ButtonStyle {
             .frame(minHeight: 44)
             .background(Capsule().fill(enabled ? Color.primary : Color(uiColor: .secondarySystemBackground)))
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .modifier(SharePress(isPressed: configuration.isPressed))
     }
 }
 
