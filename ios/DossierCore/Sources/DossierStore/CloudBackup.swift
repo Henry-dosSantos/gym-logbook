@@ -39,11 +39,13 @@ public enum CloudStep: Equatable, Sendable {
 ///   - cloud: the log in iCloud; nil when there is none, or it can't be read now.
 ///   - restoredWithoutSetup: `local` is still the log iCloud gave back when only the log was there. The first change
 ///     to the log ends the wait, so a backup from before plans were in it never keeps this phone from being backed up.
+///   - emptiedHere: what is in iCloud is this phone's own last copy, and its only workouts were deleted here since. Put
+///     back, they would be in the log again after every look at another app.
 ///   - cloudHasSetup: the plans, goals and settings in iCloud can be read.
 public func cloudStep(local: String, cloud: String?, cloudIsNewer: Bool, restoredWithoutSetup: Bool,
-                      cloudHasSetup: Bool) -> CloudStep {
+                      emptiedHere: Bool = false, cloudHasSetup: Bool) -> CloudStep {
     guard let cloud, !cloud.isEmpty else { return restoredWithoutSetup && !local.isEmpty ? .wait : .backUp }
-    if local.isEmpty { return .restore }
+    if local.isEmpty { return emptiedHere ? .backUp : .restore }
     if restoredWithoutSetup, cloud == local { return cloudHasSetup ? .restoreSetup : .wait }
     return cloud != local && cloudIsNewer ? .keepOther : .backUp
 }

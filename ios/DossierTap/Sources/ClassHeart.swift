@@ -56,6 +56,7 @@ struct ClassHeartTile: View {
             // Not at every step of a slider.
             if looked { try? await Task.sleep(for: .milliseconds(350)) }
             guard !Task.isCancelled else { return }
+            _ = await health.askAgain(classes: true)
             let heart = await health.heart(start: start, minutes: minutes, on: DayDate(start))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : Theme.snappy) {

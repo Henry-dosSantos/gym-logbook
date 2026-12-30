@@ -29,7 +29,10 @@ func text(_ value: Any) -> String {
     var out: [(String, String)] = []
     func add(_ name: String, _ value: Any) { out.append((name, text(value))) }
     add("log", m.persistedText)
-    add("prefs", prefs)
+    // Whether setup was done: at launch a log with workouts answers that by itself.
+    var kept = prefs
+    (kept.onboarded, kept.setupDone) = (true, true)
+    add("prefs", kept)
     add("settings", m.settings)
     add("plans", m.plans.plans)
     add("goals", m.goals.goals)
