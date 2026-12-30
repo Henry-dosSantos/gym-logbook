@@ -87,5 +87,12 @@ import Foundation
     let kept = m.snapshots.filter { $0.reason == "files" }
     expect(kept.count == 1 && (try? m.backups!.read(kept[0])) == typed, "typed in from Files")
     expect((try? String(contentsOf: file, encoding: .utf8)) == m.text, "the file is the app's again")
+    // Import and restore replace the log themselves, without going through the normal tap save.
+    let changed = typed + "Zz U-50-8/\n"
+    try! Data(changed.utf8).write(to: file, options: .atomic)
+    try! m.importLog("12/29/20\nZz Fourth\nZz D-120-5/\n", merge: true)
+    let saved = m.snapshots.filter { $0.reason == "files" }.compactMap { try? m.backups!.read($0) }
+    expect(saved.contains(changed) && saved.contains(typed), "edits made in Files before import")
+    expect(m.saveNow() && m.text.contains("Zz Fourth"), "the imported file remains writable")
     print("ok: no workout shows through another")
 }

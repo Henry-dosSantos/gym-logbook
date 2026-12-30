@@ -61,6 +61,20 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(list.filter { $0.kind == .before }.map(\.reason), ["b"])
     }
 
+    func testImportPreservesBothTheOpenLogAndAnExternalEdit() throws {
+        let store = TextStore(directory: root)
+        let backups = BackupStore(directory: root.appendingPathComponent("Backups"))
+        try store.save(logFileName, "open")
+        var file = LogFile(store: store)
+        let current = file.load()
+        try store.save(logFileName, "outside")
+        try BackupStore.replaceLog(in: file, backups: backups, current: current, replacement: "new", reason: "import", now: day(1))
+        XCTAssertEqual(try store.load(logFileName), "new")
+        XCTAssertEqual(try backups.list().map { try backups.read($0) }.sorted(), ["open", "outside"])
+        try file.save("next")
+        XCTAssertEqual(try store.load(logFileName), "next")
+    }
+
     func testFailedSafetyCopyBlocksReplacement() throws {
         let store = TextStore(directory: root)
         try store.save(logFileName, "original")
@@ -104,7 +118,9 @@ final class BackupTests: XCTestCase {
                                        reason: "import", now: day(1))
         }
         XCTAssertEqual(try store.load(logFileName), "c")
-        XCTAssertEqual(try backups.list().map { try backups.read($0) }.sorted(), ["a", "b"])
+        let copies = backups.list()
+        XCTAssertEqual(copies.map(\.reason), ["import", "import"])
+        XCTAssertEqual(try copies.map { try backups.read($0) }.sorted(), ["a", "b"])
     }
 
     func testIgnoresOtherFiles() throws {
