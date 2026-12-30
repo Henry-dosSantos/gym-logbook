@@ -750,3 +750,10 @@ struct ScreenPicture: UIViewRepresentable {
         proposal.replacingUnspecifiedDimensions(by: uiView.bounds.size)
     }
 }
+
+/// PICTURES ONLY, never for a build: layout ideas switched on by a launch argument (`-layoutTrial finish,beat`), so the
+/// before and the after come from one app. With no argument the app is build 45 exactly.
+enum LayoutTrial {
+    private static let on = Set((UserDefaults.standard.string(forKey: "layoutTrial") ?? "").split(separator: ",").map(String.init))
+    static func has(_ name: String) -> Bool { on.contains(name) }
+}

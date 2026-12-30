@@ -2214,7 +2214,7 @@ struct HomeView: View {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(ContinueStyle())
             .onAppear { model.route.opening = .resume }
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
@@ -2264,6 +2264,17 @@ struct HomeView: View {
         .padding(.vertical, 8)
         .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Continue workout: solid, or in the trial glass like the two under it.
+private struct ContinueStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if LayoutTrial.has("continue") {
+            Button(configuration).buttonStyle(.second)
+        } else {
+            Button(configuration).buttonStyle(PrimaryButtonStyle())
+        }
     }
 }
 

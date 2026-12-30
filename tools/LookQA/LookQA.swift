@@ -971,6 +971,52 @@ final class LookQA: XCTestCase {
         tab("history"); shot("history-after")
     }
 
+    /// Build 45 beside the layout ideas (`LayoutTrial`): the same screens from the same app, the ideas switched on by a
+    /// launch argument (temporary, pictures only).
+    private func open(_ trial: String) {
+        app.terminate(); sleep(1)
+        app.launchArguments = ["-layoutTrial", trial.isEmpty ? "none" : trial]
+        start()
+    }
+
+    func testLayout() {
+        quick = true
+        let rest = "continue,switches,bar,sessions"
+        for (trial, side) in [("", "before"), (rest, "after")] {
+            open(trial)
+            tab("progress"); shot("bar-\(side)")
+            if reach(["Single Arm Incline", "Weighted Chin", "Hammer"], swipes: 4) {
+                sleep(1); scroll(up: true); scroll(up: true); shot("sessions-\(side)"); back()
+            }
+            tab("settings"); shot("settings-\(side)-0")
+            for i in 1...2 { scroll(up: true); shot("settings-\(side)-\(i)") }
+        }
+        open("")
+        if tap(["Change workout"]) { _ = tap(["Upper", "Pull"]) }
+        shot("today")
+        guard tap(["Start ", "Train anyway"]) else { shot("no-start"); return }
+        sleep(1)
+        // Nothing is logged yet, so no rest is running and every picture is of the same moment.
+        for (trial, side) in [("", "before"), ("finish", "finish"), ("beat", "beat"), ("calculator", "calculator"), ("finish,beat,calculator", "all")] {
+            open(trial)
+            tab("workout"); sleep(1)
+            if !app.buttons["Finish workout"].firstMatch.exists { _ = tap(["Back to workout", "Continue workout"]) }
+            shot("logging-\(side)")
+        }
+        // To the end of the workout, with the first idea on: Finish turns solid once nothing is left.
+        for _ in 0..<40 {
+            if app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch.exists { _ = tap(["Next: "]); continue }
+            guard tap(["Log set"], wait: 4) else { break }
+            if app.buttons["Finish workout"].firstMatch.exists, !app.buttons["Skip exercise"].firstMatch.exists,
+               !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch.exists { shot("last-exercise") }
+        }
+        shot("logging-end")
+        if tap(["Finish workout"]) { sleep(3); if !app.buttons["tab.today"].isHittable { close() } }
+        for (trial, side) in [("", "before"), (rest, "after")] {
+            open(trial); tab("today"); sleep(1); shot("continue-\(side)")
+        }
+    }
+
     private func flag(_ name: String, _ on: Bool) {
         let path = "/tmp/dossier-\(name)"
         if on { _ = FileManager.default.createFile(atPath: path, contents: Data()) } else { try? FileManager.default.removeItem(atPath: path) }

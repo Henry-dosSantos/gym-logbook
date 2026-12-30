@@ -420,19 +420,23 @@ struct ProgressScreen: View {
                     if !all.isEmpty, !splits {
                         ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
-                    Button { up.calculator = true } label: {
-                        CalculatorGlyph()
-                            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-                            .modifier(ChipStyle(active: false))
-                    }
-                    .buttonStyle(.fluid)
-                    .accessibilityLabel("1RM calculator")
-                    if !all.isEmpty {
-                        ProgressPinButton(drag: drag, pins: layout.pins) {
-                            searching = false
-                            up.panel = .pins
+                    // In the trial the two share one capsule: one group in place of two.
+                    HStack(spacing: LayoutTrial.has("bar") ? 0 : Theme.near) {
+                        Button { up.calculator = true } label: {
+                            CalculatorGlyph()
+                                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                                .modifier(ChipStyle(active: false))
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel("1RM calculator")
+                        if !all.isEmpty {
+                            ProgressPinButton(drag: drag, pins: layout.pins) {
+                                searching = false
+                                up.panel = .pins
+                            }
                         }
                     }
+                    .background { if LayoutTrial.has("bar") { Capsule().fill(Theme.tile) } }
                 } search: {
                     if !all.isEmpty { searchBar }
                 }
@@ -2333,7 +2337,10 @@ struct ExerciseDetail: View {
                         sessionCards(sessions, focused: focused)
                     }
                 } else {
-                    LazyVStack(alignment: .leading, spacing: Theme.group) { sessionCards(sessions, focused: focused) }
+                    LazyVStack(alignment: .leading, spacing: LayoutTrial.has("sessions") ? 0 : Theme.group) {
+                        sessionCards(sessions, focused: focused)
+                    }
+                    .background { if LayoutTrial.has("sessions") { Theme.squircle.fill(Theme.tile) } }
                 }
             }
         }
@@ -2366,6 +2373,11 @@ struct ExerciseDetail: View {
                 .padding(.horizontal, Theme.inset)
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .top) {
+                    if LayoutTrial.has("sessions"), session.entryIndex != sessions.first?.entryIndex {
+                        Divider().padding(.leading, Theme.inset)
+                    }
+                }
                 .background(Theme.tile, in: Theme.squircle)
                 // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
                 .clipShape(Theme.squircle)

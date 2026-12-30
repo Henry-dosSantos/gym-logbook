@@ -442,22 +442,48 @@ extension SettingsScreen {
             }
             lookTile
             orderTile
-            SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
-                get: { model.prefs.restTimer },
-                set: { on in
-                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
-                    withAnimation(Theme.spring) { model.setRestTimer(on) }
-                }))
-            SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                get: { speakWhenRestEnds },
-                set: { on in
-                    withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                    if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
-                }))
-            SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
-                                        set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-            SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
-                                        set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+            if LayoutTrial.has("switches") {
+                AnyView(SettingsCard(title: "While you train", explain: "The rest timer starts by itself when you log a set. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once.", rows: true) {
+                    Group {
+                    SettingSwitch("Rest timer", isOn: Binding(
+                        get: { model.prefs.restTimer },
+                        set: { on in
+                            if on, model.prefs.restNotify { RestNotifications.requestPermission() }
+                            withAnimation(Theme.spring) { model.setRestTimer(on) }
+                        }))
+                        Divider()
+                    SettingSwitch("Speak when rest ends", isOn: Binding(
+                        get: { speakWhenRestEnds },
+                        set: { on in
+                            withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                            if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
+                        }))
+                        Divider()
+                    SettingSwitch("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
+                                                set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+                        Divider()
+                    SettingSwitch("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
+                                                set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+                    }
+                })
+            } else {
+                SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
+                    get: { model.prefs.restTimer },
+                    set: { on in
+                        if on, model.prefs.restNotify { RestNotifications.requestPermission() }
+                        withAnimation(Theme.spring) { model.setRestTimer(on) }
+                    }))
+                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
+                    get: { speakWhenRestEnds },
+                    set: { on in
+                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                        if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
+                    }))
+                SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+                SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
+                                            set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+            }
         }
     }
 }
