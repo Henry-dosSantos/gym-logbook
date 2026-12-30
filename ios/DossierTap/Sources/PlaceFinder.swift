@@ -240,7 +240,7 @@ struct PlaceSwitchCard: View {
                 PrivacyNote("Dossier looks where you are only when you open it before a workout or tap \u{201C}I\u{2019}m here now\u{201D}. It never saves where you go, never tracks you and never sends your location to anyone. The spots you save stay on this iPhone, out of every backup. A workout only gets the place\u{2019}s name, like Home.")
                     .padding(.top, 4)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.spring, value: finder.isDenied)
     }

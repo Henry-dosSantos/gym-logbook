@@ -12,7 +12,7 @@ struct BeginnerTipsView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 760 : .infinity }
 
     var body: some View {

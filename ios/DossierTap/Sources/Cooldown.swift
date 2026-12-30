@@ -335,7 +335,7 @@ private struct CooldownRoutine: View {
                 Button { jump(index + 1) } label: { Label("Skip", systemImage: "forward.fill").labelStyle(.iconOnly) }
                     .accessibilityLabel("Next move")
             }
-            .buttonStyle(GlassSquircleStyle(height: 56, radius: 21))
+            .buttonStyle(.glassSquircle)
         } else if done {
             Button("Done") { dismiss() }.buttonStyle(.primary)
         } else {

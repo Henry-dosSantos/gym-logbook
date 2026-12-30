@@ -38,7 +38,7 @@ struct SetupFlow: View {
     /// Opened again from Settings: every page starts on what is set now, so Continue all the way changes nothing.
     @State private var rerun = false
 
-    private var margin: CGFloat { hSize == .regular ? 32 : 20 }
+    private var margin: CGFloat { hSize == .regular ? 32 : Theme.margin }
     private var columnWidth: CGFloat { hSize == .regular ? 820 : .infinity }
     @Environment(\.dynamicTypeSize) private var typeSize
     private var motion: Animation? { reduceMotion ? nil : Theme.spring }

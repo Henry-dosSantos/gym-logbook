@@ -86,11 +86,11 @@ struct GroupSheet: View {
 
     private var groupedTile: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("In this group").font(.title3.bold()).padding(.leading, 4)
+            Text("In this group").font(.title3.bold()).padding(.horizontal, Theme.inset)
             VStack(spacing: 0) {
                 ForEach(Array(members.enumerated()), id: \.element) { i, member in
                     VStack(spacing: 0) {
-                        if i > 0 { Divider().padding(.leading, 16) }
+                        if i > 0 { Divider().padding(.horizontal, Theme.inset) }
                         HStack {
                             Text(properName(member)).font(.body.weight(.semibold))
                             Spacer()
@@ -99,7 +99,7 @@ struct GroupSheet: View {
                             }
                             .buttonStyle(.glassCapsule)
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.inset)
                         .padding(.vertical, 8)
                     }
                     .transition(Theme.unfold)
@@ -120,7 +120,7 @@ struct GroupSheet: View {
                 ClearButton(text: $query)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.inset)
         .frame(minHeight: Theme.tap)
         .glassEffect(.regular, in: Capsule())
     }
@@ -133,12 +133,12 @@ struct GroupSheet: View {
                 Text("No other exercises match")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                    .padding(.horizontal, Theme.inset).padding(.vertical, 16)
                     .slidesOver(fill: Theme.tile)
             }
             ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
                 VStack(spacing: 0) {
-                    if i > 0 { Divider().padding(.leading, 16) }
+                    if i > 0 { Divider().padding(.horizontal, Theme.inset) }
                     let on = picked.contains(ex.name)
                     Button {
                         withAnimation(reduceMotion ? nil : Theme.snappy) {
@@ -156,7 +156,7 @@ struct GroupSheet: View {
                                 .font(.title2)
                                 .contentTransition(.symbolEffect(.replace))
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.inset)
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .contentShape(Rectangle())

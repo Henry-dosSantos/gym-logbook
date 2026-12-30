@@ -34,6 +34,9 @@ RULES = [
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("gone since Henry's pick of Apple's way (2026-12-30): Theme.change for .sweep and .roll, .changes(with:) for .swept, "
+     ".fills for .spreads, and .rolls takes only the words",
+     r"Theme\.(sweep|roll\b|lines)|\.(swept|spreads)\(|\.rolls\(.*\b(past|room):", {}),
     ("nothing shrinks to a point or grows out of one (Henry, 2026-12-30): Theme.grow or .grown(on), which fade it over the "
      "last of its size",
      r"\.scale\(scale: 0?\.[0-4]|scaleEffect\(.*(?:[?:] *0(?:\.[0-4]\d*)? *[:,)]|max\(0\.0)",

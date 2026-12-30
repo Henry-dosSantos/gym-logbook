@@ -53,9 +53,13 @@ enum Theme {
     /// The step buttons in the weight and reps tiles: the tile's corner less the 10 pt between them, so the two curves run
     /// side by side.
     static let radiusInLarge: CGFloat = radiusLarge - 10
-    /// Every 60 pt action button (primary and wide secondary) shares this radius, so they morph into each other.
-    static let radiusButton: CGFloat = 22
+    /// The larger week tiles.
+    static let radiusMedium: CGFloat = 22
+    /// Every wide action button is a capsule, as Apple's large buttons are: the main one 60 pt, the others 48.
     static let actionHeight: CGFloat = 60
+    static let secondHeight: CGFloat = 48
+    static let radiusButton: CGFloat = actionHeight / 2
+    static let radiusSecond: CGFloat = secondHeight / 2
 
     static let squircle = RoundedRectangle(cornerRadius: radius, style: .continuous)
     static let squircleLarge = RoundedRectangle(cornerRadius: radiusLarge, style: .continuous)
@@ -96,8 +100,14 @@ enum Theme {
     /// Only for the giant numbers (weight and reps, timer, 1RM); callers pass a `@ScaledMetric` size.
     static func number(_ size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .rounded) }
 
-    /// Layout grid: 20 pt screen margins, 24 between sections, 12 within a group, 44 pt minimum tap targets.
-    static let margin: CGFloat = 20
+    /// Layout grid, as in Apple's own Settings (measured on an iPhone): cards 16 pt from the screen's edge, their words 20
+    /// inside them, rows 52. Then 8 between things that belong together, 16 between blocks, 24 before a heading. 44 pt is
+    /// the least to touch.
+    static let margin: CGFloat = 16
+    static let inset: CGFloat = 20
+    static let row: CGFloat = 52
+    static let near: CGFloat = 8
+    static let block: CGFloat = 16
     static let section: CGFloat = 24
     static let group: CGFloat = 12
     static let tap: CGFloat = 44
@@ -516,6 +526,8 @@ extension ButtonStyle where Self == PrimaryButtonStyle {
 
 extension ButtonStyle where Self == GlassSquircleStyle {
     static var glassSquircle: GlassSquircleStyle { GlassSquircleStyle() }
+    /// A wide action that is not the page's main one: 48 pt.
+    static var second: GlassSquircleStyle { GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond) }
 }
 
 extension ButtonStyle where Self == GlassCapsuleStyle {

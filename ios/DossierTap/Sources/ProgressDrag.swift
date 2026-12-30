@@ -152,7 +152,7 @@ private struct DropTile: ViewModifier {
         content
             .background { DragMark { drag.tiles.setObject($0, forKey: group as NSString) }.accessibilityHidden(true) }
             .overlay {
-                Theme.squircleSmall.fill(Theme.text.opacity(over ? 0.14 : 0)).allowsHitTesting(false)
+                Theme.squircle.fill(Theme.text.opacity(over ? 0.14 : 0)).allowsHitTesting(false)
             }
             .scaleEffect(over && !Theme.reduceMotion ? 1.02 : 1)
             .animation(Theme.quick, value: over)
@@ -192,7 +192,7 @@ struct ProgressPinButton: View {
             Image(systemName: dragged == nil ? "pin" : unpin ? "pin.slash.fill" : "pin.fill")
                 .contentTransition(.symbolEffect(.replace))
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 46, minHeight: 46)
+                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
                 .modifier(ChipStyle(active: over))
                 .animation(Theme.quick, value: over)
                 .overlay {

@@ -20,7 +20,7 @@ struct PageBar<Buttons: View, Search: View>: View {
     @Environment(\.unfoldPageBar) private var unfold
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: SearchFold.gap) {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.largeTitle.bold()).fontDesign(.rounded)
@@ -334,7 +334,15 @@ struct PageSearch {
 /// room the buttons made. The two overlap in time, but it is narrow enough before it rises to never cross a button.
 enum SearchFold {
     /// The magnifying glass, across.
-    static let size: CGFloat = 48
+    static let size: CGFloat = Theme.tap
+    /// Between the row of buttons and the field under it.
+    static let gap: CGFloat = Theme.block
+    /// The field's words stand over those of the cards under it; folded, its symbol goes this much further to stand in
+    /// the middle of the circle.
+    static let inset: CGFloat = Theme.inset
+    private static let aside: CGFloat = inset - 12
+    /// How far the symbol and words are ahead of the field's leading edge.
+    static func ahead(_ fold: CGFloat) -> CGFloat { narrow(fold) * aside }
     /// For what comes and goes with the field. The field itself goes by `SearchGlide`.
     static var motion: Animation { Theme.motion(.smooth(duration: 0.34)) ?? Theme.fade }
 
@@ -355,7 +363,7 @@ enum SearchFold {
     static func closed(_ fold: CGFloat) -> CGFloat { part(fold, 0.5, 1) }
 
     /// From the middle of a field this tall to the middle of the row of buttons: the row's half, and the gap under it.
-    static func lift(_ height: CGFloat) -> CGFloat { 26 + 14 + height / 2 }
+    static func lift(_ height: CGFloat) -> CGFloat { 26 + gap + height / 2 }
 
     /// The field's outline, in the field's own room. `past`: what stands after it in its row (Filters), which it
     /// covers on its way.
@@ -471,7 +479,7 @@ private struct FoldWords: GeometryEffect {
     func effectValue(size: CGSize) -> ProjectionTransform {
         guard size.height > 0 else { return ProjectionTransform() }
         let box = SearchFold.outline(fold, in: size, past: past), scale = box.height / size.height
-        return ProjectionTransform(CGAffineTransform(translationX: box.minX, y: box.minY).scaledBy(x: scale, y: scale))
+        return ProjectionTransform(CGAffineTransform(translationX: box.minX - SearchFold.ahead(fold) * scale, y: box.minY).scaledBy(x: scale, y: scale))
     }
 }
 
