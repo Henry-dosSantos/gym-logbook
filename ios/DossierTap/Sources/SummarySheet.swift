@@ -344,7 +344,6 @@ private struct SummaryContent: View {
     let onCarry: () -> Void
     let onDelete: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
 
     /// How the page stood once it had come up. It stays so while exercises are deleted: with fewer of them a roomier
     /// size fits, and the whole page changed to that in one frame.
@@ -372,8 +371,7 @@ private struct SummaryContent: View {
     private var plainBests: Int { recap.awards.filter(\.isBest).count }
     /// Up to three exercises, however many are left of more.
     private var short: Bool { (opened?.steps ?? recap.steps.count) <= 3 }
-    /// The app's orange accent; a deeper orange keeps best-set text readable on white.
-    private var reward: Color { scheme == .dark ? Theme.accent : Color(red: 0.78, green: 0.33, blue: 0) }
+    private var reward: Color { Theme.accentInk }
     private var largeText: Bool { typeSize >= .xxLarge }
     /// The crease side to side, with room for a half of the page over and under it.
     private var above: CGRect? {

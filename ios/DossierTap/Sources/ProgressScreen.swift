@@ -2467,7 +2467,7 @@ private struct ReachedBadge: View {
                 .animation(motion(.easeInOut(duration: 0.5)), value: phase)
             GoalCheckmark()
                 .trim(from: 0, to: phase >= 2 ? 1 : 0)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .stroke(Theme.onText, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .frame(width: 12, height: 9)
                 .animation(motion(.easeOut(duration: 0.3)), value: phase)
         }
@@ -2817,7 +2817,7 @@ private struct TrendExplorer: View {
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
                                 .contentTransition(.numericText())
                                 .lineLimit(1).minimumScaleFactor(0.46)
-                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
+                                .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accentInk)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
                                 // the words after it jumped aside.
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3343,7 +3343,7 @@ private struct TrendExplorer: View {
     /// The line under the readout, with what was gained since (or "Heaviest yet") in orange.
     private func subtitleWords(_ words: String, detail: String, gain: String?) -> Text {
         guard let gain else { return Text(words) }
-        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accent))")
+        return Text("\(detail) \u{00B7} \(Text(gain).foregroundStyle(Theme.accentInk))")
     }
 
     /// A point left on: its day, and on a line of estimates the set the estimate is from.

@@ -371,7 +371,7 @@ struct WorkoutView: View {
                     // Large text on a small phone: the count leaves room for no word at all.
                     Image(systemName: symbol).fontWeight(.semibold)
                 }
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentInk)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(reason.text)
                 if noteSpot == .folded, model.lastNote(name) != nil { noteToggle(name, wordless: true) }
@@ -1724,7 +1724,7 @@ struct WorkoutView: View {
     /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
     private func headerName(_ name: String) -> Text {
         guard !namePrefix.isEmpty else { return Text(name) }
-        return Text("\(Text(namePrefix).foregroundStyle(Theme.warmup))\(name)")
+        return Text("\(Text(namePrefix).foregroundStyle(Theme.accentInk))\(name)")
     }
 
     private var namePrefix: String {
@@ -2230,7 +2230,7 @@ struct WorkoutView: View {
                     .accessibilityElement(children: .contain)
                 } else if !rows.isEmpty {
                     HStack(spacing: 8) {
-                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.warmup)
+                        Text("Warm-ups").font(.subheadline.bold()).foregroundStyle(Theme.accentInk)
                             .accessibilityHidden(true)
                         if rows.contains(where: { $0.set.weight?.value != nil }) {
                             Text(model.liftUnit).font(.subheadline).foregroundStyle(Theme.mid)
@@ -2709,7 +2709,8 @@ struct WorkoutView: View {
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
-                                                tint: warmsUp ? Theme.warmup : Theme.text))
+                                                tint: warmsUp ? Theme.warmup : Theme.text,
+                                                ink: warmsUp ? Theme.onAccent : Theme.onText))
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
                     if logs { Button("Log as warm-up") { enterWarmupMode() } }
