@@ -2204,8 +2204,8 @@ struct HomeView: View {
         .buttonStyle(.press)
     }
 
-    /// Continue is the one main action (solid, like Start); New workout and Log cardio are smaller glass beside
-    /// each other, so the three never read as equals.
+    /// The workout is done, so nothing here is the one main action: Continue is glass too, across the whole width over
+    /// New workout and Log cardio.
     private var completedActions: some View {
         VStack(spacing: Theme.near) {
             Button {
@@ -2214,7 +2214,7 @@ struct HomeView: View {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(.second)
             .onAppear { model.route.opening = .resume }
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
