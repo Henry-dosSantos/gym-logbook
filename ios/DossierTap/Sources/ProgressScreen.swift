@@ -1205,17 +1205,15 @@ private struct ProgressOrganizer: View {
     }
 }
 
-/// A picked filter chip: white with black text, in Dark and Light Mode (in Light Mode it gets a black edge so it
-/// still stands out from the white screen). Unpicked: the tile colour.
+/// A picked filter chip: solid in the text color, as every other choice in the app. Unpicked: the tile color.
 /// Turned on and off in an animated change. With an animation of its own a chip grew to its new width faster than the
 /// ones beside it made room, and lay over them on the way.
 struct ChipStyle: ViewModifier {
     let active: Bool
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .spreads(active, off: Theme.tile, fill: .white, ink: .black, edge: scheme == .light ? .black : nil)
+            .spreads(active, off: Theme.tile)
     }
 }
 
@@ -3881,7 +3879,6 @@ struct ProgressUnitSwitch: View {
     let choose: (String) -> Void
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var other: String { unit == "kg" ? "lb" : "kg" }
 
@@ -3896,15 +3893,12 @@ struct ProgressUnitSwitch: View {
                 Button { pick(option) } label: {
                     Text(option)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(on ? Color.black : Theme.text)
+                        .foregroundStyle(on ? Theme.onText : Theme.text)
                         .fixedSize()
                         .frame(minWidth: 38, minHeight: 38)
                         .background {
                             if on {
-                                Capsule().fill(Color.white)
-                                    .overlay {
-                                        if scheme == .light { Capsule().strokeBorder(Color.black, lineWidth: 1.5) }
-                                    }
+                                Capsule().fill(Theme.ink)
                                     .matchedGeometryEffect(id: "lit", in: space)
                             }
                         }
