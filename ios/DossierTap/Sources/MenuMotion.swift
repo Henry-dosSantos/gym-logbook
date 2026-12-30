@@ -33,6 +33,9 @@ enum MenuMotion {
 
     /// What is drawn over a page or a tile: one step lighter than the tile.
     static let fill = Color(uiColor: .tertiarySystemBackground)
+    /// In Light nothing is lighter than a white tile, so there a menu throws a soft shadow, as Apple's menus do. None in
+    /// Dark, where the fill does it.
+    static let shade = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .clear : UIColor(white: 0, alpha: 0.2) })
 }
 
 /// Which menu of a page is open, and what a finger on it needs to know. A class of its own, read only by the menu and
@@ -265,7 +268,12 @@ private struct MenuPanel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .mask { GeometryReader { shape($0) } }
-            .background { GeometryReader { shape($0).fill(MenuMotion.fill) } }
+            .background {
+                GeometryReader {
+                    shape($0).fill(MenuMotion.fill)
+                        .shadow(color: grown ? MenuMotion.shade : .clear, radius: 18, y: 6)
+                }
+            }
             .overlay {
                 GeometryReader { shape($0).strokeBorder(Theme.edge, lineWidth: 1) }
                     .allowsHitTesting(false)
@@ -317,6 +325,8 @@ private struct MenuCapsule: ViewModifier {
         content
             .fills(selected, off: MenuMotion.fill)
             .clipShape(shape)
+            // Smaller than a list's: they stand 8 pt apart.
+            .background { shape.fill(selected ? Theme.text : MenuMotion.fill).shadow(color: grown ? MenuMotion.shade : .clear, radius: 6, y: 2) }
             // Not seen on the chosen one, which is filled with the same color.
             .overlay { shape.strokeBorder(Theme.edge, lineWidth: 1) }
             .opacity(grown || !fades ? 1 : 0)

@@ -568,14 +568,14 @@ final class ChartLineTests: XCTestCase {
             speed = (speed - w * c * dt) * fade
         }
         /// The farthest the top or bottom of the height went in one frame, and in all, in points.
-        func replay(points: Double, span: Double, looksAhead: Bool) -> (worst: Double, all: Double) {
+        func replay(points: Double, span: Double, looksAhead: Bool, races: Bool = false) -> (worst: Double, all: Double, over: Double) {
             var from = whole - span
             var glide = ZoomGlide(date(from)...date(whole)), clock = 0.0
             func reach(_ from: Double, _ margin: Double) -> (low: Double, high: Double) {
                 chartReach(loads, at: days.map { ($0 - from) / span }, easier: easier, margin: margin)
             }
             var (low, high) = reach(from, reachMargin), margin = reachMargin, left = from
-            var speeds = (0.0, 0.0, 0.0, 0.0), worst = 0.0, all = 0.0, before: (Double, Double)?
+            var speeds = (0.0, 0.0, 0.0, 0.0), worst = 0.0, all = 0.0, over = 0.0, before: (Double, Double)?
             for i in 0..<240 {
                 // Up to speed in a tenth of a second.
                 let hurry = min(1, Double(i) / 12)
@@ -583,16 +583,20 @@ final class ChartLineTests: XCTestCase {
                 clock += 1.0 / 120
                 glide.move(to: date(from)...date(from + span), at: clock)
                 let aim = looksAhead ? glide.margin : reachMargin, wanted = reach(from, aim)
-                spring(&left, &speeds.0, from, 0.12)
-                spring(&margin, &speeds.1, aim, 0.4)
-                spring(&low, &speeds.2, wanted.low, 0.4)
-                spring(&high, &speeds.3, wanted.high, 0.4)
+                let time = races ? glide.timeResponse : 0.12, height = races ? glide.heightResponse : 0.4
+                spring(&left, &speeds.0, from, time)
+                spring(&margin, &speeds.1, aim, height)
+                spring(&low, &speeds.2, wanted.low, height)
+                spring(&high, &speeds.3, wanted.high, height)
                 let needed = reach(left, max(0, margin))
                 let give = looksAhead ? chartGive(margin) : 1
                 let bottom = low + give * min(0, needed.low - low), top = high + give * max(0, needed.high - high)
                 let pad = max((top - bottom) * 0.12, top * 0.02, 1)
                 // Where the top and the bottom of the last frame stand now.
                 func y(_ load: Double) -> Double { tall * (top + pad - load) / (top - bottom + pad * 2) }
+                // How far what is on the chart now runs off its top or bottom.
+                let on = reach(left, 0)
+                over = max(over, -y(on.high), y(on.low) - tall)
                 if let before {
                     let moved = max(abs(y(before.0)), abs(y(before.1) - tall))
                     worst = max(worst, moved)
@@ -601,13 +605,17 @@ final class ChartLineTests: XCTestCase {
                 let now = (top + pad, bottom - pad)
                 before = now
             }
-            return (worst, all)
+            return (worst, all, over)
         }
         for span in [45.0, 90, 180] {
             for points in [150.0, 400, 1000, 3000] {
                 let was = replay(points: points, span: span, looksAhead: false), now = replay(points: points, span: span, looksAhead: true)
                 XCTAssertLessThan(now.worst, was.worst * 0.75)
                 XCTAssertLessThan(now.all, was.all * (span < 60 ? 0.7 : 1))
+                // The height hurries and the time takes longer: what comes in no longer runs off the top first.
+                let races = replay(points: points, span: span, looksAhead: true, races: true)
+                XCTAssertLessThan(races.worst, max(now.worst * 1.05, 20))
+                XCTAssertLessThanOrEqual(races.over, max(now.over * 0.75, 1))
             }
         }
     }
@@ -623,9 +631,11 @@ final class ChartLineTests: XCTestCase {
         XCTAssertGreaterThan(glide.margin, 0.5); XCTAssertLessThan(glide.margin, 0.7); XCTAssertEqual(chartGive(glide.margin), 1)
         for i in 0..<60 { time += 1.0 / 120; glide.move(to: window(60 + Double(i) * 15), at: time) }
         XCTAssertGreaterThan(glide.margin, 5); XCTAssertEqual(chartGive(glide.margin), 0)
+        XCTAssertEqual(glide.timeResponse, 0.3); XCTAssertEqual(glide.heightResponse, 0.25, accuracy: 1e-9)
         // It stopped there.
         glide.move(to: window(60 + 59 * 15), at: time + 0.5)
         XCTAssertEqual(glide.margin, reachMargin); XCTAssertEqual(chartGive(glide.margin), 1)
+        XCTAssertEqual(glide.timeResponse, 0.12); XCTAssertEqual(glide.heightResponse, ZoomGlide.calmHeight)
         // One end pulled, however fast, is a zoom.
         glide = ZoomGlide(window(0)); time = 0
         for i in 0..<30 { time += 1.0 / 120; glide.move(to: window(0, 60 + Double(i) * 15), at: time) }

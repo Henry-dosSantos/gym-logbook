@@ -573,8 +573,10 @@ public func convertCSV(_ text: String, units: String, storeIn: String? = nil) ->
         if failure || reps != nil {
             set = SetInput(weight: load, pair: pair, count: reps ?? 0, failure: failure)
         } else {
-            let cardio = importedCardio(cell(row, exerciseColumn), seconds: seconds ?? 0, weighted: load != nil,
-                                        distance: went, metric: metric)
+            let own = load == nil && source == "CSV"
+                ? exportedCardio(cell(row, exerciseColumn), note: cell(row, setNotesColumn), seconds: seconds ?? 0, distance: went) : nil
+            let cardio = own ?? importedCardio(cell(row, exerciseColumn), seconds: seconds ?? 0, weighted: load != nil,
+                                               distance: went, metric: metric)
             let guessed = ImportedDistance.unit(cell(row, distanceUnitColumn)) == nil && headerDistanceUnit == nil
             // Nobody carries a weight for 40 miles.
             if cardio == nil, guessed, seconds != nil || load != nil, let value = distance, value >= 5 {

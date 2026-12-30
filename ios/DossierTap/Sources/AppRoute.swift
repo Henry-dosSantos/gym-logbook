@@ -276,6 +276,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         WatchLink.shared.attach(AppModel.shared)
+        // Started out of sight, by the Watch or the Lock Screen: after an update that can be before the first opening, and
+        // the picture that one starts with is painted in time. Asked a moment later: here every launch says background.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard application.applicationState == .background, application.isProtectedDataAvailable else { return }
+            LaunchPicture.follow(AppModel.shared.prefs.appearance, phoneIsLight: nil)
+        }
         return true
     }
 

@@ -218,6 +218,8 @@ if shades != {"light": [6] * 3, "dark": [0] * 3}:
     found.append("LaunchBackground: 0x06 for a Light iPhone and 0x00 for a Dark one (LaunchPicture.level), never white")
 if len(re.findall(r"\bLaunchPicture\.follow\(", (root / "DossierApp.swift").read_text(encoding="utf-8"))) != 3:
     found.append("DossierApp.swift: LaunchPicture follows the look on opening, on leaving and when it is picked")
+if "LaunchPicture.follow(" not in (root / "AppRoute.swift").read_text(encoding="utf-8"):
+    found.append("AppRoute.swift: LaunchPicture follows the look when the app is started in the background")
 
 # The tab bar takes its room at the page's end with it: a page scrolled to its very end slipped down as its search opened.
 for path in sorted(root.rglob("*.swift")):

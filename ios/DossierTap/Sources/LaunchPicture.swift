@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 /// from white) and keeps it in the app's Library/SplashBoard. This paints those kept pictures over in the app's look.
 ///
 /// Apple does not document that folder. Where iOS stops using it, or refuses the change, nothing breaks: the app opens
-/// from black, as before. The same goes for the first opening after an install or update, when iOS has just drawn it.
+/// from black, as before. The same goes for the first opening after an install or update, when iOS has just drawn it,
+/// unless something started the app in the background in between (AppDelegate).
 ///
 /// No UIKit here: tools/LaunchPictureCheck runs this file on a Mac, without a simulator.
 enum LaunchPicture {

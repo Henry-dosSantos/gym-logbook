@@ -33,6 +33,18 @@ public struct ZoomGlide: Sendable {
     /// How far past its sides sessions count for its height (`chartReach`).
     public var margin: Double { max(widens ? 0.7 : reachMargin, speed * Self.ahead) }
 
+    /// How long the time takes to come after the fingers, and the height after what it has to fit, in seconds (the response
+    /// of their springs). In a race along the strip, as on the way out, the time takes longer and the height less: the
+    /// height is on its way before the sessions it makes room for are there. As quick as at rest, the time threw them onto
+    /// the chart first and the line jumped after them.
+    public var timeResponse: Double { 0.12 + (0.3 - 0.12) * hurry }
+    public var heightResponse: Double { Self.calmHeight + (0.25 - Self.calmHeight) * hurry }
+    /// The height's under a finger on the chart itself, where the time stays exactly under it.
+    public static let calmHeight = 0.4
+
+    /// 0: the finger moves the chart as slowly as a hand does; 1: it zooms out, or slides two charts a second or more.
+    private var hurry: Double { widens ? 1 : max(0, min(1, (speed * Self.ahead - 0.25) / 0.45)) }
+
     /// How far ahead the height looks while the window slides, in seconds at its speed.
     static let ahead = 0.3
     /// How fast it slides, in charts a second. A zoom by one end is no slide.

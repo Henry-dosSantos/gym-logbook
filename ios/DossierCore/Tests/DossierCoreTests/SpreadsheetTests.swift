@@ -51,6 +51,51 @@ final class SpreadsheetTests: XCTestCase {
         XCTAssertTrue(back.log.contains("{cardio}"), back.log)
     }
 
+    /// Until build 45 a bout came back without its incline, speed, pace and resistance, and "Indoor Row" as a timed set.
+    func testCardioComesBackWhole() throws {
+        var walk = CardioEntry(activity: .walk, place: .indoor, minutes: 32.4, incline: 6.5, speed: 3.5, speedUnit: "mph",
+                               distance: 1.89, distanceUnit: "mi")
+        var bouts = [
+            walk,
+            CardioEntry(activity: .jog, place: .outdoor, minutes: 25, milePaceSeconds: 510, distance: 3.1, distanceUnit: "mi"),
+            CardioEntry(activity: .jog, place: .indoor, minutes: 25, speed: 10.5, speedUnit: "km/h", distance: 4.375,
+                        distanceUnit: "km", kmPaceSeconds: 343),
+            CardioEntry(activity: .row, place: .indoor, minutes: 8, paceSeconds: 125, resistance: 5),
+            CardioEntry(activity: .cycling, place: .indoor, minutes: 30, resistance: 12, cadence: 85),
+            CardioEntry(activity: .stairClimber, place: .indoor, minutes: 9.5, resistance: 7),
+            CardioEntry(activity: .elliptical, place: .indoor, minutes: 5),
+            CardioEntry(activity: .other, place: .outdoor, minutes: 20, classType: "Boxing"),
+            CardioEntry(activity: .other, place: .indoor, minutes: 60, sport: "Capoeira"),
+            CardioEntry(activity: .solidCore, place: .indoor, minutes: 50, classType: "F 50 \u{00B7} Core + lower + upper",
+                        avgHeartRate: 132, maxHeartRate: 168),
+            CardioEntry(activity: .pilates, place: .indoor, minutes: 50, classType: "Reformer", level: "1.5", maxHeartRate: 150),
+            CardioEntry(activity: .pilates, place: .indoor, minutes: 45, level: "All levels", avgHeartRate: 120),
+        ]
+        func back(_ change: (String) -> String = { $0 }) throws -> [CardioEntry] {
+            let text = "12/17/26\nLegs\nRDLs-405-4/\n" + bouts.map(\.logText).joined(separator: "\n") + "\n"
+            guard case let .csv(csv)? = readXlsx(spreadsheetExport(parseDoc(text), defaultSettings, local(2026, 12, 18)))
+            else { XCTFail("not a table"); return [] }
+            let read = try XCTUnwrap(convertCSV(change(csv), units: "lb"))
+            XCTAssertFalse(read.log.contains("Note"), read.log)
+            return parseDoc(read.log).entries.flatMap(cardioEntries)
+        }
+        let same = try back()
+        XCTAssertEqual(same.count, bouts.count)
+        for (a, b) in zip(same, bouts) { XCTAssertEqual(a, b) }
+        // Minutes and miles changed in the file count, and the rest stays.
+        bouts = [walk]
+        (walk.minutes, walk.distance) = (40, 2.5)
+        XCTAssertEqual(try back { $0.replacingOccurrences(of: ",1944,1.89,", with: ",2400,2.5,") }, [walk])
+    }
+
+    /// Somebody's own words behind a time are no bout.
+    func testAPlanksNoteStaysANote() throws {
+        let csv = "Date,Exercise,Reps,Seconds,Notes\n2026-12-17,Plank,,60,easy \u{00B7} 1 min\n2026-12-17,Side plank,,45,felt good\n"
+        let back = try XCTUnwrap(convertCSV(csv, units: "lb"))
+        XCTAssertFalse(back.log.contains("{cardio}"), back.log)
+        XCTAssertTrue(back.log.contains("easy"), back.log)
+    }
+
     func testOddCharactersAndAnEmptyLog() {
         let odd = spreadsheetExport(parseDoc("12/17/26\nLegs & <Core>\nCurls-20-5 (a \"b\" \u{1} & c)/"), defaultSettings,
                                     local(2026, 12, 18))

@@ -3119,9 +3119,14 @@ private struct TrendExplorer: View {
         glide.move(to: next, at: CACurrentMediaTime())
         live.glide = glide
         var move = Transaction(animation: nil)
-        move.chartHand = ChartHand(glides: onStrip || glide.widened, widens: glide.widens)
+        move.chartHand = ChartHand(glides: onStrip || glide.widened, glide: glide)
         withTransaction(move) { live.shown = next }
-        live.looksAgain { change in withTransaction(move, change) }
+        live.looksAgain { change in
+            // Stopped: from here at the pace of a chart at rest.
+            var still = Transaction(animation: nil)
+            still.chartHand = ChartHand(glides: onStrip || glide.widened, glide: live.glide)
+            withTransaction(still, change)
+        }
     }
 
     /// The fingers lifted: the stretch they left is the chart's own now.
@@ -3142,7 +3147,10 @@ private struct TrendExplorer: View {
         zoomGlides = live.shown == nil || live.glide?.byRatio != true
         var move = Transaction(animation: !reduceMotion && (isPeriod || isAll || glides) ? .smooth(duration: 0.45) : nil)
         // Let go where it was: the last of its glide still plays out.
-        if move.animation == nil { move.chartHand = ChartHand(glides: true, widens: live.glide?.widens == true) }
+        if move.animation == nil {
+            live.glide?.rest()
+            move.chartHand = ChartHand(glides: true, glide: live.glide)
+        }
         withTransaction(move) {
             live.shown = nil
             zoom = isPeriod || isAll ? nil : ZoomWindow(start: next.lowerBound, end: next.upperBound)
@@ -3435,8 +3443,15 @@ extension Goal {
 private struct ChartHand {
     /// The time glides after them: they are on the strip, or have zoomed out. Else it is exactly under them.
     let glides: Bool
-    /// They are zooming out (`ZoomGlide`).
-    let widens: Bool
+    /// The springs' responses: slower for the time and quicker for the height when they zoom out or race (`ZoomGlide`).
+    let time: Double
+    let height: Double
+
+    init(glides: Bool, glide: ZoomGlide?) {
+        self.glides = glides
+        time = glide?.timeResponse ?? 0.12
+        height = glides ? glide?.heightResponse ?? ZoomGlide.calmHeight : ZoomGlide.calmHeight
+    }
 }
 
 private struct ChartHandKey: TransactionKey {
@@ -3474,8 +3489,8 @@ private struct LivePlot: View {
         GlidingPlot(low: low, high: high, margin: margin, plot: now)
             // Under fingers the time follows them and the weights glide after it (see `GlidingPlot`).
             .transaction {
-                // Zooming out the height is in a hurry: it makes room for what comes in.
-                if let hand = $0.chartHand { $0.animation = reduceMotion ? nil : .spring(response: hand.widens ? 0.25 : 0.4, dampingFraction: 1) }
+                // Zooming out or racing, the height is in a hurry: it makes room for what comes in.
+                if let hand = $0.chartHand { $0.animation = reduceMotion ? nil : .spring(response: hand.height, dampingFraction: 1) }
             }
     }
 
@@ -3514,7 +3529,7 @@ private struct GlidingPlot: View, Animatable {
             .transaction {
                 guard let hand = $0.chartHand else { return }
                 $0.animation = !hand.glides || reduceMotion ? nil
-                    : .interactiveSpring(response: hand.widens ? 0.3 : 0.12, dampingFraction: 1, blendDuration: 0)
+                    : .interactiveSpring(response: hand.time, dampingFraction: 1, blendDuration: 0)
             }
     }
 }
