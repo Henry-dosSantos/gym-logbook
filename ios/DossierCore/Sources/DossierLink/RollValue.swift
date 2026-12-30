@@ -40,3 +40,21 @@ public func rollValue(_ words: String) -> Double {
     }
     return numbers.reversed().reduce(0) { $1 + $0 / 100_000 }
 }
+
+/// Some words with each number in them as "#": alike for "Set 2 of 3" and "Set 3 of 3", where only a digit changes, and
+/// not for "Log set" and "Next: Bench Press". Numbers are read as `rollValue` reads them: "62.5" and "65" are both one.
+public func wordsAround(_ words: String) -> String {
+    let glyphs = Array(words)
+    func digit(_ at: Int) -> Bool { glyphs.indices.contains(at) && glyphs[at].isASCII && glyphs[at].isNumber }
+    var shape = "", at = 0
+    while at < glyphs.count {
+        guard digit(at) else {
+            shape.append(glyphs[at])
+            at += 1
+            continue
+        }
+        while digit(at) || at < glyphs.count && ".,:".contains(glyphs[at]) && digit(at + 1) { at += 1 }
+        shape.append("#")
+    }
+    return shape
+}

@@ -870,7 +870,7 @@ struct HistoryScreen: View {
                     } label: {
                         let title = rest ? restWord(day) : name
                         Text(title).font(.title2.bold()).fontDesign(.rounded)
-                            .rolls(title, past: Theme.lines)
+                            .rolls(title)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -911,7 +911,7 @@ struct HistoryScreen: View {
                         }
                     }
                     .id(name)
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                 }
             } else {
                 Text("No workout planned").font(.headline)

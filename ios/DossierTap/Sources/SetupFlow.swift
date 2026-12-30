@@ -196,7 +196,7 @@ struct SetupFlow: View {
                     Text(swipe)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
-                        .rolls(swipe, past: Theme.lines)
+                        .rolls(swipe)
                         .padding(.top, 4)
                         .transition(Theme.unfold)
                 }
@@ -544,7 +544,7 @@ struct SetupChoiceRow: View {
                             .font(.subheadline.weight(.medium))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                            .rolls(detail, past: Theme.lines)
+                            .rolls(detail)
                     }
                 }
                 Spacer(minLength: 8)

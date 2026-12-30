@@ -53,9 +53,9 @@ struct NumberPad: View {
             // The numbers and the plates take each other's place; Done stands still.
             ZStack {
                 if building, let plates {
-                    plateKeys(plates).transition(Theme.sweep)
+                    plateKeys(plates).transition(Theme.change)
                 } else {
-                    numberKeys.transition(Theme.sweep)
+                    numberKeys.transition(Theme.change)
                 }
             }
             .padSpot(0, 0, across: 3, down: 4)
@@ -65,12 +65,12 @@ struct NumberPad: View {
                         Text("Type").font(.system(size: 17, weight: .semibold, design: .rounded))
                     }
                     .accessibilityLabel("Type the weight")
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                 } else {
                     Button { press(.delete) } label: { Image(systemName: "delete.left") }
                         .holdToRepeat(haptic: false) { press(.delete) }
                         .accessibilityLabel("Delete")
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 }
             }
             .padSpot(3, 0)

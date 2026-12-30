@@ -78,7 +78,7 @@ struct SessionPills: View {
                 .padding(.top, 2)
             }
         }
-        .swept(units)
+        .changes(with: units)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -203,9 +203,44 @@ enum SetTable {
     }
 }
 
+private enum SetPart: LayoutValueKey {
+    case row, mark, button
+    static let defaultValue = SetPart.row
+}
+
+/// The rows under each other, with the mark behind the last one and the button at its end. Those two stay the same views
+/// from set to set and are only put elsewhere, so they turn round from where they are. Matched from row to row, they
+/// jumped to the end of their way first when Undo came while they were still on it.
+private struct SetStack: Layout {
+    private func row(_ width: CGFloat?) -> ProposedViewSize { ProposedViewSize(width: width, height: nil) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.filter { $0[SetPart.self] == .row }.map { $0.sizeThatFits(row(proposal.width)) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height })
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var last = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: 0)
+        for view in subviews where view[SetPart.self] == .row {
+            let height = view.sizeThatFits(row(bounds.width)).height
+            last = CGRect(x: bounds.minX, y: last.maxY, width: bounds.width, height: height)
+            view.place(at: last.origin, proposal: row(bounds.width))
+        }
+        for view in subviews {
+            switch view[SetPart.self] {
+            case .row: break
+            case .mark:
+                let mark = last.insetBy(dx: -8, dy: 0)
+                view.place(at: mark.origin, proposal: ProposedViewSize(mark.size))
+            case .button:
+                view.place(at: CGPoint(x: last.maxX, y: last.minY), anchor: .topTrailing, proposal: .unspecified)
+            }
+        }
+    }
+}
+
 /// The rows alone, for a screen that draws its own header (the workout's sets).
 struct SetRows: View {
-    @Namespace private var marks
     let sets: [SetInput]
     let units: String
     /// The note on each set (same order as `sets`), shown under its row; empty for none.
@@ -240,7 +275,16 @@ struct SetRows: View {
     var body: some View {
         let best = bestIndex
         // Rows are 44 pt (tap a set to fix it), so no extra spacing between them.
-        VStack(alignment: .leading, spacing: 0) {
+        SetStack {
+            // One mark that moves down to the newest set, and grows over its drops.
+            if highlightCurrent, !sets.isEmpty {
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .fill(Theme.text.opacity(0.10))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .layoutValue(key: SetPart.self, value: .mark)
+                    .transition(Theme.unfold)
+            }
             // By what the set is, not its place: deleting set 2 slides set 3 up instead of rewriting every row.
             // Without its drops: one more under it is no other set.
             ForEach(numbered(sets, by: { "\($0.plain)" })) { numbered in
@@ -250,14 +294,6 @@ struct SetRows: View {
                     if let onTap {
                         Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
                             .buttonStyle(.fluid)
-                            // Over the row's button, not in it: a button inside another never gets its taps.
-                            .overlay(alignment: .topTrailing) {
-                                if let newest, i == sets.count - 1 {
-                                    newest
-                                        .matchedGeometryEffect(id: "newest", in: marks)
-                                        .transition(Theme.transition(.identity))
-                                }
-                            }
                             .accessibilityHint("Edit this set")
                     } else {
                         row(i, set, best: best)
@@ -271,18 +307,13 @@ struct SetRows: View {
                             .transition(Theme.unfold)
                     }
                 }
-                .padding(.horizontal, 8)
-                .background {
-                    // One mark that moves down to the newest set, and grows over its drops.
-                    if highlightCurrent && i == sets.count - 1 {
-                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                            .fill(Theme.text.opacity(0.10))
-                            .matchedGeometryEffect(id: "current", in: marks)
-                            .transition(Theme.transition(.identity))
-                    }
-                }
-                .padding(.horizontal, -8)
                 .transition(Theme.unfold)
+            }
+            // Over the row's button, not in it: a button inside another never gets its taps.
+            if let newest, onTap != nil, !sets.isEmpty {
+                newest
+                    .layoutValue(key: SetPart.self, value: .button)
+                    .transition(Theme.grow(.trailing))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

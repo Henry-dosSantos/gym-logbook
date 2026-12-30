@@ -68,7 +68,6 @@ enum Theme {
     /// `pop`: small state changes (a chip, a toggle, a label swap).
     static var pop: Animation { reduceMotion ? fade : .snappy(duration: 0.24) }
     /// `fade`: what `move` and `pop` become under Reduce Motion, and the choices in Settings (`choicesFade`).
-    /// Nothing else fades (Moves.swift).
     static let fade = Animation.easeInOut(duration: 0.2)
     /// Older names for `move` and `pop`, kept so existing call sites read the same.
     static var spring: Animation { move }
@@ -114,6 +113,14 @@ enum Theme {
     /// More than the widest iPhone until it is measured (`holdsPages`).
     var width: CGFloat = 480
     private var last: Int?
+    /// Where the page that came in last is drawn right now, in pages: 0 in its place, 1 one page to the right.
+    fileprivate var side: CGFloat = 0
+    /// Where the next one sets off: right behind that one, however far it has come. A page to the side of the screen, as
+    /// it was, a second quick tap laid the new page over the one still coming in.
+    fileprivate var start: CGFloat {
+        let way: CGFloat = forward ? 1 : -1
+        return way * min(5, max(1, 1 + way * side))
+    }
 
     /// The page numbered by its place (a month's index): the direction follows from where the last one was, however
     /// the change came about.
@@ -128,34 +135,41 @@ enum Theme {
 /// the other. Faded in place, two months' numbers were drawn over each other.
 private struct PageTurn: Transition {
     let way: PageWay
+    var cuts = false
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.offset(x: phase.value * (way.forward ? -1 : 1) * way.width)
+        let side: CGFloat = switch phase {
+        case .willAppear: way.start
+        case .identity: 0
+        case .didDisappear: way.forward ? -1 : 1
+        }
+        content.modifier(TurnStep(side: side, stays: phase.isIdentity, way: way, cuts: cuts))
     }
 }
 
-/// A name that gives its place to the next one: it slides off to one side as the next follows it in from the other, both
-/// cut off at the room the name has, so a long one never crosses the buttons beside it. The system's `.push(from:)` kept
-/// the side a name came in with, so after a change of direction both were drawn over each other.
-private struct PagePush: Transition {
-    let way: PageWay
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.modifier(PushStep(side: CGFloat(phase.value) * (way.forward ? -1 : 1), width: way.width))
-    }
-}
-
-private struct PushStep: ViewModifier, Animatable {
+/// `cuts`: a name that gives its place to the next one is cut off at the room the name has, so a long one never crosses
+/// the buttons beside it.
+private struct TurnStep: ViewModifier, Animatable {
     /// How far off its place: 0 in it, 1 away to the right, -1 to the left.
     var side: CGFloat
-    let width: CGFloat
+    /// On its way in, or in its place.
+    let stays: Bool
+    let way: PageWay
+    let cuts: Bool
     var animatableData: CGFloat {
         get { side }
         set { side = newValue }
     }
 
+    private func note() { if stays { way.side = side } }
+
     func body(content: Content) -> some View {
-        content.offset(x: side * width).clipShape(NameRoom(moves: side != 0))
+        let _ = note()
+        if cuts {
+            content.offset(x: side * way.width).clipShape(NameRoom(moves: side != 0))
+        } else {
+            content.offset(x: side * way.width)
+        }
     }
 }
 
@@ -173,7 +187,7 @@ private struct NameRoom: Shape {
 extension AnyTransition {
     /// Without the page's bounce: past its place, the new name's first letters were cut off at the edge for a moment.
     @MainActor static func push(_ way: PageWay) -> AnyTransition {
-        AnyTransition(PagePush(way: way)).animation(.smooth(duration: 0.3))
+        AnyTransition(PageTurn(way: way, cuts: true)).animation(.smooth(duration: 0.3))
     }
     @MainActor static func turn(_ way: PageWay) -> AnyTransition { AnyTransition(PageTurn(way: way)) }
 }

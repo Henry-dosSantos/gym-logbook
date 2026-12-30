@@ -536,7 +536,7 @@ private struct SummaryContent: View {
             }
             if let note = recap.note {
                 Button(action: onNote) {
-                    Label { Text(note).rolls(note, past: 60) } icon: { Image(systemName: "note.text") }
+                    Label { Text(note).rolls(note) } icon: { Image(systemName: "note.text") }
                         .font(density.dense ? .footnote : .body)
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.leading)
@@ -624,7 +624,7 @@ private struct SummaryContent: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(item.text) \(item.label)")
                 .modifier(Arrival(ready: ready, delay: 0.19 + Double(index) * 0.04))
-                .transition(Theme.sweep)
+                .transition(Theme.change)
             }
         }
     }
@@ -755,7 +755,7 @@ private struct SummaryContent: View {
                 Text(left.names).font(density.name).fixedSize(horizontal: false, vertical: true)
                 let words = "\(left.added ? "On" : "Add to") \(left.dayName), \(Format.comingDay(left.day))"
                 Text(words).font(density.detail.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                    .rolls(words, past: Theme.lines)
+                    .rolls(words)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onCarry) {

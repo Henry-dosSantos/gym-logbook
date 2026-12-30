@@ -365,7 +365,7 @@ struct ExercisePicker: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             let words = picked.count == 1 ? "Add 1 exercise" : "Add \(picked.count) exercises"
             Button { addPicked() } label: {
-                Text(words).rolls(words, alignment: .center, room: 8)
+                Text(words).rolls(words, alignment: .center)
             }
             .buttonStyle(.primary)
             .padding(.horizontal, Theme.margin)

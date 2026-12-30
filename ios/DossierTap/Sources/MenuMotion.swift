@@ -354,33 +354,6 @@ private struct TakesTurn: ViewModifier, Animatable {
     }
 }
 
-/// A line that comes into an open menu is uncovered from its top edge as the lines under it make room, and covered
-/// again as they come back up. It stands still and keeps its height: squeezed flat, its words were a smear.
-private struct MenuLine: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.clipShape(TopPart(share: phase.isIdentity ? 1 : 0))
-    }
-}
-
-private struct TopPart: Shape {
-    var share: CGFloat
-    var animatableData: CGFloat {
-        get { share }
-        set { share = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * min(1, max(0, share))))
-    }
-}
-
-/// The old words roll up and out as the new ones come up from under them. Belongs in something clipped.
-private struct MenuWords: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.modifier(RollStep(part: phase.value))
-    }
-}
-
 /// On and off without a fade: the fill spreads from the middle, and what it covers is drawn again in the other color.
 /// Faded, a button and its icon were the same gray half way.
 private struct Spreads: ViewModifier {
@@ -419,14 +392,6 @@ private struct Spot: Shape {
         let radius = hypot(rect.width, rect.height) / 2 * share
         return Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
     }
-}
-
-extension AnyTransition {
-    @MainActor static var menuLine: AnyTransition { AnyTransition(MenuLine()) }
-    /// The checkmark of the row just picked.
-    static var menuMark: AnyTransition { .scale(scale: 0.01) }
-    /// Words that take each other's place on a button.
-    @MainActor static var menuWords: AnyTransition { AnyTransition(MenuWords()) }
 }
 
 extension View {
@@ -809,7 +774,7 @@ private struct OptionsList: View {
                         if let symbol = option.systemImage { Image(systemName: symbol).font(.body.weight(.semibold)) }
                         if marked {
                             Image(systemName: "checkmark").font(.body.weight(.semibold))
-                                .transition(Theme.transition(.menuMark))
+                                .transition(Theme.grow())
                         }
                     }
                     .foregroundStyle(option.destructive ? Color.red : Theme.text)

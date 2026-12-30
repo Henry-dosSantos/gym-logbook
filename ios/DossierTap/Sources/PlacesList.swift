@@ -133,7 +133,7 @@ struct PlacesList: View {
                     Text(place.title).font(.body.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: oneLine, vertical: true)
-                        .rolls(place.title, past: Theme.lines)
+                        .rolls(place.title)
                     if listed, savesSpots {
                         let state = finder.finding == place ? "Finding you" : finder.isSet(place) ? "Set" : "Not set"
                         Text(state).font(.footnote).foregroundStyle(Theme.mid).rolls(state).transition(Theme.unfold)

@@ -446,7 +446,7 @@ struct TypingRing: ViewModifier {
                 if on {
                     Theme.squircleSmall
                         .strokeBorder(Theme.text, lineWidth: 1.5)
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 }
             }
             .animation(Theme.snappy, value: on)

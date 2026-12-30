@@ -22,8 +22,6 @@ import UIKit
     @ObservationIgnored private var pending: (() -> Void)?
     /// It was told, and the page is about to have it.
     @ObservationIgnored private var told = false
-    /// The way the last change went, for what changes with the name (`Theme.sweep(along:)`).
-    @ObservationIgnored let way = SwipeWay()
 
     fileprivate func name(_ page: Int, title: String, names: () -> [String]) -> String {
         if let name = kept[page] { return name }
@@ -76,7 +74,6 @@ import UIKit
                 kept[page] = old
                 kept[page + way] = coming
                 page += way
-                self.way.forward = way > 0
             }
         }
         if waits, let chosen { pending = { choose(chosen) } }
@@ -98,12 +95,6 @@ import UIKit
         }
         if !waits, let chosen { choose(chosen) }
     }
-}
-
-/// Read while a change is drawn, never watched.
-final class SwipeWay {
-    /// To the next one: things move to the left.
-    var forward = false
 }
 
 /// The names on their line, `names` in the order a swipe goes through them. `lead` and `trail`: the room beside the line,

@@ -77,12 +77,12 @@ struct AwayCard: View {
             Text(title)
                 .font(.title2.bold())
                 .fontDesign(.rounded)
-                .rolls(title, past: Theme.lines)
+                .rolls(title)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(next)
                 .font(.body)
-                .rolls(next, past: Theme.lines)
+                .rolls(next)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -250,10 +250,10 @@ struct AwayTile: View {
         let back = AwayText.back(trip), next = self.next
         Button { open = true } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(back).font(.title3.bold()).fontDesign(.rounded).rolls(back, past: Theme.lines)
+                Text(back).font(.title3.bold()).fontDesign(.rounded).rolls(back)
                     .fixedSize(horizontal: false, vertical: true)
                 if let next {
-                    Text(next).font(.body).rolls(next, past: Theme.lines).fixedSize(horizontal: false, vertical: true)
+                    Text(next).font(.body).rolls(next).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .multilineTextAlignment(.leading)

@@ -535,7 +535,7 @@ struct ImportFlow: View {
                 if let main = mainAction {
                     Button(action: main.press) { Text(main.words).rolls(main.words, alignment: .center) }
                         .buttonStyle(.primary)
-                        .transition(Theme.sweep)
+                        .transition(Theme.grow())
                 } else if asksForPaste {
                     PasteButton(payloadType: String.self) { strings in
                         let text = strings.joined(separator: "\n")
@@ -547,7 +547,7 @@ struct ImportFlow: View {
                     .labelStyle(.titleAndIcon)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, minHeight: Theme.actionHeight)
-                    .transition(Theme.sweep)
+                    .transition(Theme.grow())
                 }
             }
             if editingLine == nil {

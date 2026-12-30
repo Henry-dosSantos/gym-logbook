@@ -244,7 +244,7 @@ struct BarLoader: View {
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .background(Theme.tile, in: Capsule())
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 } else {
                     Button { state.typeBar(from: Self.short(bar)) } label: {
                         Group {
@@ -254,7 +254,7 @@ struct BarLoader: View {
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel(usual ? "Another bar" : "\(Self.short(bar)) \(plateUnit) bar, type another")
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                 }
             }
         }
@@ -317,7 +317,7 @@ struct BarLoader: View {
             Text(status)
                 .font(.body.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
-                .rolls(status, past: Theme.lines)
+                .rolls(status)
         }
         .multilineTextAlignment(centered ? .center : .leading)
         .frame(maxWidth: centered ? .infinity : nil)
@@ -357,9 +357,9 @@ struct BarLoader: View {
                         .buttonStyle(.press)
                         .accessibilityLabel("Close")
                     }
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                 } else {
-                    rowParts.transition(Theme.sweep)
+                    rowParts.transition(Theme.change)
                 }
             }
         }

@@ -246,7 +246,7 @@ struct ProgressScreen: View {
                     let key = selection ?? firstShown(all, items)
                     // One chart takes over from the last in place of a cut.
                     ZStack {
-                        if let key { detail(key, all).transition(Theme.sweep) }
+                        if let key { detail(key, all).transition(Theme.change) }
                     }
                     .animation(motion, value: key)
                 }
@@ -1274,15 +1274,12 @@ private struct SearchRow: View {
                 Label(on > 0 ? "Filters \(on)" : "Filters", systemImage: "slider.horizontal.3")
                     .hidden()
                     .overlay {
-                        ZStack {
-                            // Picks change it out of sight, under "Done". It rolls only when they are cleared from below.
-                            Label(filters, systemImage: "slider.horizontal.3")
-                                .fixedSize()
-                                .id(filters)
-                                .transition(Theme.transition(.menuWords))
-                        }
-                        .clipped()
-                        .takesTurn(!isOpen)
+                        // Picks change it out of sight, under "Done". It changes in sight only when they are cleared from
+                        // below.
+                        Label(filters, systemImage: "slider.horizontal.3")
+                            .fixedSize()
+                            .rolls(filters)
+                            .takesTurn(!isOpen)
                     }
                     .overlay { Label("Done", systemImage: "chevron.up").fixedSize().takesTurn(isOpen) }
                     .font(.subheadline.weight(.semibold))
@@ -2218,7 +2215,7 @@ struct ExerciseDetail: View {
             VStack(alignment: .leading, spacing: 4) {
                 statusShort(status).foregroundStyle(color)
                     .fixedSize(horizontal: false, vertical: true)
-                    .rolls(statusSentence(status), past: Theme.lines)
+                    .rolls(statusSentence(status))
                 if let pace { Text(pace).rolls(pace).transition(Theme.unfold) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2369,7 +2366,7 @@ struct ExerciseDetail: View {
                 .overlay {
                     if focused == session.entryIndex {
                         Theme.squircle.strokeBorder(Theme.accent, lineWidth: 2.5)
-                            .transition(Theme.sweep)
+                            .transition(Theme.change)
                     }
                 }
                 .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
@@ -2821,7 +2818,7 @@ private struct TrendExplorer: View {
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and
                                 // the words after it jumped aside.
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .swept(units)
+                                .changes(with: units)
                         }
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
@@ -2893,7 +2890,7 @@ private struct TrendExplorer: View {
                                              inspecting: inspection != nil || held != nil, selected: shown?.date,
                                              goalSelected: onGoal, lead: lead, note: written))
                         .id(line)
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 }
                     .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
                     .transaction { if handZooms { $0.animation = nil } }
@@ -3826,7 +3823,7 @@ private struct TrendPlot: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "note.text").font(.caption.weight(.semibold))
-            Text(note).fixedSize(horizontal: false, vertical: true).rolls(note, past: 60)
+            Text(note).fixedSize(horizontal: false, vertical: true).rolls(note)
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(Theme.text)

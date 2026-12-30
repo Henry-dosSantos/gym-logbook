@@ -736,9 +736,9 @@ struct WorkoutView: View {
         GlassEffectContainer(spacing: Theme.group) {
             actions
         }
-        .animation(Theme.spring, value: model.currentDone)
-        .animation(Theme.spring, value: model.warmupMode)
-        .animation(Theme.spring, value: model.dropMode)
+        .animation(undos.pace, value: model.currentDone)
+        .animation(undos.pace, value: model.warmupMode)
+        .animation(undos.pace, value: model.dropMode)
         .coordinateSpace(.named(UndoTaps.space))
         .overlay(alignment: .topLeading) { UndoGuard(taps: undos, shown: showsUndo) }
     }
@@ -750,22 +750,22 @@ struct WorkoutView: View {
     private var showsUndo: Bool { model.current != nil && !model.warmupMode && (!model.currentSets.isEmpty || model.arrivedFrom != nil) }
 
     private func undoSet() {
-        let quick = undos.tapped()
+        undos.tapped()
         let page = model.current
         if let forward = model.dropPageForward() { way.forward = forward }
         if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
-        // Tap after tap: each movement is over before the next one, or they piled up and the taps had to wait.
-        withAnimation(reduceMotion ? nil : quick ? Theme.quick : Theme.spring) { model.undo() }
+        withAnimation(reduceMotion ? nil : undos.pace) { model.undo() }
         if model.current != page { undos.back = model.current }
     }
 
     /// Drop set, or back out of it. Nothing under it moves, so a second tap in the same place takes the first one back.
     private func toggleDrop() {
         guard model.dropMode || model.canDrop else { return }
+        undos.tapped(guarding: false)
         let page = model.current
         if let forward = model.dropPageForward() { way.forward = forward }
         if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
-        withAnimation(reduceMotion ? nil : Theme.spring) { if model.dropMode { model.leaveDrop() } else { model.beginDrop() } }
+        withAnimation(reduceMotion ? nil : undos.pace) { if model.dropMode { model.leaveDrop() } else { model.beginDrop() } }
         if model.current != page { undos.back = model.current }
     }
 
@@ -1011,10 +1011,11 @@ struct WorkoutView: View {
     /// The first logged set of the day asks for the rest notification, not the moment the workout opens.
     private func logSet() {
         leavingCards.finish()
+        undos.tapped(guarding: false)
         let first = model.today.setCount == 0
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { way.forward = forward }
-        withAnimation(Theme.spring) { model.logDraft() }
+        withAnimation(reduceMotion ? nil : undos.pace) { model.logDraft() }
         if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
     }
 
@@ -1101,7 +1102,7 @@ struct WorkoutView: View {
     }
 
     /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day. One
-    /// pill of glass for both, and one rolls up out of it as the other comes in.
+    /// pill of glass for both, and one gives way to the other in it.
     private var barLeading: some View {
         let resting = model.prefs.restTimer && model.restEnds != nil
         let over = resting ? nil : restOver
@@ -1109,16 +1110,17 @@ struct WorkoutView: View {
         return Button { cover = .rest } label: {
             ZStack {
                 if resting {
-                    barRest.transition(Theme.roll())
+                    barRest.transition(Theme.change)
                 } else if let over {
                     RestOverText(since: over, words: overWords, small: tinyBar)
                         .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
                         .frame(minHeight: 44)
-                        // Wider than its words: the pill is still closing in from the ring's width as it rolls up.
-                        .background { Theme.restOverFill.padding(.horizontal, -80) }
-                        .transition(Theme.roll())
+                        // Larger than its words: the pill is still closing in from the ring's width as it goes, a little
+                        // smaller by the moment.
+                        .background { Theme.restOverFill.padding(.horizontal, -80).padding(.vertical, -20) }
+                        .transition(Theme.change)
                 } else {
-                    barDate(date).transition(Theme.roll())
+                    barDate(date).transition(Theme.change)
                 }
             }
             .foregroundStyle(Theme.text)
@@ -1324,8 +1326,8 @@ struct WorkoutView: View {
                     }
                     Spacer()
                     Button("Undo") {
-                        let quick = undos.tapped()
-                        withAnimation(quick ? Theme.quick : Theme.spring) { model.undoCardio(named: name) }
+                        undos.tapped()
+                        withAnimation(reduceMotion ? nil : undos.pace) { model.undoCardio(named: name) }
                     }
                         .buttonStyle(.glassCapsule)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(UndoTaps.space)) } action: { undos.spot = $0 }
@@ -1339,7 +1341,8 @@ struct WorkoutView: View {
                        last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name), timed: !model.isSample,
                        saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2,
                        host: .workout, session: model.sessionID) { entry in
-                withAnimation(Theme.spring) { model.logCardio(entry) }
+                undos.tapped(guarding: false)
+                withAnimation(reduceMotion ? nil : undos.pace) { model.logCardio(entry) }
             }
         }
         .coordinateSpace(.named(UndoTaps.space))
@@ -1386,7 +1389,7 @@ struct WorkoutView: View {
         }
     }
 
-    /// "Set 2 of 3 · Exercise 5 of 5". Each half says what it counts ("6 of 6" alone was read as sets) and rolls over by
+    /// "Set 2 of 3 · Exercise 5 of 5". Each half says what it counts ("6 of 6" alone was read as sets) and changes by
     /// itself. The largest text sizes: a line for each, on a screen both together are wider than.
     private func count(_ index: Int) -> some View {
         let tall = typeSize.isAccessibilitySize
@@ -1395,6 +1398,7 @@ struct WorkoutView: View {
         let set = setWords, steps = model.workoutSteps.count
         return halves {
             if let set {
+                // Only the digit changes from set to set.
                 Text(set)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.text)
@@ -1402,15 +1406,16 @@ struct WorkoutView: View {
                     .fixedSize(horizontal: !tall, vertical: true)
             }
             if steps > 1 {
-                Text((set == nil || tall ? "" : " \u{00B7} ") + "Exercise \(index + 1) of \(steps)")
+                let exercise = (set == nil || tall ? "" : " \u{00B7} ") + "Exercise \(index + 1) of \(steps)"
+                Text(exercise)
                     .foregroundStyle(Theme.mid)
-                    .rolls(index)
+                    .rolls(exercise)
                     .fixedSize(horizontal: !tall, vertical: true)
             }
         }
         .monospacedDigit()
         .animation(reduceMotion ? nil : Theme.snappy, value: index)
-        .animation(reduceMotion ? nil : Theme.snappy, value: set)
+        .animation(reduceMotion ? nil : undos.pace, value: set)
         .accessibilityHidden(true)
     }
 
@@ -1729,9 +1734,8 @@ struct WorkoutView: View {
                 .multilineTextAlignment(.leading)
                 .lineLimit(3).minimumScaleFactor(0.6)
                 .fixedSize(horizontal: false, vertical: true)
-                // "WARM UP - " comes and goes: the whole name rolls over, since its lines break elsewhere.
-                // A line's height further than its own: "EDIT WARM UP" can make it a line longer.
-                .rolls(lift.prefix, past: 48)
+                // "WARM UP - " comes and goes: the whole name changes, since its lines break elsewhere.
+                .rolls(lift.prefix)
                 // Changed without a swipe (Skip, the list), it is pushed out by the next one.
                 .id(lift.name)
                 .transition(Theme.transition(.push(way)))
@@ -1813,11 +1817,11 @@ struct WorkoutView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.fluid)
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                     .accessibilityLabel("Make this warm-up a regular set")
                 } else {
                     comparison("Then set \(number):", model.workingSet.map(shortSet) ?? "—")
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 }
             }
             if !model.warmupMode, let deleted = deletedHere, deleted.fromTiles {
@@ -1832,7 +1836,7 @@ struct WorkoutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
-                .transition(Theme.sweep)
+                .transition(Theme.change)
                 .accessibilityLabel("Undo delete warm-up")
             } else if !model.warmupMode, let name = model.current, model.draft.measure == nil {
                 // The rep range, changed right here: tap to open its steppers under this row.
@@ -1851,7 +1855,7 @@ struct WorkoutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
-                .transition(Theme.sweep)
+                .transition(Theme.change)
                 .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
                 .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
             }
@@ -1867,7 +1871,7 @@ struct WorkoutView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fluid)
-                .transition(Theme.sweep)
+                .transition(Theme.change)
                 .accessibilityHint("Opens the 1RM calculator")
             }
         }
@@ -1987,10 +1991,9 @@ struct WorkoutView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        // Another set takes over whole, by the same line that runs across what stands beside it. Rolled, the old words
-        // could stay under the new ones until the move was over.
+        // Another set takes over whole.
         .id(kind ?? label)
-        .transition(Theme.sweep)
+        .transition(Theme.change)
     }
 
     /// Use the available width to include the unit in the comparison.
@@ -2109,7 +2112,7 @@ struct WorkoutView: View {
                 if !onRow, columns || !sets.isEmpty { HStack {
                     // Beside the logging side it needs to say whose sets these are.
                     if columns {
-                        Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name, past: Theme.lines).padding(.leading, 6)
+                        Text(name).font(.headline).lineLimit(4).minimumScaleFactor(0.8).rolls(name).padding(.leading, 6)
                     } else {
                         lastSession
                     }
@@ -2184,7 +2187,7 @@ struct WorkoutView: View {
             .monospacedDigit()
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .rolls(words, past: Theme.lines)
+            .rolls(words)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(last.map {
                 (["Last time, " + Format.spokenDate(Format.date($0.date))]
@@ -2236,7 +2239,7 @@ struct WorkoutView: View {
                         titleButton("Undo", action: undoWarmupDelete)
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                     .accessibilityElement(children: .contain)
                 } else if !rows.isEmpty {
                     HStack(spacing: 8) {
@@ -2256,7 +2259,7 @@ struct WorkoutView: View {
                         .accessibilityLabel(undoes ? "Undo the warm-up ramp" : rows.count == 1 ? "Delete warm-up" : "Delete all warm-ups")
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .transition(Theme.sweep)
+                    .transition(Theme.change)
                     .accessibilityElement(children: .contain)
                 }
             }
@@ -2645,7 +2648,7 @@ struct WorkoutView: View {
             .contentShape(Theme.squircleSmall)
     }
 
-    /// What the main button does now. One button whatever it says: its words roll over and it grows, shrinks or takes
+    /// What the main button does now. One button whatever it says: its words change and it grows, shrinks or takes
     /// the warm-up colour. As one button for each it was drawn twice while they changed over.
     private enum MainAction: Equatable {
         case start(String?), logWarmup(editing: Bool), next(String), logSet, logDrop
@@ -2715,7 +2718,7 @@ struct WorkoutView: View {
         return VStack(spacing: Theme.group) {
             HStack(spacing: Theme.group) {
                 Button { press(main) } label: {
-                    Text(words(main)).rolls(words(main), alignment: .center, past: 32, room: 8)
+                    Text(words(main)).rolls(words(main), alignment: .center)
                 }
                 // No press tap on Log set: the saved set already plays the success haptic (one haptic per set).
                 .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
@@ -2789,7 +2792,7 @@ struct WorkoutView: View {
                 // Solid and on top: it comes in over the suggestion, which folds up behind it.
                 .background(Theme.background)
                 .zIndex(1)
-                .transition(Theme.sweep)
+                .transition(Theme.change)
             } else if case .next = main, !showsUndo {
                 oneMoreSet.transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
@@ -2812,7 +2815,7 @@ struct WorkoutView: View {
                 .transition(Theme.uncover(.bottom))
             }
         }
-        .animation(reduceMotion ? nil : Theme.spring, value: model.currentSets.isEmpty)
+        .animation(reduceMotion ? nil : undos.pace, value: model.currentSets.isEmpty)
     }
 }
 
@@ -4383,7 +4386,7 @@ private struct RangeScroll: ViewModifier {
     }
 }
 
-/// Taps on Undo while logging. Not observed but for `guards`, so a tap draws nothing by itself.
+/// Taps on Undo, Log set and Drop set while logging. Not observed but for `guards`, so a tap draws nothing by itself.
 @MainActor @Observable private final class UndoTaps {
     static let space = "undoTaps"
     /// Where Undo stands, in the buttons.
@@ -4391,22 +4394,30 @@ private struct RangeScroll: ViewModifier {
     /// The exercise Undo has just gone back to.
     @ObservationIgnored var back: String?
     @ObservationIgnored private var last: TimeInterval = 0
+    @ObservationIgnored private var hurried = false
     @ObservationIgnored private var over: Task<Void, Never>?
     /// A tap was just made: until a moment without one, its place takes touches and does nothing with them.
     private(set) var guards = false
 
-    /// True when the tap before this one was only just made.
-    @discardableResult
-    func tapped() -> Bool {
+    /// For what the tap just made changes. Tap after tap, whichever of them it is on, each movement is over before the
+    /// next one, or they piled up and the taps had to wait. The same for all of them: with a slow one for Log set and a
+    /// quick one for Undo, back and forth looked uneven.
+    var pace: Animation {
+        hurried && ProcessInfo.processInfo.systemUptime - last < 0.2 ? Theme.quick : Theme.spring
+    }
+
+    /// `guarding`: Undo's place, after this.
+    func tapped(guarding: Bool = true) {
         let now = ProcessInfo.processInfo.systemUptime
-        defer { last = now }
+        hurried = now - last < 0.5
+        last = now
+        guard guarding else { return }
         if !guards { guards = true }
         over?.cancel()
         over = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { self?.guards = false }
         }
-        return now - last < 0.5
     }
 
     func wentBack(to page: String?) -> Bool {
@@ -4719,7 +4730,7 @@ private struct WorkoutOptionsSheet: View {
                           symbol: { $0.symbol })
                 Text(effortLine)
                     .font(.footnote)
-                    .rolls(effortLine, past: Theme.lines)
+                    .rolls(effortLine)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
 
@@ -4880,7 +4891,7 @@ struct UndoBar: View {
                     .lineLimit(4).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     // Another one before this is gone: its words roll in.
-                    .rolls(text, past: Theme.lines)
+                    .rolls(text)
             } icon: {
                 Image(systemName: icon)
             }

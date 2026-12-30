@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
     @State private var peek = DayPeek()
+    /// Which way Today goes from one state to the next.
+    @State private var stage = PageWay()
     /// The name on its way as it is swiped.
     @State private var nameSlide = NameSlide()
     /// The current touch on the name pulled the list open by sliding down.
@@ -110,6 +112,8 @@ struct HomeView: View {
             let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
             let stacked = Fold.of(geo).above != nil
             let finished = showsFinished
+            // The day before the workout, the workout, and after it, one under the other.
+            let _ = stage.turned(to: finished ? 2 : showsActiveWorkout ? 1 : 0)
             // Kept out of sight while a second workout is underway: it is Today again if all of that is taken back.
             if finished || keepsFinished {
                 Held(still: !model.workoutFinished) {
@@ -139,7 +143,7 @@ struct HomeView: View {
                 .accessibilityHidden(!finished)
                 // The second workout's own finished page comes in as a new one.
                 .id(remembered.session)
-                .transition(Theme.onward)
+                .transition(Theme.onward(stage))
             }
             if finished {
                 EmptyView()
@@ -149,7 +153,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
-                .transition(Theme.onward)
+                .transition(Theme.onward(stage))
             } else {
                 Group {
                     if model.idleRestDay { illustratedRest(paired: pad, tight: tight) }
@@ -158,7 +162,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
-                .transition(Theme.onward)
+                .transition(Theme.onward(stage))
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
@@ -833,12 +837,12 @@ struct HomeView: View {
                         }
                         .padding(.horizontal, 18)
                         .frame(height: 48)
-                        .transition(Theme.transition(.menuLine))
+                        .transition(Theme.unfold)
                     }
                     ForEach(Array((merging == nil ? rows.dropLast() : rows[...]).enumerated()), id: \.element.id) { index, row in
                         nameMenuRow(row, choice: choice, highlighted: menus.highlighted == index)
                             .menuRow(index)
-                            .transition(Theme.transition(.menuLine))
+                            .transition(Theme.unfold)
                     }
                 }
                 .padding(.vertical, 6)
@@ -880,13 +884,13 @@ struct HomeView: View {
                 .padding(.trailing, 4)
                 .frame(height: 48)
                 .menuRow(rows.count - 1)
-                .transition(Theme.transition(.menuLine))
+                .transition(Theme.unfold)
             }
             if merging == nil, let edit = rows.last {
                 nameMenuRow(edit, choice: choice, highlighted: menus.highlighted == rows.count - 1)
                     .overlay(alignment: .top) { Divider() }
                     .menuRow(rows.count)
-                    .transition(Theme.transition(.menuLine))
+                    .transition(Theme.unfold)
             }
         }
         // Rows of one height (the slide over them counts on it), so the text stops growing where it fits them.
@@ -924,10 +928,8 @@ struct HomeView: View {
                 return
             }
             // Through chooseName so a rest day switches back to training.
-            nameSlide.way.forward = false
             pick { chooseName(day.key) }
         case .rest:
-            nameSlide.way.forward = false
             pick { chooseName(nil) }
         case .new:
             closeControls()
@@ -1018,7 +1020,7 @@ struct HomeView: View {
                 Text(title).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
                 Spacer(minLength: 8)
                 if let symbol {
-                    Image(systemName: symbol).font(.body.weight(.semibold)).transition(Theme.transition(.menuMark))
+                    Image(systemName: symbol).font(.body.weight(.semibold)).transition(Theme.grow())
                 }
             }
             .foregroundStyle(Theme.text)
@@ -1075,7 +1077,7 @@ struct HomeView: View {
                     Text(title)
                         .font(upcoming || big ? .title2.bold() : .headline)
                         .fontDesign(.rounded)
-                        .rolls(title, past: Theme.lines)
+                        .rolls(title)
                         .accessibilityAddTraits(.isHeader)
                     if !exercises.isEmpty {
                         Spacer(minLength: 0)
@@ -1153,7 +1155,7 @@ struct HomeView: View {
                                     if gives { Give(byRow ? 6 : 8, byRow && !exercise.sets.isEmpty ? 8 : 14) }
                                 }
                                 .id([AnyHashable(exercise.sets), AnyHashable(rpes), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
-                                .transition(Theme.sweep)
+                                .transition(Theme.change)
                             }
                             .foregroundStyle(Theme.text)
                             .padding(.top, gives ? 0 : big ? 16 : 13)
@@ -1170,16 +1172,16 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .id(plan.dayName)
-            .transition(Theme.sweep(along: nameSlide.way))
+            .transition(Theme.change)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Today's plan and the next one after a rest day have their headings at different heights: the card's words take
         // over as one, or "Tomorrow" lay over "Plan".
         return ZStack(alignment: .topLeading) {
             if upcoming, let trip = model.tripToday {
-                AwayTile(trip: trip).padding(.bottom, gives ? 10 : 8).transition(Theme.sweep(along: nameSlide.way))
+                AwayTile(trip: trip).padding(.bottom, gives ? 10 : 8).transition(Theme.change)
             } else {
-                words.id(upcoming).transition(Theme.sweep(along: nameSlide.way))
+                words.id(upcoming).transition(Theme.change)
             }
         }
         .padding(.horizontal, 18).padding(.top, gives ? 13 : 16).padding(.bottom, gives ? 5 : 8)
@@ -1294,7 +1296,7 @@ struct HomeView: View {
             }
         } label: {
             Label(words, systemImage: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
-                .rolls(words, alignment: .center, past: 32, room: 8)
+                .rolls(words, alignment: .center)
         }
         .buttonStyle(PrimaryButtonStyle(height: height, radius: 30))
         .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
@@ -2811,10 +2813,10 @@ struct WorkoutList: View {
                     if logged.isEmpty && sets.allSatisfy({ $0 == sets.first }) {
                         Text("\(Format.setCount(count)) \(sets[0].failure ? "" : "of ")\(sets[0].repsPhrase)" +
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
-                            .transition(Theme.sweep)
+                            .transition(Theme.change)
                     } else {
                         Text(prefix).contentTransition(.digits(prefix)).rolls(logged.isEmpty)
-                            .transition(Theme.sweep)
+                            .transition(Theme.change)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
                             Text(Format.set(model.scale(for: name).set(sets[i]), units: model.unit(name)))
@@ -2831,7 +2833,7 @@ struct WorkoutList: View {
                     .transition(Theme.unfold)
                 } else if cardioSpec(name) == nil {
                     Text("No sets logged")
-                        .transition(Theme.sweep)
+                        .transition(Theme.change)
                 }
             }
             .font(.subheadline)
@@ -2990,7 +2992,7 @@ private extension WorkoutList {
                 .transition(Theme.unfold)
             }
         }
-        .swept(units)
+        .changes(with: units)
         .padding(.top, 3)
     }
 }

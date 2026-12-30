@@ -58,7 +58,7 @@ struct LogProblemView: View {
                         .buttonStyle(PrimaryButtonStyle())
                 }
             }
-            .transition(Theme.sweep)
+            .transition(Theme.grow())
         }
         .foregroundStyle(Theme.text)
         .padding(Theme.margin)
