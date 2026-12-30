@@ -80,6 +80,11 @@ running=()
 for seed in 1 2 3 4; do run "damaged$seed" "$work/1.txt" damaged "$seed" 250 & running+=($!); done
 for one in "${running[@]}"; do wait "$one"; done
 
+echo "== Used at random, with days going by and flights to other time zones"
+running=()
+for seed in 91 92 94 95; do TRAVEL=1 run "travel$seed" "$work/1.txt" random "$seed" 90 | sed "s/^/$seed: /" & running+=($!); done
+for one in "${running[@]}"; do wait "$one"; done
+
 echo "== Killed while logging"
 run killed "$work/1.txt" killed 20
 

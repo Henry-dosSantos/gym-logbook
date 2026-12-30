@@ -6,8 +6,8 @@ import Foundation
 /// The rest of what a person might do: Settings, places, the days on Today, Progress's groups, plans, and what is undone
 /// from a bar that slides in.
 extension RandomUse {
-    /// Back from another app. With an empty log iCloud's is put back then, as on a new phone.
-    private func comeBack() { if !m.persistedText.isEmpty { m.wake() } }
+    /// Hours or days go by between two actions, and the iPhone flies to another time zone.
+    var travels: Bool { ProcessInfo.processInfo.environment["TRAVEL"] != nil }
 
     /// What was done, and how many sets more that may make (nil for what replaces whole workouts).
     func arrange() -> (String, ClosedRange<Int>?) {
@@ -16,7 +16,7 @@ extension RandomUse {
         let entry = max(0, m.doc.entries.count - 1 - (chance(2) ? 0 : Int.random(in: 0..<30, using: &random)))
         func effort() -> Effort { Effort.allCases.randomElement(using: &random)! }
         func weekdays() -> [Int] { (1...7).filter { _ in chance(3) } }
-        switch Int.random(in: 0..<50, using: &random) {
+        switch Int.random(in: 0..<(travels ? 60 : 50), using: &random) {
         case 0: m.setSchedule(Schedule(mode: .rotation, restEvery: Int.random(in: 1...7, using: &random))); return ("rotation", 0...0)
         case 1:
             m.setSchedule(Schedule(mode: .weekly, weekly: (0..<7).map { _ in chance(3) ? restDayName : pick(days) ?? restDayName }))
@@ -54,7 +54,7 @@ extension RandomUse {
             let new = effort()
             if m.today.started { m.changeEffort(new) } else { m.chooseEffort(new) }
             // A look at another app.
-            comeBack()
+            m.wake()
             if m.today.started ? m.todayEffort != new : m.effort != new { fail("\(new) was picked and it is \(m.effort)") }
             return ("effort", 0...0)
         case 16: m.setPowerlifter(chance(2)); m.setAutomaticOrder(chance(2)); return ("switches", 0...0)
@@ -89,7 +89,7 @@ extension RandomUse {
             }
             return ("back early", 0...0)
         case 30: 
-            let coming = m.todayDate.adding(days: some), held = m.savedPlan(on: coming), all = m.plans.plans
+            let coming = m.todayDate.adding(days: some), held = m.plans.plan(on: coming), all = m.plans.plans
             guard let day else { return ("nothing", 0...0) }
             // An exercise added to the plan by hand comes with the very sets the plan would have.
             for ex in m.suggestedPlan(day, on: coming).exercises where !isActivityDay(day) && m.starterNames(day) == nil {
@@ -178,7 +178,20 @@ extension RandomUse {
             if chance(2) { m.removeRecorded(bout) }
             return ("run from the Watch", 0...0)
         case 46: if m.sessionActive { m.rename(pick(["Push", "Arms", "Legs", ""])!) }; return ("rename today", 0...0)
-        case 47: comeBack(); return ("wake", 0...0)
+        case 47, 50...:
+            guard travels else { m.wake(); return ("wake", 0...0) }
+            if chance(3) {
+                let zone = pick(["America/New_York", "Asia/Tokyo", "Pacific/Auckland", "America/Los_Angeles", "Asia/Kolkata", "Pacific/Honolulu"])!
+                // The process that opens the files after it stands there too.
+                setenv("TZ", zone, 1)
+                tzset()
+                NSTimeZone.resetSystemTimeZone()
+                NSTimeZone.default = TimeZone(identifier: zone)!
+            } else {
+                Clock.ahead += Double(Int.random(in: 1...60, using: &random)) * 3600
+            }
+            m.wake()
+            return ("later or elsewhere, \(m.todayDate.logText)", nil)
         case 48: m.followSchedule(); return ("follow the schedule", 0...0)
         default: m.setRestSeconds(pick([30, 120, 300])!); if let name { m.keepRest(); _ = m.workingRest(name) }; return ("rest length", 0...0)
         }

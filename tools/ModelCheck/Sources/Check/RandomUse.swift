@@ -91,6 +91,8 @@ import Foundation
     private var staged: Bool {
         m.persistedText != m.text || (m.today.started && m.prefs.finished == m.today.date && !m.workoutFinished)
             || (m.workoutFinished && m.sessionDate != m.todayDate)
+            // Still going from the day before.
+            || (travels && m.today.started && m.sessionDate != m.todayDate)
     }
 
     /// Everything shown here against another process that works all of it out from a copy of the files.
