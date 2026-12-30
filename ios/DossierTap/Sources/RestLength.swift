@@ -105,7 +105,7 @@ struct RestLengthList: View {
                     Text(RestFormat.clock(model.workingRest(name)))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(RestFormat.clock(model.workingRest(name))))
                 }
                 .padding(.vertical, 8)
                 .frame(minHeight: 52)

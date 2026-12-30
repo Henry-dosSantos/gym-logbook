@@ -474,7 +474,7 @@ struct StepperRow: View {
                 Text(value)
                     .font(.title3.bold())
                     .fontDesign(.rounded)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(value))
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)

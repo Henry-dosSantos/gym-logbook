@@ -169,7 +169,7 @@ struct RepRangeList: View {
                                 Text("\(range.lowerBound)\u{2013}\(range.upperBound) reps")
                                     .font(.subheadline.weight(.semibold))
                                     .monospacedDigit()
-                                    .contentTransition(.numericText())
+                                    .contentTransition(.digits("\(range.lowerBound)\u{2013}\(range.upperBound)"))
                             }
                             // Air above and below a name of three lines.
                             .padding(.vertical, 8)
@@ -359,7 +359,7 @@ struct OneRMCalculator: View {
                 Text(result.map { "\(jsNumber($0)) \(units)" } ?? "\u{2014}")
                     .font(Theme.number(40))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(result.map { jsNumber($0) } ?? ""))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -411,7 +411,7 @@ struct OneRMCalculator: View {
         return Text(text)
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
-            .contentTransition(.numericText())
+            .contentTransition(.digits(text))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .padding(.horizontal, 4)

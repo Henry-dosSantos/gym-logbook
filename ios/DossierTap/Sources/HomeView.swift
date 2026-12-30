@@ -1669,7 +1669,7 @@ struct HomeView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(value)
                         .font(number)
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(value))
                         .animation(Theme.snappy, value: value)
                     if let unit {
                         Text(unit)
@@ -2667,7 +2667,7 @@ struct WorkoutList: View {
                              (Format.weight(model.scale(for: name).set(sets[0]), units: model.unit(name)).map { " at \($0)" } ?? ""))
                             .transition(Theme.sweep)
                     } else {
-                        Text(prefix).contentTransition(.numericText()).rolls(logged.isEmpty)
+                        Text(prefix).contentTransition(.digits(prefix)).rolls(logged.isEmpty)
                             .transition(Theme.sweep)
                         ForEach(sets.indices, id: \.self) { i in
                             // Indented under the count, so the sets read as belonging to it.
@@ -2824,7 +2824,7 @@ private extension WorkoutList {
                     // last left.
                     ForEach(warmupNames.rows(warmups, in: model.key(name), by: { "\($0)" })) { row in
                         SetPill(text: "W " + Format.short(scale.set(row.value)), dim: true, roomy: false)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(Format.short(scale.set(row.value))))
                             .accessibilityLabel("Warm-up, " + Format.set(scale.set(row.value), units: units))
                             // Out of its corner, so it only fills the room the ones after it have left.
                             .transition(Theme.grow(.topLeading))
@@ -3056,7 +3056,7 @@ struct Stat: View {
     var number: Double?
 
     private var transition: ContentTransition {
-        number.map { ContentTransition.numericText(value: $0) } ?? .numericText()
+        number.map { ContentTransition.numericText(value: $0) } ?? .digits(value)
     }
 
     var body: some View {

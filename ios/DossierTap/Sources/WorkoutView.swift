@@ -1157,7 +1157,7 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(model.restRemaining)"))
                     .animation(Theme.snappy, value: model.restRemaining)
                     .fixedSize()
                     .transition(Theme.grow(.leading))
@@ -1297,7 +1297,7 @@ struct WorkoutView: View {
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(model.restRemaining)"))
                     .animation(Theme.snappy, value: model.restRemaining)
             }
             .foregroundStyle(Theme.text)
@@ -1834,7 +1834,7 @@ struct WorkoutView: View {
                             .padding(.horizontal, 8)
                             .padding(.bottom, 2)
                             .overlay(alignment: .bottom) { Capsule().fill(Theme.text).frame(height: 1.5) }
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits("\(range.lowerBound)\u{2013}\(range.upperBound)"))
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -1852,7 +1852,6 @@ struct WorkoutView: View {
                     comparison(set.reps == 1 ? "1RM" : "Est. 1RM",
                                // Tired from the set before it, a drop says nothing about a one-rep max.
                                model.needsWeight || model.dropMode ? "\u{2014}" : shownOneRM(set).map { "\(jsNumber($0.rounded())) \(model.liftUnit)" } ?? "\u{2014}")
-                        .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
                         .contentShape(Rectangle())
                 }
@@ -1967,11 +1966,11 @@ struct WorkoutView: View {
     private func comparison(_ label: String, _ value: String, is kind: String? = nil) -> some View {
         VStack(spacing: 3) {
             Text(label).font(.subheadline.weight(.medium))
-                .contentTransition(.numericText())
+                .contentTransition(.digits(label))
                 .minimumScaleFactor(0.9)
             Text(value).font(.headline)
                 // Another weight or unit for the same set rolls its digits.
-                .contentTransition(.numericText())
+                .contentTransition(.digits(value))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.9)
         }
@@ -2442,7 +2441,7 @@ struct WorkoutView: View {
                     let short = Format.short(set)
                     Text(short)
                         .font(.subheadline.weight(.medium).monospacedDigit())
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits(short))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 11)
@@ -2918,7 +2917,7 @@ struct ValueTile: View {
                             .rolls(switchTitle ?? label, alignment: .center)
                             .padding(.horizontal, 14)
                             .frame(minHeight: Theme.tap)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(switchTitle ?? label))
                             .contentShape(Capsule())
                             .background(labelFill, in: Capsule())
                     }

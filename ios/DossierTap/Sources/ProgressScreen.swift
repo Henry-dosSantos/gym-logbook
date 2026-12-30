@@ -698,7 +698,7 @@ struct ProgressScreen: View {
                         Text(group.id).font(.body.weight(.semibold))
                         Spacer()
                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits("\(group.items.count)"))
                         Image(systemName: "chevron.down")
                             .font(.footnote.bold()).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -753,7 +753,7 @@ struct ProgressScreen: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("\(group.older.count) older").font(.body.weight(.semibold))
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(group.older.count)"))
                     Spacer(minLength: 8)
                     if let since {
                         Text(since).font(.subheadline).foregroundStyle(Theme.mid).multilineTextAlignment(.trailing)
@@ -1054,7 +1054,7 @@ private struct ProgressOrganizer: View {
                     Haptics.success()
                     dismiss()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(draft.count)"))
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
@@ -2181,7 +2181,7 @@ struct ExerciseDetail: View {
                 if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
                     AlongBar {
                         Text(now)
-                            .contentTransition(.numericText())
+                            .contentTransition(.digits(now))
                             .layoutValue(key: AlongBar.Place.self, value: progress)
                     }
                     .font(.subheadline.weight(.semibold))
@@ -2296,7 +2296,7 @@ struct ExerciseDetail: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.semibold))
             Text(value).font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
-                .contentTransition(.numericText())
+                .contentTransition(.digits(value))
             Text(date).font(.footnote)
                 .rolls(date)
         }
@@ -2531,7 +2531,7 @@ struct GoalWeights: View {
                     }
                 }
                 .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
-                .contentTransition(.numericText())
+                .contentTransition(.digits(steps.label(stop.weight)))
                 .fixedSize()
                 .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
                 .transition(Theme.grow())
@@ -2815,7 +2815,7 @@ private struct TrendExplorer: View {
                             Text("0").font(Theme.number(regular ? 40 : 30)).hidden()
                             Text(readout)
                                 .font(Theme.number(regular ? 40 : 30)).monospacedDigit()
-                                .contentTransition(.numericText())
+                                .contentTransition(.digits(readout))
                                 .lineLimit(1).minimumScaleFactor(0.46)
                                 .foregroundStyle(held == nil && !onGoal ? Theme.text : Theme.accent)
                                 // Another unit takes over from the old one: rolled, the longer number ran over "lb" and

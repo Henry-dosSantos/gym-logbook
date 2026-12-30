@@ -35,6 +35,11 @@ RULES = [
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
      r"|\.blurReplace|: AnyTransition = \.opacity",
      {"Theme.swift": 1}),  # Theme.transition itself
+    ("a number that can go down too rolls the way it goes: .contentTransition(.digits(words)) (Moves.swift). "
+     ".numericText() alone rolls up on every minus. Left are clocks that only run one way, typing, dates and words",
+     r"\.numericText\((countsDown: \w+)?\)",
+     {"CardioClock.swift": 1, "Controls.swift": 1, "Cooldown.swift": 1, "HomeView.swift": 1, "ProgressScreen.swift": 2,
+      "RestTimer.swift": 1, "SummarySheet.swift": 1}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",

@@ -399,7 +399,7 @@ extension SettingsScreen {
                         .font(.title3.bold())
                         .fontDesign(.rounded)
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.digits("\(seconds)"))
                         .fixedSize()
                         .frame(maxWidth: .infinity)
                     Button { stepRest(rest, 1) } label: { Image(systemName: "plus") }

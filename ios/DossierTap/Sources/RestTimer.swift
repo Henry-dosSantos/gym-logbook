@@ -344,7 +344,7 @@ private struct TurningRing: View {
                 Text(closing ? "\(max(0, seconds))" : RestFormat.clock(seconds))
                     .font(Theme.number(clockSize * size / 240 * Self.growth))
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .contentTransition(.digits("\(seconds)"))
                     .foregroundStyle(closing ? Theme.restOver : Theme.text)
                     .fixedSize()
                     .scaleEffect(closing ? 1 : 1 / Self.growth)
@@ -507,7 +507,7 @@ struct RestTimerSheet: View {
             }
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
-            .contentTransition(.numericText())
+            .contentTransition(.digits(time))
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Keep") { withAnimation(Theme.spring) { model.keepRest() } }
                 .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: .impact(weight: .light), fullWidth: false, radius: Theme.tap / 2))

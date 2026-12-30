@@ -65,7 +65,7 @@ struct GroupSheet: View {
                     Haptics.success()
                     dismiss()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(.digits("\(picked.count)"))
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 8)
