@@ -1559,8 +1559,11 @@ struct WorkoutView: View {
                 .accessibilityLabel("Delete \(name) from today")
             }
         }
-        .frame(width: tilesOpenCalculator ? Theme.tap : Theme.tap * 2, height: Theme.tap, alignment: .trailing)
+        .frame(width: toolsWidth, height: Theme.tap, alignment: .trailing)
     }
+
+    /// The room beside the name. The name is cut where it begins, so both go by this.
+    private var toolsWidth: CGFloat { tilesOpenCalculator ? Theme.tap : Theme.tap * 2 }
 
     /// Est. 1RM under the tiles opens the calculator, so a button for it beside the name only takes room from the name.
     /// The same through warm-ups, so the name keeps its lines. In the top bar the button stays: Est. 1RM has scrolled away.
@@ -1728,7 +1731,7 @@ struct WorkoutView: View {
     /// The name showing, and under a finger the one beside it.
     private func liftNames(_ now: LiftName) -> some View {
         LiftNames(slide: liftSlide, now: now, span: headerWidth,
-                  room: max(0, headerWidth - (cardioSpec(now.name) == nil ? Theme.tap * 2 + 8 : 0))) { lift in
+                  room: max(0, headerWidth - (cardioSpec(now.name) == nil ? toolsWidth + 8 : 0))) { lift in
             headerName(lift)
                 .font((crowded ? lift.name.count > 26 ? Font.title3 : .title2 : snug ? .title : .largeTitle).bold().leading(.tight))
                 .fontDesign(.rounded)
@@ -4481,13 +4484,16 @@ private struct BarToolsSize: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         // Gone before the bar has come to rest: the last of a movement that slows down was a dot standing beside Note.
         let size = max(0, (share - 0.12) / 0.88)
+        // Seen only once it has most of its room, so it never lies over what stands beside it.
+        let seen = min(1, max(0, 2.5 * size - 1.5))
         content
             .frame(width: 84, height: Theme.tap)
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .scaleEffect(0.8 + 0.2 * size)
-            // Seen only once it has most of its room, so it never lies over what stands beside it.
-            .opacity(min(1, max(0, 2.5 * size - 1.5)))
+            .scaleEffect(max(0.6, size))
+            .opacity(seen)
             .frame(width: 84 * size, height: Theme.tap)
+            // The bar draws the glass of all its buttons together, and an opacity set around one of them does nothing:
+            // hidden that way, it stood over the gym's icon and Note. Out of sight it has no glass at all.
+            .glassEffect(seen > 0 ? .regular.interactive() : .identity, in: Capsule())
             // At the top it takes none of the row, its gap included.
             .padding(.leading, -8 * (1 - min(1, size)))
     }
