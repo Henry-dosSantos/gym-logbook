@@ -21,6 +21,7 @@ import Foundation
 // Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
 // Check damaged SEED COUNT: logs nobody could have written, opened, shown, added to and taken in.
 // Check emptied: the only workout, deleted, doesn't come back from iCloud. (Check seen: the log once the app was opened.)
+// Check efforts: what Light, Maintain and Normal make of today's workout.
 // Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
 // Check rests: a rest goes on when iOS closed the app in the middle of it, and the Watch's Undo and Siri's know the last set.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
@@ -110,6 +111,7 @@ MainActor.assumeIsolated {
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
+    case "efforts": efforts()
     case "unlogged": unlogged()
     case "rests": keptRests()
     case "restDays": restDays()

@@ -371,7 +371,7 @@ public func plannedSuggestion(_ doc: Doc, _ settings: Settings, _ name: String, 
                                      units: units, calendar: calendar) {
         return predicted
     }
-    let n = count ?? targetSets(doc, settings, name, now, calendar: calendar)
+    let n = count ?? targetSets(doc, settings, name, now, effort: effort, place: place, calendar: calendar)
     var sets: [SetInput] = []
     for _ in 0..<max(0, n) {
         sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
@@ -411,6 +411,33 @@ public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ set
         }
     }
     return out == plan ? nil : out
+}
+
+/// `plan` at another effort or place, picked on Today. An exercise still as it was suggested takes the suggestion for
+/// the new one, set count included; so does one made at full effort before that was changed. Of any other, the sets
+/// still as suggested follow, and what was typed or taken off by hand stays.
+public func refitted(_ plan: PlannedWorkout, _ doc: Doc, _ settings: Settings, _ now: Date,
+                     from old: Effort, to effort: Effort, oldPlace: Place = .gym, place: Place = .gym,
+                     units: String = "lb", calendar: Calendar = .log) -> PlannedWorkout {
+    guard old != effort || oldPlace != place else { return plan }
+    var out = plan
+    for i in out.exercises.indices {
+        let ex = out.exercises[i]
+        guard !ex.sets.isEmpty else { continue }
+        func suggested(_ effort: Effort, _ place: Place, count: Int? = nil) -> [SetInput] {
+            plannedSuggestion(doc, settings, ex.name, now, count: count, effort: effort, place: place, units: units,
+                              calendar: calendar).map(\.plain)
+        }
+        if suggested(old, oldPlace) == ex.sets || suggested(.full, oldPlace) == ex.sets {
+            out.exercises[i].sets = suggested(effort, place)
+        } else {
+            let before = suggested(old, oldPlace, count: ex.sets.count), after = suggested(effort, place, count: ex.sets.count)
+            for j in ex.sets.indices where j < before.count && j < after.count && ex.sets[j] == before[j] {
+                out.exercises[i].sets[j] = after[j]
+            }
+        }
+    }
+    return out
 }
 
 extension PlannedExercise {

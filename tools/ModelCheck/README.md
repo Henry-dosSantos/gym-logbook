@@ -26,6 +26,8 @@ they use of iOS. Nothing here ships.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
   changed or RPE is turned off.
+- **efforts**: Light, Maintain or Normal picked on Today, or during the workout, leaves its sets and weights as they were (a
+  long log, one workout, a preset never done, a saved plan), changes what was typed by hand, or Normal doesn't bring all back.
 - **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
   app, turn up for another set, or got into the log.
 - **rests**: a rest under way, one that ran out, or one set aside by a drop isn't there again to the second after iOS closed
