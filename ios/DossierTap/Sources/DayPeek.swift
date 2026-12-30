@@ -294,10 +294,9 @@ struct PeekDay: Equatable {
             case let .workout(workout, planned: _): read(workout, model)
             case .rest: rest(model)
             case .missed:
-                // A day without a workout between two others was a rest day.
                 if model.trip(on: date) != nil {
                     rest(model)
-                } else if model.history.contains(where: { $0.date < day.date }) || model.plans.plan(on: date)?.isRest == true {
+                } else if model.wasRestDay(date) {
                     title = "Rest day"
                 } else {
                     title = "No workout logged"

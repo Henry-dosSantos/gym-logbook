@@ -543,7 +543,7 @@ struct HistoryScreen: View {
     private func mark(_ d: DayDate, _ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> Mark {
         if byDate[d] != nil { return .done }
         if plans.plan(on: d)?.isRest == true { return .rest }
-        guard d >= today else { return .empty }
+        guard d >= today else { return model.wasRestDay(d) ? .rest : .empty }
         if plans.plan(on: d) != nil { return .coming }
         if let s = suggestions[d] { return isRestDay(s) ? .rest : .coming }
         return .empty
@@ -776,7 +776,7 @@ struct HistoryScreen: View {
     @ViewBuilder private func notLogged(_ day: DayDate, today: DayDate) -> some View {
         if day < today {
             let rest = plans.plan(on: day)?.isRest == true
-            Text(rest ? restWord(day) : "No workout logged").foregroundStyle(Theme.mid)
+            Text(rest || model.wasRestDay(day) ? restWord(day) : "No workout logged").foregroundStyle(Theme.mid)
                 .padding(.horizontal, Theme.inset).padding(.bottom, Theme.near)
             // A rest day can still get a walk or a workout: the editor renames the day when something is added.
             Button("Log workout", systemImage: "plus") {
