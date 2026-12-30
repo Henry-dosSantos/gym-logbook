@@ -3073,7 +3073,7 @@ private struct TrendExplorer: View {
         let window = live.shown ?? window
         let shown = window.upperBound.timeIntervalSince(window.lowerBound)
         show(zoomedWindow(window, to: swipedSpan(shown, by: Double(dy)),
-                          at: day.timeIntervalSince(window.lowerBound) / max(1, shown), within: bounds))
+                          at: day.timeIntervalSince(window.lowerBound) / max(1, shown), within: bounds), from: window)
     }
 
     /// The finger lifted: the session it zoomed around stays shown, and nearly the whole period goes back to all of it.
@@ -3101,10 +3101,14 @@ private struct TrendExplorer: View {
         return pinchBase != nil
     }
 
-    private func show(_ next: ClosedRange<Date>, by hand: ChartHand = .chart) {
+    /// `from`: what the chart showed when they came down.
+    private func show(_ next: ClosedRange<Date>, from: ClosedRange<Date>, onStrip: Bool = false) {
         guard live.shown != next else { return }
+        var glide = live.shown == nil ? ZoomGlide(from) : live.glide ?? ZoomGlide(from)
+        glide.move(to: next)
+        live.glide = glide
         var move = Transaction(animation: nil)
-        move.chartHand = hand
+        move.chartHand = ChartHand(glides: onStrip || glide.widened, widens: glide.widens)
         withTransaction(move) { live.shown = next }
     }
 
@@ -3122,10 +3126,11 @@ private struct TrendExplorer: View {
             && abs(next.upperBound.timeIntervalSince(inPeriod.upperBound)) < slack
         let isAll = !isPeriod && shown > bounds.upperBound.timeIntervalSince(bounds.lowerBound) * 0.9
         if isPeriod || isAll { zoomTrail.removeAll() }
-        zoomGlides = true
+        // What is left of the fingers' own glide goes on as it was.
+        zoomGlides = live.shown == nil || live.glide?.byRatio != true
         var move = Transaction(animation: !reduceMotion && (isPeriod || isAll || glides) ? .smooth(duration: 0.45) : nil)
         // Let go where it was: the last of its glide still plays out.
-        if move.animation == nil { move.chartHand = .strip }
+        if move.animation == nil { move.chartHand = ChartHand(glides: true, widens: live.glide?.widens == true) }
         withTransaction(move) {
             live.shown = nil
             zoom = isPeriod || isAll ? nil : ZoomWindow(start: next.lowerBound, end: next.upperBound)
@@ -3136,6 +3141,7 @@ private struct TrendExplorer: View {
     /// A tap on a period shows the whole of it, the one already chosen too.
     private func pick(_ next: ProgressPeriod) {
         zoomTrail.removeAll()
+        live.glide = nil
         zoomGlides = false
         zoom = nil
         period = next
@@ -3155,7 +3161,7 @@ private struct TrendExplorer: View {
         }
         guard let next = live.pull?.move(fingers) else { return }
         live.hold(fingers.count)
-        show(next, by: .strip)
+        show(next, from: window, onStrip: true)
     }
 
     /// A tap on the strip beside the window brings the window there, `time` from where it is.
@@ -3264,7 +3270,7 @@ private struct TrendExplorer: View {
         let slid = abs(across) > 8 ? across - (across < 0 ? -8 : 8) : 0
         let next = heldWindow(base, to: base.upperBound.timeIntervalSince(base.lowerBound) / max(0.05, Double(pinchScale)),
                               from: pinchFraction, at: pinchFraction + slid / width, within: bounds)
-        show(next)
+        show(next, from: base)
     }
 
     /// Both fingers lifted: nearly the period, or nearly everything, snaps to it. A pinch ticks; a plain slide does not.
@@ -3413,8 +3419,13 @@ extension Goal {
     }
 }
 
-/// Whose fingers moved the chart with this change (nil: nobody's). `LivePlot` goes by it.
-private enum ChartHand { case chart, strip }
+/// Fingers moved the chart with this change (nil: they didn't). `LivePlot` goes by it.
+private struct ChartHand {
+    /// The time glides after them: they are on the strip, or have zoomed out. Else it is exactly under them.
+    let glides: Bool
+    /// They are zooming out (`ZoomGlide`).
+    let widens: Bool
+}
 
 private struct ChartHandKey: TransactionKey {
     static let defaultValue: ChartHand? = nil
@@ -3442,11 +3453,16 @@ private struct LivePlot: View {
         let window = live.shown ?? window
         let duration = max(86400, window.upperBound.timeIntervalSince(window.lowerBound))
         let end = window.lowerBound.addingTimeInterval(duration)
-        let now = plot.over(duration, until: end, holdsSpot: live.shown != nil || plot.holdsSpot, goalShown: goalShown(end))
-        let margin = live.shown == nil ? 0 : reachMargin, (low, high) = now.reach(margin)
+        let glide = live.glide
+        let now = plot.over(duration, until: end, holdsSpot: live.shown == nil ? plot.holdsSpot : glide?.byRatio != true,
+                            still: glide?.still ?? 1, goalShown: goalShown(end))
+        let margin = live.shown == nil ? 0 : glide?.margin ?? reachMargin, (low, high) = now.reach(margin)
         GlidingPlot(low: low, high: high, margin: margin, plot: now)
             // Under fingers the time follows them and the weights glide after it (see `GlidingPlot`).
-            .transaction { if $0.chartHand != nil { $0.animation = reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 1) } }
+            .transaction {
+                // Zooming out the height is in a hurry: it makes room for what comes in.
+                if let hand = $0.chartHand { $0.animation = reduceMotion ? nil : .spring(response: hand.widens ? 0.25 : 0.4, dampingFraction: 1) }
+            }
     }
 
     /// How much of the way from the line's last session to the goal is in view.
@@ -3479,10 +3495,12 @@ private struct GlidingPlot: View, Animatable {
     var body: some View {
         plot.reaching(low, high, margin)
             // A pixel on the strip can be days on the chart: from one to the next it glides, a few frames behind the
-            // finger, which is on the strip and not on it. Fingers on the chart itself keep the day they hold under them.
+            // finger, which is on the strip and not on it. Fingers on the chart itself keep the day they hold under them:
+            // exactly until they zoom out, and then because that is the day standing still (`ZoomGlide.still`).
             .transaction {
                 guard let hand = $0.chartHand else { return }
-                $0.animation = hand == .chart || reduceMotion ? nil : .interactiveSpring(response: 0.12, dampingFraction: 1, blendDuration: 0)
+                $0.animation = !hand.glides || reduceMotion ? nil
+                    : .interactiveSpring(response: hand.widens ? 0.3 : 0.12, dampingFraction: 1, blendDuration: 0)
             }
     }
 }
@@ -3537,6 +3555,8 @@ private struct TrendPlot: View, Animatable {
     /// spot zoomed into stands still. By the logarithm that spot swung off to the left and back.
     var duration: Double
     var holdsSpot: Bool
+    /// By the logarithm: how far across the day is that stands still (`ZoomGlide.still`). 1 is the right edge.
+    var still = 1.0
     /// How far the goal's line has come out of the last session: 0 with no goal, 1 all the way. It grows out of that
     /// point and draws back into it.
     var goalShown: Double
@@ -3554,12 +3574,13 @@ private struct TrendPlot: View, Animatable {
     /// What was written on the selected session's day, beside its point.
     var note: String? = nil
 
-    func over(_ duration: Double, until end: Date, holdsSpot: Bool, goalShown: Double) -> TrendPlot {
+    func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double) -> TrendPlot {
         var plot = self
         plot.endTime = end.timeIntervalSinceReferenceDate
         plot.logDuration = log(duration)
         plot.duration = duration
         plot.holdsSpot = holdsSpot
+        plot.still = still
         plot.goalShown = goalShown
         return plot
     }
@@ -3575,9 +3596,14 @@ private struct TrendPlot: View, Animatable {
     /// How long a stretch is shown, in seconds.
     private var seconds: Double { holdsSpot ? max(1, duration) : exp(logDuration) }
 
+    /// The right edge drawn, as seconds since the reference date.
+    private var rightEdge: Double {
+        holdsSpot ? endTime : glidedEnd(endTime, linear: duration, length: seconds, still: still)
+    }
+
     /// How far across every session stands: 0 the left side, 1 the right.
     private var places: [Double] {
-        let end = Date(timeIntervalSinceReferenceDate: endTime), seconds = seconds
+        let end = Date(timeIntervalSinceReferenceDate: rightEdge), seconds = seconds
         return series.map { 1 - end.timeIntervalSince($0.date) / seconds }
     }
 
@@ -3747,7 +3773,7 @@ private struct TrendPlot: View, Animatable {
             }
             if shown > 0.01, let previous {
                 let part = CGFloat(shown), edge = CGFloat(left + width), level = CGFloat(y(goalLoad))
-                let far = goalTime.map { CGFloat(left + width * (1 + ($0.timeIntervalSinceReferenceDate - endTime) / seconds)) } ?? edge
+                let far = goalTime.map { CGFloat(left + width * (1 + ($0.timeIntervalSinceReferenceDate - rightEdge) / seconds)) } ?? edge
                 let endPoint = CGPoint(x: previous.x + (far - previous.x) * part, y: previous.y + (level - previous.y) * part)
                 // The ring grows once the goal itself is nearly in view.
                 let ring = max(0, min(1, (shown - 0.9) * 10))
