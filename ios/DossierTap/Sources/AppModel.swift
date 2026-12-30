@@ -51,6 +51,8 @@ struct Prefs: Codable, Equatable {
     }
 
     func initialEffort(_ doc: Doc, on now: Date) -> (effort: Effort, reason: String?) {
+        // Picked by hand today: that stays, also after a look at another app.
+        if let effortDate, effortDate == DayDate(now) { return (effort, nil) }
         let sessions = training(on: now)
         return startingEffort(doc, remembered: effort, now, bjjDays: Set(sessions.flatMap(\.days)),
                               bjjEffort: sessions.contains { $0.effort == .light } ? .light : .maintain,
@@ -60,6 +62,8 @@ struct Prefs: Codable, Equatable {
     var sportName: String = ""
     var sportDays: [Int] = []
     var sportEffort: Effort = .maintain
+    /// The day `effort` was picked by hand on Today.
+    var effortDate: DayDate?
     /// The date ("12/2") a place was picked on Home before the day started. It only counts on that date: other days
     /// start where the last workout was. (Named for the apartment, the first such place.)
     var apartmentDate: String?
@@ -268,6 +272,7 @@ struct Prefs: Codable, Equatable {
             ?? old.decodeIfPresent([Int].self, forKey: .bjjDays) ?? []
         sportEffort = try c.decodeIfPresent(Effort.self, forKey: .sportEffort)
             ?? old.decodeIfPresent(Effort.self, forKey: .bjjEffort) ?? .maintain
+        effortDate = try? c.decodeIfPresent(DayDate.self, forKey: .effortDate)
         apartmentDate = try c.decodeIfPresent(String.self, forKey: .apartmentDate)
         apartmentUnavailable = try c.decodeIfPresent([String].self, forKey: .apartmentUnavailable) ?? []
         placeChoice = (try? c.decodeIfPresent(Place.self, forKey: .placeChoice)) ?? .apartment
@@ -338,7 +343,7 @@ struct Prefs: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, apartmentDate, apartmentUnavailable
+        case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, effortDate, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
@@ -365,7 +370,7 @@ struct Prefs: Codable, Equatable {
             // Setup itself is each phone's own.
             case .onboarded, .setupDone: return false
             // The workout or the day under way.
-            case .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
+            case .effortDate, .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
             case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .swaps, .swapDate, .added, .addedDate, .keptList, .keptSupersets, .keptDate: return false
             case .lastActivity, .activityDate, .sessionStart, .sessionStartDate: return false
             }
@@ -1609,7 +1614,7 @@ final class AppModel: ObservableObject {
         }
         if let starter = starterNames(day.name) {
             let items = starter.map { name -> PlanItem in
-                let sets = starterSets(name)
+                let sets = starterSets(name, on: todayDate)
                 return PlanItem(name: name, set: sets.first, sets: sets)
             }
             planCache[day.key] = items
@@ -1917,7 +1922,10 @@ final class AppModel: ObservableObject {
     func chooseEffort(_ new: Effort) {
         effort = new
         effortReason = nil
-        setPrefs { $0.effort = new }  // also drops the cached plan
+        setPrefs {  // also drops the cached plan
+            $0.effort = new
+            $0.effortDate = DayDate(now)
+        }
     }
 
     /// Switches today's effort mid-workout and fills the current set again to match.
@@ -2011,7 +2019,7 @@ final class AppModel: ObservableObject {
 
     func setExtraTraining(_ sessions: [ExtraTraining]) {
         let efforts = planEfforts()
-        setPrefs { $0.additionalTraining = sessions }
+        setPrefs { $0.additionalTraining = sessions; $0.effortDate = nil }
         rerunStartingEffort()
         refreshPlans(from: doc, efforts: efforts)
     }
@@ -2023,14 +2031,14 @@ final class AppModel: ObservableObject {
 
     func setSportDays(_ days: [Int]) {
         let efforts = planEfforts()
-        setPrefs { $0.sportDays = days.sorted() }
+        setPrefs { $0.sportDays = days.sorted(); $0.effortDate = nil }
         rerunStartingEffort()
         refreshPlans(from: doc, efforts: efforts)
     }
 
     func setSportEffort(_ new: Effort) {
         let efforts = planEfforts()
-        setPrefs { $0.sportEffort = new }
+        setPrefs { $0.sportEffort = new; $0.effortDate = nil }
         rerunStartingEffort()
         refreshPlans(from: doc, efforts: efforts)
     }
@@ -3600,9 +3608,12 @@ final class AppModel: ObservableObject {
         // Nothing was logged before it: the workout is provisional again, with its own order (`applyRemoval`).
         if opening == nil {
             setPrefs { logged.kept.restore(&$0) }
-            cachedSteps = nil
-            refresh()
+        } else {
+            stagedOrder = logged.kept.stagedOrder
+            stagedPins = logged.kept.stagedPins
         }
+        cachedSteps = nil
+        refresh()
         let k = key(logged.name)
         if let edited = logged.edited { editedDrafts[k] = (edited.index, edited.suggested, edited.draft) }
         if current.map(key) == k {

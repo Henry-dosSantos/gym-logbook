@@ -537,7 +537,7 @@ struct WorkoutEditor: View {
             }, onDrop: { index, drop in
                 editing = LoggedSet(name: exercise.name, index: index, set: exercise.sets[index].drops[drop], drop: drop)
             }, onAdd: {
-                let next = exercise.sets.last ?? model.suggestedSets(exercise.name).first ?? SetInput(weight: nil, reps: 8)
+                let next = exercise.sets.last ?? model.suggestedSets(exercise.name, on: at.date).first ?? SetInput(weight: nil, reps: 8)
                 withAnimation(animation) {
                     model.addToWorkout(entry: at.entry, [PlannedExercise(name: exercise.name, sets: [next])])
                 }
@@ -617,7 +617,7 @@ struct WorkoutEditor: View {
         }
         picking = false
         withAnimation(animation) {
-            model.addToWorkout(entry: at.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name))])
+            model.addToWorkout(entry: at.entry, [PlannedExercise(name: name, sets: model.suggestedSets(name, on: at.date))])
         }
     }
 }
