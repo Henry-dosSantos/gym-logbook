@@ -1,0 +1,23 @@
+name: Type pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-0sx3mr]
+concurrency:
+  group: type-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  draw:
+    # No simulator and no app build: one small program that measures Apple's own fonts and rows, and draws.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" || true
+          xcodebuild -version; sw_vers
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          swiftc -swift-version 5 -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
+            -Fsystem "$SDK/System/iOSSupport/System/Library/Frameworks" -I "$SDK/System/iOSSupport/usr/lib/swift" \
+            -L "$SDK/System/iOSSupport/usr/lib/swift" tools/TypePictures/main.swift -o /tmp/type
+          /tmp/type
