@@ -14,6 +14,8 @@ struct StripPoint: Equatable {
 @MainActor @Observable final class LiveWindow {
     /// Nil when no finger is on it: the chart's own zoom, or its period, is shown.
     var shown: ClosedRange<Date>?
+    /// How the chart follows them there. It changes only together with `shown`, and stays for the last of its glide.
+    @ObservationIgnored var glide: ZoomGlide?
     /// How many fingers hold the window on the strip. Only that window reads it.
     private(set) var fingers = 0
     /// What they hold. Nothing is drawn from it.
