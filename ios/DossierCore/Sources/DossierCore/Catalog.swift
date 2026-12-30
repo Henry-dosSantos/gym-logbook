@@ -118,7 +118,7 @@ public func properName(_ name: String) -> String {
         let lower = word.lowercased()
         if abbreviations.contains(lower) { return lower.uppercased() }
         // The letter of "Upper A" is a name, not an article.
-        let letter = lower == "a" && (i == words.count - 1 || (word == "A" && !smallWords.contains(words[i - 1].lowercased())))
+        let letter = lower == "a" && (i == 0 || i == words.count - 1 || (word == "A" && !smallWords.contains(words[i - 1].lowercased())))
         if i > 0, smallWords.contains(lower), !letter { return lower }
         // The first letter, also behind a bracket: "(Heavy)".
         guard let first = lower.firstIndex(where: \.isLetter) else { return word }
