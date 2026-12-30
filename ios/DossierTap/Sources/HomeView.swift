@@ -406,14 +406,16 @@ struct HomeView: View {
                         if showHeading {
                             if scene.style != .week { Spacer(minLength: 0) }
                             restHeadline(scene, width: area.size.width,
-                                         height: area.size.height - (tight ? 132 : 150))
+                                         height: area.size.height - (tight ? scene.style == .week ? 140 : 132 : 150))
                                 .zIndex(1)
                             trainingNote
                         }
                         // The dog on the week reaches above the next workout's button.
                         Spacer(minLength: scene.style == .week ? area.size.width * 0.18 : 8)
                         WeekStrip(days: week, today: restDayName, tight: tight, big: false, plan: nil,
-                                  roof: Self.roof(tight), perch: AnyView(upcoming(plan, week, scene, area.size.width)))
+                                  roof: Self.roof(tight), perch: AnyView(upcoming(plan, week, scene, area.size.width)),
+                                  // The dog's paws and tail hang over the tiles' upper edge: they stay off the letters.
+                                  headroom: scene.style == .week ? 7 : 0)
                         if typeSize.isAccessibilitySize {
                             preparationTiles(plan, resting: true).padding(.top, 12)
                         }
@@ -3554,6 +3556,8 @@ struct WeekCell: View {
     let colors: DayColors?
     /// The iPad dashboard's larger cell.
     var big = false
+    /// Room kept above the day's letter, for what lies on the tile.
+    var headroom: CGFloat = 0
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -3631,6 +3635,7 @@ struct WeekCell: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
+        .padding(.vertical, headroom)
         .frame(maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
         .background(ground, in: shape)
         .overlay(alignment: .topTrailing) {
