@@ -1,0 +1,46 @@
+name: Compile only
+on:
+  push:
+    branches: [claude/project-thread-0sx3mr]
+concurrency:
+  group: compile-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: ios/DossierCore
+        run: swift test 2>&1 | tail -n 30
+        shell: bash -eo pipefail {0}
+      - run: command -v python3 || (apt-get update && apt-get install -y python3)
+      - run: python3 tools/UICheck/rules.py
+      - run: tools/ModelCheck/check.sh
+  app:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Type pictures
+        continue-on-error: true
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          swiftc -swift-version 5 -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
+            -Fsystem "$SDK/System/iOSSupport/System/Library/Frameworks" -I "$SDK/System/iOSSupport/usr/lib/swift" \
+            -L "$SDK/System/iOSSupport/usr/lib/swift" tools/TypePictures/main.swift -o /tmp/type
+          /tmp/type
+      - run: brew install xcodegen
+      - working-directory: ios/DossierTap
+        run: |
+          xcodegen generate
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || {
+              grep -E "error:|error :" build.log | sort -u | head -n 150
+              tail -n 40 build.log
+              exit 1
+            }
+          grep -E "warning:" build.log | sort -u | head -n 60 || true
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build-for-testing > tests.log 2>&1 || { grep -E "error:" tests.log | sort -u | head -n 50; tail -n 20 tests.log; exit 1; }
