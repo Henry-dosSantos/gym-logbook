@@ -442,22 +442,31 @@ extension SettingsScreen {
             }
             lookTile
             orderTile
-            SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
-                get: { model.prefs.restTimer },
-                set: { on in
-                    if on, model.prefs.restNotify { RestNotifications.requestPermission() }
-                    withAnimation(Theme.spring) { model.setRestTimer(on) }
-                }))
-            SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                get: { speakWhenRestEnds },
-                set: { on in
-                    withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                    if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
-                }))
-            SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
-                                        set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-            SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
-                                        set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+            // One card, as rows that belong together stand on Apple's pages: the list under them comes up sooner.
+            SettingsCard(title: "While you train", explain: Self.trainBlurb, rows: true) {
+                Group {
+                    SettingSwitch("Rest timer", isOn: Binding(
+                        get: { model.prefs.restTimer },
+                        set: { on in
+                            if on, model.prefs.restNotify { RestNotifications.requestPermission() }
+                            withAnimation(Theme.spring) { model.setRestTimer(on) }
+                        }))
+                    Divider()
+                    SettingSwitch("Speak when rest ends", isOn: Binding(
+                        get: { speakWhenRestEnds },
+                        set: { on in
+                            withAnimation(Theme.spring) { speakWhenRestEnds = on }
+                            if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
+                        }))
+                    Divider()
+                    SettingSwitch("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
+                                                set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
+                    Divider()
+                    SettingSwitch("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
+                                                set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+                }
+                .environment(\.settingsRow, Theme.row)
+            }
         }
     }
 }
@@ -644,6 +653,7 @@ extension SettingsScreen {
 
     private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."
 
+    private static let trainBlurb = "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once."
     private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 

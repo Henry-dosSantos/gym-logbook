@@ -420,19 +420,23 @@ struct ProgressScreen: View {
                     if !all.isEmpty, !splits {
                         ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
-                    Button { up.calculator = true } label: {
-                        CalculatorGlyph()
-                            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-                            .modifier(ChipStyle(active: false))
-                    }
-                    .buttonStyle(.fluid)
-                    .accessibilityLabel("1RM calculator")
-                    if !all.isEmpty {
-                        ProgressPinButton(drag: drag, pins: layout.pins) {
-                            searching = false
-                            up.panel = .pins
+                    // One capsule for the two: beside lb/kg, a third button of its own crowded the bar.
+                    HStack(spacing: 0) {
+                        Button { up.calculator = true } label: {
+                            CalculatorGlyph()
+                                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                                .modifier(ChipStyle(active: false))
+                        }
+                        .buttonStyle(.fluid)
+                        .accessibilityLabel("1RM calculator")
+                        if !all.isEmpty {
+                            ProgressPinButton(drag: drag, pins: layout.pins) {
+                                searching = false
+                                up.panel = .pins
+                            }
                         }
                     }
+                    .background(Theme.tile, in: Capsule())
                 } search: {
                     if !all.isEmpty { searchBar }
                 }
