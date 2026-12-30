@@ -49,7 +49,7 @@ for u in $se $max; do
 done
 # A new simulator indexes and sets itself up for minutes, and tests time out meanwhile on a slow Mac. Wait for quiet.
 if [ -n "${LOOK_RUNS:-}" ]; then
-  for _ in $(seq "${LOOK_SETTLE:-40}"); do
+  for _ in $(seq 40); do
     load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 5 ] && break; sleep 15
   done
   echo "QA settled at load $load after $SECONDS s"
@@ -92,7 +92,7 @@ send() {
   local f j
   for f in "$@"; do
     case "$f" in
-      *.png) j="${f%.png}.jpg"; sips -Z "${LOOK_PIXELS:-1000}" -s format jpeg -s formatOptions "${LOOK_QUALITY:-45}" "$f" --out "$j" > /dev/null 2>&1 || continue ;;
+      *.png) j="${f%.png}.jpg"; sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out "$j" > /dev/null 2>&1 || continue ;;
       *) j="$f"; [ -f "$j" ] || continue ;;
     esac
     echo "QA IMG $(basename "$j") BEGIN"; base64 -i "$j" | tr -d '\n'; echo; echo "QA IMG $(basename "$j") END"

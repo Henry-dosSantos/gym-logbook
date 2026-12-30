@@ -353,10 +353,34 @@ final class WeekStripTests: XCTestCase {
         XCTAssertEqual(monday.last?.date, day(2026, 12, 20))
     }
 
-    func testDoneWinsAndPastDaysWithoutAWorkoutAreNone() {
+    func testDoneWinsAndDaysBeforeTheFirstWorkoutAreNone() {
         let w = strip([(day(2026, 12, 14), "Push")])
         XCTAssertEqual(state(w, day(2026, 12, 14)), .done("Push"))
-        XCTAssertEqual(state(w, day(2026, 12, 13)), WeekDay.State.none)  // a Sunday the schedule rests, but past: none
+        XCTAssertEqual(state(w, day(2026, 12, 13)), WeekDay.State.none)  // before the log began
+        XCTAssertEqual(state(strip(planned: [day(2026, 12, 14): "Push"]), day(2026, 12, 14)), WeekDay.State.none)
+    }
+
+    /// Henry, Dec 30 2026: pulled on Sunday, didn't open the app on Tuesday, and Tuesday was blank on Wednesday.
+    func testAPastDayWithNothingLoggedWasARestDay() {
+        let w = strip([(day(2026, 12, 13), "Pull")])
+        XCTAssertEqual(state(w, day(2026, 12, 14)), .rest)
+        // Also with a workout still planned there; it moves on, the day stays a rest day.
+        XCTAssertEqual(state(strip([(day(2026, 12, 13), "Pull")], planned: [day(2026, 12, 14): "Push"]), day(2026, 12, 14)), .rest)
+        // A whole week gone by.
+        let before = weekStrip(parseDoc(logText([(day(2026, 12, 1), "Push")])), s, weekly, now, weeks: -1,
+                               calendar: calendar(firstWeekday: 1))
+        XCTAssertEqual(before.map(\.state), Array(repeating: .rest, count: 7))
+        XCTAssertFalse(wasRestDay(parseDoc(logText([(day(2026, 12, 13), "Pull")])), day(2026, 12, 15), now))  // today
+    }
+
+    /// A class or a walk doesn't move the schedule on, but its day was no rest day.
+    func testAPastClassOrWalkShowsInsteadOfRest() {
+        let pilates = CardioEntry(activity: classActivity("Pilates")!, place: .indoor, minutes: 50).logText
+        let doc = parseDoc(logText([(day(2026, 12, 7), "Push")]) + "\n\n12/14/26\nPilates\n\(pilates)\n")
+        let w = weekStrip(doc, s, weekly, now, split: ["Push", "Pull", "Legs"], calendar: calendar(firstWeekday: 1))
+        XCTAssertEqual(state(w, day(2026, 12, 14)), .done("Pilates"))
+        XCTAssertEqual(state(w, day(2026, 12, 13)), .rest)
+        XCTAssertEqual(state(w, day(2026, 12, 15)), .planned("Pull"))
     }
 
     func testComingDaysFollowTheScheduleWithRestQuiet() {

@@ -117,6 +117,7 @@ struct SettingsScreen: View {
         let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio heart rate zones bpm class pilates core private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let graph = matches("training progress graph line chart steady estimated max 1rm")
+        let likely = matches("training progress goal goals likely dates date range graph")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup", explain: "Your workout days, rest days and other training.", rows: true) {
@@ -138,6 +139,7 @@ struct SettingsScreen: View {
         if progression { progressionCard }
         if matches("training rep ranges reps progression every exercise") { repRangesCard }
         if graph { graphCard }
+        if likely { likelyCard }
         if advanced { advancedCard }
         if log { logExportCard }
         if backups { backupCard }
@@ -330,7 +332,7 @@ extension SettingsScreen {
             destination("Places", "mappin.and.ellipse", blurb: "Where you train: the gym, home, or places you add.",
                         value: "\(model.places.count)") { PlacesList() }
             rowDivider()
-            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; graphCard; advancedCard }
+            destination("Progression", "chart.line.uptrend.xyaxis", blurb: "When the suggested reps and weight go up.", value: progressionValue) { progressionCard; graphCard; likelyCard; advancedCard }
             rowDivider()
             destination("Rep ranges", "arrow.up.and.down.text.horizontal", blurb: "How many reps to aim for on each exercise.", scrollBar: true) { RepRangeList() }
             rowDivider()
@@ -442,48 +444,30 @@ extension SettingsScreen {
             }
             lookTile
             orderTile
-            if LayoutTrial.has("switches") {
-                AnyView(SettingsCard(title: "While you train", explain: "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once.", rows: true) {
-                    Group {
+            // One card, as rows that belong together stand on Apple's pages: the list under them comes up sooner.
+            SettingsCard(title: "While you train", explain: Self.trainBlurb, rows: true) {
+                Group {
                     SettingSwitch("Rest timer", isOn: Binding(
                         get: { model.prefs.restTimer },
                         set: { on in
                             if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                             withAnimation(Theme.spring) { model.setRestTimer(on) }
                         }))
-                        Divider()
+                    Divider()
                     SettingSwitch("Speak when rest ends", isOn: Binding(
                         get: { speakWhenRestEnds },
                         set: { on in
                             withAnimation(Theme.spring) { speakWhenRestEnds = on }
                             if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
                         }))
-                        Divider()
+                    Divider()
                     SettingSwitch("Show RPE in logging screen", isOn: Binding(get: { model.prefs.showRPE },
                                                 set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-                        Divider()
+                    Divider()
                     SettingSwitch("Show 1RM in logging screen", isOn: Binding(get: { model.prefs.showOneRM },
                                                 set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
-                    }
-                    .environment(\.settingsRow, Theme.row)
-                })
-            } else {
-                SettingToggle("Rest timer", "Starts by itself when you log a set.", isOn: Binding(
-                    get: { model.prefs.restTimer },
-                    set: { on in
-                        if on, model.prefs.restNotify { RestNotifications.requestPermission() }
-                        withAnimation(Theme.spring) { model.setRestTimer(on) }
-                    }))
-                SettingToggle("Speak when rest ends", "Says your next set out loud when the timer ends, while Dossier is on screen.", isOn: Binding(
-                    get: { speakWhenRestEnds },
-                    set: { on in
-                        withAnimation(Theme.spring) { speakWhenRestEnds = on }
-                        if on, model.restEnds != nil { RestSpeaker.shared.beginRest() } else if !on { RestSpeaker.shared.cancel() }
-                    }))
-                SettingToggle("Show RPE in logging screen", Self.rpeBlurb, isOn: Binding(get: { model.prefs.showRPE },
-                                            set: { on in withAnimation(Theme.snappy) { model.setShowRPE(on) } }))
-                SettingToggle("Show 1RM in logging screen", Self.oneRMBlurb, isOn: Binding(get: { model.prefs.showOneRM },
-                                            set: { on in withAnimation(Theme.snappy) { model.setShowOneRM(on) } }))
+                }
+                .environment(\.settingsRow, Theme.row)
             }
         }
     }
@@ -669,8 +653,15 @@ extension SettingsScreen {
         }
     }
 
+    /// On from the start (Henry, 2026-12-30).
+    fileprivate var likelyCard: some View {
+        SettingToggle("Likely dates on goals", "When you’ll probably reach a goal, from your last three months. Shows once a lift has 8 sessions and is clearly going up. It’s an estimate, and progress often slows down.",
+                      isOn: Binding(get: { model.prefs.goalLikely }, set: { on in withAnimation(Theme.snappy) { model.setGoalLikely(on) } }))
+    }
+
     private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."
 
+    private static let trainBlurb = "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once."
     private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 

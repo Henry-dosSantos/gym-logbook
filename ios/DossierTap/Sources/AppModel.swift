@@ -93,6 +93,8 @@ struct Prefs: Codable, Equatable {
     var showOneRM = false
     /// The charts of weights draw each day's estimated max. Off: its heaviest set, easier days left out (Henry, 2026-12-27).
     var chartsEstimate = false
+    /// The days a goal is likely to be reached, on its graph. On from the start (Henry, 2026-12-30).
+    var goalLikely = true
     var rpeOn: Bool { showRPE }
     var oneRMOn: Bool { showOneRM }
 
@@ -287,6 +289,7 @@ struct Prefs: Codable, Equatable {
         renamedActivities = (try? c.decodeIfPresent([String: String].self, forKey: .renamedActivities)) ?? [:]
         showOneRM = try c.decodeIfPresent(Bool.self, forKey: .showOneRM) ?? false
         chartsEstimate = try c.decodeIfPresent(Bool.self, forKey: .chartsEstimate) ?? false
+        goalLikely = try c.decodeIfPresent(Bool.self, forKey: .goalLikely) ?? true
         split = try c.decodeIfPresent(SplitPreset.self, forKey: .split) ?? .auto
         customSplit = try c.decodeIfPresent([String].self, forKey: .customSplit) ?? []
         starterSplit = (try? c.decodeIfPresent(SplitPreset.self, forKey: .starterSplit)) ?? nil
@@ -349,7 +352,7 @@ struct Prefs: Codable, Equatable {
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
-        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, dayMerges, hiddenDays, dayList, classes, renamedActivities
+        case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, goalLikely, dayMerges, hiddenDays, dayList, classes, renamedActivities
         case pinnedKeys, lastActivity, activityDate, sessionStart, sessionStartDate, supersets, supersetDate, removedKeys, removedDate, swaps, swapDate, added, addedDate, keptList, keptSupersets, keptDate
         case beginnerTips, beginnerTipsSeen
 
@@ -362,7 +365,7 @@ struct Prefs: Codable, Equatable {
             case .exerciseUnits, .speedUnit, .progressUnit, .powerlifter: return true
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
             case .dayMerges, .hiddenDays, .dayList, .classes, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
-            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate: return true
+            case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate, .goalLikely: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
@@ -1557,6 +1560,17 @@ final class AppModel: ObservableObject {
         return !currentSets.isEmpty && currentSets.count >= target
     }
 
+    /// The last exercise of the list is done, or wherever it is left, every one is.
+    var nothingLeftToLog: Bool {
+        guard currentDone else { return false }
+        if workoutNextName == nil { return true }
+        let now = current.map(key), done = Set(prefs.completedKeys.map(key)), missed = notDoneToday
+        return workoutSteps.allSatisfy {
+            let k = key($0.name)
+            return k == now || done.contains(k) || missed[k] != nil
+        }
+    }
+
     func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
 
     /// A note the finish card already shows, on its way into the log. `saveNow` takes it along, so leaving the app
@@ -2030,6 +2044,7 @@ final class AppModel: ObservableObject {
 
     func setShowRPE(_ on: Bool) { setPrefs { $0.showRPE = on } }
     func setShowOneRM(_ on: Bool) { setPrefs { $0.showOneRM = on } }
+    func setGoalLikely(_ on: Bool) { setPrefs { $0.goalLikely = on } }
     func setChartsEstimate(_ on: Bool) {
         guard on != prefs.chartsEstimate else { return }
         // The small lines on Progress too.

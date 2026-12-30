@@ -37,7 +37,10 @@ public struct GoalSteps: Equatable, Sendable {
     public let goal: Double
     /// Where the lift is, as the labels say it. Nil with nothing measured.
     public let now: Double?
-    private let from: Double
+    /// The day of the latest session.
+    public let latest: Date?
+    /// The goal's day is over and it was not reached.
+    public let over: Bool
     private let units: String
 
     /// `units` for a goal in reps.
@@ -54,10 +57,11 @@ public struct GoalSteps: Equatable, Sendable {
         let today = calendar.startOfDay(for: today)
         let end = calendar.startOfDay(for: day)
         let latest = sessions.last
+        self.latest = latest?.date
+        over = !reached && end < today
         // Weaker than at the first of them: the lift stands at the start of the bar, so that is the start.
         let opening = [sessions.first, latest].compactMap { $0 }.min { $0.value < $1.value }
         let start = opening?.value ?? 0
-        from = start
         // An estimate a hair under the goal must not read as the goal.
         let now = latest.map { $0.value < goal ? min(Self.tidy($0, units), goal - Self.unit(units)) : Self.tidy($0, units) }
         self.now = now
@@ -112,11 +116,6 @@ public struct GoalSteps: Equatable, Sendable {
                 return Stop(weight: mark, date: done ? firstDone(mark) : end < today ? nil : due(mark, from: origin), done: done)
             }
             + [Stop(weight: goal, date: reached ? reachedOn ?? firstDone(goal) : end, done: reached)]
-    }
-
-    /// How far along the bar a weight stands, 0 to 1.
-    public func position(_ value: Double) -> Double {
-        goal > from ? min(1, max(0, (value - from) / (goal - from))) : 1
     }
 
     /// "205", "102.5". A time is "45", or "0:45" on the way to a goal of two minutes or more, so its stops all read alike.

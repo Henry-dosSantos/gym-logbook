@@ -420,8 +420,8 @@ struct ProgressScreen: View {
                     if !all.isEmpty, !splits {
                         ProgressUnitSwitch(unit: model.progressListUnit) { model.setProgressUnit($0) }
                     }
-                    // In the trial the two share one capsule: one group in place of two.
-                    HStack(spacing: LayoutTrial.has("bar") ? 0 : Theme.near) {
+                    // One capsule for the two: beside lb/kg, a third button of its own crowded the bar.
+                    HStack(spacing: 0) {
                         Button { up.calculator = true } label: {
                             CalculatorGlyph()
                                 .frame(minWidth: Theme.tap, minHeight: Theme.tap)
@@ -436,7 +436,7 @@ struct ProgressScreen: View {
                             }
                         }
                     }
-                    .background { if LayoutTrial.has("bar") { Capsule().fill(Theme.tile) } }
+                    .background(Theme.tile, in: Capsule())
                 } search: {
                     if !all.isEmpty { searchBar }
                 }
@@ -583,7 +583,8 @@ struct ProgressScreen: View {
                             exerciseLink(row.item) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
-                                        assisted: isAssisted(row.item.key) && row.goal.repsOf != .time)
+                                        assisted: isAssisted(row.item.key) && row.goal.repsOf != .time,
+                                        showsLikely: model.prefs.goalLikely)
                             }
                             .accessibilityIdentifier("progress.goal")
                         }
@@ -2162,7 +2163,6 @@ struct ExerciseDetail: View {
 
     private func goalCard(_ goal: Goal, _ standing: GoalStanding) -> some View {
         let status = standing.status
-        let progress = standing.progress
         let goalSet = model.progressScale(for: key).set(goal.set(assisted: assisted))
         // An assisted goal of 0 has no weight to show.
         let noHelp = assisted && goal.weight <= 0 ? ", no help" : ""
@@ -2176,30 +2176,23 @@ struct ExerciseDetail: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
-                // The day itself stands at the bar's end.
+                // The day itself stands at the graph's end.
                 if let left = goalTimeLeft(goal, status) { Text(left).lineLimit(1).layoutPriority(1) }
             }
             .font(.headline)
 
-            // The lift now over the dot, the weights on the way and their days under the bar.
-            VStack(spacing: 5) {
-                // Reached: the line on top says the goal, and a lighter day since must not stand over its end.
-                if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted, short: true) {
-                    AlongBar {
-                        Text(now)
-                            .contentTransition(.digits(now))
-                            .layoutValue(key: AlongBar.Place.self, value: progress)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .transition(Theme.unfold)
+            VStack(alignment: .leading, spacing: 14) {
+                GoalStairsChart(steps: steps, assisted: assisted, likely: model.prefs.goalLikely ? standing.likely : nil)
+
+                // Reached: the line on top says the goal, and a lighter day since must not stand beside it.
+                if !reached, let now = standing.nowWords(goal, scale: model.progressScale(for: key), units: units, assisted: assisted) {
+                    Text(now)
+                        .rolls(now)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .transition(Theme.unfold)
                 }
-                GoalBar(progress: progress, reached: reached, steps: steps)
-                GoalWeights(steps: steps, assisted: assisted)
             }
-            .animation(reduceMotion ? nil : Theme.spring, value: progress)
             .animation(reduceMotion ? nil : Theme.spring, value: steps)
 
             goalStanding(status, steps)
@@ -2210,7 +2203,7 @@ struct ExerciseDetail: View {
         .contentShape(Rectangle())
         // One element: "Goal: 315 lb for 3 reps by Dec 31, on the bar. Reached."
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.repsOf != nil ? "" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(standing).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")")
+        .accessibilityLabel("Goal: \(Format.set(goalSet, units: units))\(noHelp) by \(goal.date.formatted(.dateTime.month(.wide).day()))\(assisted ? ", assisted" : goal.repsOf != nil ? "" : goal.mode == .actual ? ", actual lift" : ", estimated")\(goalCurrentText(standing).map { ", now \($0)" } ?? ""). \(statusSentence(status))\(goalPace(status, steps).map { " \($0)." } ?? "")\(likelySentence(standing))")
     }
 
     /// How it is going, and what it takes each week: side by side when both fit on a line.
@@ -2235,8 +2228,15 @@ struct ExerciseDetail: View {
         .monospacedDigit()
     }
 
+    private func likelySentence(_ standing: GoalStanding) -> String {
+        guard model.prefs.goalLikely, let likely = standing.likely else { return "" }
+        return " \(GoalStairsDrawing.words(likely))."
+    }
+
     /// "Needs 2 lb a week": what to add each week from now to be there on the goal's day.
     private func goalPace(_ status: GoalStatus, _ steps: GoalSteps) -> String? {
+        // Within reach says what is left itself.
+        if case .withinReach = status { return nil }
         guard status != .reached, let perWeek = steps.perWeek else { return nil }
         if let counts = goal?.repsOf { return "Needs \(GoalStanding.amount(perWeek: perWeek, counts))" }
         let amount = perWeek < 1 ? "under 1" : jsNumber(perWeek.rounded(.up))
@@ -2268,7 +2268,7 @@ struct ExerciseDetail: View {
         case .reached: return "Reached."
         case .onPace: return "On pace."
         case .behind: return "Behind."
-        case .past: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf)
+        case .past, .withinReach: return GoalStanding.words(status, share: goalShare, scale: model.progressScale(for: key), units: units, assisted: assisted, counts: goal?.repsOf)
         case .noTrend: return "Not enough data yet."
         }
     }
@@ -2337,10 +2337,9 @@ struct ExerciseDetail: View {
                         sessionCards(sessions, focused: focused)
                     }
                 } else {
-                    LazyVStack(alignment: .leading, spacing: LayoutTrial.has("sessions") ? 0 : Theme.group) {
-                        sessionCards(sessions, focused: focused)
-                    }
-                    .background { if LayoutTrial.has("sessions") { Theme.squircle.fill(Theme.tile) } }
+                    // One list on one card, a line between two days.
+                    LazyVStack(alignment: .leading, spacing: 0) { sessionCards(sessions, focused: focused, list: true) }
+                        .background(Theme.tile, in: Theme.squircle)
                 }
             }
         }
@@ -2357,7 +2356,8 @@ struct ExerciseDetail: View {
             .accessibilityIdentifier("progress.orangeNote")
     }
 
-    private func sessionCards(_ sessions: [RecentSession], focused: Int?) -> some View {
+    /// `list`: rows on the card of the whole list. Side by side (iPad, an open Duo) each has its own.
+    private func sessionCards(_ sessions: [RecentSession], focused: Int?, list: Bool = false) -> some View {
         ForEach(sessions, id: \.entryIndex) { session in
             // A tap slides to History on that session's day with the whole workout showing.
             Button { openWorkout(entry: session.entryIndex) } label: {
@@ -2374,9 +2374,7 @@ struct ExerciseDetail: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) {
-                    if LayoutTrial.has("sessions"), session.entryIndex != sessions.first?.entryIndex {
-                        Divider().padding(.leading, Theme.inset)
-                    }
+                    if list, session.entryIndex != sessions.first?.entryIndex { Divider().padding(.leading, Theme.inset) }
                 }
                 .background(Theme.tile, in: Theme.squircle)
                 // Kilograms can take a line more: the pills on it hung out of the card until it had grown.
@@ -2496,102 +2494,6 @@ private struct ReachedBadge: View {
         }
         .frame(width: 26, height: 26)
         .accessibilityHidden(true)
-    }
-}
-
-/// How far the lift is on its way to the goal: a line with a stop at each weight (`GoalSteps`), filled once it is done,
-/// and a dot where the lift stands.
-struct GoalBar: View {
-    static let dot: CGFloat = 14
-    private static let stop: CGFloat = 9
-    let progress: Double
-    let reached: Bool
-    let steps: GoalSteps
-
-    var body: some View {
-        GeometryReader { geo in
-            let x = (geo.size.width - Self.dot) * progress
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.text.opacity(0.18)).frame(height: 3)
-                Capsule().fill(Theme.text).frame(width: x + Self.dot / 2, height: 3)
-                // Counted from the goal, as the weights under them: a stop more or less leaves the others where they are.
-                ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
-                    let place = (geo.size.width - Self.dot) * (index == 0 ? 1 : steps.position(stop.weight))
-                    // Under the dot, or so near that only a sliver of it would show.
-                    let size: CGFloat = abs(place - x) < 13 ? 0 : Self.stop
-                    Circle().fill(stop.done ? Theme.text : Color(uiColor: .systemGray2))
-                        .frame(width: size, height: size)
-                        .offset(x: place + (Self.dot - size) / 2)
-                        .transition(Theme.grow())
-                }
-                Circle().fill(reached ? Theme.success : Theme.timer)
-                    .frame(width: Self.dot, height: Self.dot)
-                    // A gap in the card's own color sets the dot off from the bar.
-                    .background { Circle().fill(Theme.tile).padding(-3) }
-                    .offset(x: x)
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: Self.dot)
-    }
-}
-
-/// Under each stop of a goal's bar: the weight, and the day it was done or is to be done by. The next one and the goal
-/// stand out.
-struct GoalWeights: View {
-    let steps: GoalSteps
-    let assisted: Bool
-
-    var body: some View {
-        // The goal first: with little room (large text) the ones nearest to it are kept.
-        let next = steps.stops.first { !$0.done }?.weight
-        AlongBar {
-            ForEach(Array(steps.stops.reversed().enumerated()), id: \.offset) { index, stop in
-                VStack(spacing: 0) {
-                    Text(assisted && stop.weight == 0 ? "No help" : steps.label(stop.weight)).fontWeight(.semibold)
-                    if let date = stop.date {
-                        Text(date.formatted(.dateTime.month(.abbreviated).day())).transition(Theme.unfold)
-                    }
-                }
-                .foregroundStyle(index == 0 || stop.weight == next ? Theme.text : Theme.mid)
-                .contentTransition(.digits(steps.label(stop.weight)))
-                .fixedSize()
-                .layoutValue(key: AlongBar.Place.self, value: index == 0 ? 1 : steps.position(stop.weight))
-                .transition(Theme.grow())
-            }
-        }
-        .font(.footnote)
-        .monospacedDigit()
-        .clipShape(Rectangle().inset(by: -2))
-        .accessibilityHidden(true)
-    }
-}
-
-/// Words along a goal's bar, each centered on its place as far as the ends allow. One that would touch those before it
-/// is left out.
-struct AlongBar: Layout {
-    /// 0 at the bar's start, 1 at its end.
-    struct Place: LayoutValueKey { static let defaultValue = 0.0 }
-    private static let gap: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 0)).width
-        let row = ProposedViewSize(width: width, height: nil)
-        return CGSize(width: width, height: subviews.map { $0.sizeThatFits(row).height }.max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var taken: [ClosedRange<CGFloat>] = []
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            let middle = GoalBar.dot / 2 + (bounds.width - GoalBar.dot) * view[Place.self]
-            let x = max(0, min(bounds.width - size.width, middle - size.width / 2))
-            let fits = !taken.contains { x < $0.upperBound + Self.gap && x + size.width + Self.gap > $0.lowerBound }
-            if fits { taken.append(x...(x + size.width)) }
-            // Left out: under the row, where the clip hides it.
-            view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + (fits ? 0 : bounds.height * 2)), anchor: .topLeading,
-                       proposal: ProposedViewSize(size))
-        }
     }
 }
 
@@ -2811,7 +2713,13 @@ private struct TrendExplorer: View {
             ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
         let dateText = zoom != nil ? fullDate(start) : wholeLog ? fullDate(start) : formatted(start)
         let endText = Calendar.log.isDate(end, inSameDayAs: now) ? "Today" : zoom != nil ? fullDate(end) : formatted(target ?? end)
-        let place: String? = focusDate.flatMap { easy.contains($0) ? "Easier day" : order?($0) }
+        // Under a finger, the usual range: its dotted edges on the chart, and the word for a day over it. None for one under
+        // it: the edges show that, and nobody needs to be told.
+        let usual = inspection == nil ? [] : usualRanges(series, easier: easier)
+        let aboveUsual = !onGoal && zip(series, usual).contains { point, range in
+            point.date == focusDate && range.map { point.load > $0.high } == true
+        }
+        let place: String? = aboveUsual ? "Above usual" : focusDate.flatMap { easy.contains($0) ? "Easier day" : order?($0) }
         let written = held.flatMap { note?($0.date) }
         let detail: String = held.map(heldDetail) ?? subtitle(visible, line: visible.filter { !easy.contains($0.date) }, shown: shown)
         let records = recordMarks(series)
@@ -2914,7 +2822,8 @@ private struct TrendExplorer: View {
                                              holdsSpot: zoomGlides, goalShown: 0, goalTime: target,
                                              goalLoad: goal.map { goalLoad($0, full) } ?? steady.last?.load(full) ?? 0,
                                              inspecting: inspection != nil || held != nil, selected: shown?.date,
-                                             goalSelected: onGoal, lead: lead, note: written))
+                                             goalSelected: onGoal, lead: lead, note: written,
+                                             usual: duration <= Self.usualSpan ? usual : []))
                         .id(line)
                         .transition(Theme.change)
                 }
@@ -3038,6 +2947,9 @@ private struct TrendExplorer: View {
     }
 
     // MARK: Hold, then swipe to zoom
+
+    /// The longest stretch the usual range's edges are drawn on: over years they only crowd the line.
+    static let usualSpan: TimeInterval = 550 * 86400
 
     /// How long a finger that was sliding stays still before it can zoom. One that came down and stayed can at once: the
     /// chart only takes it after a rest.
@@ -3644,6 +3556,8 @@ private struct TrendPlot: View, Animatable {
     var lead: CGFloat = 0
     /// What was written on the selected session's day, beside its point.
     var note: String? = nil
+    /// The usual range around each session's day (`usualRanges`), its edges dotted while a finger is on the chart. Empty: none.
+    var usual: [UsualRange?] = []
 
     func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double,
               within whole: ClosedRange<Date>) -> TrendPlot {
@@ -3885,6 +3799,15 @@ private struct TrendPlot: View, Animatable {
                 dot(highlight, 5, Theme.accent)
             }
         }
+        // Behind the chart, so the line, its fade and the dots stay as they are.
+        .background {
+            ZStack {
+                if usual.contains(where: { $0 != nil }) { usualEdges.transition(Theme.change) }
+            }
+            .animation(Theme.snappy, value: usual.isEmpty)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .overlay {
             // Goes with its point as the chart zooms, and from one point to the next.
             GeometryReader { geo in
@@ -3898,6 +3821,32 @@ private struct TrendPlot: View, Animatable {
             .accessibilityHidden(true)
         }
         .clipped()
+    }
+
+    /// The top and bottom of the usual range, dotted from session to session. The chart's scale never makes room for them.
+    private var usualEdges: some View {
+        Canvas { context, size in
+            guard usual.count == series.count else { return }
+            let scales = fit(size)
+            context.clip(to: Path(CGRect(x: scales.left - 6, y: 0, width: size.width - scales.left + 6, height: size.height)))
+            var edges = Path()
+            for side in [\UsualRange.high, \UsualRange.low] {
+                var drawing = false
+                for (place, i) in scales.onLine.enumerated() {
+                    // On screen, and one past each side, so they run off it.
+                    let before = scales.onLine[max(0, place - 1)], after = scales.onLine[min(scales.onLine.count - 1, place + 1)]
+                    guard let range = usual[i], scales.fractions[after] >= 0, scales.fractions[before] <= 1 else {
+                        drawing = false
+                        continue
+                    }
+                    let point = CGPoint(x: scales.left + scales.width * scales.fractions[i], y: scales.y(range[keyPath: side]))
+                    if drawing { edges.addLine(to: point) } else { edges.move(to: point) }
+                    drawing = true
+                }
+            }
+            context.stroke(edges, with: .color(Theme.text.opacity(0.6)),
+                           style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [0.5, 5.5]))
+        }
     }
 
     /// Solid, so the line and its weights don't run through the words.

@@ -135,6 +135,17 @@ for path in sorted(root.rglob("*.swift")):
                 r"\s*\.animation\(", next((b for b in reversed(lines[:i]) if b.strip()), "")):
             found.append(f"{path.name}:{i + 1}: this .transaction comes after an .animation, which overrules it: put it "
                          "before")
+    # Glass in a `GlassEffectContainer` is drawn by the container, which passes over an opacity set around one piece:
+    # while logging, the calculator and chart hidden that way stood over the gym's icon and Note.
+    for i, l in enumerate(lines):
+        if m := re.match(r"(\s*)\.glassEffect\(", l):
+            for after in lines[i + 1:]:
+                if after.strip() and not after.startswith(m[1] + "."):
+                    break
+                if after.startswith(m[1] + ".opacity("):
+                    found.append(f"{path.name}:{i + 1}: glass stays in sight under an .opacity set around it: fade what "
+                                 "is on it, and give it .identity when hidden")
+                    break
     # A page that fills the screen shares out its height, and a name with no height of its own is cut to one line.
     for i, l in enumerate(lines):
         if re.match(r"\s*nameLayout \{", l):

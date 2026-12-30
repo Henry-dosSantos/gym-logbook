@@ -81,7 +81,6 @@ final class GoalStepsTests: XCTestCase {
     func testAssistedCountsDownToNoHelp() {
         let s = steps([(-60, -60), (0, -35)], 0)
         XCTAssertEqual(s.stops.map { s.label($0.weight) }, ["60", "50", "25", "0"])
-        XCTAssertEqual(s.position(-30), 0.5)
     }
 
     /// An estimate is said in whole pounds, and one just short of the goal never reads as the goal.
@@ -101,7 +100,6 @@ final class GoalStepsTests: XCTestCase {
         XCTAssertNil(steps([], 225).now)
         let ahead = steps([(-9, 230), (0, 230)], 225)
         XCTAssertNil(ahead.start)
-        XCTAssertEqual(ahead.position(230), 1)
     }
 
     /// Weaker than three months ago: the bar starts at the lift.

@@ -113,6 +113,7 @@ extension Walkthrough {
         p.showRPE = own.showRPE
         p.showOneRM = own.showOneRM
         p.chartsEstimate = own.chartsEstimate
+        p.goalLikely = own.goalLikely
         p.powerlifter = own.powerlifter
         p.speedUnit = own.speedUnit
         p.showSummary = own.showSummary
