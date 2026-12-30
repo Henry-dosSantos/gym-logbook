@@ -1560,6 +1560,17 @@ final class AppModel: ObservableObject {
         return !currentSets.isEmpty && currentSets.count >= target
     }
 
+    /// The last exercise of the list is done, or wherever it is left, every one is.
+    var nothingLeftToLog: Bool {
+        guard currentDone else { return false }
+        if workoutNextName == nil { return true }
+        let now = current.map(key), done = Set(prefs.completedKeys.map(key)), missed = notDoneToday
+        return workoutSteps.allSatisfy {
+            let k = key($0.name)
+            return k == now || done.contains(k) || missed[k] != nil
+        }
+    }
+
     func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
 
     /// A note the finish card already shows, on its way into the log. `saveNow` takes it along, so leaving the app

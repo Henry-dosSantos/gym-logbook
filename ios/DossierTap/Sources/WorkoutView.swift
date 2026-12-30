@@ -1086,17 +1086,20 @@ struct WorkoutView: View {
         .buttonStyle(.press)
         .glassEffect(.regular.interactive(), in: Circle())
         .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+        // Until then Log set is the one solid button on the page.
+        let ready = model.nothingLeftToLog
         Button {
             finish()
         } label: {
             Image(systemName: "flag.checkered")
                 .font(.body.weight(.bold))
-                .foregroundStyle(Theme.onText)
+                .foregroundStyle(ready ? Theme.onText : Theme.text)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .glassEffect(.regular.tint(Theme.text).interactive(), in: Circle())
+        .glassEffect(ready ? .regular.tint(Theme.text).interactive() : .regular.interactive(), in: Circle())
+        .animation(reduceMotion ? nil : Theme.snappy, value: ready)
         .coachMark(.finish, radius: 22)
         .accessibilityLabel("Finish workout")
     }
