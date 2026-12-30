@@ -14,14 +14,15 @@ struct ShareCard: View {
     @State private var note: SharedNote?
     @State private var reading: NoteReading?
     @State private var days: [NoteDay] = []
+    /// Asked once: a note of years takes a while to go through.
+    @State private var hasWorkout = false
     @State private var failed = false
     @State private var saved = false
 
-    private var hasWorkout: Bool { reading?.hasWorkout == true }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            // Years of workouts can be in one note: only those on screen are drawn.
+            LazyVStack(alignment: .leading, spacing: 28) {
                 if hasWorkout {
                     ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                         workout(day, undated: reading?.undated == index)
@@ -59,6 +60,7 @@ struct ShareCard: View {
         let read = new.read()
         note = new
         reading = read
+        hasWorkout = read.hasWorkout
         days = read.days(new.shared)
     }
 

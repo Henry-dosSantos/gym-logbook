@@ -25,7 +25,7 @@ struct GoalStanding {
         let measured = pacePoints(points, goal)
         status = goalStatus(goal, goalPoints(points, goal), pace: measured, now)
         latest = measured.last
-        (sessions, target) = goalMoments(goal, points, now: now, calendar: .current)
+        (sessions, target) = goalMoments(goal, points, now: now, calendar: .log)
         day = goal.date
         reachedOn = goal.reachedOn
         today = now

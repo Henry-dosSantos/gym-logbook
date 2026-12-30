@@ -2430,13 +2430,20 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let values = points.map { $0.load(full) }
         let lo = values.min() ?? 0
         let hi = max(values.max() ?? 1, lo + 1)
-        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: points.map(\.dayLabel))
+        // One name each: March 5 of two years, or two workouts on a day, were one place on the graph.
+        var times: [String: Int] = [:]
+        let days = points.map { point -> String in
+            let day = point.date.dayAndYear
+            times[day, default: 0] += 1
+            return times[day] == 1 ? day : "\(day), \(times[day] ?? 1)"
+        }
+        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: days)
         let y = AXNumericDataAxisDescriptor(title: "\(points.contains(where: \.atEstimate) ? "Estimated max" : "Best set") (\(units.isEmpty ? "reps" : units))", range: lo...hi, gridlinePositions: []) {
             if let full, $0 >= full.base { return "Max" }
             return "\(jsNumber(abs($0.rounded()))) \(units.isEmpty ? "reps" : units)"
         }
-        let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: points.map {
-            AXDataPoint(x: $0.dayLabel, y: $0.load(full), label: read($0) + (easier.contains($0.date) ? ", easier day" : ""))
+        let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: zip(days, points).map { day, point in
+            AXDataPoint(x: day, y: point.load(full), label: read(point) + (easier.contains(point.date) ? ", easier day" : ""))
         })
         return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
@@ -2906,7 +2913,7 @@ private struct TrendExplorer: View {
                     .reservesHorizontalDrag()
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) sessions, \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "session" : "sessions"), \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
@@ -3369,8 +3376,8 @@ private struct TrendExplorer: View {
             return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
         }
         // While dragging along the line: the session's day and where it was.
-        if inspection != nil { return "\(shown.dayLabel) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
-        if points.count == 1 { return "\(shown.dayLabel) · Log another session to see a trend" }
+        if inspection != nil { return "\(shown.date.dayAndYear) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
+        if points.count == 1 { return "\(shown.date.dayAndYear) · Log another session to see a trend" }
         if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
