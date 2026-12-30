@@ -466,7 +466,7 @@ struct HomeView: View {
                 .onTapGesture { toggle(.name) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(inline ? "Rest day, \(phrase)" : "Rest day")
-                .accessibilityValue(scene.style == .week ? "A goldendoodle asleep on the week" : "A goldendoodle asleep on the letters")
+                .accessibilityValue(scene.accessibilityDescription)
                 .accessibilityHint("Change workout")
                 .accessibilityAddTraits([.isButton, .isHeader])
                 .accessibilityAction { toggle(.name) }
@@ -499,7 +499,7 @@ struct HomeView: View {
         let k = max(1, width) / 360
         let saturday = week.firstIndex { $0.date.weekday() == 7 } ?? 6
         // Ends where the dog begins, wherever Saturday puts it.
-        let beside = min(width * 0.5, (scene.dog.x + RestScene.shift(saturday: saturday, gap: 4 / k)) * k - 8)
+        let beside = min(width * 0.5, (scene.body.x + RestScene.shift(saturday: saturday, gap: 4 / k)) * k - 8)
         return Button { editPlan(plan) } label: {
             Text("\(upcomingLabel(plan.date)) · \(name)")
                 .font(.subheadline.weight(.semibold))
@@ -515,7 +515,7 @@ struct HomeView: View {
         .padding(.bottom, 6)
         .overlay {
             if ledge {
-                RestIllustration(scene: scene, active: canMove && perchVisible, part: .dog, saturday: saturday)
+                RestIllustration(scene: scene, active: canMove && perchVisible, part: .pet, saturday: saturday)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
