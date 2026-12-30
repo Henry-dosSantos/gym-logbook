@@ -243,12 +243,16 @@ final class LogFileTests: XCTestCase {
         XCTAssertEqual(try store.load(logFileName), "retry")
     }
 
-    func testDamagedReplacementCannotBeOverwrittenAsText() throws {
+    func testDamagedReplacementIsSetAsideAsItIs() throws {
         var log = LogFile(store: store)
         _ = log.load()
         let bytes = try writeDamaged()
-        XCTAssertThrowsError(try log.save(sample) { _ in XCTFail("lossy snapshot") })
-        XCTAssertEqual(try Data(contentsOf: logURL), bytes)
+        var aside: URL?
+        try log.save(sample, changed: { _ in XCTFail("lossy snapshot") }, aside: { aside = $0 })
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(aside)), bytes)
+        XCTAssertEqual(try store.load(logFileName), sample)
+        try log.save("next", aside: { _ in XCTFail("set aside twice") })
+        XCTAssertEqual(try store.load(logFileName), "next")
     }
 
     func testSetAsideDoesNotBringBackAnOlderLogOnRelaunch() throws {

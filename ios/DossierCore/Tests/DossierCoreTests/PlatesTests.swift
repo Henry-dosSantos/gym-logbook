@@ -6,8 +6,8 @@ final class PlatesTests: XCTestCase {
         let side = BuiltSide(plates: [45], unit: "lb", bar: 45, weightUnit: "lb")
         XCTAssertEqual(Plates.load(135, in: "lb", unit: "lb", bar: 35, built: side).loaded, 135)
         XCTAssertEqual(Plates.load(135, in: "kg", unit: "lb", bar: 45, built: side).loaded, 295)
-        XCTAssertEqual(Plates.load(165, unit: "lb").plates, [35, 25])
-        XCTAssertEqual(Plates.load(260, unit: "lb").plates, [45, 35, 25, 2.5])
+        XCTAssertEqual(Plates.load(165, unit: "lb").plates, [45, 10, 5])
+        XCTAssertEqual(Plates.load(260, unit: "lb").plates, [45, 45, 10, 5, 2.5])
         XCTAssertEqual(Plates.change(to: 184.99, after: [165, 185], unit: "lb")?.changes, false)
     }
 
@@ -32,7 +32,10 @@ final class PlatesTests: XCTestCase {
                     let load = Plates.load(bar + Double(tenths) / 10, unit: unit, bar: bar)
                     let index = tenths / Int(smallest * 20)
                     XCTAssertEqual(load.loaded, bar + 2 * smallest * Double(index))
-                    XCTAssertEqual(load.plates.count, minimum[index])
+                    // In pounds the 45 goes on first: a side of 60 to 62.5 over any 45s takes one more than it could.
+                    let side = Double(index) * smallest
+                    let more = unit == "lb" && side >= 60 && [15, 17.5].contains(side.truncatingRemainder(dividingBy: 45))
+                    XCTAssertEqual(load.plates.count, minimum[index] + (more ? 1 : 0))
                 }
             }
         }

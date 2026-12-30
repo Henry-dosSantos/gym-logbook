@@ -66,7 +66,8 @@ public enum Plates {
     /// The bars offered, heaviest first: the men's and women's Olympic bars, then the usual EZ and T bars.
     public static func bars(_ unit: String) -> [Double] { unit == "kg" ? [20, 15, 10, 7.5] : [45, 35, 25, 15] }
 
-    /// The fewest plates per side, heaviest first, that load `total` (in `unit`) or the closest weight under it.
+    /// The plates per side, as many of the heaviest as fit and then the next, that load `total` (in `unit`) or the
+    /// closest weight under it. A side of 60 lb is 45, 10 and 5, the way a gym loads it, though 35 and 25 is one fewer.
     /// Unlimited plates of each size. Works in thousandths so 2.5 and 1.25 never drift.
     public static func load(_ total: Double, unit: String, bar: Double? = nil, plates: [Double]? = nil) -> PlateLoad {
         let barWeight = bar.flatMap { (0..<1_000_000).contains($0) ? $0 : nil } ?? Self.bar(unit)
@@ -78,11 +79,8 @@ public enum Plates {
         for size in sizes {
             let step = Int((size * 1000).rounded())
             guard step > 0 else { continue }
-            var count = side / step
+            let count = side / step
             guard count > 0 else { continue }
-            // On a standard pound rack, 60 per side takes a 35 and a 25.
-            // Taking the last 45 would leave a 10 and a 5 (and possibly a 2.5).
-            if size == 45, sizes == lb, (15_000..<20_000).contains(side % step) { count -= 1 }
             out.append(contentsOf: repeatElement(size, count: count))
             side -= count * step
         }

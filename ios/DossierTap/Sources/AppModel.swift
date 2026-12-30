@@ -5717,7 +5717,7 @@ final class AppModel: ObservableObject {
         guard logProblem == nil, let logFile else { return }
         let persisted = persistedText
         let keep = keepEditedFile()
-        Disk.write("log") { try logFile.save(persisted, changed: keep) } done: { [weak self] error in
+        Disk.write("log") { try logFile.save(persisted, changed: keep, aside: Self.tellAside) } done: { [weak self] error in
             if let error { self?.blockSaves(error) } else { self?.logSaved() }
         }
         saveTask?.cancel()
@@ -5787,7 +5787,7 @@ final class AppModel: ObservableObject {
         do {
             let persisted = persistedText
             let keep = keepEditedFile()
-            try Disk.writeNow("log") { try logFile.save(persisted, changed: keep) }
+            try Disk.writeNow("log") { try logFile.save(persisted, changed: keep, aside: Self.tellAside) }
             logSaved()
             onSaved?(persisted, setupMaker())
             return true
@@ -5807,6 +5807,14 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 StorageProblem.report("Your log was also changed in the Files app. That version is in Settings, under Earlier versions.")
             }
+        }
+    }
+
+    /// Changed there into something that can't be read as text: the file itself stays, next to the log.
+    private nonisolated static let tellAside: @Sendable (URL) -> Void = { url in
+        let name = url.deletingPathExtension().lastPathComponent
+        Task { @MainActor in
+            StorageProblem.report("Your log was changed in the Files app and part of it can’t be read. That file is now “\(name)” in Files.")
         }
     }
 

@@ -165,10 +165,24 @@ public struct LogFile: Sendable {
 
     /// Saves the log. Refuses while the log has not loaded, so a failed read can never be written over. `changed` gets what
     /// is in the file first when someone else wrote it since the app last read or saved it: it was edited in the Files app.
-    public func save(_ text: String, changed: (String) throws -> Void = { _ in throw CocoaError(.fileWriteUnknown) }) throws {
+    /// Edited into something that isn't all text, it is moved next to the log as it is, and `aside` gets where: refusing
+    /// to save would lose the sets logged since.
+    public func save(_ text: String, changed: (String) throws -> Void = { _ in throw CocoaError(.fileWriteUnknown) },
+                     aside: (URL) -> Void = { _ in }) throws {
         guard writable else { throw LogFileError.notLoaded }
         let url = store.url(for: key)
-        if let other = try known.changed(url), !other.utf8.elementsEqual(text.utf8) {
+        let other: String?
+        do { other = try known.changed(url) } catch let error as CocoaError where error.code == .fileReadCorruptFile {
+            let target = asideURL(now: Date(), calendar: .current)
+            try FileManager.default.moveItem(at: url, to: target)
+            do { try store.save(key, text) } catch {
+                try? FileManager.default.moveItem(at: target, to: url)
+                throw error
+            }
+            known.set(text, url)
+            return aside(target)
+        }
+        if let other, !other.utf8.elementsEqual(text.utf8) {
             try changed(other)
             // Making and verifying the backup can take time. A second edit needs its own backup.
             guard case .text(let current) = Self.read(url), current.utf8.elementsEqual(other.utf8) else {
@@ -190,18 +204,7 @@ public struct LogFile: Sendable {
         guard problem != nil, let source = problemURL else { throw LogFileError.notSetAside }
         let fm = FileManager.default
         try fm.createDirectory(at: store.directory, withIntermediateDirectories: true)
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = calendar.timeZone
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = "\(key) set aside \(f.string(from: now))"
-        var target = store.url(for: name)
-        var count = 1
-        while fm.fileExists(atPath: target.path) {
-            count += 1
-            target = store.url(for: "\(name) (\(count))")
-        }
+        let target = asideURL(now: now, calendar: calendar)
         try fm.moveItem(at: source, to: target)
         guard fm.fileExists(atPath: target.path), !fm.fileExists(atPath: source.path) else {
             throw LogFileError.notSetAside
@@ -215,5 +218,22 @@ public struct LogFile: Sendable {
         if !text.isEmpty || (source == store.url(for: key) && legacy != nil) { try save(text) }
         recoverable = nil
         return (target, text)
+    }
+
+    /// A free name next to the log for a file set aside.
+    private func asideURL(now: Date, calendar: Calendar) -> URL {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let name = "\(key) set aside \(f.string(from: now))"
+        var target = store.url(for: name)
+        var count = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            count += 1
+            target = store.url(for: "\(name) (\(count))")
+        }
+        return target
     }
 }
