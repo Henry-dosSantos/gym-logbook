@@ -325,11 +325,11 @@ struct GoalSheet: View {
         HStack(spacing: 8) {
             Button(action: { showPad(false); minus() }) { Image(systemName: "minus") }
                 .holdToRepeat { showPad(false); minus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
                 .accessibilityLabel("Less \(label)")
             Button(action: { showPad(false); plus() }) { Image(systemName: "plus") }
                 .holdToRepeat { showPad(false); plus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
                 .accessibilityLabel("More \(label)")
         }
     }

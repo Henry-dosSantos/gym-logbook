@@ -46,7 +46,7 @@ struct PlacesList: View {
                 if let place = row.place {
                     placeRow(place, listed: row.listed).transition(Self.aside)
                 } else {
-                    Text("Removed").font(.headline).padding(.horizontal, 4).padding(.top, 12)
+                    Text("Removed").font(.headline).padding(.horizontal, Theme.inset).padding(.top, 12)
                         .accessibilityAddTraits(.isHeader)
                         .transition(Self.aside)
                 }
@@ -55,10 +55,10 @@ struct PlacesList: View {
                 .buttonStyle(.primary)
                 .padding(.top, 8)
             SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.inset)
                 .padding(.top, 8)
             SettingBlurb("Pick a place with the button beside the workout’s name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.spring, value: finder.trouble)
         .animation(Theme.spring, value: finder.isDenied)
@@ -108,11 +108,11 @@ struct PlacesList: View {
             }
             if listed, savesSpots { notes(place) }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.inset)
         .padding(.vertical, 8)
         .frame(minHeight: 64)
-        .background(Theme.tile, in: Theme.squircleSmall)
-        .contentShape(Theme.squircleSmall)
+        .background(Theme.tile, in: Theme.squircle)
+        .contentShape(Theme.squircle)
         .holdForOptions { chosen = place }
         .menuSource(place.id, in: menuSources)
     }

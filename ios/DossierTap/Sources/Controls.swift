@@ -8,6 +8,7 @@ import SwiftUI
 
 /// A switch in the app's style. On: a solid white track with a black knob, so it never reads as "all white" the way
 /// the stock switch does when tinted the text colour. Off: a grey track with a white knob, so it reads as off rather than disabled.
+/// As wide and as high as Apple's own on iOS 26 (measured in its Settings), with its long knob.
 struct DossierToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -17,16 +18,17 @@ struct DossierToggleStyle: ToggleStyle {
         } label: {
             HStack(spacing: Theme.group) {
                 configuration.label
-                    .font(.body.weight(.semibold))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Capsule()
                     .fill(configuration.isOn ? Theme.text : Color(uiColor: .systemGray3))
-                    .frame(width: 52, height: 32)
+                    .frame(width: 63, height: 28)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle()
+                        Capsule()
                             .fill(configuration.isOn ? Theme.onText : Color.white)
-                            .padding(3)
+                            .frame(width: 37)
+                            .padding(2)
                     }
             }
             .frame(minHeight: Theme.tap)
@@ -65,7 +67,7 @@ struct ChoiceBar<Value: Hashable>: View {
     @Environment(\.choicesFade) private var fades
 
     var body: some View {
-        GlassEffectContainer(spacing: 6) {
+        GlassEffectContainer(spacing: Theme.near) {
             row { i, scale in
                 let value = options[i].1
                 Button {
@@ -115,12 +117,12 @@ struct ChoiceBar<Value: Hashable>: View {
     private func row<Choice: View>(@ViewBuilder _ choice: @escaping (Int, CGFloat) -> Choice) -> some View {
         let all = { (scale: CGFloat) in ForEach(options.indices, id: \.self) { choice($0, scale) } }
         if typeSize.isAccessibilitySize {
-            VStack(spacing: 6) { all(1) }
+            VStack(spacing: Theme.near) { all(1) }
         } else if wraps && (options.count > 3 || options.contains { $0.0.count > 10 }) {
-            TwoPerLine(spacing: 6) { all(1) }
+            TwoPerLine(spacing: Theme.near) { all(1) }
         } else {
             ViewThatFits(in: .horizontal) {
-                ForEach([1, 0.92, 0.85, 0.78, 0.7, 0.6], id: \.self) { scale in OneLine(spacing: 6) { all(scale) } }
+                ForEach([1, 0.92, 0.85, 0.78, 0.7, 0.6], id: \.self) { scale in OneLine(spacing: Theme.near) { all(scale) } }
             }
         }
     }
@@ -459,10 +461,10 @@ struct TypingRing: ViewModifier {
 // MARK: - Stepper
 
 /// The − / + of every stepper: the same big glass squircle as the weight and reps tiles' buttons, so each one
-/// has a visible edge and an easy target (64 by 52).
+/// has a visible edge and an easy target (64 by 48).
 struct StepButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 52, radius: Theme.radiusSmall + 2).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond).makeBody(configuration: configuration)
             .font(.title3.weight(.semibold))
             .frame(width: 64)
     }
@@ -490,7 +492,7 @@ struct StepperRow: View {
         HStack(spacing: Theme.group) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.body.weight(.semibold))
+                    .font(.body.weight(.medium))
                 Text(value)
                     .font(.title3.bold())
                     .fontDesign(.rounded)
@@ -571,6 +573,8 @@ struct SettledValue<Number: Equatable & Sendable, Content: View>: View {
 extension EnvironmentValues {
     /// The name of the Settings page this is on. A card or section called the same leaves its title out: the bar says it.
     @Entry var settingsPage: String? = nil
+    /// How high a `SettingsListRow` is: 52 with the 4 points a card has over and under its rows, or on its own in a list.
+    @Entry var settingsRow: CGFloat = Theme.tap
 }
 
 /// Controls on a tile, and under the tile, in gray, what they do: as in Apple's Settings (Henry, 2026-12-27).
@@ -581,6 +585,8 @@ struct SettingsCard<Content: View>: View {
     var explain: String?
     /// Rows that bring their own height (a switch, a link) instead of controls that need room around them.
     var rows = false
+    /// One row of choices and nothing else: the tile is a rim around them.
+    var choices = false
     /// Shown even when the page has the same name: among other titled cards, one without its title looks like part of the
     /// card above it.
     var alwaysTitled = false
@@ -594,13 +600,13 @@ struct SettingsCard<Content: View>: View {
                 content
             }
             .environment(\.choicesFade, true)
-            .padding(.horizontal, 16)
-            .padding(.vertical, rows ? 4 : 16)
+            .padding(.horizontal, choices ? 4 : Theme.inset)
+            .padding(.vertical, rows || choices ? 4 : 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
             .clipped()
             .background(Theme.tile, in: Theme.squircle)
-            if let explain { SettingBlurb(explain).padding(.horizontal, 16) }
+            if let explain { SettingBlurb(explain).padding(.horizontal, Theme.inset) }
         }
     }
 }
@@ -628,12 +634,12 @@ struct SettingsSection: View {
 }
 
 /// The name over a card or a section.
-private struct SettingsTitle: View {
+struct SettingsTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.headline).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+        Text(text).font(.headline).padding(.horizontal, Theme.inset).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -644,7 +650,7 @@ struct SettingBlurb: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
+            .font(.footnote.leading(.tight))
             .foregroundStyle(Theme.mid)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -722,7 +728,7 @@ struct SettingsRowLabel: View {
                 .font(.body.weight(.semibold))
                 .frame(width: 28)
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.body.weight(.medium))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -740,9 +746,10 @@ struct SettingsListRow: View {
     let systemImage: String
     var value: String?
     var blurb: String?
+    @Environment(\.settingsRow) private var height
 
     private var name: some View {
-        Text(title).font(.body.weight(.semibold))
+        Text(title).font(.body.weight(.medium))
     }
 
     @ViewBuilder private var detail: some View {
@@ -778,9 +785,9 @@ struct SettingsListRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, height > Theme.tap ? 8 : 4)
         .foregroundStyle(Theme.text)
-        .frame(minHeight: 56)
+        .frame(minHeight: height)
         .contentShape(Rectangle())
         .accessibilityHint(blurb ?? "")
     }

@@ -152,7 +152,7 @@ struct RepRangeList: View {
                     ClearButton(text: $search)
                 }
             }
-            .padding(.horizontal, 16).frame(minHeight: 48).background(Theme.tile, in: Capsule())
+            .padding(.horizontal, Theme.inset).frame(minHeight: Theme.tap).background(Theme.tile, in: Capsule())
             LazyVStack(spacing: 8) {
                 // One counted by time has no range.
                 ForEach(names.filter { !model.usesTime($0) }, id: \.self) { name in
@@ -172,7 +172,7 @@ struct RepRangeList: View {
                             }
                             // Air above and below a name of three lines.
                             .padding(.vertical, 8)
-                            .frame(minHeight: 52)
+                            .frame(minHeight: Theme.row)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
@@ -182,9 +182,9 @@ struct RepRangeList: View {
                                 .transition(Theme.unfold)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .unfolds(in: Theme.squircleSmall)
+                    .padding(.horizontal, Theme.inset)
+                    .background(Theme.tile, in: Theme.squircle)
+                    .unfolds(in: Theme.squircle)
                     .slidesOver(gap: 8)
                 }
             }

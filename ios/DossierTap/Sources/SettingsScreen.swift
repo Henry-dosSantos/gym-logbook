@@ -89,7 +89,7 @@ struct SettingsScreen: View {
             }
         }
         .animation(Theme.snappy, value: search.isEmpty)
-        .padding(.horizontal, 14).frame(minHeight: 48)
+        .padding(.horizontal, SearchFold.inset).frame(minHeight: SearchFold.size)
         .foldingSearch()
     }
 
@@ -217,7 +217,7 @@ struct SettingsScreen: View {
                 let screen = ScreenSize(horizontal: hSize, vertical: vSize)
                 if screen.pairs(in: page) && !typeSize.isAccessibilitySize {
                     PairedPanes {
-                        VStack(spacing: 14) {
+                        VStack(spacing: Theme.block) {
                             PageBar(title: "Settings", compact: false)
                             ScrollView { AnyView(quickSection) }
                                 .softEdges()
@@ -225,7 +225,7 @@ struct SettingsScreen: View {
                         }
                         .paneInset()
                     } secondary: {
-                        VStack(spacing: 14) {
+                        VStack(spacing: Theme.block) {
                             searchField.frame(minHeight: 52)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: Theme.section) {
@@ -385,10 +385,10 @@ extension SettingsScreen {
 
     /// Rest length, units, look and exercise order as four small tiles, then the switches used most.
     private var quickSection: some View {
-        let restTile = QuickTile(title: "Rest between sets", blurb: "Main lifts get \(ExerciseRest.mainExtra) seconds more.") {
+        let restTile = QuickTile(title: "Rest", blurb: "Between sets. Main lifts get \(ExerciseRest.mainExtra) seconds more.") {
             SettledValue(value: model.prefs.restSeconds, save: { model.setRestSeconds($0) }) { rest in
                 let seconds = rest.wrappedValue
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Button { stepRest(rest, -1) } label: { Image(systemName: "minus") }
                         .buttonStyle(QuickStepStyle())
                         .disabled(seconds <= Self.restRange.lowerBound)
@@ -410,6 +410,7 @@ extension SettingsScreen {
                 .animation(Theme.quick, value: seconds)
             }
             .opacity(model.prefs.restTimer ? 1 : 0.45)
+            .frame(maxHeight: .infinity)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         let unitsTile = QuickTile(title: "Units", blurb: "For every weight in the app.") {
@@ -432,7 +433,8 @@ extension SettingsScreen {
                 unitsTile
             } else {
                 // Both tiles as tall as the taller one, however long the lines under them are.
-                Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 8) {
+                Grid(alignment: .topLeading, horizontalSpacing: Theme.near, verticalSpacing: Theme.near) {
+                    GridRow { restTile.name; unitsTile.name }
                     GridRow { restTile.tile; unitsTile.tile }
                     GridRow { restTile.caption; unitsTile.caption }
                 }
@@ -469,61 +471,56 @@ private struct SettingsGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-                .padding(.horizontal, 4)
+        VStack(alignment: .leading, spacing: Theme.near) {
+            SettingsTitle(title)
             VStack(spacing: 0) { content }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .environment(\.settingsRow, Theme.row)
+                .padding(.horizontal, Theme.inset)
                 .background(Theme.tile, in: Theme.squircle)
         }
     }
 }
 
-/// One of the four small tiles at the top of Settings: a short label over a control that changes in place, and under the
-/// tile what it does. Side by side, the tiles and the lines under them are laid out apart.
+/// One of the four small tiles at the top of Settings: a control that changes in place, its name over the tile and what it
+/// does under it, as on the other pages. Side by side, the names, the tiles and the lines under them are laid out apart.
 private struct QuickTile<Content: View>: View {
     let title: String
     let blurb: String
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.near) {
+            name
             tile
             caption
         }
     }
 
+    var name: some View {
+        SettingsTitle(title).fixedSize(horizontal: false, vertical: true)
+    }
+
     var tile: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-            // Side by side, the two tiles' controls line up at the bottom.
-            Spacer(minLength: 0)
-            content.environment(\.choicesFade, true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.tile, in: Theme.squircle)
+        content.environment(\.choicesFade, true)
+            .padding(4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.tile, in: Theme.squircle)
     }
 
     var caption: some View {
         SettingBlurb(blurb)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Theme.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The quick rest tile's − and +: the app's bordered glass squircle, sized to fit half the width.
+/// The quick rest tile's − and +: the app's bordered glass, round, as high as the choices beside it.
 private struct QuickStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        GlassSquircleStyle(height: 40, radius: Theme.radiusSmall, inset: 4).makeBody(configuration: configuration)
+        GlassSquircleStyle(height: Theme.tap, radius: Theme.tap / 2, inset: 4).makeBody(configuration: configuration)
             .font(.body.weight(.semibold))
-            .frame(width: 40)
-            // Drawn 40 wide to leave the number room; touches just outside count too.
+            .frame(width: Theme.tap)
+            // Touches just outside count too.
             .contentShape(Rectangle().inset(by: -4))
     }
 }
@@ -638,7 +635,7 @@ extension SettingsScreen {
 
     /// What the graphs of weights draw. Steady from the start (Henry, 2026-12-27).
     fileprivate var graphCard: some View {
-        SettingsCard(title: "Graph line", explain: Self.graphExplain) {
+        SettingsCard(title: "Graph line", explain: Self.graphExplain, choices: true) {
             ChoiceBar(options: [("Steady", "steady"), ("Estimated max", "estimate")],
                       selection: Binding(get: { model.prefs.chartsEstimate ? "estimate" : "steady" },
                                          set: { model.setChartsEstimate($0 == "estimate") }))
@@ -651,14 +648,12 @@ extension SettingsScreen {
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 
     fileprivate var unitsCard: some View {
-        SettingsSection(title: "Units") {
-            SettingsCard(explain: "Shows every weight in the unit you pick, plans, history and goals included. Your original numbers stay saved.") {
-                choiceTitle("Weight")
+        VStack(alignment: .leading, spacing: Theme.section) {
+            SettingsCard(title: "Weight", explain: "Shows every weight in the unit you pick, plans, history and goals included. Your original numbers stay saved.", choices: true) {
                 ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
                           selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
             }
-            SettingsCard(explain: "The speed and pace shown for cardio.") {
-                choiceTitle("Cardio speed")
+            SettingsCard(title: "Cardio speed", explain: "The speed and pace shown for cardio.", choices: true) {
                 ChoiceBar(options: [("mph · min/mi", "mph"), ("km/h · min/km", "km/h")],
                           selection: Binding(get: { model.speedUnit }, set: { model.setSpeedUnit($0) }))
             }
@@ -672,7 +667,7 @@ extension SettingsScreen {
     }
 
     private var orderCard: some View {
-        SettingsCard(title: "Exercise order", explain: Self.orderExplain) { orderChoice }
+        SettingsCard(title: "Exercise order", explain: Self.orderExplain, choices: true) { orderChoice }
     }
 
     private var orderChoice: some View {
@@ -687,7 +682,7 @@ extension SettingsScreen {
     @ViewBuilder
     fileprivate var appearanceCard: some View {
         SettingsCard(title: "Appearance",
-                     explain: "Dark, Light, or Auto to match your \(Device.name).") {
+                     explain: "Dark, Light, or Auto to match your \(Device.name).", choices: true) {
             ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
                       selection: Binding(get: { model.prefs.appearance },
                                          set: { value in AppearanceFade.run(to: value) { model.setAppearance(value) } }))
@@ -698,7 +693,7 @@ extension SettingsScreen {
 
     fileprivate var colorsCard: some View {
         SettingsSection(title: "Workout colors") {
-            SettingsCard(explain: "Color gives each workout its own color, in Today’s week and on the History calendar. Plain leaves them all alike.") {
+            SettingsCard(explain: "Color gives each workout its own color, in Today’s week and on the History calendar. Plain leaves them all alike.", choices: true) {
                 ChoiceBar(options: [("Plain", "plain"), ("Color", "color")],
                           selection: Binding(get: { model.prefs.weekColors ? "color" : "plain" },
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
@@ -805,7 +800,7 @@ extension SettingsScreen {
         }
         Button("Add training session", systemImage: "plus") {
             withAnimation(Theme.spring) { model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()]) }
-        }.buttonStyle(.glassSquircle)
+        }.buttonStyle(.second)
     }
 
     /// Rotation (a rest day after every N workout days) or Weekly (a day type or Rest for each weekday).
@@ -842,7 +837,7 @@ extension SettingsScreen {
                     // In the locale's week order, as the days of Other training under it.
                     ForEach((0..<7).map { ($0 + Calendar.log.firstWeekday - 1) % 7 }, id: \.self) { i in
                         HStack {
-                            Text(weekdays[i]).font(.body.weight(.semibold))
+                            Text(weekdays[i]).font(.body.weight(.medium))
                             Spacer(minLength: 8)
                             WeekdayDayPicker(weekday: weekdays[i], current: schedule.weekly[i],
                                              options: scheduleDayOptions(including: schedule.weekly[i])) { name in
@@ -857,7 +852,7 @@ extension SettingsScreen {
             }
             if schedule.guessed {
                 SettingBlurb("Guessed from your history until you change it.")
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.inset)
                     .transition(Theme.unfold)
             }
         }
@@ -1076,13 +1071,13 @@ extension SettingsScreen {
     }
 
     private var liveCard: some View {
-        SettingsSection(title: "Live Activity") {
+        VStack(alignment: .leading, spacing: Theme.section) {
             visibility("Lock Screen", "What the Lock Screen shows during a workout. Workout shows details even between timers. Timer only shows them during rest.", \.lockScreen)
             VStack(alignment: .leading, spacing: 0) {
                 visibility("Dynamic Island", "What shows at the top of the screen in other apps. iOS may still show the app’s icon or name there when it is off. Set both to Off to stop the Live Activity.", \.island)
                 // No gap of its own while there is nothing to say.
                 if model.prefs.lockScreen != .off || model.prefs.island != .off {
-                    PhoneOffNote(about: .activities).padding(.horizontal, 16).transition(Theme.unfold)
+                    PhoneOffNote(about: .activities).padding(.horizontal, Theme.inset).transition(Theme.unfold)
                 }
             }
             .animation(Theme.spring, value: model.prefs.lockScreen == .off && model.prefs.island == .off)
@@ -1090,8 +1085,7 @@ extension SettingsScreen {
     }
 
     private func visibility(_ title: String, _ blurb: String, _ key: WritableKeyPath<Prefs, WorkoutVisibility>) -> some View {
-        SettingsCard(explain: blurb) {
-            choiceTitle(title)
+        SettingsCard(title: title, explain: blurb, choices: true) {
             ChoiceBar(options: [("Workout", WorkoutVisibility.workout), ("Timer only", .timer), ("Off", .off)],
                       selection: Binding(get: { model.prefs[keyPath: key] },
                                          set: { model.setVisibility(key, $0) }))
@@ -1361,7 +1355,7 @@ extension SettingsScreen {
                         case .notInBuild: EmptyView()
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.inset)
                     .transition(Theme.unfold)
                 }
                 .animation(Theme.snappy, value: cloud.status)
@@ -1395,7 +1389,7 @@ extension SettingsScreen {
                     }
                 }
                 .font(.subheadline)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.inset)
             }
             VStack(alignment: .leading, spacing: 8) {
                 SettingToggle("Cardio from Apple Watch", "Walks, runs and other cardio your Watch recorded in the last week are offered on the Cardio card: the kind, the time and the distance, nothing else. Nothing is logged until you tap Add.", isOn: Binding(
@@ -1405,7 +1399,7 @@ extension SettingsScreen {
                 .disabled(health.status == .unavailable)
                 if healthReads {
                     Text("If none show up, allow Workouts in the Health app: Profile, Apps, Dossier.").font(.subheadline)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.inset)
                         .transition(Theme.unfold)
                 }
             }
@@ -1417,13 +1411,13 @@ extension SettingsScreen {
                 .disabled(health.status == .unavailable)
                 if healthClasses {
                     Text("If nothing shows up, allow Workouts and Heart Rate in the Health app: Profile, Apps, Dossier.").font(.subheadline)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.inset)
                         .transition(Theme.unfold)
                 }
             }
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
             PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. Walks, runs and rides from your Watch are only offered to you, and saved in your log if you tap Add. Your heart rate is saved with the class it was read for. Both are kept on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves them out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.snappy, value: health.status)
         .animation(Theme.snappy, value: healthOn)
@@ -1611,7 +1605,7 @@ private struct CloudCopyList: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tap)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, Theme.inset).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
             .padding(Theme.margin)
@@ -1699,7 +1693,7 @@ private struct SnapshotList: View {
                     .buttonStyle(.press)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, Theme.inset).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.tile, in: Theme.squircle)
             .padding(Theme.margin)
@@ -1809,7 +1803,7 @@ struct WarmupDuration: View {
             .accessibilityLabel("Warm-up rest, enter seconds or minutes and seconds")
             step(15)
         }
-        .background(Color.warmWell, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.warmWell, in: Capsule())
     }
 
     private func change(by amount: Int) {
@@ -1824,7 +1818,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: 44, radius: Theme.radiusSmall))
+        .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.tap / 2))
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")
