@@ -62,10 +62,12 @@ import os
     private func count(_ time: TimeInterval) {
         defer { last = time }
         guard last > 0 else { return }
+        FrameNotes.step(time - last, at: time)
         late = time - last > 0.0145 ? late + 1 : 0
         if late == 4 {
             FullRatePace.shared.set(false)
             Self.marks.emitEvent("120 given up: 4 late frames")
+            FrameNotes.gaveUp(at: time)
         }
     }
 
@@ -95,6 +97,62 @@ import os
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+/// How evenly the screen went on after Log set and Undo, for a shake report: Instruments can't open a TestFlight copy.
+/// These are the screen's own steps, not SwiftUI's drawing. Kept in memory only, the last ten.
+@MainActor enum FrameNotes {
+    private struct Note {
+        let name: String
+        let when = Date()
+        let start = CACurrentMediaTime()
+        var full = 0, half = 0, slower = 0
+        var longest: TimeInterval = 0
+        /// Seconds after the tap when `FullRate` stopped asking SwiftUI for 120.
+        var gaveUp: TimeInterval?
+    }
+
+    /// The movement a tap sets off, with what the tap itself takes.
+    private static let length: TimeInterval = 1
+    private static var notes: [Note] = []
+
+    static func begin(_ name: String) {
+        notes = notes.suffix(9) + [Note(name: name)]
+    }
+
+    fileprivate static func step(_ time: TimeInterval, at now: TimeInterval) {
+        guard let i = notes.indices.last, now > notes[i].start, now - notes[i].start < length else { return }
+        switch time {
+        case ..<0.0125: notes[i].full += 1
+        case ..<0.0205: notes[i].half += 1
+        default: notes[i].slower += 1
+        }
+        notes[i].longest = max(notes[i].longest, time)
+    }
+
+    fileprivate static func gaveUp(at now: TimeInterval) {
+        guard let i = notes.indices.last, now > notes[i].start, now - notes[i].start < length else { return }
+        notes[i].gaveUp = now - notes[i].start
+    }
+
+    /// Nil before the first Log set or Undo.
+    static var report: String? {
+        guard !notes.isEmpty else { return nil }
+        let heat = switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "cool"
+        case .fair: "warm"
+        case .serious: "hot"
+        case .critical: "very hot"
+        @unknown default: "unknown"
+        }
+        let power = ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off"
+        let lines = notes.map { note in
+            let time = note.when.formatted(date: .omitted, time: .standard)
+            let left = note.gaveUp.map { ", 120 given up after \(Int($0 * 1000)) ms" } ?? ""
+            return "\(note.name) \(time): \(note.full) steps at 120, \(note.half) at 60, \(note.slower) slower, longest \(Int(note.longest * 1000)) ms\(left)"
+        }
+        return (["Frames, 1 second after each tap (Low Power Mode \(power), phone \(heat)):"] + lines).joined(separator: "\n")
+    }
 }
 
 /// Whether SwiftUI is asked for every frame now.

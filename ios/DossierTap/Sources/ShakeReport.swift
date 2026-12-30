@@ -121,6 +121,7 @@ enum ShakeContext {
             "Log, last 10 lines:",
             tail(model.text, 10),
         ]
+        if let frames = FrameNotes.report { lines += ["", frames] }
         return lines.joined(separator: "\n")
     }
 

@@ -752,6 +752,7 @@ struct WorkoutView: View {
         if let forward = model.dropPageForward() { way.forward = forward }
         if !columns, rangePlace.y > 1 { undoLeast = max(undoLeast ?? 0, rangePlace.y + rangePlace.height) }
         // Tap after tap: each movement is over before the next one, or they piled up and the taps had to wait.
+        FrameNotes.begin("Undo")
         withAnimation(reduceMotion ? nil : quick ? Theme.quick : Theme.spring) { model.undo() }
         if model.current != page { undos.back = model.current }
     }
@@ -1011,6 +1012,7 @@ struct WorkoutView: View {
         let first = model.today.setCount == 0
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { way.forward = forward }
+        FrameNotes.begin("Log set")
         withAnimation(Theme.spring) { model.logDraft() }
         if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
     }
