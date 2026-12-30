@@ -25,6 +25,10 @@ they use of iOS. Nothing here ships.
   changed or RPE is turned off.
 - **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
   app, turn up for another set, or got into the log.
+- **sessions**: a workout shows through another of the same day, begins or ends by itself around midnight, 4 am or an import,
+  a set from the Lock Screen goes with X in Edit workout, or a log typed in from the Files app is written over without a copy.
+- **emptied**: the only workout, deleted, comes back from iCloud, or a new phone, or one whose log was lost, doesn't get it.
+- **damaged**: a log nobody could have written stops the app: opened, shown, added to and taken in as an import.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.
 - **random**: after any of a few hundred random actions a set is missing or logged twice, the log's file isn't what the app
