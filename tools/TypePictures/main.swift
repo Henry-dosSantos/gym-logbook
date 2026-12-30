@@ -107,6 +107,8 @@ extension View {
 /// A 6.3 inch iPhone (402 x 874): the clock, the page, the tab bar where they stand on Henry's.
 struct Phone<C: View>: View {
     var tab = 0
+    var five = false
+    var names: [(String, String)] { five ? [("house", "Today"), ("dumbbell", "Workout"), ("calendar", "History"), ("chart.xyaxis.line", "Progress"), ("gearshape", "Settings")] : [("house", "Today"), ("calendar", "History"), ("chart.xyaxis.line", "Progress"), ("gearshape", "Settings")] }
     @ViewBuilder let content: C
     var body: some View {
         ZStack(alignment: .top) {
@@ -118,8 +120,8 @@ struct Phone<C: View>: View {
             }.padding(.top, 21)
             content.frame(width: 402, height: 695, alignment: .top).clipped().padding(.top, 62)
             HStack(spacing: 0) {
-                ForEach(Array(["house", "calendar", "chart.xyaxis.line", "gearshape"].enumerated()), id: \.offset) { i, s in
-                    VStack(spacing: 3) { Image(systemName: s).font(.system(size: 22, weight: .medium)); Text(["Today", "History", "Progress", "Settings"][i]).font(.system(size: 10, weight: .semibold)) }
+                ForEach(Array(names.enumerated()), id: \.offset) { i, n in
+                    VStack(spacing: 3) { Image(systemName: n.0).font(.system(size: 22, weight: .medium)).frame(height: 26); Text(n.1).font(.system(size: 10, weight: .semibold)) }
                         .frame(maxWidth: .infinity, minHeight: 54).background { if i == tab { Capsule().fill(L.ink.opacity(0.1)) } }
                 }
             }.padding(4).frame(width: 360, height: 62).background(L.glass, in: Capsule()).overlay(Capsule().strokeBorder(L.line, lineWidth: 0.7)).padding(.top, 757)
@@ -167,7 +169,7 @@ struct Week: View {
                         let filled = i < today || (isToday && done)
                         Text(i == today ? "Push" : d.2).lineLimit(1).minimumScaleFactor(0.5).fontWidth(s.after ? .condensed : .standard)
                             .foregroundStyle(filled ? .black : i == today ? ink : L.ink)
-                            .padding(.horizontal, s.after ? 4 : 5).padding(.vertical, 2)
+                            .padding(.horizontal, s.after ? 3 : 5).padding(.vertical, 2).frame(minHeight: s.after ? 18 : nil)
                             .background { if filled { Capsule().fill(i == today ? orangeDay : d.3) } else { Capsule().strokeBorder(i == today ? orangeDay : d.3, lineWidth: 1.5) } }
                             .padding(.horizontal, s.after ? 1 : 2)
                     }
@@ -208,7 +210,7 @@ struct Before: View {
                         .padding(.top, s.after ? 6 : 7).padding(.bottom, i == plan.count - 1 ? 8 : s.after ? 14 : 12)
                 }
             }
-            .padding(.horizontal, s.inset).padding(.top, s.after ? 16 : 13).padding(.bottom, s.after ? 12 : 5).tiled().padding(.top, s.after ? 8 : 12)
+            .padding(.horizontal, s.inset).padding(.top, s.after ? 16 : 13).padding(.bottom, s.after ? 12 : 5).tiled().padding(.top, s.after ? 16 : 12)
             Spacer(minLength: 12)
             Week(s: s, tall: 80, today: 4, done: false)
             HStack(spacing: s.after ? 8 : 10) {
@@ -246,7 +248,7 @@ struct During: View {
                         else { Text(left[i].1).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(L.mid).padding(.horizontal, s.after ? 12 : 9).padding(.vertical, s.after ? 4 : 3).overlay(Capsule().strokeBorder(L.mid, lineWidth: 1)) }
                     }.frame(minHeight: s.after ? 52 : 46)
                 }
-            }.padding(.horizontal, s.inset).padding(.top, s.after ? 0 : 4).padding(.bottom, s.after ? 0 : 6).tiled().padding(.top, s.after ? 8 : 14)
+            }.padding(.horizontal, s.inset).padding(.top, s.after ? 0 : 4).padding(.bottom, s.after ? 0 : 6).tiled().padding(.top, s.after ? 16 : 14)
             Spacer(minLength: 0)
             Week(s: s, tall: 80, today: 4, done: false)
             Solid(t: "Back to workout", s: "play.fill", h: s.after ? 60 : 68, r: 30).padding(.top, s.after ? 16 : 14)
@@ -271,7 +273,7 @@ struct Finished: View {
                     HStack(spacing: 8) { ForEach(done[i].1.indices, id: \.self) { Pill(t: done[i].1[$0]) } }
                         .padding(.top, 6).padding(.bottom, i == done.count - 1 ? (s.after ? 20 : 9) : s.after ? 13 : 9)
                 }
-            }.padding(.horizontal, s.inset).padding(.top, s.after ? 0 : 4).padding(.bottom, s.after ? 0 : 2).tiled().padding(.top, s.after ? 8 : 14)
+            }.padding(.horizontal, s.inset).padding(.top, s.after ? 0 : 4).padding(.bottom, s.after ? 0 : 2).tiled().padding(.top, s.after ? 12 : 14)
             Spacer(minLength: 14)
             Week(s: s, tall: 80, today: 4, done: true)
             Solid(t: "Continue workout", s: "play.fill", h: s.after ? 60 : 56, r: s.after ? 30 : 21).padding(.top, s.after ? 16 : 14)
@@ -329,15 +331,108 @@ struct Lift: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) { name; Spacer(minLength: 0); HStack(spacing: 4) { ForEach(["function", "chart.xyaxis.line"], id: \.self) { Image(systemName: $0).font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40).background(L.tile, in: Circle()) } } }
-            Text("Exercise 2 of 4").font(.subheadline).foregroundStyle(L.mid).padding(.top, 4)
+            Text("Exercise 2 of 4").font(.subheadline).foregroundStyle(L.mid).padding(.top, s.after ? 8 : 4)
             HStack(spacing: s.after ? 8 : 12) { big("lb", "115"); big("REPS", "11") }.padding(.top, 16)
-            HStack { ForEach([("Best at 115", "115 × 10"), ("Range", "8–12"), ("Est. 1RM", "157 lb")], id: \.0) { x in VStack(spacing: 2) { Text(x.0).font(.footnote).foregroundStyle(L.mid); Text(x.1).font(.subheadline.weight(.semibold)).digits(!s.after) }.frame(maxWidth: .infinity) } }.padding(.vertical, s.after ? 16 : 12)
+            HStack { ForEach([("Best at 115", "115 × 10"), ("Range", "8–12"), ("Est. 1RM", "157 lb")], id: \.0) { x in VStack(spacing: 2) { Text(x.0).font(.footnote).foregroundStyle(L.mid); Text(x.1).font(.subheadline.weight(.semibold)).digits(!s.after).padding(.horizontal, 12).padding(.vertical, 4).background { if x.0 == "Range" { Capsule().fill(L.ink.opacity(0.1)) } } }.frame(maxWidth: .infinity) } }.padding(.vertical, s.after ? 16 : 12)
             Solid(t: "Log set", s: nil, h: 60, r: s.after ? 30 : 22)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) { Text("Dec 11, 2026").font(.headline); Spacer(); Text("Push · lb").font(.subheadline).foregroundStyle(L.mid) }
                 HStack(spacing: s.after ? 8 : 6) { ForEach(["115 × 11", "115 × 10", "111 × 11"], id: \.self) { Text($0).font(.subheadline.weight(.medium)).digits(!s.after).padding(.horizontal, 12).padding(.vertical, 4).background(L.ink.opacity(0.1), in: Capsule()) } }
             }.padding(.horizontal, s.inset).padding(.vertical, 16).tiled().padding(.top, s.after ? 16 : 12)
         }.padding(.horizontal, s.margin).padding(.top, 60)
+        .overlay(alignment: .top) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) { Image(systemName: "timer"); Text("1:24").monospacedDigit() }.font(.system(size: 17, weight: .semibold)).padding(.horizontal, 14).frame(height: 44).background(L.glass, in: Capsule())
+                Spacer()
+                Text("Finish").font(.system(size: 17, weight: .semibold)).padding(.horizontal, 16).frame(height: 44).background(L.glass, in: Capsule())
+            }.padding(.horizontal, 16)
+        }
+    }
+}
+
+struct Spark: View { let v: [CGFloat]
+    var body: some View { GeometryReader { g in
+        let pts = v.indices.map { CGPoint(x: g.size.width * CGFloat($0) / CGFloat(v.count - 1), y: g.size.height * (1 - v[$0])) }
+        Path { $0.addLines(pts) }.stroke(L.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        Circle().fill(orange).frame(width: 7, height: 7).position(pts.last!)
+    } } }
+
+struct ProgressPage: View {
+    let s: Spec
+    func round(_ n: String) -> some View { Image(systemName: n).font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).background(L.tile, in: Circle()) }
+    func goal(_ n: String, _ g: String, _ now: String, _ pace: String, _ at: CGFloat) -> some View {
+        VStack(spacing: s.after ? 12 : 10) {
+            HStack(alignment: .firstTextBaseline) { Text(n).font(.body.weight(.semibold)); Spacer(); Text(g).font(.subheadline.weight(.semibold)) }
+            GeometryReader { p in ZStack(alignment: .leading) { Capsule().fill(L.ink.opacity(0.15)).frame(height: 3); Capsule().fill(L.ink).frame(width: p.size.width * at, height: 3); Circle().fill(orange).frame(width: 14, height: 14).offset(x: p.size.width * at - 7) }.frame(height: 14) }.frame(height: 14)
+            HStack(alignment: .firstTextBaseline) { Text(now).font(.subheadline.weight(.medium)); Spacer(); Text(pace).font(.subheadline).foregroundStyle(L.mid) }
+        }.padding(.vertical, s.after ? 16 : 13)
+    }
+    func pin(_ n: String, _ l: String, _ v: [CGFloat]) -> some View {
+        VStack(alignment: .leading, spacing: s.after ? 4 : 6) {
+            Text(n).font(.subheadline.bold()); Text(l).font(s.after ? .footnote : .caption).foregroundStyle(L.mid); Spacer(minLength: 0); Spark(v: v).frame(height: 36)
+        }.frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading).padding(s.after ? 16 : 13).tiled(s.after ? 26 : 18)
+    }
+    var body: some View {
+        let head: CGFloat = s.after ? 20 : 0
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) { Text("Progress").rounded(34).padding(.leading, 0); Spacer(); round("plus.forwardslash.minus"); round("pin") }
+            HStack(spacing: 8) {
+                HStack(spacing: 8) { Image(systemName: "magnifyingglass"); Text("Search exercises").foregroundStyle(L.mid); Spacer() }.font(.body).padding(.horizontal, s.after ? 20 : 14).frame(height: s.after ? 44 : 46).background(L.tile, in: Capsule())
+                HStack(spacing: 8) { Image(systemName: "slider.horizontal.3"); Text("Filters") }.font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: s.after ? 44 : 46).background(L.tile, in: Capsule())
+            }.padding(.top, s.after ? 16 : 14)
+            Text("Goals").font(.headline).padding(.leading, head).padding(.top, s.after ? 24 : 16).padding(.bottom, s.after ? 8 : 12)
+            VStack(spacing: 0) { goal("Bench", "245 lb × 1", "205 × 4 now", "On pace", 0.45); Line(); goal("Chin Ups", "90 lb × 1", "70 × 3 now", "On pace", 0.6) }.padding(.horizontal, s.after ? 20 : 16).tiled()
+            Label("Pinned", systemImage: "pin.fill").font(.headline).padding(.leading, head).padding(.top, s.after ? 24 : 16).padding(.bottom, s.after ? 8 : 12)
+            HStack(spacing: s.after ? 8 : 10) { pin("Squat", "245 lb for 5 reps", [0.2, 0.35, 0.3, 0.5, 0.6, 0.55, 0.8]); pin("Lat Pulldown", "140 lb for 10 reps", [0.3, 0.2, 0.45, 0.4, 0.65, 0.7, 0.75]) }
+            HStack(alignment: .firstTextBaseline) { Text("By muscle group").font(.headline); Spacer(); Text("24 exercises").font(.subheadline).foregroundStyle(L.mid) }.padding(.horizontal, head).padding(.top, s.after ? 24 : 18).padding(.bottom, s.after ? 8 : 10)
+            HStack { Text("Chest").font(.body.weight(.semibold)); Spacer(); Text("6").font(.subheadline).foregroundStyle(L.mid); Image(systemName: "chevron.down").font(.footnote.bold()).foregroundStyle(L.mid) }.padding(.horizontal, s.after ? 20 : 16).frame(height: 52).tiled()
+        }.padding(.horizontal, s.margin).padding(.top, 8)
+    }
+}
+
+struct HistoryPage: View {
+    let s: Spec
+    let done: [(String, [String])] = [("Squat", ["245 × 5", "245 × 5", "245 × 4"]), ("Leg Press", ["360 × 10", "360 × 9"]), ("Calf Raises", ["180 × 12"])]
+    let marks: [Int: Color] = [1: orangeDay, 2: blueDay, 4: greenDay, 7: orangeDay, 8: blueDay, 10: greenDay, 11: orangeDay, 14: greenDay, 15: blueDay, 16: orangeDay]
+    var calendar: some View {
+        VStack(spacing: 2) {
+            HStack { Image(systemName: "chevron.left").frame(width: 44, height: 44); Spacer(); HStack(spacing: 6) { Text("December 2026"); Image(systemName: "chevron.down").font(.footnote.bold()) }; Spacer(); Image(systemName: "chevron.right").frame(width: 44, height: 44) }.font(.headline)
+            HStack(spacing: 4) { ForEach(["S", "M", "T", "W", "T", "F", "S"].indices, id: \.self) { Text(["S", "M", "T", "W", "T", "F", "S"][$0]).font(.footnote.weight(.bold)).frame(maxWidth: .infinity) } }
+            ForEach(0..<5, id: \.self) { w in
+                HStack(spacing: 4) { ForEach(0..<7, id: \.self) { d in
+                    let n = w * 7 + d - 1
+                    ZStack { if n >= 1 && n <= 31 {
+                        if let c = marks[n] { Circle().fill(c).frame(width: 36, height: 36) }
+                        if n == 14 { Circle().strokeBorder(L.ink, lineWidth: 2.5).frame(width: 43, height: 43) }
+                        Text("\(n)").font(.body.weight(.semibold)).fontDesign(.rounded).foregroundStyle(marks[n] != nil ? .black : L.mid)
+                    } }.frame(maxWidth: .infinity).frame(height: 44)
+                } }
+            }
+        }.padding(.horizontal, 10).padding(.vertical, 8).tiled()
+    }
+    var rows: some View {
+        ForEach(done.indices, id: \.self) { i in
+            Line()
+            HStack(alignment: .firstTextBaseline) { Text(done[i].0).font(s.after ? .body.weight(.medium) : .body.weight(.semibold)); Spacer(); Text("\(done[i].1.count) \(done[i].1.count == 1 ? "set" : "sets")").font(.subheadline).foregroundStyle(L.mid) }.padding(.top, s.after ? 8 : 12)
+            HStack(spacing: s.after ? 8 : 7) { ForEach(done[i].1.indices, id: \.self) { Pill(t: done[i].1[$0]) } }.padding(.top, s.after ? 6 : 8).padding(.bottom, s.after ? 13 : 12)
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("History").rounded(34)
+            calendar.padding(.top, s.after ? 16 : 14)
+            if s.after {
+                HStack(alignment: .firstTextBaseline) { Text("Monday, Dec 14").font(.headline); Spacer(); Text("Completed").font(.subheadline).foregroundStyle(L.mid) }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Legs").font(.title2.bold()).fontDesign(.rounded).frame(minHeight: 52)
+                    rows
+                }.padding(.horizontal, 20).tiled()
+            } else {
+                Text("Monday, Dec 14").font(.subheadline.weight(.medium)).foregroundStyle(L.mid).padding(.top, 18)
+                HStack(alignment: .lastTextBaseline) { Text("Legs").font(.title2.bold()).fontDesign(.rounded); Spacer(); Text("Completed").font(.subheadline).foregroundStyle(L.mid) }.padding(.top, 8).padding(.bottom, 6)
+                rows
+            }
+        }.padding(.horizontal, s.margin).padding(.top, 8)
     }
 }
 
@@ -354,14 +449,16 @@ struct Lift: View {
 @MainActor func run() {
     apple(); measure()
     let now = Spec(), after = Spec(after: true)
-    func two<V: View>(_ name: String, tab: Int = 0, _ v: (Spec) -> V) {
-        save(name, Phones(a: AnyView(Phone(tab: tab) { v(now) }), b: AnyView(Phone(tab: tab) { v(after) })))
+    func two<V: View>(_ name: String, tab: Int = 0, five: Bool = false, _ v: (Spec) -> V) {
+        save(name, Phones(a: AnyView(Phone(tab: tab, five: five) { v(now) }), b: AnyView(Phone(tab: tab, five: five) { v(after) })))
     }
     two("1-today-before") { Before(s: $0, name: "Push") }
     two("1b-today-long-name") { Before(s: $0, name: "Shoulders") }
-    two("2-today-during") { During(s: $0) }
+    two("2-today-during", five: true) { During(s: $0) }
     two("3-today-finished") { Finished(s: $0) }
-    two("4-logging") { Lift(s: $0) }
+    two("4-logging", tab: 1, five: true) { Lift(s: $0) }
+    two("6-history", tab: 1) { HistoryPage(s: $0) }
+    two("7-progress", tab: 2) { ProgressPage(s: $0) }
     two("5-settings", tab: 3) { SettingsPage(s: $0) }
     L = lightLook
     save("1c-today-light", Phones(a: AnyView(Phone { Before(s: now, name: "Push") }), b: AnyView(Phone { Before(s: after, name: "Push") })), light: true)
