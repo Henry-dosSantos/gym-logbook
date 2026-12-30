@@ -1012,7 +1012,7 @@ struct WorkoutView: View {
         // A superset turns the page to the next exercise of the round: slide the way it goes.
         if let forward = model.pageAfterLog() { way.forward = forward }
         withAnimation(Theme.spring) { model.logDraft() }
-        if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+        if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
     }
 
     /// One column draws its own bar; two columns (landscape, iPad, a foldable's inner screen) keep the system toolbar.
@@ -3153,7 +3153,7 @@ struct WeightEntrySheet: View {
             let first = model.today.setCount == 0
             dismiss {
                 withAnimation(Theme.spring) { model.logDraft() }
-                if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+                if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
             }
         } else {
             dismiss()
@@ -3174,7 +3174,7 @@ private struct BandEntryCard: View {
             guard logAfter else { return }
             let first = model.today.setCount == 0
             withAnimation(Theme.spring) { model.logDraft() }
-            if first, model.prefs.restTimer, !model.isSample { RestNotifications.requestPermission() }
+            if first, model.prefs.restTimer, model.prefs.restNotify, !model.isSample { RestNotifications.requestPermission() }
         }
     }
 }
@@ -4703,7 +4703,7 @@ private struct WorkoutOptionsSheet: View {
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in
-                if on { RestNotifications.requestPermission() }
+                if on, model.prefs.restNotify { RestNotifications.requestPermission() }
                 model.setRestTimer(on)
             })) {
                 Label("Rest timer", systemImage: "timer")

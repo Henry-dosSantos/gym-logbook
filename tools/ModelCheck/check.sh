@@ -63,6 +63,9 @@ run rpe "$work/1.txt" rpe
 echo "== Numbers not logged when iOS closes the app"
 run unlogged "$work/1.txt" unlogged
 
+echo "== A rest when iOS closes the app"
+run rests "$work/1.txt" rests
+
 echo "== The heart rate of a class"
 run hearts "$work/1.txt" hearts
 

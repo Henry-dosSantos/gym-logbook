@@ -488,7 +488,7 @@ final class AppModel: ObservableObject {
     }
     /// When the rest ends that was running as Drop set was tapped. No ring shows it while a drop is on the tiles, but the
     /// end of it is told like any other: the next set was due then.
-    @Published private(set) var restAside: Date?
+    @Published private(set) var restAside: Date? { didSet { writeRest() } }
     /// A drop taken back by Undo, offered again for the same set.
     private var dropTakenBack: (lift: String, set: Int, place: Int, drop: SetInput)?
     /// The tiles hold something else than the working set to come, which waits in `workingDraft`.
@@ -530,7 +530,7 @@ final class AppModel: ObservableObject {
     var rangeRun: RangeRun?
     /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
     /// that goes up each time it runs out (for the finish haptic). Only the model's own loop changes them.
-    @Published private(set) var restEnds: Date?
+    @Published private(set) var restEnds: Date? { didSet { writeRest() } }
     @Published private(set) var restTotal: TimeInterval = 0
     // Only the timer views should redraw on each tick. Publishing on the whole model
     // also invalidated every tab and woke the widget and Live Activity publishers.
@@ -543,7 +543,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var restFinished = 0
     /// When the last rest ran out, while the next set is still to come: the top bar counts on from there. Gone with
     /// the next rest, Skip, Undo and Finish, and after ten minutes: by then it is no longer a rest.
-    @Published private(set) var restOverSince: Date?
+    @Published private(set) var restOverSince: Date? { didSet { writeRest() } }
     private var restOverTask: Task<Void, Never>?
     static let restOverLimit: TimeInterval = 10 * 60
     private var restTask: Task<Void, Never>?
@@ -759,6 +759,8 @@ final class AppModel: ObservableObject {
             saveOrder(sessionOrder(workoutSteps, automatic: false))
         }
         pickCurrent()
+        // Before the tiles: a drop that was on them sets the rest aside again.
+        readRest()
         readUnlogged()
         // Relaunching mid-session goes back into the workout, as before the Workout tab existed.
         if sessionActive { route.tab = .workout }
@@ -2951,8 +2953,8 @@ final class AppModel: ObservableObject {
         let new = max(0, old + TimeInterval(seconds))
         restChanged = true
         restLength += new - old
-        restEnds = now.addingTimeInterval(new)
         restTotal = max(1, restTotal + (new - old))
+        restEnds = now.addingTimeInterval(new)
         restRemaining = Int(new.rounded(.up))
     }
 
@@ -2973,8 +2975,8 @@ final class AppModel: ObservableObject {
         let left = TimeInterval(seconds)
         restChanged = true
         restLength = RestTurn.length(of: restLength, left: max(0, end.timeIntervalSince(now)), turnedTo: seconds)
-        restEnds = now.addingTimeInterval(left)
         restTotal = max(restTotal, left)
+        restEnds = now.addingTimeInterval(left)
         restRemaining = seconds
     }
 
@@ -3043,6 +3045,59 @@ final class AppModel: ObservableObject {
         let whole = restEnds == nil ? 0 : Int(left.rounded(.up))
         if whole != restRemaining { restRemaining = whole }
         return true
+    }
+
+    private static let restKey = "restUnderWay", loggedKey = "lastSetLogged"
+    /// What was kept has been read, so it may be written over.
+    private var restRead = false
+
+    /// Kept at every change and not only as the app is left: a set from the Watch or the Lock Screen starts a rest in an app
+    /// that iOS may close moments later. A rest set aside by a drop is kept as the rest it is.
+    private func writeRest() {
+        guard restRead, !isSample else { return }
+        var kept: KeptRest?
+        if let end = restEnds ?? restOverSince {
+            kept = KeptRest(session: sessionID, end: end, total: restTotal, length: restLength, source: restSource,
+                            exercise: restExercise, floor: restFloor, changed: restChanged)
+        } else if let rest = dropHeld?.rest {
+            kept = KeptRest(session: sessionID, end: rest.end, total: rest.total, length: rest.length, source: rest.source,
+                            exercise: rest.exercise, floor: rest.floor, changed: rest.changed)
+        }
+        Self.keep(kept, Self.restKey)
+    }
+
+    private static func keep<Value: Encodable>(_ value: Value?, _ key: String) {
+        if let data = value.flatMap({ try? JSONEncoder().encode($0) }) {
+            UserDefaults.standard.set(data, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    private static func kept<Value: Decodable>(_ key: String) -> Value? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    /// iOS closed the app during a rest: it goes on from where the clock is now. Once, as soon as the log can be read.
+    private func readRest() {
+        guard !restRead, !isSample, logProblem == nil, lockedFiles.isEmpty else { return }
+        restRead = true
+        newestLogged = newestLogged ?? Self.kept(Self.loggedKey)
+        guard restEnds == nil, let kept: KeptRest = Self.kept(Self.restKey) else { return }
+        switch sessionActive && prefs.restTimer ? kept.state(at: now, session: sessionID, limit: Self.restOverLimit) : .gone {
+        case .running:
+            restSource = kept.source
+            restExercise = kept.exercise
+            restFloor = kept.floor
+            restChanged = kept.changed
+            restLength = kept.length
+            restTotal = kept.total
+            restEnds = kept.end
+            restRemaining = Int(kept.end.timeIntervalSince(now).rounded(.up))
+            countRest()
+        case .over: countRestOver(from: kept.end)
+        case .gone: writeRest()
+        }
     }
 
     func select(_ name: String) {
@@ -3885,11 +3940,24 @@ final class AppModel: ObservableObject {
         if currentSets.isEmpty { lastSetAt = nil }
     }
 
+    /// Undo for Siri when `lastLogged` can't say which set it was: always a set or its last drop, never only a drop that isn't
+    /// logged yet leaving the tiles. The set as it was, or nil when nothing was taken back.
+    func takeBackLastSet() -> (name: String, set: SetInput)? {
+        guard !warmupMode, logProblem == nil else { return nil }
+        if !dropMode, let from = arrivedFrom, today.exercises.contains(where: { $0.key == key(from) }) { select(from) }
+        endDrop()
+        arrivedFrom = nil
+        guard let current, cardioSpec(current) == nil, let set = currentSets.last else { return nil }
+        let before = text
+        undoLastSet()
+        return text == before ? nil : (current, set)
+    }
+
     // MARK: Undo on the Apple Watch
 
     /// A set as it was logged, for the watch's Undo.
-    struct Logged {
-        let id = UUID().uuidString
+    struct Logged: Codable {
+        var id = UUID().uuidString
         let session: String
         let exercise: String
         let warmup: Bool
@@ -3897,7 +3965,10 @@ final class AppModel: ObservableObject {
         let sets: [SetInput]
     }
 
-    private var newestLogged: Logged?
+    /// Kept like the rest, for the Watch's Undo and Siri's once iOS has closed the app.
+    private var newestLogged: Logged? {
+        didSet { if restRead, !isSample { Self.keep(newestLogged, Self.loggedKey) } }
+    }
 
     private func noteLogged(_ name: String, warmup: Bool) {
         newestLogged = Logged(session: sessionID, exercise: name, warmup: warmup, sets: loggedSets(name, warmup: warmup))
@@ -5220,6 +5291,7 @@ final class AppModel: ObservableObject {
         if saveBlocked != nil { saveNow() }
         showForgotten()
         if current == nil || !today.started { pickCurrent() }
+        readRest()
         readUnlogged()
     }
 
