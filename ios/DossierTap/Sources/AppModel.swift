@@ -534,6 +534,16 @@ final class AppModel: ObservableObject {
     var pickLead: (day: DayDate, name: String)?
     /// The plans before and after the last pick, to go back to (see `pickWorkout`).
     var pickRun: (day: DayDate, before: [DayDate: PlannedWorkout], after: [DayDate: PlannedWorkout])?
+    /// The plans, efforts and place before the first of several picks on Today, and the plans after the last (`refitPlans`).
+    struct PickedEase {
+        var plans: [DayDate: PlannedWorkout]
+        var efforts: [DayDate: Effort]
+        var place: Place
+        var after: [DayDate: PlannedWorkout]
+    }
+    var pickedEase: PickedEase?
+    /// Today's plan at the effort and place changed during the workout (`atWorkoutEffort`).
+    var fittedPlan: (plan: PlannedWorkout, fitted: PlannedWorkout)?
     /// The last change of a rep range, to work out the next tap of its − and + from (see `setRepRange`).
     var rangeRun: RangeRun?
     /// The rest timer: when it ends (nil when not running), how long it was, the whole seconds left, and a count
@@ -631,7 +641,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Home's plan per day key, until something it depends on changes.
-    private var planCache: [String: [PlanItem]] = [:]
+    var planCache: [String: [PlanItem]] = [:]
     /// Warm-up ramps worked out for this log, by exercise, working weight and units.
     private var rampCache: [String: WarmupRamp?] = [:]
     /// The last weights of the exercise the Weight card is open on, by exercise, place and units: asked for at every key.
@@ -1829,8 +1839,14 @@ final class AppModel: ObservableObject {
         var plan = provisionalPlan()
         plan?.chosen = true
         editedDrafts.removeAll()
+        let left = (effort: todayEffort, place: place)
         if !endIfNothingLeft() { leaveWorkout() }
         if let plan {
+            // Its numbers are the ones at the effort and place changed during the workout: Today says so too.
+            if !today.started {
+                if left.effort != effort { chooseEffort(left.effort) }
+                if left.place != place { setPlace(left.place) }
+            }
             do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
             dropPicks(against: plan)
             selectDay(nil)
@@ -1955,12 +1971,14 @@ final class AppModel: ObservableObject {
     }
 
     func chooseEffort(_ new: Effort) {
+        let efforts = planEfforts()
         effort = new
         effortReason = nil
         setPrefs {  // also drops the cached plan
             $0.effort = new
             $0.effortDate = DayDate(now)
         }
+        refitPlans(from: efforts, place: place)
     }
 
     /// Switches today's effort mid-workout and fills the current set again to match.
@@ -1977,10 +1995,13 @@ final class AppModel: ObservableObject {
             changeHeader(setTags(text, DayTags(effort: todayEffort, place: new), now))
             refill()
         } else {
+            let old = place
             setPrefs {
                 $0.apartmentDate = today.date
                 $0.placeChoice = new
             }
+            place = new
+            refitPlans(from: planEfforts(), place: old)
             refreshAll()
         }
     }
@@ -5008,8 +5029,8 @@ final class AppModel: ObservableObject {
             own.exercises = places.map { plan.exercises[$0] }
             let now = day == session
             var fitted = refreshedPlan(own, before: doc, after: doc, settings, self.now,
-                                       effort: now && today.started ? todayEffort : dayEffort(on: day),
-                                       beforeSettings: before, place: now ? place : dayPlace(on: day), units: units) ?? own
+                                       effort: now ? effort : dayEffort(on: day),
+                                       beforeSettings: before, place: now ? pickedPlace : dayPlace(on: day), units: units) ?? own
             if now {
                 for (i, exercise) in own.exercises.enumerated() {
                     var sets = fitted.exercises[i].sets
@@ -5556,7 +5577,8 @@ final class AppModel: ObservableObject {
         let logged = customPlaces(doc)
         if logged.map(\.title) != loggedPlaces.map(\.title) { loggedPlaces = logged }
         usualPlace = startingPlace()
-        place = tags?.place ?? (prefs.apartmentDate == today.date ? prefs.placeChoice : usualPlace)
+        fittedPlan = nil
+        place = tags?.place ?? pickedPlace
         note = workoutNote(doc, now)
         choices = listedChoices(doc, split: splitDays, list: prefs.dayList, hidden: prefs.hiddenDays)
         inferredSchedule = inferSchedule(doc, settings, now)
@@ -5585,6 +5607,9 @@ final class AppModel: ObservableObject {
     }
 
     /// Where a new day starts: where the last workout was, unless that place was taken off the list since.
+    /// The place today's workout starts at: the one picked today, else the usual one.
+    var pickedPlace: Place { prefs.apartmentDate == today.date ? prefs.placeChoice : usualPlace }
+
     private func startingPlace() -> Place {
         let last = lastPlace(doc)
         return prefs.placeList.offered(logged: loggedPlaces).contains(last) ? last : .gym

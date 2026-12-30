@@ -63,6 +63,16 @@ run supersets "$work/1.txt" supersets
 echo "== The RPE of a planned set"
 run rpe "$work/1.txt" rpe
 
+echo "== Light, Maintain and Normal on Today"
+python3 - > "$work/short.txt" <<'END'
+from datetime import date, timedelta
+d = date.today() - timedelta(days=2)
+print(f"{d.month}/{d.day}/{d:%y}\nPush\nBench-135-8/135-8/135-7/\nDb lat raises-15-12/15-12/\nDips-10/9/\n")
+END
+run effortsLong "$work/2.txt" efforts
+run effortsShort "$work/short.txt" efforts
+run effortsNew "" efforts
+
 echo "== Numbers not logged when iOS closes the app"
 run unlogged "$work/1.txt" unlogged
 

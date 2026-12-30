@@ -44,7 +44,19 @@ extension AppModel {
               !planned.exercises.isEmpty || isActivityDay(planned.dayName) else { return nil }
         if today.started, let day = today.day,
            normalizeDay(day).key != normalizeDay(planned.dayName).key { return nil }
-        return atPicks(planned, place: place)
+        return atPicks(today.started ? atWorkoutEffort(planned) : planned, place: place)
+    }
+
+    /// The plan goes by the effort and place on Today. Changed during the workout, they are on its own line, and the plan
+    /// follows only while it is read: Today is as it was when the workout is left with nothing logged.
+    private func atWorkoutEffort(_ plan: PlannedWorkout) -> PlannedWorkout {
+        let picked = pickedPlace
+        guard todayEffort != effort || place != picked else { return plan }
+        if let fitted = fittedPlan, fitted.plan == plan { return fitted.fitted }
+        let out = refitted(plan, doc, settings, now, from: effort, to: todayEffort, oldPlace: picked, place: place,
+                           units: prefs.logUnit)
+        fittedPlan = (plan, out)
+        return out
     }
 
     /// `plan` with each exercise at the weight picked for it last time, and counted by time where it is now: the plan
@@ -321,6 +333,23 @@ extension AppModel {
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
     }
 
+    /// The coming plans after another effort or place was picked on Today. `efforts` and `old` are the ones from before.
+    /// Going back and forth counts from the plans before the first pick, so the first one brings them back as they were.
+    func refitPlans(from efforts: [DayDate: Effort], place old: Place) {
+        var run = PickedEase(plans: plans.plans, efforts: efforts, place: old, after: [:])
+        if let last = pickedEase, last.after == plans.plans { run = last }
+        var next = run.plans
+        for (day, plan) in run.plans where !plan.isRest && day >= todayDate {
+            next[day] = refitted(plan, doc, settings, now, from: run.efforts[day] ?? .full, to: dayEffort(on: day),
+                                 oldPlace: day == todayDate ? run.place : usualPlace, place: dayPlace(on: day), units: prefs.logUnit)
+        }
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        run.after = plans.plans
+        pickedEase = run
+        planCache.removeAll()
+        cachedPreview = nil
+    }
+
     /// Brings the coming plans back in the rotation's order after a workout was skipped, moved or logged out of turn
     /// (`plansFollowingSchedule`). Not during a workout, so the plan being worked through never changes, and not
     /// before the log has loaded, which would read as nothing ever done.
@@ -534,7 +563,9 @@ extension AppModel {
     func starterSets(_ name: String, on day: DayDate) -> [SetInput] {
         let effort = dayEffort(on: day), place = dayPlace(on: day)
         var sets: [SetInput] = []
-        for _ in 0..<PresetProgram.sets(starterSplit) {
+        // An easier day has a set less, as every other list.
+        let count = PresetProgram.sets(starterSplit)
+        for _ in 0..<(effort == .full ? count : max(1, count - 1)) {
             sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place,
                                 units: prefs.logUnit))
         }
@@ -548,7 +579,7 @@ extension AppModel {
         let effort = dayEffort(on: day), place = dayPlace(on: day)
         if let predicted = predictedSets(doc, settings, name, now, effort: effort, place: place,
                                          units: prefs.logUnit) { return predicted }
-        let n = targetSets(doc, settings, name, now)
+        let n = targetSets(doc, settings, name, now, effort: effort, place: place)
         var sets: [SetInput] = []
         for _ in 0..<max(1, n) { sets.append(prefill(doc, settings, name, today: sets, now, effort: effort, place: place, units: prefs.logUnit)) }
         return sets
