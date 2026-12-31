@@ -44,7 +44,7 @@ card and a glass "Keep going".
 | Later sets            | The set you just did, moved like last time (straight sets stay straight, pyramids keep their shape) |
 | Reps                  | Last session's reps for that set                                                 |
 | + / − step            | Always 5 lb (2.5 kg). Odd jumps such as a 7.5 cable stack are typed in            |
-| How many sets         | As many as last time; then **Log set** turns into **Next: exercise**             |
+| How many sets         | As many as last time; then **Log set** turns into **Next: exercise**, after the last one into **Finish workout** |
 
 - Hold + or − to repeat, faster the longer you hold. Hold a number still for a moment, then drag up or down to
   change it (any number with + and −). A quick drag still scrolls or changes tabs. After a typed weight they snap to the step: 122 goes up to 125 or down to 120. Bodyweight
@@ -107,7 +107,7 @@ card and a glass "Keep going".
 - Tap the title (the day) for effort, Apartment, or to rename the day. The rest timer capsule sits at the top left
   while it runs.
 - After the working target, Log set changes to Next when there is another exercise.
-  One more set remains available ("One more").
+  One more set remains available ("One more"). With nothing left to log it changes to Finish workout, also on Today.
 - **Drop sets.** Right after a set, "Drop set" beside Undo stops the rest and puts about 20% less on the
   tiles (last time's drop at the same weight, when there was one). "Log drop" adds it to that set, and the rest starts.
   It stays one set for every count, target, record and chart. In the log it is in the set's brackets, which the parser

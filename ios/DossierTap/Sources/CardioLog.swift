@@ -32,6 +32,8 @@ struct CardioForm: View {
     /// During a workout: the exercise after this one, for the round skip button beside Log. Nil on the last.
     let skipTo: String?
     let onSkip: () -> Void
+    /// During a workout with nothing left to log: Finish is the main button, and Log another a smaller one under it.
+    let onFinish: (() -> Void)?
     let onLog: (CardioEntry) -> Void
     /// What this cardio was last time: the form opens on it, and once a number is moved, orange marks where it was.
     /// Kept as it was when the form opened, so logging this bout doesn't move the marks.
@@ -91,7 +93,7 @@ struct CardioForm: View {
     }
 
     init(name: String, title: String? = nil, standalone: Bool, logged: Bool = false, tight: Bool = false,
-         skipTo: String? = nil, onSkip: @escaping () -> Void = {}, startMinutes: Double? = nil,
+         skipTo: String? = nil, onSkip: @escaping () -> Void = {}, onFinish: (() -> Void)? = nil, startMinutes: Double? = nil,
          last: LastBout? = nil, timed: Bool = false, saysLast: Bool = true,
          host: KeptCardio.Host = .card, session: String? = nil, onCooldown: ((CardioEntry) -> Void)? = nil, onLog: @escaping (CardioEntry) -> Void) {
         let spec = cardioSpec(name) ?? (.other, .indoor)
@@ -106,6 +108,7 @@ struct CardioForm: View {
         self.tight = tight
         self.skipTo = skipTo
         self.onSkip = onSkip
+        self.onFinish = onFinish
         self.onLog = onLog
         activity = spec.activity
         place = spec.place
@@ -267,6 +270,19 @@ struct CardioForm: View {
 
     private func numberName(_ field: Field) -> String { "\(name).\(field.rawValue)" }
 
+    private func log() {
+        rememberClass()
+        onLog(entry)
+    }
+
+    private func timerButton(_ size: CGFloat) -> some View {
+        Button { clock.start(name) } label: {
+            Image(systemName: "stopwatch").font(.title3.weight(.semibold))
+        }
+        .buttonStyle(GlassCircleStyle(size: size))
+        .accessibilityLabel("Start timer")
+    }
+
     private var form: some View {
         VStack(alignment: .leading, spacing: tight ? 8 : Theme.group) {
             if standalone {
@@ -311,25 +327,29 @@ struct CardioForm: View {
                     .disabled(minutes < 1)
                 }
                 // During a workout beside Log: under it there is no room on a small iPhone.
-                if canTime, !standalone {
-                    Button { clock.start(name) } label: {
-                        Image(systemName: "stopwatch").font(.title3.weight(.semibold))
-                    }
-                    .buttonStyle(GlassCircleStyle(size: Theme.actionHeight))
-                    .accessibilityLabel("Start timer")
+                if canTime, !standalone, onFinish == nil {
+                    timerButton(Theme.actionHeight)
                     .transition(Theme.grow(.leading))
                 }
-                Button(logged ? "Log another" : activity.isClass ? "Log class" : "Log") {
-                    rememberClass()
-                    onLog(entry)
+                Button(onFinish != nil ? "Finish workout" : logged ? "Log another" : activity.isClass ? "Log class" : "Log") {
+                    if let onFinish { onFinish() } else { log() }
                 }
                 .buttonStyle(.primary).felt()
-                .disabled(minutes < 1)
+                .disabled(minutes < 1 && onFinish == nil)
                 .coachMark(.logClass, radius: Theme.radiusButton)
                 if let skipTo {
                     SkipExerciseButton(next: skipTo, action: onSkip)
                         .transition(Theme.grow(.trailing))
                 }
+            }
+            if onFinish != nil {
+                HStack(spacing: Theme.near) {
+                    if canTime { timerButton(Theme.secondHeight) }
+                    Button("Log another", action: log)
+                        .buttonStyle(.second).felt()
+                        .disabled(minutes < 1)
+                }
+                .transition(Theme.unfold)
             }
             if canTime, standalone {
                 Button { clock.start(name) } label: { Label("Start now", systemImage: "stopwatch") }
