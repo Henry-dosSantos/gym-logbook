@@ -663,7 +663,7 @@ extension SettingsScreen {
     private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."
 
     private static let trainBlurb = "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once."
-    private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps."
+    private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps. In Edit plan, pick how hard each set should be."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 
     fileprivate var unitsCard: some View {

@@ -727,7 +727,7 @@ struct PlanEditor: View {
         return zip(rows, sets).map { row, sets in
             var row = row
             row.sets = sets.enumerated().map { i, set in
-                guard row.sets.indices.contains(i) else { return PlanSet(value: set) }
+                guard row.sets.indices.contains(i) else { return PlanSet(value: set, rpe: row.sets.last?.rpe) }
                 var own = row.sets[i]
                 own.value = set
                 return own
