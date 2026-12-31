@@ -1031,6 +1031,7 @@ private struct LogButton: View {
                 .foregroundStyle(state.needsWeight ? midInk : dimmed ? .white : Color.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
+                .waits(logging, ink: dimmed ? .white : .black)
                 .brightCapsule(state.needsWeight ? buttonGray : .white, dimmed: dimmed && !state.needsWeight)
                 .contentShape(Capsule())
                 .contentTransition(.numericText())
@@ -1044,6 +1045,33 @@ private struct LogButton: View {
         .disabled(state.needsWeight || logging)
         .padding(.horizontal, inset)
     }
+}
+
+/// A button's word gives way to the system's spinner once the iPhone has been asked for a second: dimmed alone, a button
+/// looked broken while the iPhone opened Dossier.
+private struct Waits: ViewModifier {
+    let on: Bool
+    let ink: Color
+    @State private var long = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(long ? 0 : 1)
+            .overlay {
+                if long { ProgressView().tint(ink).frame(width: 28, height: 28).transition(.grow()) }
+            }
+            .animation(watchMotion(.snappy(duration: 0.25)), value: long)
+            .task(id: on) {
+                long = false
+                guard on else { return }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                long = true
+            }
+    }
+}
+
+private extension View {
+    func waits(_ on: Bool, ink: Color) -> some View { modifier(Waits(on: on, ink: ink)) }
 }
 
 private struct WideButton: View {
@@ -1252,6 +1280,7 @@ private struct StartButton: View {
                 .foregroundStyle(ready ? dimmed ? .white : Color.black : midInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
+                .waits(starting, ink: dimmed ? .white : .black)
                 .brightCapsule(ready ? Color.white : buttonGray, dimmed: dimmed && ready)
                 .contentShape(Capsule())
                 .opacity(starting ? 0.6 : 1)

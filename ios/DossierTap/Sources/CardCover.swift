@@ -1328,6 +1328,8 @@ struct ConfirmCard: View {
     var message: String? = nil
     let confirmTitle: String
     var cancelTitle = "Cancel"
+    /// What it is busy with after the tap, on the button beside a spinner. Cancel still works.
+    var waiting: String? = nil
     let confirm: () -> Void
     let cancel: () -> Void
 
@@ -1343,8 +1345,14 @@ struct ConfirmCard: View {
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(confirmTitle, action: confirm)
+            Button(action: confirm) {
+                HStack(spacing: 10) {
+                    if waiting != nil { ProgressView().tint(Theme.onText).transition(Theme.grow()) }
+                    Text(waiting ?? confirmTitle)
+                }
+            }
                 .buttonStyle(.primary).felt()
+                .disabled(waiting != nil)
                 .padding(.top, 4)
             // A whole button, so the full width under the confirm button takes the tap (not only the word).
             Button(cancelTitle, action: cancel)
@@ -1352,6 +1360,7 @@ struct ConfirmCard: View {
         }
         // "Restore" turning into "Restore paused, try again" in place.
         .animation(Theme.quick, value: title)
+        .animation(Theme.quick, value: waiting)
         .padding(20)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)

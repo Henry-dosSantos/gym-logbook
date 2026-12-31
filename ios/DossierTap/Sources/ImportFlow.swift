@@ -40,6 +40,8 @@ struct ImportFlow: View {
     private enum Stage: Equatable {
         case source
         case ask
+        /// A file that takes a while to read, by its name.
+        case opening(String)
         case preview(String, LogSummary, CSVInfo?, [ImportFix])
         case empty
     }
@@ -74,6 +76,8 @@ struct ImportFlow: View {
     @State private var leaving = false
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
     @State private var emptyReason: (title: String, words: String)?
+    /// The file being read, away from the screen.
+    @State private var reader: Task<Void, Never>?
     @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
@@ -85,7 +89,7 @@ struct ImportFlow: View {
     private var place: Int {
         switch stage {
         case .source: 0
-        case .ask: 1
+        case .ask, .opening: 1
         case .preview, .empty: 2
         }
     }
@@ -101,6 +105,7 @@ struct ImportFlow: View {
                         ScrollView { source }
                     }
                 case .ask: ask
+                case let .opening(name): opening(name)
                 case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
                 case .empty: empty
                 }
@@ -133,10 +138,10 @@ struct ImportFlow: View {
         }
         // Opened straight into the file picker and it was closed without a file: back out to where it came from.
         .onChange(of: choosing) { _, open in
-            guard !open, start == .file else { return }
+            guard !open, start == .file, reader == nil else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))
-                if stage == .source { onCancel() }
+                if stage == .source, reader == nil { onCancel() }
             }
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
@@ -215,9 +220,14 @@ struct ImportFlow: View {
                 }
                 if asksUnit(csv) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Are its weights in pounds or kilograms?")
-                            .font(.headline)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 12) {
+                            Text("Are its weights in pounds or kilograms?")
+                                .font(.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            // The file is read again in the other unit.
+                            if reader != nil { Waiting() }
+                        }
                         ChoiceBar(options: [("lb", "lb"), ("kg", "kg")], selection: Binding(get: { unit }, set: { pickUnit($0) }))
                             .environment(\.choicesFade, true)
                     }
@@ -480,6 +490,23 @@ struct ImportFlow: View {
         }
     }
 
+    /// Years of workouts in an Excel file take seconds, and a file that is only in iCloud has to come down first.
+    private func opening(_ name: String) -> some View {
+        VStack(spacing: 6) {
+            ProgressView().controlSize(.large).padding(.bottom, 10)
+            Text("Opening your file")
+                .font(.title3.weight(.semibold))
+                .fontDesign(.rounded)
+            Text(name)
+                .font(.subheadline)
+                .foregroundStyle(Theme.mid)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     private var empty: some View {
         NothingHere(symbol: "doc.text.magnifyingglass", title: emptyReason?.title ?? "No workouts found",
                     words: emptyReason?.words ?? (fromAI
@@ -494,6 +521,7 @@ struct ImportFlow: View {
         switch stage {
         case .source:
             return ("Continue", {
+                guard reader == nil else { return }
                 if choice == .ai {
                     fromAI = true
                     withAnimation(Theme.spring) { stage = .ask }
@@ -502,11 +530,20 @@ struct ImportFlow: View {
                 }
             })
         case .ask:
-            return asksForPaste ? nil : ("Review", { keyboardAway { show(normalizeImportedText(aiText), ai: true) } })
+            return asksForPaste ? nil : ("Review", {
+                keyboardAway {
+                    fromAI = true
+                    unit = model.prefs.units
+                    show(Self.read(normalizeImportedText(aiText), into))
+                }
+            })
         case .preview:
             if editingLine != nil { return ("Done", { editingLine = nil }) }
-            return ("Import", { if model.text.isEmpty { commit() } else { confirming = true } })
-        case .empty:
+            return ("Import", {
+                guard reader == nil else { return }
+                if model.text.isEmpty { commit() } else { confirming = true }
+            })
+        case .opening, .empty:
             return nil
         }
     }
@@ -520,7 +557,7 @@ struct ImportFlow: View {
     private var backTarget: Stage? {
         switch stage {
         case .source: return nil
-        case .ask: return start == .choose ? .source : nil
+        case .ask, .opening: return start == .choose ? .source : nil
         case .preview, .empty: return backStep
         }
     }
@@ -550,7 +587,7 @@ struct ImportFlow: View {
             if editingLine == nil {
                 // One Back through every step. In the preview it goes to the AI step when that's where it came from,
                 // with the text still there to fix.
-                back("Back", to: backTarget)
+                back(isOpening ? "Cancel" : "Back", to: backTarget)
                     .transition(Theme.grow(.bottom))
             }
         }
@@ -563,6 +600,11 @@ struct ImportFlow: View {
         .frame(maxWidth: .infinity)
         .background(Theme.background.ignoresSafeArea(edges: .bottom))
         .fadesListAbove()
+    }
+
+    private var isOpening: Bool {
+        if case .opening = stage { return true }
+        return false
     }
 
     /// Where Back goes from the preview: the AI step, or the first step (out of the flow when it skipped that).
@@ -589,42 +631,75 @@ struct ImportFlow: View {
     private func back(_ title: String, to step: Stage?) -> some View {
         Button(title) {
             keyboardAway {
+                reader?.cancel()
+                reader = nil
                 if let step { withAnimation(Theme.spring) { stage = step } } else { onCancel() }
             }
         }
         .buttonStyle(GlassCapsuleStyle())
     }
 
-    /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
-    /// taken as a Dossier log.
-    private func show(_ text: String, ai: Bool = false) {
-        fromAI = ai
-        unit = model.prefs.units
-        csvText = nil
-        read(text)
+    /// What a text or a file turned out to hold.
+    private enum Found: Sendable {
+        case log(String, LogSummary, CSVInfo?, [ImportFix], ImportCounts?, csv: String?)
+        case unreadable(String, String)
     }
 
-    private func read(_ text: String) {
+    /// What reading needs to know of the log that is there.
+    private struct Into: Sendable {
+        let log: String
+        let logUnit: String
+        let unit: String
+    }
+
+    private var into: Into { Into(log: model.text, logUnit: model.prefs.logUnit, unit: unit) }
+
+    /// A CSV (its first line is a header with an exercise column) is converted to a log first; anything else is
+    /// taken as a Dossier log.
+    private nonisolated static func read(_ text: String, _ into: Into) -> Found {
+        func counts(_ log: String) -> ImportCounts? { into.log.isEmpty ? nil : importCounts(into.log, log, Date()) }
+        if let csv = convertCSV(text, units: into.unit, storeIn: into.log.isEmpty ? nil : into.logUnit) {
+            let distance = csv.assumedDistanceUnit.map { ["mi": "miles", "km": "kilometers"][$0] ?? "meters" }
+            return .log(csv.log, summarize(csv.log, Date()),
+                        CSVInfo(source: csv.source, skipped: csv.skippedRows, noReps: csv.noRepsRows,
+                                assumedDistance: distance, units: csv.units, unitKnown: csv.unitKnown),
+                        importReview(csv.log), counts(csv.log), csv: text)
+        }
+        return .log(text, summarize(text, Date()), nil, importReview(text), counts(text), csv: nil)
+    }
+
+    private func show(_ found: Found) {
         resetReview()
         emptyReason = nil
-        if let csv = convertCSV(text, units: unit, storeIn: model.text.isEmpty ? nil : model.prefs.logUnit) {
+        switch found {
+        case let .log(log, summary, csv, fixes, fresh, text):
             csvText = text
-            let summary = summarize(csv.log, Date())
-            counts = added(csv.log)
-            let distance = csv.assumedDistanceUnit.map { ["mi": "miles", "km": "kilometers"][$0] ?? "meters" }
+            counts = fresh
+            withAnimation(Theme.spring) { stage = summary.workouts == 0 ? .empty : .preview(log, summary, csv, fixes) }
+        case let .unreadable(title, words):
             withAnimation(Theme.spring) {
-                stage = csv.workouts == 0
-                    ? .empty
-                    : .preview(csv.log, summary, CSVInfo(source: csv.source, skipped: csv.skippedRows, noReps: csv.noRepsRows,
-                                                            assumedDistance: distance, units: csv.units, unitKnown: csv.unitKnown),
-                               importReview(csv.log))
+                emptyReason = (title, words)
+                stage = .empty
             }
-            return
         }
-        let summary = summarize(text, Date())
-        counts = added(text)
-        withAnimation(Theme.spring) {
-            stage = summary.workouts == 0 ? .empty : .preview(text, summary, nil, importReview(text))
+    }
+
+    /// Reads away from the screen, which stood still meanwhile. With a `name`, a page says so once it takes a moment.
+    private func read(named name: String?, _ find: @escaping @Sendable () -> Found) {
+        reader?.cancel()
+        let task = Task { @MainActor in
+            let found = await Task.detached(priority: .userInitiated) { find() }.value
+            // Not gone again as soon as it is there.
+            if isOpening { try? await Task.sleep(for: .milliseconds(500)) }
+            guard !Task.isCancelled else { return }
+            reader = nil
+            show(found)
+        }
+        reader = task
+        guard let name else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            if reader == task { withAnimation(Theme.spring) { stage = .opening(name) } }
         }
     }
 
@@ -638,7 +713,7 @@ struct ImportFlow: View {
     private func pickUnit(_ picked: String) {
         guard picked != unit else { return }
         unit = picked
-        if let csvText { read(csvText) }
+        if let csvText { read(named: nil) { [into] in Self.read(csvText, into) } }
     }
 
     /// Imports the text with the approved fixes in it. When any line changed, the text as it came in is kept too.
@@ -677,31 +752,32 @@ struct ImportFlow: View {
     }
 
     private func load(_ url: URL) {
+        fromAI = false
+        unit = model.prefs.units
+        read(named: url.lastPathComponent) { [into] in Self.read(url, into) }
+    }
+
+    private nonisolated static func read(_ url: URL, _ into: Into) -> Found {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let data = (try? Data(contentsOf: url)) ?? Data()
+        // Coordinated: a file that is only in iCloud, Drive or Dropbox is downloaded first.
+        var file: Data?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: nil) { file = try? Data(contentsOf: $0) }
+        guard let data = file else {
+            return .unreadable("This file couldn\u{2019}t be opened", "If it is in iCloud or another app, check your connection, then choose it again.")
+        }
         // Excel: an .xlsx is a zip. A table with an exercise column reads like a CSV, anything else as a log.
         if looksLikeZip(data) {
             switch readXlsx(data) {
-            case let .csv(text)?, let .log(text)?: show(text)
-            case nil: showUnreadable("This file can’t be read", "Open it in Excel or Numbers, save it as .xlsx or CSV, then import that. Or try Import with AI.")
+            case let .csv(text)?, let .log(text)?: return read(text, into)
+            case nil: return .unreadable("This file can\u{2019}t be read", "Open it in Excel or Numbers, save it as .xlsx or CSV, then import that. Or try Import with AI.")
             }
-            return
         }
         // The old Excel format (.xls).
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) {
-            showUnreadable("This is an older Excel file (.xls)", "In Excel, save it as .xlsx or CSV, then import that.")
-            return
+            return .unreadable("This is an older Excel file (.xls)", "In Excel, save it as .xlsx or CSV, then import that.")
         }
-        show(cleanImportedText(data) ?? "")
-    }
-
-    private func showUnreadable(_ title: String, _ words: String) {
-        resetReview()
-        withAnimation(Theme.spring) {
-            emptyReason = (title, words)
-            stage = .empty
-        }
+        return read(cleanImportedText(data) ?? "", into)
     }
 
     // MARK: Helpers

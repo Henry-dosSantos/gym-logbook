@@ -43,7 +43,14 @@ final class CloudSync: ObservableObject {
 
     @Published private(set) var status: Status = .starting
     /// When the last backup reached the iCloud folder on this phone (iCloud uploads it from there).
-    @Published private(set) var lastBackup: Date?
+    @Published private(set) var lastBackup = UserDefaults.standard.object(forKey: CloudSync.lastBackupKey) as? Date {
+        didSet { UserDefaults.standard.set(lastBackup, forKey: CloudSync.lastBackupKey) }
+    }
+    private static let lastBackupKey = "icloud.lastBackup"
+    /// A new phone's log is in iCloud and still on its way here.
+    @Published private(set) var arriving = false
+    private var lookingAgain: Task<Void, Never>?
+    private var looks = 0
 
     nonisolated static let keepDays = 60
 
@@ -211,6 +218,9 @@ final class CloudSync: ObservableObject {
         // While the local log has not loaded, its text is not the log: neither copy may replace the other.
         guard let url = fileURL, model.logProblem == nil else { return }
         let localURL = model.logURL
+        if !joined {
+            arriving = await Task.detached(priority: .utility) { Self.isThere(url) && !Self.isOnThisPhone(url) }.value
+        }
         let result = await Task.detached(priority: .utility) { () -> (text: String?, there: Bool, setup: Data?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
             let fm = FileManager.default
             let setupFile = setupURL(besideLog: url)
@@ -224,15 +234,14 @@ final class CloudSync: ObservableObject {
                 guard let u else { return nil }
                 return (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
             }
-            // A copy still only in iCloud can show as ".Dossier log.txt.icloud".
-            let waiting = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
-            let there = fm.fileExists(atPath: url.path) || fm.fileExists(atPath: waiting.path)
-            return (text, there, Self.read(setupFile), modified(url), modified(localURL), conflicts)
+            return (text, Self.isThere(url), Self.read(setupFile), modified(url), modified(localURL), conflicts)
         }.value
 
         guard model.logProblem == nil else { return }
-        // There is a log in iCloud, but it can't be read yet (no connection): looked at again on the next opening.
-        if !joined, result.text == nil, result.there { return }
+        // There is a log in iCloud, but it can't be read yet (no connection): looked at again in a moment, and on the next
+        // opening.
+        if !joined, result.text == nil, result.there { return lookAgain(model) }
+        arriving = false
         let first = !joined
         joined = true
         // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
@@ -286,6 +295,19 @@ final class CloudSync: ObservableObject {
         }
     }
 
+    /// Every ten seconds for five minutes, while the app is open.
+    private func lookAgain(_ model: AppModel) {
+        lookingAgain?.cancel()
+        looks += 1
+        guard looks <= 30 else { return arriving = false }
+        arriving = true
+        lookingAgain = Task { [weak self, weak model] in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            guard let self, let model, !self.joined else { return }
+            await self.check(model)
+        }
+    }
+
     /// The daily copies in iCloud, newest first, including ones not yet downloaded to this phone.
     func dailyCopies() async -> [DailyCopy] {
         guard let daily = dailyFolder else { return [] }
@@ -307,6 +329,12 @@ final class CloudSync: ObservableObject {
     }
 
     // MARK: Files (off the main thread)
+
+    /// In iCloud's folder, here or not. One that is only in iCloud can show as ".Dossier log.txt.icloud".
+    private nonisolated static func isThere(_ url: URL) -> Bool {
+        let waiting = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+        return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: waiting.path)
+    }
 
     /// False for a file that is only in iCloud: opening it would download it first.
     nonisolated static func isOnThisPhone(_ url: URL) -> Bool {

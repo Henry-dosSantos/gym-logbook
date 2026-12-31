@@ -12,8 +12,6 @@ struct SettingsScreen: View {
     @Environment(\.verticalSizeClass) private var vSize
     @State private var importing = false
     @State private var search = ""
-    @State private var exportURL: URL?
-    @State private var sheetURL: URL?
     @State private var addingDay = false
     @State private var editingList = false
     @State private var newDay = ""
@@ -48,21 +46,10 @@ struct SettingsScreen: View {
         if seconds != now { rest.wrappedValue = seconds }
     }
 
-    // Preparing a share file should not run every time a set changes on another tab.
-    private struct ExportKey: Equatable {
-        let log: String
-        let unit: String
-        let stored: String
-    }
-
     private var logExportCard: some View {
         logCard
             // So the Rest timer page has the voice's name when it opens.
             .onAppear { RestSpeech.prepare() }
-            .task(id: ExportKey(log: model.text, unit: model.prefs.units, stored: model.prefs.logUnit)) {
-                guard !model.sessionActive else { return }
-                await prepareExport()
-            }
     }
 
     private func matches(_ keywords: String) -> Bool {
@@ -540,30 +527,6 @@ private struct QuickStepStyle: ButtonStyle {
 // MARK: - Cards
 
 extension SettingsScreen {
-    /// The readable Markdown export and the spreadsheet, written to temporary files for the share sheet.
-    fileprivate func prepareExport() async {
-        let source = model.text, settings = model.settings, now = model.now, units = model.prefs.units
-        let stored = model.prefs.logUnit
-        let text = await Task.detached(priority: .utility) {
-            readableExport(parseDoc(source), settings, now, units: units, from: stored)
-        }.value
-        guard !Task.isCancelled else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.md")
-        do {
-            try text.write(to: url, atomically: true, encoding: .utf8)
-            exportURL = url
-        } catch {
-            exportURL = nil
-        }
-        let sheet = FileManager.default.temporaryDirectory.appendingPathComponent("Dossier log.xlsx")
-        let written = await Task.detached(priority: .utility) {
-            let table = spreadsheetExport(parseDoc(source), settings, now, units: units, from: stored)
-            return (try? table.write(to: sheet, options: .atomic)) != nil
-        }.value
-        guard !Task.isCancelled else { return }
-        sheetURL = written ? sheet : nil
-    }
-
     /// The lifting basics for brand new lifters: the tips button on Today, and the tips themselves.
     fileprivate var beginnerCard: some View {
         SettingsSection(title: "Beginner tips") {
@@ -1306,24 +1269,8 @@ extension SettingsScreen {
                 }
                 .buttonStyle(.row)
             }
-            // This one and the next are in their places from the start; they open once their files are written, a moment
-            // after the page.
-            SettingsCard(explain: "One row for each set. Opens in Excel and Numbers.", rows: true) {
-                let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
-                if let sheetURL {
-                    ShareLink(item: sheetURL) { asSheet }.buttonStyle(.row)
-                } else {
-                    asSheet
-                }
-            }
-            SettingsCard(explain: "Share a readable training summary.", rows: true) {
-                let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
-                if let exportURL {
-                    ShareLink(item: exportURL) { forAI }.buttonStyle(.row)
-                } else {
-                    forAI
-                }
-            }
+            SettingsCard(explain: "One row for each set. Opens in Excel and Numbers.", rows: true) { ExportRow(kind: .sheet) }
+            SettingsCard(explain: "Share a readable training summary.", rows: true) { ExportRow(kind: .forAI) }
             SettingsCard(explain: "Every workout, newest first. Your original log is stored on this \(Device.name).", rows: true) {
                 NavigationLink {
                     LogPages(text: model.text)
@@ -1378,7 +1325,7 @@ extension SettingsScreen {
                         case .on:
                             SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to restore one. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")\(healthClasses ? " So does your heart rate in classes." : "")")
                             if let last = cloud.lastBackup {
-                                SettingBlurb("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
+                                SettingBlurb("Last backup \(last.formatted(date: Calendar.current.isDateInToday(last) ? .omitted : .abbreviated, time: .shortened)).")
                             }
                         case .signedOut: SettingBlurb("Sign in to iCloud and turn on iCloud Drive in \(Device.name) Settings.")
                         case .notInBuild: EmptyView()
@@ -1454,6 +1401,80 @@ extension SettingsScreen {
         .animation(Theme.snappy, value: healthClasses)
         .animation(Theme.snappy, value: health.lastError)
         .onAppear { health.refreshStatus() }
+    }
+}
+
+/// A file made of the whole log, to share. It is made as the page opens and again when the log has changed, only while Settings
+/// is on screen: not for every set logged on another tab. Until it is there the row can't open, and says so.
+private struct ExportRow: View {
+    enum Kind { case sheet, forAI }
+
+    let kind: Kind
+    @PageModel private var model: AppModel
+    @State private var url: URL?
+    @State private var made: Source?
+    @State private var failed = false
+    /// Taps on a row whose file could not be written.
+    @State private var tries = 0
+
+    private struct Source: Equatable {
+        let log: String
+        let unit: String
+        let stored: String
+    }
+
+    private struct Job: Equatable {
+        let source: Source
+        let onScreen: Bool
+        let tries: Int
+    }
+
+    private var source: Source { Source(log: model.text, unit: model.prefs.units, stored: model.prefs.logUnit) }
+
+    var body: some View {
+        // Never the file of a log that has changed since.
+        let ready = made == source ? url : nil
+        ZStack {
+            if let ready {
+                ShareLink(item: ready) { label }.buttonStyle(.row)
+            } else if failed {
+                Button { tries += 1 } label: { label }.buttonStyle(.row)
+            } else {
+                HStack(spacing: 8) { label; Waiting() }
+            }
+        }
+        .task(id: Job(source: source, onScreen: model.route.tab == .settings, tries: tries)) { await make() }
+    }
+
+    private var label: some View {
+        kind == .sheet ? SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
+            : SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
+    }
+
+    private func make() async {
+        let source = source
+        guard model.route.tab == .settings, made != source else { return }
+        failed = false
+        let kind = kind, settings = model.settings, now = model.now
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(kind == .sheet ? "Dossier log.xlsx" : "Dossier log.md")
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, any Error> in
+            let doc = parseDoc(source.log)
+            let data = kind == .sheet ? spreadsheetExport(doc, settings, now, units: source.unit, from: source.stored)
+                : Data(readableExport(doc, settings, now, units: source.unit, from: source.stored).utf8)
+            return Result { try data.write(to: file, options: .atomic) }
+        }.value
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success:
+            (url, made) = (file, source)
+        case let .failure(error):
+            failed = true
+            // Only once it was asked for.
+            guard tries > 0 else { return }
+            StorageProblem.report(kind == .sheet ? "The spreadsheet couldn\u{2019}t be made" : "The file for AI couldn\u{2019}t be made",
+                                  StorageProblem.isFull(error) ? "\(Device.name) storage is full. Delete something large, like a video, then try again."
+                                      : "Try again. If this keeps coming up, restart your \(Device.name).")
+        }
     }
 }
 
@@ -1611,7 +1632,9 @@ private struct CloudCopyList: View {
     @State private var pickedSetup = false
     @State private var restored = false
     @State private var restoreFailed = false
-    @State private var working = false
+    @State private var restoring: Task<Void, Never>?
+    /// The copy is only in iCloud, and on its way.
+    @State private var downloading = false
 
     var body: some View {
         ScrollView {
@@ -1653,13 +1676,17 @@ private struct CloudCopyList: View {
                         message: restoreFailed
                             ? "Couldn’t download, back up or save the copy. Nothing was changed."
                             : restoreMessage(withSetup: pickedSetup),
-                        confirmTitle: restoreFailed ? "Try again" : "Restore", confirm: {
-                guard let picked, !working else { return }
-                working = true
-                Task {
-                    defer { working = false }
-                    guard let copy = await CloudSync.shared.read(picked), !copy.log.isEmpty else {
-                        withAnimation(Theme.quick) { restoreFailed = true }
+                        confirmTitle: restoreFailed ? "Try again" : "Restore",
+                        waiting: downloading ? "Downloading" : nil, confirm: {
+                guard let picked, restoring == nil else { return }
+                downloading = !CloudSync.isOnThisPhone(picked.url)
+                restoring = Task {
+                    let copy = await CloudSync.shared.read(picked)
+                    // The card was closed meanwhile: nothing is put back.
+                    guard !Task.isCancelled else { return }
+                    restoring = nil
+                    guard let copy, !copy.log.isEmpty else {
+                        withAnimation(Theme.quick) { (restoreFailed, downloading) = (true, false) }
                         return
                     }
                     do {
@@ -1667,13 +1694,17 @@ private struct CloudCopyList: View {
                         self.picked = nil
                         restored.toggle()
                     } catch {
-                        withAnimation(Theme.quick) { restoreFailed = true }
+                        withAnimation(Theme.quick) { (restoreFailed, downloading) = (true, false) }
                     }
                 }
             }, cancel: { picked = nil })
         }
         // On opening: set back as the card closed, its title changed while it slid away.
-        .onChange(of: picked) { _, now in if now != nil { restoreFailed = false } }
+        .onChange(of: picked) { _, now in
+            if now != nil { return (restoreFailed, downloading) = (false, false) }
+            restoring?.cancel()
+            restoring = nil
+        }
         .sensoryFeedback(.success, trigger: restored)
     }
 }

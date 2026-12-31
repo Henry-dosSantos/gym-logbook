@@ -7,6 +7,7 @@ import SwiftUI
 /// the week's colors are not asked about: they start on what is suggested, and the last page says so.
 struct SetupFlow: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var cloud = CloudSync.shared
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -164,11 +165,19 @@ struct SetupFlow: View {
                     }
                     Text("Log a workout in a few taps.")
                         .font(.title3.weight(.semibold))
-                    Text(hasLog ? "Your workouts are here already. You can still bring in more."
-                         : "Trained before? Bring your workouts in, and the next one comes planned and filled in.")
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 4)
+                    let arriving = cloud.arriving && !hasLog
+                    let line = arriving ? "Your workouts are coming from iCloud. You can go on, they show up by themselves."
+                        : hasLog ? "Your workouts are here already. You can still bring in more."
+                        : "Trained before? Bring your workouts in, and the next one comes planned and filled in."
+                    HStack(spacing: 12) {
+                        if arriving { ProgressView().transition(Theme.grow(.leading)) }
+                        Text(line)
+                            .font(.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .rolls(line)
+                    }
+                    .animation(motion, value: line)
+                    .padding(.top, 4)
                 }
                 .frame(maxWidth: paired ? 320 : .infinity, alignment: .leading)
                 SetupChoices(options: [
