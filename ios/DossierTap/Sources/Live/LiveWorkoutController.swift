@@ -14,9 +14,6 @@ final class LiveWorkoutController {
     private var cancellable: AnyCancellable?
     private var activity: Activity<WorkoutActivityAttributes>?
     private var lastSent: WorkoutActivityAttributes.ContentState?
-    private var lastLoggedAt: Date?
-    private var flash = false
-    private var flashTask: Task<Void, Never>?
     /// The end of the last rest the activity showed, so it can show the bell once that moment has passed.
     private var lastRestEnd: Date?
     /// Which rest end has already opened the Island, so a redraw does not buzz twice.
@@ -68,7 +65,6 @@ final class LiveWorkoutController {
         // An intent can launch the app in the background with no window, so the rest notification is hooked up
         // here as well as in the app's scene.
         RestNotifications.observe(model)
-        lastLoggedAt = model.lastSetAt
         activity = Activity<WorkoutActivityAttributes>.activities.first
         cancellable = model.changes
             .debounce(for: .milliseconds(80), scheduler: DispatchQueue.main)
@@ -84,19 +80,6 @@ final class LiveWorkoutController {
             if activity != nil || lastSent != nil || armedEnd != nil { await end() }
             return
         }
-        // A set was just logged (here or from the lock screen): show the check for a moment.
-        if let at = model.lastSetAt, at != lastLoggedAt {
-            lastLoggedAt = at
-            flash = true
-            flashTask?.cancel()
-            flashTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(2.5))
-                guard !Task.isCancelled, let self else { return }
-                self.flash = false
-                await self.sync()
-            }
-        }
-        state.justLogged = flash
         if let end = state.restEnd {
             lastRestEnd = end
         } else if let end = lastRestEnd {
@@ -198,8 +181,6 @@ final class LiveWorkoutController {
     }
 
     private func end() async {
-        flashTask?.cancel()
-        flash = false
         lastSent = nil
         lastRestEnd = nil
         alertedEnd = nil

@@ -79,6 +79,20 @@ private extension View {
     }
 }
 
+private extension View {
+    /// `AnyTransition.grow` for a button that keeps its place in the bar.
+    func stands(_ shows: Bool) -> some View { scaleEffect(shows ? 1 : 0.8).opacity(shows ? 1 : 0) }
+
+    /// A large button's shape. With the wrist down a solid white one is most of the display's light: an outline there, in
+    /// the same place and size (Apple: dim large bright areas, keep the layout).
+    func brightCapsule(_ fill: Color, dimmed: Bool) -> some View {
+        background {
+            Capsule().fill(dimmed ? .black : fill)
+            Capsule().strokeBorder(.white.opacity(dimmed ? 0.6 : 0), lineWidth: 1.5)
+        }
+    }
+}
+
 private extension AnyTransition {
     /// The phone's `Theme.grow` (Sources/Moves.swift): fades in as it grows the last of its size.
     static func grow(_ anchor: UnitPoint = .center) -> AnyTransition {
@@ -108,8 +122,8 @@ private func watchMotion(_ animation: Animation) -> Animation? {
 
 /// Everything a page draws, kept so that a page on its way out still shows what it showed.
 private struct Shown: Equatable {
-    /// Which page. They lie side by side in this order: a later one comes in from the right.
-    enum Place: Int { case idle, day, cardio, both, one, held, rest, list }
+    /// Which page.
+    enum Place { case idle, day, cardio, both, one, held, rest, list }
 
     /// Counts the pages that have been shown.
     var id = 0
@@ -163,15 +177,17 @@ private struct Shown: Equatable {
     }
 }
 
-/// The pages of a change, one beside the other, moving sideways as whole pieces. Pages used to come and go by
-/// transitions: a screen's own ran together with the one around it, and the words inside a leaving page were gone at
-/// once. Here nothing is taken away before it is off the display. `at` runs through the pages: at 3 page 3 is in place,
-/// at 3.5 page 4 is half way in.
+/// The pages of a change, one in the other's place: a fade at almost full size, the phone's `Theme.settle`. They used to
+/// push each other aside at every set and every rest, like slides (Henry, 2026-12-30). The list is a step deeper: it
+/// comes over the page from the right, which gives way by a third, the phone's `Theme.over` and `.under`. Pages do not
+/// come and go by transitions: a screen's own ran together with the one around it, and the words inside a leaving page
+/// were gone at once. Here nothing is taken away before it is out of sight. `at` runs through the pages: at 3 page 3 is in
+/// place, at 3.5 page 4 is half way in.
 private struct Pages: View, Animatable {
     struct Page: Identifiable {
         let id: Int
-        /// The side it came in from: 1 right, -1 left.
-        let from: CGFloat
+        /// The list, which lies over the page it was opened from.
+        let isOver: Bool
         let view: AnyView
     }
 
@@ -186,8 +202,12 @@ private struct Pages: View, Animatable {
         let width = WKInterfaceDevice.current().screenBounds.width + 30
         ZStack {
             ForEach(pages) { page in
+                let now = look(page)
                 page.view
-                    .offset(x: width * offset(page))
+                    .scaleEffect(now.size, anchor: .top)
+                    .opacity(now.seen)
+                    .offset(x: width * now.aside)
+                    .zIndex(page.isOver ? 1 : 0)
                     .allowsHitTesting(page.id == pages.last?.id)
                     .accessibilityHidden(page.id != pages.last?.id)
                     .transition(.identity)
@@ -196,12 +216,23 @@ private struct Pages: View, Animatable {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// In widths of the display. It comes in from its side, then leaves by the side opposite to the next one's.
-    private func offset(_ page: Page) -> CGFloat {
+    private struct Look {
+        /// In widths of the display.
+        var aside: CGFloat = 0
+        var size: CGFloat = 1
+        var seen: CGFloat = 1
+    }
+
+    private func look(_ page: Page) -> Look {
         let past = at - CGFloat(page.id)
-        if past < 0 { return page.from * min(1, -past) }
-        guard let next = pages.first(where: { $0.id == page.id + 1 }) else { return 0 }
-        return -next.from * min(1, past)
+        guard let other = pages.first(where: { $0.id == page.id + (past < 0 ? -1 : 1) }) else { return Look() }
+        // How much of it is in place: 0 gone, 1 there.
+        let there = max(0, 1 - abs(past))
+        if page.isOver { return Look(aside: 1 - there) }
+        if other.isOver { return Look(aside: -0.3 * (1 - there), seen: 0.4 + 0.6 * there) }
+        // Half way each shows only faintly: with more of both, the one was read through the other.
+        let x = min(1, max(0, (there - 0.35) / 0.62))
+        return Look(size: 0.97 + 0.03 * there, seen: x * x * (3 - 2 * x))
     }
 }
 
@@ -224,8 +255,7 @@ struct WatchRoot: View {
         // For the top bar beside the clock (see the toolbar below).
         NavigationStack {
             Pages(pages: shown.indices.map { i in
-                Pages.Page(id: shown[i].id, from: i > 0 && shown[i].place.rawValue < shown[i - 1].place.rawValue ? -1 : 1,
-                           view: AnyView(page(shown[i])))
+                Pages.Page(id: shown[i].id, isOver: shown[i].place == .list, view: AnyView(page(shown[i])))
             }, at: at)
             // "Set 1 of 2" goes in the top bar, left of the clock, so the buttons keep that row (Henry, build 23: the
             // watch is too small to give a line to it). It stays there, empty, beside the other pages.
@@ -239,9 +269,9 @@ struct WatchRoot: View {
                         DropButton(shows: shown.last?.canDrop == true, besideUndo: shown.last?.canUndo == true,
                                    dropping: link.dropping, action: link.dropSet)
                         ListTitle(day: "Drop \((shown.last { $0.isDrop } ?? live).state.drop ?? 1)", reachable: live.reachable,
-                                  shows: shown.last?.isDrop == true, overRest: true) { link.send(.leaveDrop) }
+                                  shows: shown.last?.isDrop == true) { link.send(.leaveDrop) }
                         ListTitle(day: state.day ?? "Workout", reachable: live.reachable, shows: shown.last?.place == .list,
-                                  overRest: state.resting, close: link.closeList)
+                                  close: link.closeList)
                     }
                 }
             }
@@ -333,6 +363,8 @@ struct WatchRoot: View {
         case .list:
             ListScreen(state: state, picked: shown.picked, dropping: shown.dropping, pick: link.pick, drop: link.dropSet)
                 .padding(.top, watchTopInset)
+                // Solid: it slides over the page it was opened from.
+                .background(.black)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
     }
@@ -347,6 +379,8 @@ private struct RestScreen: View {
     let waiting: Int
     let open: () -> Void
     let send: (WatchCommand) -> Void
+    /// The wrist is down.
+    @Environment(\.isLuminanceReduced) private var dimmed
 
     /// Out of reach, +15 and Skip can't get to the phone: say so, as the logging screens do. After a set the phone has
     /// not confirmed they work here.
@@ -383,7 +417,10 @@ private struct RestScreen: View {
                 let left = max(0, end.timeIntervalSince(context.date))
                 let fraction = state.restTotal > 0 ? left / state.restTotal : 0
                 // The last ten seconds: larger, alone, in a thicker ring.
-                let closing = Int(left.rounded(.up)) <= restHeadsUp
+                let closing = !dimmed && Int(left.rounded(.up)) <= restHeadsUp
+                // With the wrist down watchOS draws this once a minute, so a time worked out here stood still. The system
+                // counts its own timer text on, and the ring is whole and dim: part of one would be up to a minute old.
+                let slow = dimmed && context.cadence == .minutes
                 GeometryReader { room in
                     // The ring is as big as the space allows and the time is sized from it, so the digits always sit
                     // inside the ring (at a fixed 40 pt they ran over its stroke on every watch).
@@ -395,8 +432,8 @@ private struct RestScreen: View {
                         Group {
                             Circle().stroke(buttonGray, lineWidth: width)
                             Circle()
-                                .trim(from: 0, to: fraction)
-                                .stroke(timerOrange, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                                .trim(from: 0, to: slow ? 1 : fraction)
+                                .stroke(timerOrange.opacity(dimmed ? 0.45 : 1), style: StrokeStyle(lineWidth: width, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                                 .animation(.linear(duration: 0.5), value: fraction)
                         }
@@ -408,7 +445,9 @@ private struct RestScreen: View {
                         // those of the other size.
                         let small: CGFloat = next == nil ? 0.32 : 0.28, large: CGFloat = 0.4
                         VStack(spacing: 0) {
-                            Text(closing ? "\(Int(left.rounded(.up)))" : clock(left))
+                            (dimmed ? Text(timerInterval: min(end, end.addingTimeInterval(-state.restTotal))...end, countsDown: true)
+                                : Text(closing ? "\(Int(left.rounded(.up)))" : clock(left)))
+                                .multilineTextAlignment(.center)
                                 .font(.system(size: diameter * (closing ? large : small), weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
@@ -810,7 +849,7 @@ private struct SetTitle: View {
     let waiting: Int
     /// The page these words belong to.
     let page: Int
-    /// False beside a page that is no set: the words go down under their line, and come up again with the next set.
+    /// False beside a page that is no set: the words blur away where they stand, and come back with the next set.
     let shows: Bool
 
     var body: some View {
@@ -833,9 +872,8 @@ private struct SetTitle: View {
         // Another page has its own words, whole from the start: they change only when the set does on the same page.
         .id(page)
         .transition(.identity)
-        .offset(y: shows ? 0 : 40)
-        // Cut off above and below only: at the sides it cut into the last letter.
-        .mask { Rectangle().padding(.horizontal, -20) }
+        .blur(radius: shows ? 0 : 6)
+        .opacity(shows ? 1 : 0)
         .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
         .accessibilityHidden(!shows)
         // Level with the time: the bar centres its items a little below the clock.
@@ -850,8 +888,8 @@ private struct SetTitle: View {
     }
 }
 
-/// Beside the clock during a rest: takes back the set just logged. It comes down from above as the set count leaves
-/// under its line, and goes back up as the count returns, so one follows the other.
+/// Beside the clock during a rest: takes back the set just logged. It grows the last of its size in the place the set
+/// count leaves, and gives it back the same way.
 private struct UndoButton: View {
     let shows: Bool
     let action: () -> Void
@@ -861,7 +899,7 @@ private struct UndoButton: View {
     var body: some View {
         RoundButton(symbol: "arrow.uturn.backward", size: Self.size, reach: 7, action: action)
             .accessibilityLabel("Undo last set")
-            .offset(y: shows ? 0 : -60)
+            .stands(shows)
             .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
             .allowsHitTesting(shows)
             .accessibilityHidden(!shows)
@@ -907,7 +945,9 @@ private struct DropButton: View {
         .accessibilityLabel("Drop set")
         .accessibilityHint("Less weight right away, logged with the last set")
         .frame(width: Self.room - Self.past, alignment: .leading)
-        .offset(x: besideUndo ? Self.past : 0, y: shows ? 0 : -60)
+        .stands(shows)
+        // Out of sight it waits beside Undo, so it never crosses Undo's place on the way.
+        .offset(x: shows && !besideUndo ? 0 : Self.past)
         .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
         .allowsHitTesting(shows)
         .accessibilityHidden(!shows)
@@ -916,14 +956,11 @@ private struct DropButton: View {
     }
 }
 
-/// Beside the clock over the list: the workout's name, which goes back. It follows what stood there: down after the set
-/// count, up after Undo.
+/// Beside the clock over the list: the workout's name, which goes back.
 private struct ListTitle: View {
     let day: String
     let reachable: Bool
     let shows: Bool
-    /// The page under the list is a rest, with Undo in this place.
-    let overRest: Bool
     let close: () -> Void
 
     var body: some View {
@@ -946,12 +983,11 @@ private struct ListTitle: View {
                 }
                 .buttonStyle(WatchPress())
                 .accessibilityLabel("Back, \(day)")
-                .transition(.offset(x: 0, y: overRest ? 44 : -44))
+                .transition(.blurReplace(.downUp))
             }
         }
         // Up to the clock, as `SetTitle`.
         .frame(width: WKInterfaceDevice.current().screenBounds.width - 98, height: 44, alignment: .leading)
-        .mask { Rectangle().padding(.horizontal, -20).padding(.vertical, 8) }
         .animation(watchMotion(.smooth(duration: 0.35)), value: shows)
         // It takes no more room in the bar than the words did.
         .padding(.vertical, -10)
@@ -970,6 +1006,8 @@ private struct LogButton: View {
     /// The width it is given, for how far that already is from the display's sides.
     let width: CGFloat
     let send: (WatchCommand) -> Void
+    /// The wrist is down.
+    @Environment(\.isLuminanceReduced) private var dimmed
 
     /// What is still missing at each side for the round ends to clear the display's corners.
     private var inset: CGFloat {
@@ -990,10 +1028,10 @@ private struct LogButton: View {
                 .minimumScaleFactor(0.6)
                 // Clear of the round ends: "Add weight" touched both on the 40 mm watch.
                 .padding(.horizontal, height * 0.32)
-                .foregroundStyle(state.needsWeight ? midInk : Color.black)
+                .foregroundStyle(state.needsWeight ? midInk : dimmed ? .white : Color.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(state.needsWeight ? buttonGray : .white, in: Capsule())
+                .brightCapsule(state.needsWeight ? buttonGray : .white, dimmed: dimmed && !state.needsWeight)
                 .contentShape(Capsule())
                 .contentTransition(.numericText())
                 .animation(watchMotion(.snappy(duration: 0.25)), value: state.needsWeight)
@@ -1192,6 +1230,8 @@ private struct StartButton: View {
     let height: CGFloat
     let width: CGFloat
     let send: (WatchCommand) -> Void
+    /// The wrist is down.
+    @Environment(\.isLuminanceReduced) private var dimmed
 
     private var inset: CGFloat {
         let edge = (WKInterfaceDevice.current().screenBounds.width - width) / 2
@@ -1209,10 +1249,10 @@ private struct StartButton: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, height * 0.32)
-                .foregroundStyle(ready ? Color.black : midInk)
+                .foregroundStyle(ready ? dimmed ? .white : Color.black : midInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(ready ? Color.white : buttonGray, in: Capsule())
+                .brightCapsule(ready ? Color.white : buttonGray, dimmed: dimmed && ready)
                 .contentShape(Capsule())
                 .opacity(starting ? 0.6 : 1)
                 .animation(watchMotion(.snappy(duration: 0.15)), value: starting)
