@@ -348,6 +348,15 @@ for path in sorted(root.rglob("*.swift")):
         elif not re.search(SEEN[path.name], text):
             found.append(f"{path.name}: the button that does what a hold or a swipe does is gone ({SEEN[path.name]})")
 
+# Apple's HIG, Virtual keyboards: the return key says what it does. A field on several lines puts a new line in instead, and the
+# log keeps a note on one: `noteTyping`, but for the report, which keeps its lines.
+for path in sorted(root.rglob("*.swift")):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, l in enumerate(lines):
+        if re.search(r"\bTextField\(", l) and path.name != "ShakeReport.swift" and not re.search(
+                r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
+            found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

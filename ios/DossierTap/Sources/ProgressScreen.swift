@@ -286,7 +286,7 @@ struct ProgressScreen: View {
     private func filtered(_ items: [ExerciseProgress]) -> [ExerciseProgress] {
         guard hasFilters || !query.isEmpty else { return items }
         let words = searched
-        let kept = items.filter { named($0, words) && filters.matches($0, layout) }
+        let kept = items.filter { nameHolds($0.name, query) && filters.matches($0, layout) }
         guard let first = words.first else { return kept }
         return kept.stableSorted { a, b in
             normName(a.name).hasPrefix(first) && !normName(b.name).hasPrefix(first)
@@ -294,11 +294,6 @@ struct ProgressScreen: View {
     }
 
     private var searched: [String] { normName(query).split(separator: " ").map(String.init) }
-
-    private func named(_ item: ExerciseProgress, _ words: [String]) -> Bool {
-        let name = normName(item.name)
-        return words.allSatisfy { name.contains($0) }
-    }
 
     private func sections(_ items: [ExerciseProgress]) -> [ProgressSection] {
         var groups: [String: [ExerciseProgress]] = [:]
@@ -853,7 +848,7 @@ struct ProgressScreen: View {
     @ViewBuilder private var nothingFound: some View {
         let typed = query.trimmingCharacters(in: .whitespaces)
         if hasFilters {
-            let hidden = model.progressExercises.filter { named($0, searched) }.count
+            let hidden = model.progressExercises.filter { nameHolds($0.name, query) }.count
             NothingHere(symbol: "line.3.horizontal.decrease",
                         title: typed.isEmpty ? "No exercises match these filters" : NothingHere<EmptyView>.noResults(typed),
                         words: typed.isEmpty ? nil : hidden == 0 ? "Check the spelling, or try part of the name."
@@ -1064,7 +1059,7 @@ private struct ProgressOrganizer: View {
     }
 
     private var matching: [ExerciseProgress] {
-        all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        all.filter { nameHolds($0.name, query) }
     }
 
     var body: some View {
@@ -1135,8 +1130,7 @@ private struct ProgressOrganizer: View {
             Image(systemName: "magnifyingglass").font(.body.weight(.semibold))
             TextField("Search exercises", text: $query)
                 .font(.body.weight(.semibold))
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+                .searchTyping()
             if !query.isEmpty {
                 ClearButton(text: $query)
             }
@@ -1311,6 +1305,7 @@ private struct SearchRow: View {
             }
             .padding(.horizontal, SearchFold.inset)
             .frame(minHeight: SearchFold.size)
+            .tapsInto(searching)
             .foldingSearch(past: typeSize.isAccessibilitySize ? 0 : filtersWidth + 8)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { searchSize = $0 }
             // Folding, it passes in front of Filters.

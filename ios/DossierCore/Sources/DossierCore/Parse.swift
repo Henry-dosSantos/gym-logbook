@@ -789,6 +789,14 @@ public func lineNotes(_ raw: String) -> LineNotes? {
     return notes
 }
 
+/// A note as it is typed, which the log keeps on one line: Return ends it, and lines that are pasted become one. Nil: nothing
+/// to do.
+public func noteTyped(from old: String, to new: String) -> (text: String, done: Bool)? {
+    guard new.contains(where: \.isNewline) else { return nil }
+    if new.count == old.count + 1, new.filter({ !$0.isNewline }) == old { return (old, true) }
+    return (new.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+}
+
 /// Text safe to write inside brackets on a line: one line, no brackets or slashes, single spaces.
 public func cleanNote(_ raw: String) -> String {
     var s = ""

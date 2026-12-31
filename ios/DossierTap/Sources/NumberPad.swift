@@ -9,6 +9,8 @@ struct NumberPad: View {
     /// The tall key at the right. With no title it only puts the pad away.
     struct Confirm {
         var title: String?
+        /// False while the number can't be used: the key waits, dimmed.
+        var ok = true
         let action: () -> Void
     }
 
@@ -175,6 +177,9 @@ struct NumberPad: View {
             }
         }
         .buttonStyle(PadKeyStyle(filled: confirm.title != nil))
+        .disabled(!confirm.ok)
+        .opacity(confirm.ok ? 1 : 0.4)
+        .animation(Theme.quick, value: confirm.ok)
         .accessibilityLabel(confirm.title ?? "Close number pad")
         .accessibilityIdentifier("pad.done")
     }
@@ -182,7 +187,10 @@ struct NumberPad: View {
     // MARK: A keyboard beside the phone
 
     private func pressed(_ key: KeyPress) -> KeyPress.Result {
-        if key.key == .return { confirm.action(); return .handled }
+        if key.key == .return {
+            if confirm.ok { confirm.action() }
+            return .handled
+        }
         guard let sign = key.characters.first else { return .ignored }
         if key.key == .delete || sign == "\u{7F}" || sign == "\u{8}" {
             plates?.bar.typeWeight()
@@ -335,10 +343,28 @@ struct NumberField: View {
         }
     }
 
+    static let mostWeight = 2000.0
+
+    /// Whether a card can take what is typed: nothing, what it opened with, or a number that is saved as it stands. "0" reps
+    /// and 5000 lb used to close the card as if they counted.
+    static func takes(_ entry: NumberEntry, _ usable: (String) -> Bool) -> Bool {
+        entry.text.isEmpty || entry.text == entry.start || usable(entry.text)
+    }
+
+    /// `takes` for a weight. 0 is bodyweight, where the exercise can be done that way.
+    static func takes(weight entry: NumberEntry, bodyweight: Bool) -> Bool {
+        takes(entry) { text in Double(text).map { $0 <= mostWeight && ($0 > 0 || bodyweight) } ?? false }
+    }
+
+    /// `takes` for reps, or the time or distance in their place.
+    @MainActor static func takes(count entry: NumberEntry, _ measure: SetMeasure?) -> Bool {
+        takes(entry) { text in measure.map { $0.typed(text) != nil } ?? (typedReps(text) != nil) }
+    }
+
     /// The weight typed, or nil when nothing usable was typed (keep what was there). 0 is bodyweight.
     static func typedWeight(_ text: String) -> Weight?? {
         guard let w = Double(text), w.isFinite, w >= 0 else { return nil }
-        let clamped = (min(w, 2000) * 100).rounded() / 100
+        let clamped = (min(w, mostWeight) * 100).rounded() / 100
         return .some(clamped == 0 ? nil : .number(clamped))
     }
 

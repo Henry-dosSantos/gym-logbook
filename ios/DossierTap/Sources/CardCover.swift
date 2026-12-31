@@ -971,20 +971,21 @@ extension View {
 extension View {
     /// The keypad comes up with the card. An ask made while iOS was not ready for it is dropped without a word, and the
     /// card stood there with no keypad (seen once on an iPhone SE): then it is asked for once more.
-    func opensKeypad(_ focused: FocusState<Bool>.Binding) -> some View { modifier(OpensKeypad(focused: focused)) }
+    func opensKeypad(_ focused: FocusState<Bool>.Binding, _ on: Bool = true) -> some View { modifier(OpensKeypad(focused: focused, on: on)) }
 }
 
 private struct OpensKeypad: ViewModifier {
     let focused: FocusState<Bool>.Binding
+    let on: Bool
     @State private var came = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { focused.wrappedValue = true }
+            .onAppear { if on { focused.wrappedValue = true } }
             .onChange(of: focused.wrappedValue) { _, now in if now { came = true } }
             .task {
                 try? await Task.sleep(for: .milliseconds(600))
-                if !Task.isCancelled, !came { focused.wrappedValue = true }
+                if on, !Task.isCancelled, !came { focused.wrappedValue = true }
             }
     }
 }
@@ -1378,12 +1379,17 @@ struct PromptCard: View {
     let cancel: () -> Void
     /// The name it opened with.
     @State private var start: String?
+    @State private var opened: Bool?
+    @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var full: Bool { limit.map { text.count >= $0 } ?? false }
 
     /// Nothing typed yet: the button waits, dimmed.
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// The keyboard comes up with the card when typing is the only way on. With names to tap it waits for the field.
+    private var opensKeyboard: Bool { opened ?? (!text.isEmpty || suggestions.isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1396,14 +1402,26 @@ struct PromptCard: View {
                     .foregroundStyle(Theme.mid)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            TextField(placeholder, text: $text)
-                .font(.title3.weight(.semibold))
-                .textInputAutocapitalization(.words)
-                .padding(16)
-                .background(Theme.tile, in: Theme.squircleSmall)
-                .onChange(of: text) { _, new in
-                    if let limit, new.count > limit { text = String(new.prefix(limit)) }
-                }
+            HStack(spacing: 8) {
+                TextField(placeholder, text: $text)
+                    .font(.title3.weight(.semibold))
+                    .namesTyping()
+                    .focused($typing)
+                    // Return does what the button does.
+                    .onSubmit { if !empty { action() } }
+                ClearButton(text: $text, label: "Clear name")
+                    .grown(!text.isEmpty)
+                    .allowsHitTesting(!text.isEmpty)
+                    .accessibilityHidden(text.isEmpty)
+            }
+            .animation(Theme.quick, value: text.isEmpty)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .tapsInto($typing)
+            .background(Theme.tile, in: Theme.squircleSmall)
+            .onChange(of: text) { _, new in
+                if let limit, new.count > limit { text = String(new.prefix(limit)) }
+            }
             if full, let limit {
                 Text("That’s the longest a name can be: \(limit) characters.")
                     .font(.footnote)
@@ -1452,10 +1470,13 @@ struct PromptCard: View {
         .cardSurface()
         .onAppear {
             guard start == nil else { return }
+            opened = opensKeyboard
             start = text
             if let kept = Unsaved.value(Unsaved.prompt(title), as: KeptName.self), kept.about == about { text = kept.text }
         }
         .keepsUnsaved(Unsaved.prompt(title), empty || text == start ? nil : KeptName(about: about, text: text))
+        .opensKeypad($typing, opensKeyboard)
+        .ridesKeyboard(opensKeyboard)
         // Empty for the next time, once the card is gone. Emptied as it closed, the name went, the button dimmed and
         // every suggestion came back while the card slid away.
         .onDisappear { text = "" }

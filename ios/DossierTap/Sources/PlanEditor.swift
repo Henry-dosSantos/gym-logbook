@@ -1766,12 +1766,16 @@ struct PlanEditor: View {
             CardBar(title: "Workout", close: { close() })
             HStack {
                 TextField("Custom workout name", text: $customDay)
-                    .textInputAutocapitalization(.words)
-                    .padding(.horizontal, 14).frame(minHeight: 48)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .submitLabel(.done)
+                    .namesTyping()
                     .onSubmit { nameDay(close) }
+                    .tapsAnywhere(height: 48)
+                    .padding(.horizontal, 14)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                let empty = model.typedDay(customDay).isEmpty
                 Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule).felt()
+                    .disabled(empty)
+                    .opacity(empty ? 0.4 : 1)
+                    .animation(Theme.quick, value: empty)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -2099,6 +2103,11 @@ private struct PlanNumberCard: View {
 
     private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
 
+    private var usable: Bool {
+        weight ? NumberField.takes(weight: entry.wrappedValue, bodyweight: allowsBodyweight)
+            : NumberField.takes(count: entry.wrappedValue, set.measure)
+    }
+
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
         let text = entry.wrappedValue.text
@@ -2179,7 +2188,7 @@ private struct PlanNumberCard: View {
         } pad: {
             NumberPad(entry: entry, mark: weight ? .point : set.measure?.mark,
                       max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
-                      plates: loading, confirm: .init(title: "Done", action: confirm))
+                      plates: loading, confirm: .init(title: "Done", ok: usable, action: confirm))
         }
         .onAppear { if opened == nil { opened = start } }
         .onChange(of: edited) { put() }
