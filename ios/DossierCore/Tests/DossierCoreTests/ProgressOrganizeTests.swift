@@ -244,6 +244,7 @@ final class ProgressOrganizeTests: XCTestCase {
 
     func testSpanText() {
         XCTAssertEqual(spanText(from: local(2024, 9, 9), to: local(2026, 12, 14, 18)), "2 years, 3 months, 5 days")
+        XCTAssertEqual(spanText(from: local(2024, 9, 9), to: local(2026, 12, 14, 18), most: 2), "2 years, 3 months")
         XCTAssertEqual(spanText(from: local(2026, 9, 14, 20), to: local(2026, 12, 14, 7)), "3 months")
         XCTAssertEqual(spanText(from: local(2026, 12, 2), to: local(2026, 12, 14)), "12 days")
         XCTAssertEqual(spanText(from: local(2026, 12, 13, 23), to: local(2026, 12, 14, 1)), "1 day")

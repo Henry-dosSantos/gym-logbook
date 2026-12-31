@@ -1692,7 +1692,7 @@ struct HomeView: View {
                         // Wraps in the narrower half of a folded Duo; never cut with "…".
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
-                        Sparkline(values: item.spark.map { Double?($0) })
+                        Sparkline(values: item.spark, places: item.sparkPlaces)
                             .frame(width: 96, height: 40)
                             // At least a 64 pt row, and never less than its text.
                             .padding(.vertical, 4)

@@ -635,7 +635,7 @@ struct ProgressScreen: View {
                                     Text("\(item.sessions) \(item.sessions == 1 ? "session" : "sessions")")
                                         .font(.caption)
                                 } else {
-                                    Sparkline(values: item.spark.map { Double?($0) }).equatable().frame(height: 36)
+                                    Sparkline(values: item.spark, places: item.sparkPlaces).equatable().frame(height: 36)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
@@ -987,7 +987,7 @@ struct ProgressScreen: View {
             if hasGoal { GoalTarget() }
             if item.spark.count > 1 {
                 // Drawn again only for other numbers: opening a row's actions drew the chart of every row on the page.
-                Sparkline(values: item.spark.map { Double?($0) })
+                Sparkline(values: item.spark, places: item.sparkPlaces)
                     .equatable()
                     // The same in every row, so the lines stand in one column; less where large words need the room.
                     .frame(width: typeSize.isAccessibilitySize ? 48 : 76, height: 40)
@@ -1475,27 +1475,28 @@ private func changeText(_ change: Double?, _ tail: String, units: String, assist
 }
 
 /// A lift's recent sessions, small, drawn like its big chart (`TrendPlot`): the soft fill under the line, and the
-/// latest session in orange.
+/// latest session in orange. Two weeks off are as wide as on that chart, so a tap opens the same line, larger.
 struct Sparkline: View, Equatable {
-    let values: [Double?]
+    let values: [Double]
+    /// How far across each stands (`ExerciseProgress.sparkPlaces`).
+    let places: [Double]
 
-    nonisolated static func == (a: Sparkline, b: Sparkline) -> Bool { a.values == b.values }
+    nonisolated static func == (a: Sparkline, b: Sparkline) -> Bool { a.values == b.values && a.places == b.places }
 
     /// Where the sessions stand.
-    nonisolated static func points(_ shown: [Double], in size: CGSize) -> [CGPoint] {
-        guard let low = shown.min(), let high = shown.max() else { return [] }
+    nonisolated static func points(_ shown: [Double], at places: [Double], in size: CGSize) -> [CGPoint] {
+        guard let low = shown.min(), let high = shown.max(), places.count == shown.count else { return [] }
         // Room for the last dot and its ring.
         let inset = 7.0
-        let step = (size.width - inset * 2) / Double(max(1, shown.count - 1))
-        return shown.enumerated().map { i, value in
-            CGPoint(x: shown.count == 1 ? size.width - inset : inset + step * Double(i),
+        return zip(shown, places).map { value, place in
+            CGPoint(x: inset + (size.width - inset * 2) * place,
                     y: high == low ? size.height / 2 : inset + (size.height - inset * 2) * (high - value) / (high - low))
         }
     }
 
     var body: some View {
         Canvas { context, size in
-            let points = Self.points(values.compactMap { $0 }, in: size)
+            let points = Self.points(values, at: places, in: size)
             guard let first = points.first, let last = points.last else { return }
             var line = Path()
             line.move(to: first)
@@ -2609,9 +2610,13 @@ private struct TrendExplorer: View {
     var unitSwitch: AnyView? = nil
     var places: AnyView? = nil
     var placeMenu: MenuState<Bool>? = nil
-    /// Room at the left of the plot for its weights, so the line never runs through them.
-    @ScaledMetric(relativeTo: .caption2) private var scaledLead: CGFloat = 28
-    private var lead: CGFloat { min(scaledLead, 44) }
+    /// Room at the right of the plot for its weights, so the line never runs through them: it starts at the page's edge, as
+    /// everything else on the page does (Apple's Health and Stocks).
+    @ScaledMetric(relativeTo: .caption2) private var scaledTrail: CGFloat = 28
+    private var trail: CGFloat { min(scaledTrail, 44) }
+    /// Room under the plot for the days.
+    @ScaledMetric(relativeTo: .caption2) private var scaledFoot: CGFloat = 20
+    private var foot: CGFloat { min(scaledFoot, 34) }
     @State private var inspection: Double?
     /// The point the finger last let go on. It stays shown (and opens its workout on a tap) until Today, or until
     /// the chart leaves the screen.
@@ -2732,12 +2737,10 @@ private struct TrendExplorer: View {
         // where in that day it was.
         let gain = held.flatMap { easy.contains($0.date) ? nil : gainText($0) ?? recordText($0, records) }
         let readoutSubtitle: String = onGoal ? goalSubtitle : [detail, gain ?? place].compactMap { $0 }.joined(separator: " \u{00B7} ")
-        // All, down to the day: "2 years, 3 months, 5 days".
-        // Nothing for a single day gone by: a span of no days reads "Today".
-        let span: String? = first.flatMap { first in
+        // All, down to the day, for VoiceOver: "2 years, 3 months, 5 days". Nothing for a single day.
+        let span: String? = !wholeLog ? nil : first.flatMap { first in
             let last = last ?? now
-            let oneDay = Calendar.log.isDate(first, inSameDayAs: last) && !Calendar.log.isDate(last, inSameDayAs: now)
-            return oneDay ? nil : spanText(from: first, to: last)
+            return Calendar.log.isDate(first, inSameDayAs: last) ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
@@ -2762,8 +2765,12 @@ private struct TrendExplorer: View {
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
                             subtitleWords(readoutSubtitle, detail: detail, gain: gain)
-                                .font(regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
+                                .lineLimit(1).minimumScaleFactor(0.5)
                                 .rolls(readoutSubtitle)
+                                // While fingers move the chart, the days it shows, as over a chart in Apple's Health.
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .modifier(LiveDates(live: live, whole: whole, now: now))
+                                .font(regular ? .headline : .subheadline.weight(.semibold))
                                 .foregroundStyle(Theme.text)
                         }
                     }
@@ -2818,7 +2825,7 @@ private struct TrendExplorer: View {
             .animation(Theme.snappy, value: held == nil)
             .animation(Theme.snappy, value: zoom == nil)
             .coachMark(.readout, radius: 24)
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 // Another unit or place is another line: it takes over from the old one from left to right (a canvas
                 // can't bend between them).
                 ZStack {
@@ -2827,12 +2834,12 @@ private struct TrendExplorer: View {
                                              holdsSpot: zoomGlides, goalShown: 0, goalTime: target,
                                              goalLoad: goal.map { goalLoad($0, full) } ?? steady.last?.load(full) ?? 0,
                                              inspecting: inspection != nil || held != nil, selected: shown?.date,
-                                             goalSelected: onGoal, lead: lead, note: written,
+                                             goalSelected: onGoal, trail: trail, foot: foot, note: written,
                                              usual: duration <= Self.usualSpan ? usual : []))
                         .id(line)
                         .transition(Theme.change)
                 }
-                    .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
+                    .frame(minHeight: (regular ? height - 28 : 120) + foot, maxHeight: regular ? height - 28 + foot : .infinity)
                     .transaction { if handZooms { $0.animation = nil } }
                     .overlay {
                         GeometryReader { geo in
@@ -2843,41 +2850,8 @@ private struct TrendExplorer: View {
                     .reservesHorizontalDrag()
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "session" : "sessions"), \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "session" : "sessions"), \(dateText) to \(endText)" + (span.map { ", \($0)" } ?? "") + (written.map { ". Note: \($0)" } ?? ""))
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
-                // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
-                // never shows "2 months, 1…".
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        Text(dateText).contentTransition(.numericText())
-                        Spacer(minLength: 4)
-                        if wholeLog, let span {
-                            Label(span, systemImage: "calendar")
-                                .fixedSize()
-                                .transition(Theme.grow())
-                                .accessibilityLabel("All is \(span)")
-                            Spacer(minLength: 4)
-                        }
-                        Text(endText).rolls(endText, alignment: .trailing)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(dateText).contentTransition(.numericText())
-                            Spacer(minLength: 4)
-                            Text(endText).multilineTextAlignment(.trailing).rolls(endText, alignment: .trailing)
-                        }
-                        if wholeLog, let span {
-                            Label(span, systemImage: "calendar")
-                                .fixedSize(horizontal: false, vertical: true)
-                                .transition(Theme.unfold)
-                                .accessibilityLabel("All is \(span)")
-                        }
-                    }
-                }
-                .animation(Theme.snappy, value: wholeLog)
-                // Under a finger the dates keep up with it.
-                .modifier(LiveDates(live: live, whole: whole, now: now))
-                .font(.footnote.weight(.semibold))
             }
             if stops.count > 1 {
                 VStack(spacing: 10) {
@@ -3128,8 +3102,8 @@ private struct TrendExplorer: View {
                                nearest: @escaping (Double) -> ProgressPoint?,
                                isGoal: @escaping (Double) -> Bool) -> some View {
         // The same edges as the plot's (`TrendPlot`).
-        let left = 10 + Double(lead)
-        let inner = max(1, Double(width) - 10 - left)
+        let left = 10.0
+        let inner = max(1, Double(width) - 10 - Double(trail) - left)
         let fraction: (CGFloat) -> Double = { x in max(0, min(1, (Double(x) - left) / inner)) }
         // Lifting the finger leaves the point it was on. The line's latest one is the reading anyway, so nothing stays
         // pinned there.
@@ -3319,9 +3293,15 @@ private struct TrendExplorer: View {
         // While dragging along the line: the session's day and where it was.
         if inspection != nil { return "\(shown.date.dayAndYear) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
         if points.count == 1 { return "\(shown.date.dayAndYear) · Log another session to see a trend" }
-        if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
+        if let zoom {
+            let end = Calendar.log.isDate(zoom.end, inSameDayAs: now) ? "today" : zoom.end.dayAndYear
+            return "\(zoom.start.dayAndYear) to \(end) \u{00B7} \(points.count) sessions"
+        }
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
-        let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
+        // All: how long it took, as every other period says. It is the whole chart under it, so its first day is there too.
+        let oneDay = Calendar.log.isDate(first.date, inSameDayAs: shown.date)
+        let tail = current != .all ? current.phrase
+            : oneDay ? "since \(first.date.dayAndYear)" : "in \(spanText(from: first.date, to: shown.date, most: 2))"
         switch (first.isMax, shown.isMax) {
         case (false, true):
             return "From \(weight(first)) to Max \(tail)"
@@ -3422,7 +3402,8 @@ private struct LivePlot: View {
         // The longer stretch has room for what comes in already.
         let ahead = glide?.margin ?? reachMargin, margin = live.shown == nil ? 0 : opening > 0 ? min(ahead, 0.7) : ahead
         let (low, high) = now.opened(opening).reach(margin)
-        GlidingPlot(low: low, high: high, margin: margin, opening: opening, plot: now)
+        let resting = now.resting(length: duration, low: low, high: high)
+        GlidingPlot(low: low, high: high, margin: margin, opening: opening, plot: resting)
             // Under fingers the time follows them and the weights glide after it (see `GlidingPlot`).
             .transaction {
                 // Zooming out or racing, the height is in a hurry: it makes room for what comes in.
@@ -3474,8 +3455,8 @@ private struct GlidingPlot: View, Animatable {
     }
 }
 
-/// While fingers move the chart, its dates follow them, drawn over the row that is there without them: a wider or
-/// narrower date lays nothing out again.
+/// While fingers move the chart, the days it shows, drawn over the words that are there without them: a wider or narrower
+/// date lays nothing out again.
 private struct LiveDates: ViewModifier {
     let live: LiveWindow
     let whole: ClosedRange<Date>
@@ -3489,23 +3470,16 @@ private struct LiveDates: ViewModifier {
         content
             .opacity(shown == nil ? 1 : 0)
             .animation(nil, value: shown == nil)
-            .overlay(alignment: .top) {
+            .overlay(alignment: .leading) {
                 if let shown {
-                    HStack(spacing: 8) {
-                        Text(day(shown.lowerBound))
-                        Spacer(minLength: 4)
-                        Text(Calendar.log.isDate(shown.upperBound, inSameDayAs: now) ? "Today" : day(shown.upperBound))
-                    }
-                    .monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .transaction { $0.animation = nil }
-                    .transition(Theme.transition(.identity))
+                    let end = Calendar.log.isDate(shown.upperBound, inSameDayAs: now) ? "today" : shown.upperBound.dayAndYear
+                    Text("\(shown.lowerBound.dayAndYear) to \(end)")
+                        .monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .transaction { $0.animation = nil }
+                        .transition(Theme.transition(.identity))
                 }
             }
-    }
-
-    private func day(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 }
 
@@ -3557,12 +3531,21 @@ private struct TrendPlot: View, Animatable {
     let selected: Date?
     /// The finger is on the goal: its dot turns orange, with the cursor through it.
     var goalSelected = false
-    /// Room for the weights at the left, which the line stays out of.
-    var lead: CGFloat = 0
+    /// Room for the weights at the right, which the line stays out of, and for the days at the bottom.
+    var trail: CGFloat = 0
+    var foot: CGFloat = 0
     /// What was written on the selected session's day, beside its point.
     var note: String? = nil
     /// The usual range around each session's day (`usualRanges`), its edges dotted while a finger is on the chart. Empty: none.
     var usual: [UsualRange?] = []
+    /// How long a stretch and how many weights it shows once it stands still, for its marks (`chartRest`). Not animated.
+    var aim: (length: Double, low: Double, high: Double) = (1, 0, 1)
+
+    func resting(length: Double, low: Double, high: Double) -> TrendPlot {
+        var plot = self
+        plot.aim = (length, low, high)
+        return plot
+    }
 
     func over(_ duration: Double, until end: Date, holdsSpot: Bool, still: Double, goalShown: Double,
               within whole: ClosedRange<Date>) -> TrendPlot {
@@ -3632,27 +3615,31 @@ private struct TrendPlot: View, Animatable {
         /// The sessions the line goes through.
         let onLine: [Int]
         let left, width, inset, height, low, high, pad: Double
+        /// Where the plot ends and the days begin.
+        let bottom: Double
 
         func y(_ value: Double) -> Double {
             inset + height * (high + pad - value) / (high - low + pad * 2)
         }
     }
 
+    private static func pad(_ low: Double, _ high: Double) -> Double { max((high - low) * 0.12, high * 0.02, 1) }
+
     private func fit(_ size: CGSize) -> Fit {
         let loads = series.map { $0.load(full) }, fractions = places
-        let left = 10 + Double(lead)
-        let width = max(1, size.width - 10 - left)
+        let left = 10.0, bottom = max(1, size.height - Double(foot))
+        let width = max(1, size.width - 10 - Double(trail) - left)
         // Room above and below the line, never more than the chart has: while the chart's frame grows (opening,
         // going full screen) a fixed 14 pt each side put the line under the bottom edge, where it was cut off.
         // The line may only leave through the sides (the time period), never the top or bottom: a scale still gliding
         // gives way to what is on screen now, unless that is gone again before it is seen (`chartGive`).
-        let inset = min(14, size.height / 6)
-        let height = max(1, size.height - inset * 2)
+        let inset = min(14, bottom / 6)
+        let height = max(1, bottom - inset * 2)
         let needed = reach(loads, fractions, max(0, margin))
         let give = chartGive(margin)
         let low = low + give * min(0, needed.low - low), high = high + give * max(0, needed.high - high)
         return Fit(loads: loads, fractions: fractions, onLine: series.indices.filter { !easier[$0] }, left: left, width: width,
-                   inset: inset, height: height, low: low, high: high, pad: max((high - low) * 0.12, high * 0.02, 1))
+                   inset: inset, height: height, low: low, high: high, pad: Self.pad(low, high), bottom: bottom)
     }
 
     /// Where the selected session stands.
@@ -3668,7 +3655,7 @@ private struct TrendPlot: View, Animatable {
             let assisted = series[0].assisted
             let scales = fit(size)
             let loads = scales.loads, fractions = scales.fractions, low = scales.low, high = scales.high, pad = scales.pad
-            let left = scales.left, width = scales.width, inset = scales.inset, height = scales.height
+            let left = scales.left, width = scales.width, inset = scales.inset, height = scales.height, bottom = scales.bottom
             let shown = max(0, goalShown), (rightEdge, seconds) = stretch
             // Drawn: the points on screen and one past each edge, so the line runs off the sides.
             let onLine = scales.onLine
@@ -3686,29 +3673,61 @@ private struct TrendPlot: View, Animatable {
 
             // Look B (Henry's pick, Dec 2026): three faint weight guides, a soft fade under the line, and a dot on every
             // workout (Henry, Dec 26 2026), orange on the one held or stopped on.
-            var labels: [(text: GraphicsContext.ResolvedText, y: Double)] = []
-            let lowShown = high + pad - (size.height - inset) * (high - low + pad * 2) / height
-            func guide(_ value: Double, _ name: String, _ color: Color = Theme.text, dash: [CGFloat] = []) {
+            var labels: [(text: GraphicsContext.ResolvedText, y: Double, strength: Double)] = []
+            let lowShown = high + pad - (bottom - inset) * (high - low + pad * 2) / height
+            func guide(_ value: Double, _ name: String, _ strength: Double = 1, dash: [CGFloat] = []) {
                 let gy = y(value)
                 // Weights, Max and reps share the height: none is written over another.
-                guard gy > 18, gy < size.height - 4, full == nil || labels.allSatisfy({ abs($0.y + 3 - gy) >= 20 }) else { return }
+                guard gy > 18, gy < bottom - 4, full == nil || labels.allSatisfy({ abs($0.y + 3 - gy) >= 20 }) else { return }
                 var rule = Path()
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
-                context.stroke(rule, with: .color(Theme.text.opacity(dash.isEmpty ? 0.12 : 0.2)),
+                context.stroke(rule, with: .color(Theme.text.opacity((dash.isEmpty ? 0.12 : 0.2) * strength)),
                                style: StrokeStyle(lineWidth: 1, dash: dash))
-                labels.append((context.resolve(Text(name).font(.caption2.weight(.semibold)).foregroundStyle(color)), gy - 3))
+                labels.append((context.resolve(Text(name).font(.caption2.weight(.semibold)).foregroundStyle(Theme.mid)), gy - 3, strength))
             }
             if let full, high >= full.base {
                 guide(full.base, "Max")
                 // Above it, the reps.
                 for reps in Self.guides(from: full.fewest, to: full.reps(high + pad)) where reps == reps.rounded() {
-                    guide(full.load(reps), "\u{00D7} \(jsNumber(reps))", Theme.mid, dash: [2, 5])
+                    guide(full.load(reps), "\u{00D7} \(jsNumber(reps))", dash: [2, 5])
                 }
             }
-            for value in Self.guides(from: lowShown, to: min(high + pad, full?.base ?? .infinity)) where !assisted || value <= 0 {
+            // As many round weights as there is room for, and none half there once the chart stands still.
+            let span = high - low + pad * 2, aimed = aim.high - aim.low + Self.pad(aim.low, aim.high) * 2
+            let top = min(high + pad, full?.base ?? .infinity), part = (top - lowShown) / span
+            for mark in weightMarks(from: lowShown, to: top, height: height * part, aim: aimed * part,
+                                    rest: chartRest(span, aim: aimed, margin: margin)) where !assisted || mark.value <= 0 {
                 // A machine with nothing but Max has no weights to name.
-                if full?.base != 0 { guide(value, jsNumber(abs(value))) }
+                if full?.base != 0 { guide(mark.value, jsNumber(abs(mark.value)), mark.strength) }
+            }
+
+            // The days it runs over, on round ones, each name beside its line. They slide with the line as it moves or zooms.
+            let day = Date(timeIntervalSinceReferenceDate: rightEdge)
+            for mark in dateMarks(from: day.addingTimeInterval(-seconds * (1 + left / width)), to: day, width: width + left,
+                                  aim: aim.length * (1 + left / width), rest: chartRest(seconds, aim: aim.length, margin: margin),
+                                  scale: max(1, Double(foot) / 20)) {
+                let x = left + width * (1 + mark.date.timeIntervalSince(day) / seconds)
+                var rule = Path()
+                rule.move(to: CGPoint(x: x, y: 0))
+                rule.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(rule, with: .color(Theme.text.opacity(0.09 * mark.strength)), lineWidth: 1)
+                let name = context.resolve(Text(Self.name(mark)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.mid))
+                let room = name.measure(in: size)
+                // One that would run off the side is on its way out.
+                let fits = max(0, min(1, (size.width - x - 4 - room.width) / 6 + 1))
+                guard fits > 0 else { continue }
+                var words = context
+                words.opacity = mark.strength * fits
+                words.draw(name, at: CGPoint(x: x + 4, y: size.height), anchor: .bottomLeading)
+            }
+
+            // Behind the line, so the line and its dots stay whole under the finger, and no further than the plot.
+            func cursor(_ x: Double) {
+                var rule = Path()
+                rule.move(to: CGPoint(x: x, y: 0))
+                rule.addLine(to: CGPoint(x: x, y: bottom))
+                context.stroke(rule, with: .color(Theme.mid), lineWidth: 1)
             }
 
             var path = Path()
@@ -3730,17 +3749,18 @@ private struct TrendPlot: View, Animatable {
             let highlight = series.lastIndex { $0.date == selected }.flatMap { i in
                 fractions[i] >= -0.25 && fractions[i] <= 1.25 ? CGPoint(x: left + width * fractions[i], y: y(loads[i])) : nil
             }
-            // Zoomed in, the line runs on to sessions before this stretch: it ends where the weights begin.
+            if inspecting, let highlight { cursor(highlight.x) }
+            // Zoomed in, the line runs on to sessions past this stretch: it ends where the weights begin.
             var line = context
-            line.clip(to: Path(CGRect(x: left - 6, y: 0, width: size.width - left + 6, height: size.height)))
+            line.clip(to: Path(CGRect(x: 0, y: 0, width: left + width + 7, height: bottom)))
             if let firstPoint, let previous, previous.x > firstPoint.x {
                 var area = path
-                area.addLine(to: CGPoint(x: previous.x, y: size.height))
-                area.addLine(to: CGPoint(x: firstPoint.x, y: size.height))
+                area.addLine(to: CGPoint(x: previous.x, y: bottom))
+                area.addLine(to: CGPoint(x: firstPoint.x, y: bottom))
                 area.closeSubpath()
                 line.fill(area, with: .linearGradient(
                     Gradient(colors: [Theme.text.opacity(0.22), Theme.text.opacity(0)]),
-                    startPoint: CGPoint(x: 0, y: 14), endPoint: CGPoint(x: 0, y: size.height)))
+                    startPoint: CGPoint(x: 0, y: 14), endPoint: CGPoint(x: 0, y: bottom)))
             } else if let previous {
                 // One session on screen: no line to fill, so it gets its dot.
                 dot(previous, 4, Theme.text)
@@ -3758,16 +3778,18 @@ private struct TrendPlot: View, Animatable {
             }
             line.fill(gray, with: .color(Theme.text.opacity(0.5)))
             line.fill(dots, with: .color(Theme.text))
-            // The line starts right of the weights. One too wide for its room (large text, "1,002.5") still goes over
+            // The line ends left of the weights. One too wide for its room (large text, "1,002.5") still goes over
             // it, and the line parts softly around the number.
             for label in labels {
                 let room = label.text.measure(in: size)
-                let box = CGRect(x: 2, y: label.y - room.height, width: room.width, height: room.height)
-                context.drawLayer { layer in
+                let box = CGRect(x: size.width - room.width, y: label.y - room.height, width: room.width, height: room.height)
+                var words = context
+                words.opacity = label.strength
+                words.drawLayer { layer in
                     layer.addFilter(.blur(radius: 2))
                     layer.fill(Path(roundedRect: box.insetBy(dx: -3, dy: 0), cornerRadius: 4), with: .color(Theme.background))
                 }
-                context.draw(label.text, at: CGPoint(x: 2, y: label.y), anchor: .bottomLeading)
+                words.draw(label.text, at: CGPoint(x: size.width, y: label.y), anchor: .bottomTrailing)
             }
             if shown > 0.01, let previous {
                 let part = CGFloat(shown), edge = CGFloat(left + width), level = CGFloat(y(goalLoad))
@@ -3778,12 +3800,9 @@ private struct TrendPlot: View, Animatable {
                 var rule = Path()
                 rule.move(to: previous)
                 rule.addLine(to: endPoint)
-                context.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
+                if goalSelected { cursor(endPoint.x) }
+                line.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
                 if goalSelected {
-                    var cursor = Path()
-                    cursor.move(to: CGPoint(x: endPoint.x, y: 0))
-                    cursor.addLine(to: CGPoint(x: endPoint.x, y: size.height))
-                    context.stroke(cursor, with: .color(Theme.mid), lineWidth: 1)
                     dot(endPoint, 9, Theme.background)
                     dot(endPoint, 6, Theme.accent)
                 } else {
@@ -3793,12 +3812,6 @@ private struct TrendPlot: View, Animatable {
                 }
             }
             if let highlight {
-                if inspecting {
-                    var cursor = Path()
-                    cursor.move(to: CGPoint(x: highlight.x, y: 0))
-                    cursor.addLine(to: CGPoint(x: highlight.x, y: size.height))
-                    context.stroke(cursor, with: .color(Theme.mid), lineWidth: 1)
-                }
                 dot(highlight, 11, Theme.accent.opacity(0.3))
                 dot(highlight, 8, Theme.background)
                 dot(highlight, 5, Theme.accent)
@@ -3817,7 +3830,7 @@ private struct TrendPlot: View, Animatable {
             // Goes with its point as the chart zooms, and from one point to the next.
             GeometryReader { geo in
                 if let note, let point = spot(geo.size) {
-                    BesidePoint(point: point, left: lead + 10) { bubble(note) }
+                    BesidePoint(point: point, right: trail + 4, bottom: foot) { bubble(note) }
                         .transition(Theme.grow(UnitPoint(x: point.x / max(1, geo.size.width), y: point.y / max(1, geo.size.height))))
                 }
             }
@@ -3833,7 +3846,7 @@ private struct TrendPlot: View, Animatable {
         Canvas { context, size in
             guard usual.count == series.count else { return }
             let scales = fit(size)
-            context.clip(to: Path(CGRect(x: scales.left - 6, y: 0, width: size.width - scales.left + 6, height: size.height)))
+            context.clip(to: Path(CGRect(x: 0, y: 0, width: scales.left + scales.width + 7, height: scales.bottom)))
             var edges = Path()
             for side in [\UsualRange.high, \UsualRange.low] {
                 var drawing = false
@@ -3870,7 +3883,16 @@ private struct TrendPlot: View, Animatable {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
-    /// Up to three round weights to draw guides at, inside `low...high`: steps of 1, 2, 2.5 or 5 times a power of
+    private static func name(_ mark: DateMark) -> String {
+        switch mark.name {
+        case .day: return "\(Calendar.log.component(.day, from: mark.date))"
+        case .monthAndDay: return mark.date.formatted(.dateTime.month(.abbreviated).day())
+        case .month: return mark.date.formatted(.dateTime.month(.abbreviated))
+        case .year: return mark.date.formatted(.dateTime.year())
+        }
+    }
+
+    /// Up to three round numbers of reps to draw guides at, inside `low...high`: steps of 1, 2, 2.5 or 5 times a power of
     /// ten, the smallest that keeps it to three.
     static func guides(from low: Double, to high: Double) -> [Double] {
         let span = high - low
@@ -3892,8 +3914,9 @@ private struct TrendPlot: View, Animatable {
 /// across the chart, over or under the point.
 private struct BesidePoint: Layout {
     let point: CGPoint
-    /// Where the weights end.
-    let left: CGFloat
+    /// The room the weights take at the right, and the days at the bottom.
+    let right: CGFloat
+    let bottom: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -3902,7 +3925,8 @@ private struct BesidePoint: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let note = subviews.first else { return }
         let gap: CGFloat = 18, edge: CGFloat = 4
-        let before = point.x - gap - left, after = bounds.width - point.x - gap - edge
+        let before = point.x - gap - edge, after = bounds.width - right - point.x - gap
+        let bounds = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(1, bounds.height - bottom))
         let room = ProposedViewSize(width: max(1, min(230, max(before, after))), height: nil)
         let size = note.sizeThatFits(room)
         if size.height <= bounds.height - 2 * edge {
@@ -3910,10 +3934,10 @@ private struct BesidePoint: Layout {
             let y = max(edge, min(bounds.height - size.height - edge, point.y - size.height / 2))
             note.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), proposal: room)
         } else {
-            let wide = ProposedViewSize(width: max(1, bounds.width - left - edge), height: nil)
+            let wide = ProposedViewSize(width: max(1, bounds.width - right - edge), height: nil)
             let height = note.sizeThatFits(wide).height
             let y = point.y > bounds.height / 2 ? edge : max(edge, bounds.height - height - edge)
-            note.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + y), proposal: wide)
+            note.place(at: CGPoint(x: bounds.minX + edge, y: bounds.minY + y), proposal: wide)
         }
     }
 }

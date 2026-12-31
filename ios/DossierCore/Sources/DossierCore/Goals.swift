@@ -756,6 +756,8 @@ public struct ExerciseProgress: Equatable, Sendable {
     /// The heaviest weight of each of the last sessions, as on the chart, oldest first, those with the whole stack above
     /// the rest (`MaxScale`). Empty without either.
     public let spark: [Double]
+    /// Where those sessions stand between the first and the last by their days, 0 to 1, as on the chart (`datePlaces`).
+    public let sparkPlaces: [Double]
     /// The last session's sets, for exercises without estimates.
     public let latestSets: [SetInput]
     /// The day of the last session, whatever its effort.
@@ -763,7 +765,7 @@ public struct ExerciseProgress: Equatable, Sendable {
     /// Number of sessions in the whole log.
     public let sessions: Int
 
-    public init(key: String, name: String, latest: ProgressPoint?, spark: [Double], latestSets: [SetInput] = [],
+    public init(key: String, name: String, latest: ProgressPoint?, spark: [Double], sparkPlaces: [Double] = [], latestSets: [SetInput] = [],
                 lastDate: Date? = nil, sessions: Int = 0) {
         self.latestSets = latestSets
         self.lastDate = lastDate
@@ -772,6 +774,7 @@ public struct ExerciseProgress: Equatable, Sendable {
         self.name = name
         self.latest = latest
         self.spark = spark
+        self.sparkPlaces = sparkPlaces
     }
 }
 
@@ -789,7 +792,8 @@ public func progressList(_ doc: Doc, _ settings: Settings, _ now: Date, estimate
                 : estimatedLine(charted: points, weighed: progressPoints(doc, settings, ex.key, sessions, dates, everywhere: true,
                                                                          calendar, max: false))
             return ExerciseProgress(key: ex.key, name: ex.name, latest: estimates ? points.last : line.last,
-                                    spark: sparkLoads(Array(line.suffix(12))), latestSets: setInputs(last.sets),
+                                    spark: sparkLoads(Array(line.suffix(12))), sparkPlaces: datePlaces(line.suffix(12).map(\.date)),
+                                    latestSets: setInputs(last.sets),
                                     lastDate: dates[last.entry.index], sessions: sessions.count)
         }
     }

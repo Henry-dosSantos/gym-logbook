@@ -175,8 +175,9 @@ public func periodStops(now: Date, first: Date? = nil, calendar: Calendar = .log
 }
 
 /// How long the log runs, down to the day: "2 years, 3 months, 5 days", "3 months", "12 days", "1 day". Counts
-/// calendar days from the day of `from` to the day of `to`, so a log started this morning is "Today".
-public func spanText(from: Date, to: Date, calendar: Calendar = .log) -> String {
+/// calendar days from the day of `from` to the day of `to`, so a log started this morning is "Today". `most`: only the
+/// first so many, "2 years, 3 months" with two.
+public func spanText(from: Date, to: Date, most: Int = 3, calendar: Calendar = .log) -> String {
     let start = calendar.startOfDay(for: min(from, to))
     let end = calendar.startOfDay(for: max(from, to))
     let parts = calendar.dateComponents([.year, .month, .day], from: start, to: end)
@@ -185,7 +186,7 @@ public func spanText(from: Date, to: Date, calendar: Calendar = .log) -> String 
         return "\(value) \(name)\(value == 1 ? "" : "s")"
     }
     let words = [unit(parts.year, "year"), unit(parts.month, "month"), unit(parts.day, "day")].compactMap { $0 }
-    return words.isEmpty ? "Today" : words.joined(separator: ", ")
+    return words.isEmpty ? "Today" : words.prefix(most).joined(separator: ", ")
 }
 
 /// The stop nearest `position`.
