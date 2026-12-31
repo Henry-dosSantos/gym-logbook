@@ -126,16 +126,16 @@ private func days(_ step: DateStep, from start: Date, to end: Date, _ calendar: 
     return out
 }
 
-/// The round weights from `low` to `high` a chart `height` points tall is marked at: every 1, 2, 2.5 or 5 times a power of
-/// ten, the least that leaves `least` points between them. `aim`: how many it is on its way to show, `rest`: `chartRest`.
-public func weightMarks(from low: Double, to high: Double, height: Double, aim: Double, rest: Double, least: Double = 44) -> [WeightMark] {
+/// The round weights from `low` to `high` a chart `height` points tall is marked at: every 1, 2, 2.5, 5, 10, 25, 50
+/// and so on (no 20s: plates make 25s), the least that leaves `least` points between them. `aim`: how many it is on its way to show, `rest`: `chartRest`.
+public func weightMarks(from low: Double, to high: Double, height: Double, aim: Double, rest: Double, least: Double = 40) -> [WeightMark] {
     let span = high - low
     guard span > 0, span.isFinite, height > 0, aim > 0, aim.isFinite else { return [] }
     var out: [(value: Double, strength: Double)] = [], taken = 0.0
     // From well under the least that can fit, both now and at rest.
     var power = pow(10, floor(log10(min(span, aim) / height * least)) - 1)
     while taken < 0.999, power < max(span, aim) * 100 {
-        for factor in [1, 2, 2.5, 5] where taken < 0.999 {
+        for factor in power < 10 ? [1, 2, 2.5, 5] : [1, 2.5, 5] where taken < 0.999 {
             let step = factor * power
             let there = max(taken, markStrength(height * step / span, aim: height * step / aim, least: least, rest: rest))
             let strength = there - taken

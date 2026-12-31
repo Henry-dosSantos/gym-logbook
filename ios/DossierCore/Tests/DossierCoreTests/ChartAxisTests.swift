@@ -67,9 +67,9 @@ final class ChartAxisTests: XCTestCase {
         func at(_ low: Double, _ high: Double, _ height: Double = 222) -> [Double] {
             weightMarks(from: low, to: high, height: height, aim: high - low, rest: 1).map(\.value)
         }
-        XCTAssertEqual(at(205, 335), [250, 300])
+        XCTAssertEqual(at(205, 335), [225, 250, 275, 300, 325])
         XCTAssertEqual(at(215, 320), [225, 250, 275, 300])
-        XCTAssertEqual(at(-62, -8), [-60, -40, -20])
+        XCTAssertEqual(at(-62, -8), [-60, -50, -40, -30, -20, -10])
         XCTAssertEqual(at(8, 13), [8, 9, 10, 11, 12, 13])
         XCTAssertEqual(at(5, 5), [])
         for low in stride(from: -100.0, to: 400, by: 7) {
