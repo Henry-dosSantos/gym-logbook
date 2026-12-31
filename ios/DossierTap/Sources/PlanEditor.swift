@@ -120,7 +120,7 @@ private extension PlanTarget {
         if let name = dayName, !name.isEmpty {
             if let saved = model.savedPlan(on: date), normalizeDay(name).key == normalizeDay(saved.dayName).key { return saved }
             if isRestDay(name) { return PlannedWorkout(date: date, dayName: restDayName, exercises: []) }
-            return model.suggestedPlan(name, on: date)
+            return model.suggestedPlan(name, on: date, effort: model.usualEffort(on: date))
         }
         switch model.dayContents(date) {
         case let .workout(plan, _): return plan
@@ -177,12 +177,15 @@ private struct PlanDraft: Equatable {
     var units: [String: String] = [:]
     /// Exercises switched here to time (true) or to reps.
     var timed: [String: Bool] = [:]
+    /// Picked here for this workout; nil: whatever its day starts at.
+    var effort: Effort?
     /// The day has no plan of its own any more: it follows the schedule again.
     var follows = false
 
     init(_ plan: PlannedWorkout, _ groups: [[Int]]) {
         let rows = plan.exercises.map(PlanRow.init)
         dayName = plan.dayName
+        effort = plan.effort
         self.rows = rows
         supersets = groups.map { $0.map { rows[$0].id } }
         tidy()
@@ -247,6 +250,8 @@ private final class PlanMemo {
     var proxy: ScrollViewProxy?
     /// Takes the boxes' room away once the list has glided out of it.
     var rooming: Task<Void, Never>?
+    /// The exercises and the effort before the first of several picks of an effort, and the exercises after the last.
+    var ease: (rows: [PlanRow], effort: Effort, after: [PlanRow])?
     /// What the page asks of the whole log, looked up once. Asked at every step of a slide, it went through every workout
     /// ever logged each time.
     private var facts: [String: Any] = [:]
@@ -301,6 +306,8 @@ struct PlanEditor: View {
     @State private var saveFailed = false
     @State private var discarding = false
     @State private var choosingDay = false
+    /// The efforts are out under their button.
+    @State private var choosingEffort = false
     /// The name on its way as it is swiped.
     @State private var nameSlide = NameSlide()
     @State private var customDay = ""
@@ -663,6 +670,23 @@ struct PlanEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Theme.unfold)
             }
+            if hasEffort {
+                VStack(alignment: .leading, spacing: Theme.group) {
+                    ChoicePill(text: effort.title, open: choosingEffort) {
+                        EffortDial(effort: effort, size: 17, line: 1.5)
+                    } toggle: {
+                        withAnimation(reduceMotion ? nil : Theme.snappy) { choosingEffort.toggle() }
+                    }
+                    .accessibilityValue("Effort")
+                    .accessibilityHint("Changes how hard this workout is meant to be")
+                    if choosingEffort {
+                        EffortChoices(effort: effort, line: effort.line, pick: pickEffort)
+                            .transition(Theme.unfold)
+                    }
+                }
+                .padding(.top, 4)
+                .transition(Theme.unfold)
+            }
             if saveFailed {
                 Text("Couldn’t save the plan. Your changes are still here.")
                     .font(.subheadline.weight(.semibold))
@@ -671,6 +695,45 @@ struct PlanEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Rest, a class, cardio and a workout with no exercises yet have no effort to pick.
+    private var hasEffort: Bool { !resting && !draft.rows.isEmpty && !isActivityDay(draft.dayName) }
+    private var effort: Effort { draft.effort ?? model.usualEffort(on: date) }
+
+    /// Another effort: the suggested sets become the ones for it, and those typed by hand stay. Going back and forth counts
+    /// from before the first pick, so the first one brings the sets back as they were.
+    private func pickEffort(_ new: Effort) {
+        let old = effort
+        if new != old {
+            var from = (rows: draft.rows, effort: old)
+            if let ease = memo.ease, ease.after == draft.rows { from = (ease.rows, ease.effort) }
+            let rows = new == from.effort ? from.rows : eased(from.rows, of: draft.dayName, from: from.effort, to: new)
+            let usual = model.usualEffort(on: date)
+            change("effort", glide) {
+                $0.rows = rows
+                $0.effort = new == usual ? nil : new
+            }
+            memo.ease = (from.rows, from.effort, rows)
+        }
+        withAnimation(glide) {
+            choosingEffort = false
+            settlePick()
+        }
+    }
+
+    private func eased(_ rows: [PlanRow], of dayName: String, from old: Effort, to new: Effort) -> [PlanRow] {
+        let sets = model.sets(of: rows.map(\.planned), on: date, dayName: dayName, from: old, to: new)
+        return zip(rows, sets).map { row, sets in
+            var row = row
+            row.sets = sets.enumerated().map { i, set in
+                guard row.sets.indices.contains(i) else { return PlanSet(value: set) }
+                var own = row.sets[i]
+                own.value = set
+                return own
+            }
+            return row
+        }
     }
 
     /// "Last done Dec 14", or what a class or cardio day asks for.
@@ -1408,7 +1471,7 @@ struct PlanEditor: View {
     /// Another set like the last one (or the suggested first set when there is none), and the boxes go to it.
     private func addSet(_ id: UUID) {
         guard let row = draft.rows.first(where: { $0.id == id }) else { return }
-        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name, on: date).first ?? SetInput(weight: nil, reps: 8),
+        let new = PlanSet(value: row.sets.last?.value ?? model.suggestedSets(row.name, on: date, effort: effort).first ?? SetInput(weight: nil, reps: 8),
                           rpe: row.sets.last?.rpe)
         change(nil, glide) { draft in
             draft.edit(id) { $0.sets.append(new) }
@@ -1438,7 +1501,7 @@ struct PlanEditor: View {
         guard cardioSpec(name) == nil else { return }
         let key = model.key(name)
         guard !draft.rows.contains(where: { model.key($0.name) == key }) else { return }
-        let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name, on: date)))
+        let row = PlanRow(PlannedExercise(name: name, sets: model.suggestedSets(name, on: date, effort: effort)))
         change(nil, glide) { draft in
             if resting || draft.dayName.isEmpty { draft.dayName = "Workout" }
             draft.rows.append(row)
@@ -1712,8 +1775,20 @@ struct PlanEditor: View {
         let old = draft.dayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key(ofDay: old) != key(ofDay: name) else { return }
         others[key(ofDay: old)] = draft
-        show(others[key(ofDay: name)] ?? fresh(isRestDay(name) ? PlannedWorkout(date: date, dayName: restDayName, exercises: [])
-                                                               : model.suggestedPlan(name, on: date)), tag)
+        let picked = draft.effort, now = effort
+        // One already tried here comes back with its own changes, at the effort picked since.
+        if var other = others[key(ofDay: name)] {
+            if !isRestDay(name), !isActivityDay(name) {
+                let was = other.effort ?? model.usualEffort(on: date)
+                if was != now { other.rows = eased(other.rows, of: other.dayName, from: was, to: now) }
+            }
+            other.effort = picked
+            return show(other, tag)
+        }
+        var other = fresh(isRestDay(name) ? PlannedWorkout(date: date, dayName: restDayName, exercises: [])
+                                          : model.suggestedPlan(name, on: date, effort: now))
+        other.effort = picked
+        show(other, tag)
     }
 
     private func followSchedule() {
@@ -1734,7 +1809,10 @@ struct PlanEditor: View {
             draft.units.merge(units) { _, new in new }
             draft.timed.merge(timed) { _, new in new }
         }
-        withAnimation(glide) { pick = nil }
+        withAnimation(glide) {
+            pick = nil
+            choosingEffort = false
+        }
     }
 
     // MARK: Keeping it
@@ -1758,6 +1836,7 @@ struct PlanEditor: View {
             let kept = carried.filter { plan.exercise($0.name, model.settings.aliases) != nil }
             plan.carried = kept.isEmpty ? nil : kept
         }
+        if hasEffort { plan.effort = draft.effort }
         return plan
     }
 
@@ -1765,7 +1844,7 @@ struct PlanEditor: View {
     private var planEdited: Bool {
         if draft.follows { return saved != nil }
         return key(ofDay: draft.dayName) != key(ofDay: base.dayName) || draft.rows.map(\.planned) != base.rows.map(\.planned)
-            || names(draft) != names(base)
+            || names(draft) != names(base) || draft.effort != base.effort
     }
 
     private func unitBefore(_ key: String) -> String { memo.units[key] ?? model.unit(key) }
@@ -1820,7 +1899,8 @@ struct PlanEditor: View {
     @discardableResult private func comeBack() -> Bool {
         guard let left = memo.left, draft == memo.given, typing == nil, !picking, !choosingDay, rangeFor == nil else { return false }
         let now = PlanTarget(date: date).plan(model)
-        guard now.dayName != left.dayName || now.exercises != left.exercises || now.supersets != left.supersets else { return false }
+        guard now.dayName != left.dayName || now.exercises != left.exercises || now.supersets != left.supersets
+            || now.effort != left.effort else { return false }
         anew()
         return true
     }

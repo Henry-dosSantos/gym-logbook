@@ -48,3 +48,11 @@ public func setPlace(_ text: String, entry index: Int, _ place: Place) -> String
     let entry = doc.entries[index]
     return settingTags(text, entry, DayTags(effort: tagsOf(entry).effort, place: place))
 }
+
+/// Sets how hard a workout was meant to be and keeps its place. One without a name has no line to write it on.
+public func setEffort(_ text: String, entry index: Int, _ effort: Effort) -> String {
+    let doc = parseDoc(text)
+    guard doc.entries.indices.contains(index) else { return text }
+    let entry = doc.entries[index]
+    return settingTags(text, entry, DayTags(effort: effort, place: tagsOf(entry).place))
+}

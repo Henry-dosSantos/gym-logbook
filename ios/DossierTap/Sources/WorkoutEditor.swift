@@ -46,10 +46,10 @@ struct WorkoutEditor: View {
     @State private var saving = false
     /// What goes by its date outside the log, put back by X with it.
     @State private var marks: AppModel.WorkoutMarks?
-    /// The day or the place is being picked, under its button.
+    /// The day, the place or the effort is being picked, under its button.
     @State private var choosing: Choosing?
 
-    private enum Choosing { case day, place }
+    private enum Choosing { case day, place, effort }
 
     private var at: WorkoutEditTarget { place ?? target }
     private var day: DayDate { going ?? at.date }
@@ -374,20 +374,30 @@ struct WorkoutEditor: View {
         }
     }
 
-    /// The day and the place, each a button that unfolds its choices under the two.
+    /// The day, the place and the effort, each a button that unfolds its choices under them.
     @ViewBuilder private var whenAndWhere: some View {
         let latest = workout == nil ? nil : model.latestDay(entry: at.entry)
         let spot = model.place(entry: at.entry)
+        let effort = lifts ? model.effort(entry: at.entry) : nil
         VStack(alignment: .leading, spacing: Theme.group) {
             PillFlow(spacing: 8) {
                 if latest != nil {
-                    choice(.day, dayText, "calendar").accessibilityHint("Moves this workout to another day")
+                    choice(.day, dayText) { Image(systemName: "calendar") }
+                        .accessibilityHint("Moves this workout to another day")
                 } else {
                     // The workout under way is today's.
                     Text(dayText).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mid)
                         .frame(minHeight: Theme.tap)
                 }
-                if let spot { choice(.place, spot.title, model.symbol(spot)).accessibilityHint("Changes where it was done") }
+                if let spot {
+                    choice(.place, spot.title) { Image(systemName: model.symbol(spot)) }
+                        .accessibilityHint("Changes where it was done")
+                }
+                if let effort {
+                    choice(.effort, effort.title) { EffortDial(effort: effort, size: 17, line: 1.5) }
+                        .accessibilityValue("Effort")
+                        .accessibilityHint("Changes how hard it was meant to be")
+                }
             }
             if choosing == .day, let latest {
                 WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
@@ -409,8 +419,21 @@ struct WorkoutEditor: View {
                     }
                 }
                 .transition(Theme.unfold)
+            } else if choosing == .effort, let effort {
+                EffortChoices(effort: effort, line: effortLine(effort)) { new in
+                    withAnimation(animation) {
+                        choosing = nil
+                        if new != effort { model.setEffort(entry: at.entry, new) }
+                    }
+                }
+                .transition(Theme.unfold)
             }
         }
+    }
+
+    /// A class or a run alone has no effort to pick, unless it was logged with one.
+    private var lifts: Bool {
+        workout?.exercises.isEmpty == false || (model.effort(entry: at.entry) ?? .full) != .full
     }
 
     private var dayText: String {
@@ -418,19 +441,16 @@ struct WorkoutEditor: View {
         return day.date().formatted(day.year == model.todayDate.year ? style : style.year())
     }
 
-    private func choice(_ which: Choosing, _ text: String, _ symbol: String) -> some View {
-        let open = choosing == which
-        return Button {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { choosing = open ? nil : which }
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: symbol)
-                Text(text).monospacedDigit().rolls(text)
-                Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
-            }
+    private func choice<Icon: View>(_ which: Choosing, _ text: String, @ViewBuilder icon: () -> Icon) -> some View {
+        ChoicePill(text: text, open: choosing == which, icon: icon) {
+            withAnimation(reduceMotion ? nil : Theme.snappy) { choosing = choosing == which ? nil : which }
         }
-        .buttonStyle(ChoiceStyle(on: open))
-        .accessibilityLabel(text)
+    }
+
+    /// The workout under way is told what the effort does to its sets; one that is done, what it does to the next.
+    private func effortLine(_ effort: Effort) -> String {
+        if model.sessionActive, at.entry == model.currentEntry { return effort.line }
+        return effort == .full ? "Your next weights go by this workout." : "Your next weights go by your Normal workouts instead."
     }
 
     /// Everything in the workout goes to `new` with it. The card moves first: the log and the pages behind it follow once
@@ -658,8 +678,48 @@ private struct DeleteWorkoutButton: View {
     }
 }
 
+/// What is picked, on a button that unfolds the choices under it.
+struct ChoicePill<Icon: View>: View {
+    let text: String
+    let open: Bool
+    @ViewBuilder let icon: Icon
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 7) {
+                icon
+                Text(text).monospacedDigit().rolls(text)
+                Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
+            }
+        }
+        .buttonStyle(ChoiceStyle(on: open))
+        .accessibilityLabel(text)
+    }
+}
+
+/// Normal, Maintain and Light under their button, in Edit workout and Edit plan, with a line on what the picked one does.
+struct EffortChoices: View {
+    let effort: Effort
+    let line: String
+    let pick: (Effort) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PillFlow(spacing: 8) {
+                ForEach(Effort.allCases, id: \.self) { one in
+                    Button { pick(one) } label: { Label(one.title, systemImage: one.symbol) }
+                        .buttonStyle(ChoiceStyle(on: one == effort))
+                        .accessibilityAddTraits(one == effort ? .isSelected : [])
+                }
+            }
+            Text(line).font(.footnote).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// The day, the place and the places to pick from: a glass capsule, solid while it is open or picked.
-private struct ChoiceStyle: ButtonStyle {
+struct ChoiceStyle: ButtonStyle {
     let on: Bool
 
     func makeBody(configuration: Configuration) -> some View {

@@ -27,7 +27,9 @@ they use of iOS. Nothing here ships.
 - **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
   changed or RPE is turned off.
 - **efforts**: Light, Maintain or Normal picked on Today, or during the workout, leaves its sets and weights as they were (a
-  long log, one workout, a preset never done, a saved plan), changes what was typed by hand, or Normal doesn't bring all back.
+  long log, one workout, a preset never done, a saved plan), changes what was typed by hand, or Normal doesn't bring all back;
+  one picked in Edit plan reaches another day, or doesn't stay with its workout; one changed on a past workout changes its
+  sets, leaves what is suggested next as it was, or isn't undone by X.
 - **unlogged**: weights, reps, RPE, a warm-up or a drop on the tiles and not logged aren't there again after iOS closed the
   app, turn up for another set, or got into the log.
 - **rests**: a rest under way, one that ran out, or one set aside by a drop isn't there again to the second after iOS closed
