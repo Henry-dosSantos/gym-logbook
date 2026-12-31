@@ -21,6 +21,7 @@ import Foundation
 // Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
 // Check damaged SEED COUNT: logs nobody could have written, opened, shown, added to and taken in.
 // Check emptied: the only workout, deleted, doesn't come back from iCloud. (Check seen: the log once the app was opened.)
+// Check joined late|during|none: workouts logged on a new phone before iCloud said whether it has an old log.
 // Check efforts: what Light, Maintain and Normal make of today's workout.
 // Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
 // Check rests: a rest goes on when iOS closed the app in the middle of it, and the Watch's Undo and Siri's know the last set.
@@ -101,6 +102,7 @@ MainActor.assumeIsolated {
     case "sessions": sessions()
     case "damaged": damaged(seed: UInt64(arguments[2])!, count: Int(arguments[3])!)
     case "emptied": emptied()
+    case "joined": joined(arguments[2])
     case "seen":
         let m = seen()
         _ = (m.saveNow(), UserDefaults.standard.synchronize())

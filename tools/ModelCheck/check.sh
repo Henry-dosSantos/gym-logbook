@@ -88,6 +88,9 @@ run sessions "$work/1.txt" sessions
 echo "== The only workout deleted, with a copy in iCloud"
 run emptied "" emptied
 
+echo "== A new phone used before iCloud lists the old log"
+for how in late during none; do run "joined$how" "" joined "$how"; done
+
 echo "== Damaged logs"
 running=()
 for seed in 1 2 3 4; do run "damaged$seed" "$work/1.txt" damaged "$seed" 250 & running+=($!); done

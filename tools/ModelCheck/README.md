@@ -37,6 +37,7 @@ they use of iOS. Nothing here ships.
 - **sessions**: a workout shows through another of the same day, begins or ends by itself around midnight, 4 am or an import,
   a set from the Lock Screen goes with X in Edit workout, or a log typed in from the Files app is written over without a copy.
 - **emptied**: the only workout, deleted, comes back from iCloud, or a new phone, or one whose log was lost, doesn't get it.
+- **joined**: a new phone writes to iCloud before iCloud has said what it holds, or the old log and the workouts logged meanwhile aren't both there afterwards.
 - **damaged**: a log nobody could have written stops the app: opened, shown, added to and taken in as an import.
 - **killed**: the app is killed (`kill -9`) at any moment while logging, and the log is damaged, lacks a set older than a
   tenth of a second, or lacks one it said was saved.

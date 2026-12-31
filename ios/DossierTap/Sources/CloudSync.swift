@@ -3,8 +3,8 @@ import DossierStore
 import Foundation
 
 /// Automatic iCloud backup of the log, and of the plans, goals and settings that go with it (`SetupBackup`). What is
-/// on the phone always wins: this only copies it up, never writes over it, with one exception (a phone with an empty
-/// log, such as a new phone, gets the iCloud copy back on first launch). `cloudStep` (DossierStore, tested) decides.
+/// on the phone always wins: this only copies it up, never writes over it, with one exception: a new phone gets the
+/// iCloud copy back, with anything logged there meanwhile added to it. `cloudStep` (DossierStore, tested) decides.
 ///
 /// In the app's iCloud Drive folder (iCloud Drive > Dossier in the Files app):
 /// - "Dossier log.txt": the latest log, written after each save.
@@ -49,8 +49,20 @@ final class CloudSync: ObservableObject {
     private static let lastBackupKey = "icloud.lastBackup"
     /// A new phone's log is in iCloud and still on its way here.
     @Published private(set) var arriving = false
+    /// Why nothing is backed up yet on a new phone, for Settings.
+    enum Waiting: Equatable {
+        /// iCloud hasn't said yet whether it has a log.
+        case answer
+        /// The old log is here, and is combined with the workout under way once that is finished.
+        case finish
+    }
+    @Published private(set) var waiting: Waiting?
+    private let answer = CloudAnswer()
     private var lookingAgain: Task<Void, Never>?
     private var looks = 0
+    static var lookEvery = 10.0
+    /// Another phone's newer log couldn't be kept in Earlier versions (a full phone), so nothing goes over it until it can.
+    private var unkept = false
 
     nonisolated static let keepDays = 60
 
@@ -80,7 +92,15 @@ final class CloudSync: ObservableObject {
                                                  withIntermediateDirectories: true)
         folder = docs
         status = .on
-        model.onSaved = { [weak self] log, setup in self?.push(log, setup) }
+        model.onSaved = { [weak self, weak model] log, setup in
+            guard let self else { return }
+            self.push(log, setup)
+            if self.waiting == .finish, let model, !model.sessionActive { Task { await self.check(model) } }
+        }
+        answer.onFound = { [weak self, weak model] in
+            guard let self, let model, !self.joined else { return }
+            Task { await self.check(model) }
+        }
         model.onWake = { [weak self, weak model] in
             guard let self, let model else { return }
             Task { await self.check(model) }
@@ -107,7 +127,7 @@ final class CloudSync: ObservableObject {
     }
 
     /// This phone has seen what iCloud held once. Until then nothing is written there: a set logged on a new phone
-    /// before the old phone's log has downloaded would replace it.
+    /// before the old phone's log has downloaded, or before iCloud has even listed it (`CloudAnswer`), would replace it.
     private static let joinedKey = "icloud.joined"
     private var joined: Bool {
         get { UserDefaults.standard.bool(forKey: Self.joinedKey) }
@@ -133,7 +153,7 @@ final class CloudSync: ObservableObject {
     /// The setup is made, and everything compared and written, off the main thread.
     func push(_ log: String, _ makeSetup: @escaping AppModel.SetupMaker) {
         noteEmptied(log)
-        guard joined, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
+        guard joined, !unkept, let url = fileURL, let daily = dailyFolder, !log.isEmpty else { return }
         // The previous phone's setup may still be on its way: not over it (`CloudStep.wait`).
         if let bareLog {
             guard logFingerprint(logForICloud(log)) != bareLog else { return }
@@ -212,16 +232,21 @@ final class CloudSync: ObservableObject {
     ///   settings; if those arrive later, they are put back then, unless something was logged in between;
     /// - iCloud has a different, newer log (another phone wrote it): it is kept as a snapshot in Earlier versions,
     ///   then this phone's log is backed up as usual;
-    /// - this phone was used before it first saw iCloud's log: the same, whichever is newer;
+    /// - this phone was used before it first saw iCloud's log: its workouts are added to that log, once none is under way;
     /// - copies iCloud could not merge are each kept as a snapshot.
     func check(_ model: AppModel) async {
         // While the local log has not loaded, its text is not the log: neither copy may replace the other.
         guard let url = fileURL, model.logProblem == nil else { return }
         let localURL = model.logURL
+        var answered = true
         if !joined {
-            arriving = await Task.detached(priority: .utility) { Self.isThere(url) && !Self.isOnThisPhone(url) }.value
+            let (there, here) = await Task.detached(priority: .utility) { (Self.isThere(url), Self.isOnThisPhone(url)) }.value
+            arriving = (there || answer.found) && !here
+            // Asked before the folder is read, so a log listed in between is still seen. Plans, goals and settings that
+            // aren't there yet are waited for the same way.
+            if !here || !FileManager.default.fileExists(atPath: setupURL(besideLog: url).path) { answered = await answer.isIn(url) }
         }
-        let result = await Task.detached(priority: .utility) { () -> (text: String?, there: Bool, setup: Data?, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
+        let result = await Task.detached(priority: .utility) { () -> (text: String?, there: Bool, setup: Data?, setupThere: Bool, cloudDate: Date?, localDate: Date?, conflicts: [String]) in
             let fm = FileManager.default
             let setupFile = setupURL(besideLog: url)
             try? fm.startDownloadingUbiquitousItem(at: url)
@@ -234,16 +259,14 @@ final class CloudSync: ObservableObject {
                 guard let u else { return nil }
                 return (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
             }
-            return (text, Self.isThere(url), Self.read(setupFile), modified(url), modified(localURL), conflicts)
+            return (text, Self.isThere(url), Self.read(setupFile), Self.isThere(setupFile), modified(url), modified(localURL), conflicts)
         }.value
 
         guard model.logProblem == nil else { return }
         // There is a log in iCloud, but it can't be read yet (no connection): looked at again in a moment, and on the next
         // opening.
-        if !joined, result.text == nil, result.there { return lookAgain(model) }
-        arriving = false
-        let first = !joined
-        joined = true
+        let listed = result.there || answer.found
+        if !joined, result.text == nil, listed || !answered { return lookAgain(model, arriving: listed, waiting: .answer) }
         // What is in the file: a session only staged on Home is not saved yet, so it is not backed up either.
         let local = model.persistedText
         // What this phone's log looks like in iCloud (see push), so an unchanged log is not mistaken
@@ -253,12 +276,28 @@ final class CloudSync: ObservableObject {
         for conflict in result.conflicts where !conflict.isEmpty && conflict != shared {
             _ = try? model.backups?.snapshotBefore("icloud conflict", conflict, Date())
         }
-        let cloudIsNewer = (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast)
+        let first = !joined && !pushed.isOwn(result.text)
         // A log with only walks from the Watch looks empty there. It isn't: iCloud's must not take its place.
-        switch cloudStep(local: shared.isEmpty ? local : shared, cloud: result.text, cloudIsNewer: cloudIsNewer || first,
-                         restoredWithoutSetup: bareLog == logFingerprint(shared),
-                         emptiedHere: UserDefaults.standard.bool(forKey: Self.emptiedKey) && pushed.isOwn(result.text),
-                         cloudHasSetup: result.setup != nil) {
+        let step = cloudStep(local: shared.isEmpty ? local : shared, cloud: result.text,
+                             cloudIsNewer: (result.cloudDate ?? .distantPast) > (result.localDate ?? .distantPast),
+                             restoredWithoutSetup: bareLog == logFingerprint(shared),
+                             emptiedHere: UserDefaults.standard.bool(forKey: Self.emptiedKey) && pushed.isOwn(result.text),
+                             first: first, cloudHasSetup: result.setup != nil)
+        if !joined {
+            // The sets being logged stay under the thumb: the old log comes in after them.
+            if step == .combine || step == .restore, model.sessionActive {
+                return lookAgain(model, arriving: false, waiting: .finish)
+            }
+            // The old weights are in the unit its settings say, so they are not combined without them while they may come.
+            if step == .combine, result.setup == nil, result.setupThere || !answered {
+                return lookAgain(model, arriving: true, waiting: .answer)
+            }
+        }
+        lookingAgain?.cancel()
+        (arriving, waiting, unkept) = (false, nil, false)
+        joined = true
+        answer.finish()
+        switch step {
         case .wait:
             break
         case .restore:
@@ -271,6 +310,14 @@ final class CloudSync: ObservableObject {
                 bareLog = nil
                 joined = false
             }
+        case .combine:
+            guard let cloudText = result.text else { return }
+            if model.combineWithCloud(cloudText, setup: result.setup) {
+                pushed.found(cloudText, result.setup)
+                push(model.persistedText, model.setupMaker())
+            } else {
+                joined = false
+            }
         case .restoreSetup:
             if let setup = result.setup, model.adoptSetupFromCloud(setup) {
                 bareLog = nil
@@ -280,8 +327,7 @@ final class CloudSync: ObservableObject {
             // Another phone wrote it. Keep it where Earlier versions can put it back; this phone's log stays.
             if let cloudText = result.text, cloudText != lastKeptOther {
                 guard (try? model.backups?.snapshotBefore("icloud other phone", cloudText, setup: result.setup, Date())) != nil else {
-                    // It couldn't be kept (a full phone), so nothing goes over it until it can.
-                    joined = false
+                    unkept = true
                     return
                 }
                 lastKeptOther = cloudText
@@ -295,14 +341,15 @@ final class CloudSync: ObservableObject {
         }
     }
 
-    /// Every ten seconds for five minutes, while the app is open.
-    private func lookAgain(_ model: AppModel) {
+    /// While the app is open: every ten seconds for five minutes, then every minute.
+    private func lookAgain(_ model: AppModel, arriving: Bool, waiting: Waiting) {
         lookingAgain?.cancel()
         looks += 1
-        guard looks <= 30 else { return arriving = false }
-        arriving = true
+        let often = looks <= 30
+        self.arriving = arriving && often
+        self.waiting = waiting
         lookingAgain = Task { [weak self, weak model] in
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            do { try await Task.sleep(for: .seconds(often ? Self.lookEvery : 60)) } catch { return }
             guard let self, let model, !self.joined else { return }
             await self.check(model)
         }

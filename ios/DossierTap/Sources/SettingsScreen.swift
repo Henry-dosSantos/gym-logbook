@@ -1325,6 +1325,11 @@ extension SettingsScreen {
                         case .starting: SettingBlurb("Checking iCloud…")
                         case .on:
                             SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to restore one. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")\(healthClasses ? " So does your heart rate in classes." : "")")
+                            switch cloud.waiting {
+                            case .answer: SettingBlurb("The first backup waits until iCloud says whether an older log is there. Your workouts are saved on this \(Device.name). If it takes long, check your connection and iCloud storage.")
+                            case .finish: SettingBlurb("Your older log is in iCloud. The two are combined when you finish this workout.")
+                            case nil: EmptyView()
+                            }
                             if let last = cloud.lastBackup {
                                 SettingBlurb("Last backup \(last.formatted(date: Calendar.current.isDateInToday(last) ? .omitted : .abbreviated, time: .shortened)).")
                             }
@@ -1336,6 +1341,7 @@ extension SettingsScreen {
                     .transition(Theme.unfold)
                 }
                 .animation(Theme.snappy, value: cloud.status)
+                .animation(Theme.snappy, value: cloud.waiting)
             }
         }
         // Read ahead, so Earlier versions opens with its lines filled in.

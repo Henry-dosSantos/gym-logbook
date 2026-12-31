@@ -49,6 +49,25 @@ final class CloudBackupTests: XCTestCase {
         }
     }
 
+    func testWorkoutsLoggedBeforeTheOldLogCameAreAddedToIt() {
+        func first(_ local: String, _ cloud: String?) -> CloudStep {
+            cloudStep(local: local, cloud: cloud, cloudIsNewer: false, restoredWithoutSetup: false, first: true, cloudHasSetup: true)
+        }
+        XCTAssertEqual(first("new", "old"), .combine)
+        XCTAssertEqual(first("", "old"), .restore)
+        XCTAssertEqual(first("old", "old"), .backUp)
+        XCTAssertEqual(first("new", nil), .backUp)
+    }
+
+    func testAnEmptyFolderIsNoAnswerYet() {
+        XCTAssertFalse(cloudAnswered(searched: false, sinceUpload: nil))
+        XCTAssertFalse(cloudAnswered(searched: true, sinceUpload: nil), "offline, the search finishes with nothing")
+        XCTAssertFalse(cloudAnswered(searched: true, sinceUpload: 5))
+        XCTAssertTrue(cloudAnswered(searched: true, sinceUpload: 10))
+        XCTAssertFalse(cloudAnswered(searched: false, sinceUpload: 30))
+        XCTAssertTrue(cloudAnswered(searched: false, sinceUpload: 60))
+    }
+
     func testPlansAndGoalsThatArriveAfterTheLogAreStillPutBack() {
         XCTAssertEqual(step("log", "log", bare: true, setup: false), .wait)
         XCTAssertEqual(step("log", nil, bare: true, setup: false), .wait)
