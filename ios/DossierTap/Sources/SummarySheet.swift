@@ -35,11 +35,17 @@ struct SummarySheet: View {
                     .onAppear {
                         guard celebrate, !started else { return }
                         Haptics.prepare()
+                        // Not in the tutorial, whose workout is made up.
+                        let sounds = model.prefs.finishSound && !model.isSample
+                        if sounds { FinishSound.prepare() }
                         // As soon as it is laid out: every part has its own delay from here (`Entrance.lead`). The card
                         // is on its way meanwhile, and that takes no notice of it (`CardRise`).
                         DispatchQueue.main.async { started = true }
                         // As the check lands.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.54)) { Haptics.success() }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.54)) {
+                            Haptics.success()
+                            if sounds { FinishSound.play() }
+                        }
                     }
                 }
             }

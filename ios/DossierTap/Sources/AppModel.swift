@@ -242,6 +242,8 @@ struct Prefs: Codable, Equatable {
     var watchLayout = WatchLayout.one
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
+    /// The quiet sound as the summary's check lands (`FinishSound`). Silent mode silences it whatever this says.
+    var finishSound = true
     /// The Cooldown button after a workout or a class (Summary, Today, the class card). Off unless turned on.
     var cooldownButton = false
     /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
@@ -341,6 +343,7 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
+        finishSound = try c.decodeIfPresent(Bool.self, forKey: .finishSound) ?? true
         cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? false
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
@@ -349,7 +352,7 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, effortDate, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, finishSound, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, goalLikely, dayMerges, hiddenDays, dayList, classes, renamedActivities
@@ -367,7 +370,7 @@ struct Prefs: Codable, Equatable {
             case .dayMerges, .hiddenDays, .dayList, .classes, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
             case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate, .goalLikely: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
-            case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
+            case .showSummary, .finishSound, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
             case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
             // Setup itself is each phone's own.
@@ -2473,6 +2476,7 @@ final class AppModel: ObservableObject {
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
     func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
+    func setFinishSound(_ on: Bool) { setPrefs { $0.finishSound = on } }
     func setCooldownButton(_ on: Bool) { setPrefs { $0.cooldownButton = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
