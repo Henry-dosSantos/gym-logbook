@@ -3039,7 +3039,6 @@ struct ValueTile: View {
         .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusInLarge, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
-        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }

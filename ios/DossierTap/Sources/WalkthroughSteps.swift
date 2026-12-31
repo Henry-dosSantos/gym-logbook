@@ -7,7 +7,7 @@ import SwiftUI
 
 /// A control the walkthrough highlights. Each is tagged where it is drawn, with `.coachMark`.
 enum CoachMark: Hashable {
-    case start, weight, plus, logSet, exercise, finish, closeSummary
+    case start, weight, logSet, exercise, finish, closeSummary
     case fillRamp, place, rest, drop, card
     case days, editDay, comingDay
     case lift, readout, plot, period, goal
@@ -42,7 +42,7 @@ struct CoachStep: Identifiable, Equatable {
 
     let id: String
     let target: Target
-    /// The part of it that takes touches, when that is less than what is highlighted (the + of the whole weight tile).
+    /// The part of it that takes touches, when that is less than what is highlighted (the chart without its readout).
     var touches: CoachMark?
     /// Where the dot shows the gesture, when that is less than what takes touches.
     var dot: CoachMark?
@@ -149,30 +149,25 @@ extension Walkthrough {
 
     /// One workout from Start to the summary. Everything in it is something to do, and no more than a new user needs.
     private static func basics(_ sample: AppModel) -> [CoachStep] {
-        let step = "\(jsNumber(sample.step)) \(sample.prefs.units)"
         var out = [
             CoachStep(id: "start", target: .marks([.start]), title: "Today is ready",
-                      text: "Dossier chooses the workout, every set and the weight to start at. Tap Start \(SampleLog.nextDay).",
+                      text: "The workout, the sets and the weights are chosen for you. Tap Start \(SampleLog.nextDay).",
                       tab: .today,
                       done: { model, _ in model.sessionActive },
                       perform: { $0.start(SampleLog.nextDay) }),
-            CoachStep(id: "plus", target: .marks([.weight]), touches: .plus, title: "Your next set is filled in",
-                      text: "It builds on last time. Feeling strong? Tap + to add \(step).",
+            CoachStep(id: "log", target: .marks([.logSet]), title: "Your next set is filled in",
+                      text: "It builds on last time. Do the set, then tap Log set."
+                          + (sample.prefs.restTimer ? " Your rest starts by itself." : ""),
                       tab: .workout,
-                      done: { $0.draft.weight != $1.weight },
-                      perform: { $0.weightUp() }),
-            CoachStep(id: "log", target: .marks([.logSet]), title: "Do your set, then log it",
-                      text: "Tap Log set." + (sample.prefs.restTimer ? " Your rest starts the moment you do." : ""),
-                      tab: .workout, glides: true,
                       done: { $0.today.setCount > $1.sets },
                       perform: { $0.logDraft() }),
             CoachStep(id: "swipe", target: .marks([.exercise]), title: "On to the next exercise",
-                      text: "Swipe left on the name. A tap on it lets you choose any other.",
+                      text: "Swipe left on the name, or tap it to choose any other.",
                       gesture: .swipe, tab: .workout, glides: true, pause: 0.7,
                       done: { $0.current != $1.exercise },
                       perform: { $0.pageWorkout(forward: true) }),
             CoachStep(id: "finish", target: .marks([.finish]), title: "All done? Finish",
-                      text: "The flag is up here the whole workout. Tap it.",
+                      text: "The flag is here the whole workout. Tap it.",
                       tab: .workout,
                       done: { model, _ in model.workoutFinished },
                       perform: { _ = $0.finish() }),
@@ -199,15 +194,15 @@ extension Walkthrough {
                       done: { model, _ in !model.currentWarmups.isEmpty },
                       perform: { $0.fillRamp() }),
             CoachStep(id: "number", target: .marks([.weight]), title: "Tap a number to type it",
-                      text: "For a barbell you can also tap the plates on, and it adds them up. Or hold the number and drag up or down.",
+                      text: "Or hold it and drag up or down. For a barbell you can tap plates on instead.",
                       gesture: .look, tab: .workout),
             CoachStep(id: "place", target: .marks([.place]), title: "Gym or home?",
-                      text: "Tap this when you train somewhere else. Barbell and dumbbell sets near the same weight count everywhere. The rest stay separate.",
+                      text: "Tap this when you train somewhere else, so one gym’s machines aren’t compared with another’s.",
                       gesture: .look, tab: .workout, glides: true, optional: true),
         ]
         if sample.prefs.restTimer {
             out.append(CoachStep(id: "rest", target: .marks([.rest]), title: "Rest your way",
-                                 text: "A set was just logged, so your rest is running. Tap the timer for more or less, and keep that for just this exercise.",
+                                 text: "Your rest is running. Tap the timer to change it, for now or for this exercise every time.",
                                  gesture: .look, tab: .workout, optional: true, prepare: logged))
         }
         out += [
@@ -218,7 +213,7 @@ extension Walkthrough {
                       done: { model, _ in model.dropMode },
                       perform: { model in if !model.dropMode { model.beginDrop() } }),
             CoachStep(id: "card", target: .marks([.card]), title: "Hold any exercise",
-                      text: "That lets you switch it or count time instead of reps. Keep holding and drag it onto another for a superset. Swipe left to delete it.",
+                      text: "Switch it, or count time instead of reps. Keep holding and drag it onto another for a superset.",
                       gesture: .look, tab: .workout, optional: true),
         ]
         return out
@@ -231,12 +226,12 @@ extension Walkthrough {
         let next = sample.suggestedDayTypes(through: today.adding(days: 10)).filter { $0.key > today && !isRestDay($0.value) }.keys.min()
         return [
             CoachStep(id: "history", target: .tab(.history), title: "Look back",
-                      text: "Every workout is kept by day. Tap History.",
+                      text: "Every workout is here by day. Tap History.",
                       tab: .today,
                       done: { model, _ in model.route.tab == .history },
                       perform: { $0.route.tab = .history }),
             CoachStep(id: "days", target: .marks([.days]), title: "Choose a day",
-                      text: "Filled days are workouts you did, outlined ones are coming up. Tap one, or hold and slide across them.",
+                      text: "Filled days are done, outlined ones are coming up. Tap one, or hold and slide across them.",
                       tab: .history, pause: 1.2,
                       done: { _, _ in shared.signals.contains(.pickedDay) },
                       perform: { if let last { $0.route.openDay(last) } }),
