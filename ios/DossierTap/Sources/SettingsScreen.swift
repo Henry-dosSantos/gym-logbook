@@ -105,7 +105,7 @@ struct SettingsScreen: View {
         let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio heart rate zones bpm class pilates core private privacy")
         let advanced = matches("training rpe effort 1rm one rep max estimated advanced")
         let graph = matches("training progress graph line chart steady estimated max 1rm")
-        let likely = matches("training progress goal goals likely dates date range graph")
+        let likely = matches("training progress goal goals likely expected dates date range pace graph")
         let beginner = matches("beginner tips brand new lifter lifting basics help")
         if schedule {
             SettingsCard(title: "Workout setup", explain: "Your workout days, rest days and other training.", rows: true) {
@@ -620,7 +620,7 @@ extension SettingsScreen {
 
     /// On from the start (Henry, 2026-12-30).
     fileprivate var likelyCard: some View {
-        SettingToggle("Likely dates on goals", "When you’ll probably reach a goal, from your last three months. Shows once a lift has 8 workouts and is clearly going up. It’s an estimate, and progress often slows down.",
+        SettingToggle("Expected dates on goals", "The two weeks you’d reach a goal in if you keep the pace of your last three months. Shows once a lift has 8 workouts and is clearly going up. It’s a rough guide: progress often slows down, so many goals take longer.",
                       isOn: Binding(get: { model.prefs.goalLikely }, set: { on in withAnimation(Theme.snappy) { model.setGoalLikely(on) } }))
     }
 

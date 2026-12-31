@@ -30,25 +30,41 @@ final class GoalOutlookTests: XCTestCase {
         XCTAssertEqual(likely.upperBound, day(35))
     }
 
-    /// Worked out apart from the code, by trying every day: |trend - goal| within t times the trend's error there.
-    func testRangeAroundTheDay() throws {
-        let points = climbing(off: 3)
-        let o = try XCTUnwrap(GoalOutlook(goal(230, 100), points, now: today))
-        let likely = try XCTUnwrap(o.likely)
-        let xs = points.map { $0.date.timeIntervalSince(today) / 604_800 }, mean = xs.reduce(0, +) / 12
-        let sxx: Double = xs.map { ($0 - mean) * ($0 - mean) }.reduce(0, +)
-        let inside = (0...400).filter { (n: Int) -> Bool in
-            let off: Double = day(n).timeIntervalSince(today) / 604_800 - mean
-            let error: Double = (1.0 / 12 + off * off / sxx).squareRoot()
-            return abs(o.trend(on: day(n)) - 230) <= o.swing * error
-        }
-        let first = try XCTUnwrap(inside.first), last = try XCTUnwrap(inside.last)
-        XCTAssertEqual(likely.lowerBound.timeIntervalSince(day(first)) / 86400, 0, accuracy: 1.1)
-        XCTAssertEqual(likely.upperBound.timeIntervalSince(day(last)) / 86400, 0, accuracy: 1.1)
-        XCTAssertLessThan(first, 35)
-        XCTAssertGreaterThan(last, 35)
+    /// The trend crosses 230 on `cross`, worked out apart from the code by trying every day.
+    private func crossing(_ o: GoalOutlook, _ weight: Double) throws -> Int {
+        try XCTUnwrap((-100...400).min { abs(o.trend(on: day($0)) - weight) < abs(o.trend(on: day($1)) - weight) })
+    }
+
+    func testTwoWeeksAroundTheDay() throws {
+        let o = try XCTUnwrap(GoalOutlook(goal(230, 100), climbing(off: 3), now: today))
+        let likely = try XCTUnwrap(o.likely), cross = try crossing(o, 230)
+        XCTAssertGreaterThan(cross, 20)
+        XCTAssertEqual(likely.lowerBound.timeIntervalSince(day(cross - 7)) / 86400, 0, accuracy: 1.1)
+        XCTAssertEqual(likely.upperBound.timeIntervalSince(day(cross + 7)) / 86400, 0, accuracy: 1.1)
         // Student's t for 10 sessions of freedom is 1.372; sessions 3 off a line leave about 3.2.
         XCTAssertEqual(o.swing, 1.372 * 3.27, accuracy: 0.15)
+    }
+
+    /// Whatever the lift does, never more than two weeks, never upside down and never before today.
+    func testNeverWiderThanTwoWeeks() throws {
+        var shown = 0
+        for off in [0, 0.5, 1, 2, 3, 4, 5, 6] {
+            for weight in stride(from: 214.0, through: 270, by: 2) {
+                let points = climbing(off: off)
+                guard let likely = GoalOutlook(goal(weight, 100), points, now: today)?.likely else { continue }
+                shown += 1
+                XCTAssertGreaterThanOrEqual(likely.lowerBound, day(0))
+                XCTAssertLessThanOrEqual(likely.upperBound.timeIntervalSince(likely.lowerBound) / 86400, 15.1, "\(off) \(weight)")
+            }
+        }
+        XCTAssertGreaterThan(shown, 80)
+    }
+
+    /// A trend that may well take half a year says nothing, however near its own day is.
+    func testStillSilentWhenUnsure() throws {
+        let o = try XCTUnwrap(GoalOutlook(goal(245, 100), climbing(off: 12), now: today))
+        XCTAssertLessThan(try crossing(o, 245), 26 * 7)
+        XCTAssertNil(o.likely)
     }
 
     func testSaysNothingWithoutEnough() {
