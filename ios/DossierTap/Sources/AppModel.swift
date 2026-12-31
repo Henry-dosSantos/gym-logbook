@@ -19,6 +19,11 @@ enum FinishedLayout {
     static let rows = "rows"
 }
 
+/// Settings > Today's workout > Sound after Finish. The raw value is the file's name in Resources/Sounds.
+enum FinishChoice: String, Codable, CaseIterable {
+    case twoNotes = "two-notes", oneNote = "one-note", plate, silent
+}
+
 struct Prefs: Codable, Equatable {
     /// The date ("12/2") the user tapped Finish, so Home shows the summary instead of the workout.
     var finished: String?
@@ -243,7 +248,7 @@ struct Prefs: Codable, Equatable {
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
     /// The quiet sound as the summary's check lands (`FinishSound`). Silent mode silences it whatever this says.
-    var finishSound = true
+    var finishSound = FinishChoice.twoNotes
     /// The Cooldown button after a workout or a class (Summary, Today, the class card). Off unless turned on.
     var cooldownButton = false
     /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
@@ -343,7 +348,7 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
-        finishSound = try c.decodeIfPresent(Bool.self, forKey: .finishSound) ?? true
+        finishSound = (try? c.decodeIfPresent(FinishChoice.self, forKey: .finishSound)) ?? .twoNotes
         cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? false
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
@@ -2476,7 +2481,7 @@ final class AppModel: ObservableObject {
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
     func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
-    func setFinishSound(_ on: Bool) { setPrefs { $0.finishSound = on } }
+    func setFinishSound(_ value: FinishChoice) { setPrefs { $0.finishSound = value } }
     func setCooldownButton(_ on: Bool) { setPrefs { $0.cooldownButton = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.

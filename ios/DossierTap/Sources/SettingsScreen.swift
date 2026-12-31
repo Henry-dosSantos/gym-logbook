@@ -109,7 +109,7 @@ struct SettingsScreen: View {
         let live = matches("live activity activities lock screen lockscreen dynamic island timer workout")
         let timer = matches("training rest timer notifications voice speak each every exercise main compound lifts")
         let warmups = matches("training warm-up rest timer warm-ups warmups")
-        let appearance = matches("display appearance light dark auto system week strip colors calendar finished workout completed plan sets today summary sound sounds silent cooldown stretching stretch")
+        let appearance = matches("display appearance light dark auto system week strip colors calendar finished workout completed plan sets today summary sound sounds silent notes cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
         let ordering = matches("training workout order exercises by completion finished first keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
@@ -738,14 +738,14 @@ extension SettingsScreen {
             SettingToggle("Summary after Finish", "Shows your sets and any new bests when you tap Finish.", isOn: Binding(get: { model.prefs.showSummary },
                                                          set: { on in withAnimation(Theme.snappy) { model.setShowSummary(on) } }))
             if model.prefs.showSummary {
-                SettingToggle("Sound after Finish", "Two quiet notes as the summary’s check appears. They play over your music without stopping it, and never while your \(Device.name) is on silent.", isOn: Binding(
-                    get: { model.prefs.finishSound },
-                    set: { on in
-                        model.setFinishSound(on)
-                        // So it is known what was turned on.
-                        if on { FinishSound.play() }
-                    }))
-                    .transition(Theme.unfold)
+                SettingsCard(title: "Sound after Finish", explain: "Plays as the summary’s check appears, over your music without stopping it, and never while your \(Device.name) is on silent. Tap one to hear it.", choices: true) {
+                    ChoiceBar(options: [("Two notes", FinishChoice.twoNotes), ("One note", .oneNote), ("Plate", .plate), ("No sound", .silent)],
+                              selection: Binding(get: { model.prefs.finishSound }, set: { sound in
+                                  model.setFinishSound(sound)
+                                  FinishSound.play(sound)
+                              }), wraps: true)
+                }
+                .transition(Theme.unfold)
             }
             SettingToggle("Cooldown button", "A button after a workout or class for light cardio, stretching, bands or foam rolling.", isOn: Binding(get: { model.prefs.cooldownButton },
                                                     set: { on in withAnimation(Theme.snappy) { model.setCooldownButton(on) } }))
