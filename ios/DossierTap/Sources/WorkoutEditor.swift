@@ -147,7 +147,7 @@ struct WorkoutEditor: View {
             .background(Theme.background)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button("Save changes", systemImage: "checkmark", action: save)
-                    .buttonStyle(.primary)
+                    .buttonStyle(.primary).felt()
                     .padding(.horizontal, Theme.margin)
                     .readableColumn()
                     .padding(.bottom, 8)
@@ -332,7 +332,7 @@ struct WorkoutEditor: View {
                         HStack(spacing: 8) {
                             ForEach(others, id: \.self) { name in
                                 Button(name) { commitName(name) }
-                                    .buttonStyle(.glassCapsule)
+                                    .buttonStyle(.glassCapsule).felt()
                             }
                         }
                     }
@@ -693,7 +693,7 @@ struct ChoicePill<Icon: View>: View {
                 Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
             }
         }
-        .buttonStyle(ChoiceStyle(on: open))
+        .buttonStyle(ChoiceStyle(on: open, opens: true))
         .accessibilityLabel(text)
     }
 }
@@ -721,6 +721,8 @@ struct EffortChoices: View {
 /// The day, the place and the places to pick from: a glass capsule, solid while it is open or picked.
 struct ChoiceStyle: ButtonStyle {
     let on: Bool
+    /// It only opens the choices.
+    var opens = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -733,7 +735,7 @@ struct ChoiceStyle: ButtonStyle {
             .contentShape(Capsule())
             .picked(on, in: Capsule())
             .modifier(GlassPress(isPressed: configuration.isPressed))
-            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new }
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { old, new in !old && new && !opens }
     }
 }
 

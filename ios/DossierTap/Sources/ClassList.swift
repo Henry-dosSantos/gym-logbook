@@ -56,7 +56,7 @@ struct ClassChips: View {
             PillFlow(spacing: 6, rowSpacing: 0) {
                 ForEach(groups) { group in
                     Button { open(group) } label: { Text(group.title).filterChip(false) }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(.press)
                         .accessibilityLabel("\(group.title), \(group.count)")
                         .accessibilityHint("Shows every \(group.title) class")
                 }
@@ -71,7 +71,7 @@ struct ClassChips: View {
                                 .padding(.horizontal, 14).frame(minHeight: Theme.tap)
                                 .modifier(ChipStyle(active: false))
                         }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(.press)
                         .accessibilityLabel("\(group.title), \(group.count)")
                         .accessibilityHint("Shows every \(group.title) class")
                     }
@@ -108,7 +108,10 @@ struct ClassListCard: View {
                         row(item)
                     }
                 }
+                // Room for a pressed row's gray, which the scroll view cut off.
+                .padding(.horizontal, 12)
             }
+            .padding(.horizontal, -12)
             .scrollBounceBehavior(.basedOnSize)
         }
         .padding(20)
@@ -145,7 +148,7 @@ struct ClassListCard: View {
             .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.row(in: Theme.squircleSmall, out: 12))
         .accessibilityHint("Opens this class in History")
     }
 

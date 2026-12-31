@@ -560,6 +560,7 @@ struct StepButtonStyle: ButtonStyle {
         GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond).makeBody(configuration: configuration)
             .font(.title3.weight(.semibold))
             .frame(width: 64)
+            .felt()
     }
 }
 
@@ -698,6 +699,7 @@ struct SettingsCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Rows on their way out are cut off at the closing card's edge: they ran over the text below it.
             .clipped()
+            .lightsRows(in: Theme.squircle)
             .background(Theme.tile, in: Theme.squircle)
             if let explain { SettingBlurb(explain).padding(.horizontal, Theme.inset) }
         }

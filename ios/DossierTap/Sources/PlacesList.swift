@@ -111,6 +111,7 @@ struct PlacesList: View {
         .padding(.horizontal, Theme.inset)
         .padding(.vertical, 8)
         .frame(minHeight: 64)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
         .holdForOptions { chosen = place }
@@ -145,7 +146,7 @@ struct PlacesList: View {
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.press)
+        .buttonStyle(.row)
         .accessibilityHint("Opens what you can change about this place.")
     }
 
@@ -155,7 +156,7 @@ struct PlacesList: View {
                 guard !HoldGate.justHeld else { return }
                 putBack(place)
             }
-            .buttonStyle(.glassCapsule)
+            .buttonStyle(.glassCapsule).felt()
             .fixedSize()
             .accessibilityLabel("Put \(place.title) back")
             .transition(Theme.grow(.trailing))
@@ -167,7 +168,7 @@ struct PlacesList: View {
             } label: {
                 Text(title).rolls(title, alignment: .center)
             }
-            .buttonStyle(.glassCapsule)
+            .buttonStyle(.glassCapsule).felt()
             .fixedSize()
             .disabled(finder.finding != nil)
             .accessibilityLabel(finder.isSet(place) ? "Change where \(place.title) is" : "I\u{2019}m at \(place.title) now")

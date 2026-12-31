@@ -43,7 +43,7 @@ struct SaveProblemCard: View {
                     withAnimation(Theme.spring) { tried = true }
                     AccessibilityNotification.Announcement(advice).post()
                 }
-                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, radius: Theme.tap / 2))
+                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, radius: Theme.tap / 2)).felt()
             }
         }
         .foregroundStyle(Theme.text)

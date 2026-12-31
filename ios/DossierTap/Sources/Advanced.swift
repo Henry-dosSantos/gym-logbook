@@ -175,7 +175,7 @@ struct RepRangeList: View {
                             .frame(minHeight: Theme.row)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.press)
+                        .buttonStyle(.row)
                         .accessibilityHint(isOpen ? "Hide" : "Change the range")
                         if isOpen {
                             RepRangeSteppers(name: name)
@@ -183,6 +183,7 @@ struct RepRangeList: View {
                         }
                     }
                     .padding(.horizontal, Theme.inset)
+                    .lightsRows(in: Theme.squircle)
                     .background(Theme.tile, in: Theme.squircle)
                     .unfolds(in: Theme.squircle)
                     .slidesOver(gap: 8)
@@ -377,7 +378,7 @@ struct OneRMCalculator: View {
                     .background(Theme.tile, in: Capsule())
                     .contentShape(Capsule())
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .accessibilityLabel("Formula, \(formulaTitle)")
             .accessibilityHint("Switches to the next formula")
         }

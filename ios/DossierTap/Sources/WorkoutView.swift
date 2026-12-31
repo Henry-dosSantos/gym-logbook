@@ -658,12 +658,13 @@ struct WorkoutView: View {
                     .frame(minHeight: Theme.tap)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.row(felt: true))
                 .transition(Theme.unfold)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         .transition(Theme.unfold)
     }
@@ -687,7 +688,7 @@ struct WorkoutView: View {
                     } label: {
                         Label(name, systemImage: "plus")
                     }
-                    .buttonStyle(.extra)
+                    .buttonStyle(.extra).felt()
                     .accessibilityLabel("Add \(name)")
                     .accessibilityHint("Often part of this workout")
                     .transition(Theme.grow())
@@ -724,7 +725,7 @@ struct WorkoutView: View {
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .contentShape(Theme.squircleSmall)
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .transition(Theme.unfold)
             .accessibilityLabel("Note: \(note)")
             .accessibilityHint("Edit the note")
@@ -1332,7 +1333,7 @@ struct WorkoutView: View {
                         undos.tapped()
                         withAnimation(reduceMotion ? nil : undos.pace) { model.undoCardio(named: name) }
                     }
-                        .buttonStyle(.glassCapsule)
+                        .buttonStyle(.glassCapsule).felt()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(UndoTaps.space)) } action: { undos.spot = $0 }
                         .accessibilityLabel("Undo last cardio")
                 }
@@ -1861,7 +1862,7 @@ struct WorkoutView: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .transition(Theme.change)
                 .accessibilityLabel("Rep range, \(range.lowerBound) to \(range.upperBound) reps")
                 .accessibilityHint(rangeOpen ? "Hide" : "Change the rep range")
@@ -1877,7 +1878,7 @@ struct WorkoutView: View {
                         .animation(reduceMotion ? nil : Theme.quick, value: model.draft)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .transition(Theme.change)
                 .accessibilityHint("Opens the 1RM calculator")
             }
@@ -2151,7 +2152,7 @@ struct WorkoutView: View {
                             .padding(.vertical, onRow ? 6 : 0)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .transition(Theme.unfold)
                     .accessibilityLabel("Note: \(note)")
                     .accessibilityHint("Edit the note")
@@ -2735,6 +2736,7 @@ struct WorkoutView: View {
                 .buttonStyle(PrimaryButtonStyle(haptic: saves ? nil : .impact(weight: .medium),
                                                 tint: warmsUp ? Theme.warmup : Theme.text,
                                                 ink: warmsUp ? Theme.onAccent : Theme.onText))
+                .felt()
                 .coachMark(logs ? .logSet : nil, radius: Theme.radiusButton)
                 .accessibilityActions {
                     if logs { Button("Log as warm-up") { enterWarmupMode() } }
@@ -2839,7 +2841,7 @@ struct SkipExerciseButton: View {
         Button(action: action) {
             Image(systemName: "forward.end.fill").font(.title3.weight(.semibold))
         }
-        .buttonStyle(GlassCircleStyle(size: Theme.actionHeight))
+        .buttonStyle(GlassCircleStyle(size: Theme.actionHeight)).felt()
         .accessibilityLabel("Skip exercise")
         .accessibilityValue(next.map { "Next: \($0)" } ?? "")
         .accessibilityIdentifier("workout.skip")
@@ -3000,7 +3002,7 @@ struct ValueTile: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 // Hold, then drag up or down to change it: a tick per step, the same as the warm-up numbers.
                 .dragAdjust(enabled: dragBegin != nil, haptic: true,
                             begin: { dragBegin?() ?? false }, apply: { dragApply?($0) })
@@ -3681,7 +3683,7 @@ struct SetEditSheet: View {
                 } label: {
                     Label("Add a drop set", systemImage: "arrow.down")
                 }
-                .buttonStyle(.glassCapsule)
+                .buttonStyle(.glassCapsule).felt()
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityHint("Adds one under this set, to change after")
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -4905,7 +4907,7 @@ struct UndoBar: View {
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Undo", action: undo)
-                .buttonStyle(.glassCapsule)
+                .buttonStyle(.glassCapsule).felt()
                 .accessibilityLabel(label)
         }
         .padding(.leading, 18)

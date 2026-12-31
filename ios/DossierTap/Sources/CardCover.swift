@@ -1249,7 +1249,7 @@ struct CardBar: View {
                         Label(confirmTitle, systemImage: "checkmark")
                             .font(.subheadline.weight(.bold))
                     }
-                    .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2))
+                    .buttonStyle(PrimaryButtonStyle(height: Theme.tap, fullWidth: false, radius: Theme.tap / 2)).felt()
                     .disabled(!confirmEnabled)
                     // It is on the number pad while that is up.
                     .transition(Theme.grow(.trailing))
@@ -1344,7 +1344,7 @@ struct ConfirmCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button(confirmTitle, action: confirm)
-                .buttonStyle(.primary)
+                .buttonStyle(.primary).felt()
                 .padding(.top, 4)
             // A whole button, so the full width under the confirm button takes the tap (not only the word).
             Button(cancelTitle, action: cancel)
@@ -1420,7 +1420,7 @@ struct PromptCard: View {
                                 Button(name) {
                                     if let onPick { onPick(name) } else { text = name }
                                 }
-                                .buttonStyle(.glassCapsule)
+                                .buttonStyle(.glassCapsule).felt()
                                 .transition(Theme.grow(.leading))
                             }
                         }
@@ -1432,7 +1432,7 @@ struct PromptCard: View {
                 .transition(Theme.unfold)
             }
             Button(actionTitle, action: action)
-                .buttonStyle(.primary)
+                .buttonStyle(.primary).felt()
                 .disabled(empty)
                 .opacity(empty ? 0.4 : 1)
                 .animation(Theme.quick, value: empty)

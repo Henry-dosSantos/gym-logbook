@@ -110,7 +110,7 @@ struct BeginnerTipsButton: View {
                 .background(Theme.tile, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityLabel("Lifting tips")
         .cardCover(isPresented: $open, tall: true) {
             BeginnerTipsView(onDone: { open = false })

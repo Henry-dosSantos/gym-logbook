@@ -498,11 +498,12 @@ private struct CoachCard: View {
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
                 .accessibilityValue(done ? "Done" : "")
                 .accessibilityIdentifier("coach.topic.\(topic)")
             }
         }
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
     }
 

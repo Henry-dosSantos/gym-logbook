@@ -75,7 +75,7 @@ struct HomeView: View {
                                 .background(Theme.tile, in: Theme.squircle)
                                 .contentShape(Theme.squircle)
                         }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(.press)
                         .accessibilityHint("Shows what you can do")
                     } else {
                         SaveProblemCard()
@@ -509,7 +509,7 @@ struct HomeView: View {
                 .background(ledge ? Theme.tile : Color.clear, in: Theme.squircleSmall)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .frame(width: ledge ? beside : width)
         .frame(maxWidth: .infinity, alignment: ledge ? .leading : .center)
         .padding(.bottom, 6)
@@ -882,7 +882,7 @@ struct HomeView: View {
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Undo") { undoNameChange(undo) }
-                        .buttonStyle(.glassCapsule)
+                        .buttonStyle(.glassCapsule).felt()
                 }
                 .padding(.leading, 18)
                 .padding(.trailing, 4)
@@ -1033,7 +1033,7 @@ struct HomeView: View {
             .background(highlighted ? Theme.text.opacity(0.14) : Color.clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.row(in: Rectangle(), felt: true))
     }
 
     private func chooseName(_ key: String?) {
@@ -1167,7 +1167,7 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(FluidButtonStyle(haptic: false, light: editable ? .card : .none))
                         .accessibilityElement(children: .combine)
                         .accessibilityHint(editable ? "Edit \(properName(exercise.name)) in the plan" : "")
                     }
@@ -1190,6 +1190,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, Theme.inset).padding(.top, Theme.block).padding(.bottom, gives ? 5 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         // A longer plan on its way out stays inside the card as it closes up: its last rows showed through the week below.
         .clipShape(Theme.squircle)
@@ -1301,7 +1302,7 @@ struct HomeView: View {
             Label(words, systemImage: away ? "airplane.arrival" : logsClass ? "checkmark" : "play.fill")
                 .rolls(words, alignment: .center)
         }
-        .buttonStyle(PrimaryButtonStyle(height: height))
+        .buttonStyle(PrimaryButtonStyle(height: height)).felt()
         .onChange(of: opening, initial: true) { _, new in model.route.opening = new }
         .coachMark(rests == nil ? .start : nil, radius: Theme.radiusButton)
     }
@@ -1415,10 +1416,10 @@ struct HomeView: View {
                 Button("Finish at \(last.formatted(date: .omitted, time: .shortened))") {
                     onFinish(last)
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(PrimaryButtonStyle()).felt()
                 .accessibilityHint("Ends the workout at your last set")
                 Button("Keep going") { model.keepGoing() }
-                    .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond))
+                    .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond)).felt()
             }
         } else {
             backButton(tight: tight)
@@ -1647,6 +1648,7 @@ struct HomeView: View {
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: !fill)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         .contentShape(Theme.squircle)
     }
@@ -1704,7 +1706,7 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, maxHeight: fill ? 96 : nil)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.row)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the chart")
             }
@@ -1744,7 +1746,7 @@ struct HomeView: View {
             }
             .foregroundStyle(Theme.text)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows the chart")
     }
@@ -1900,7 +1902,7 @@ struct HomeView: View {
                         .frame(minHeight: tightRows ? Theme.tap : Theme.row)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.row)
                     .accessibilityHint("Go to \(properName(step.name))")
                 }
                 .transition(Theme.unfold)
@@ -1908,6 +1910,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, Theme.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
     }
 
@@ -2054,7 +2057,7 @@ struct HomeView: View {
                 .frame(minHeight: Theme.row)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .accessibilityHint("Show this workout in History")
             if byRow {
                 let budgets = lineBudgets(steps, shown: shown)
@@ -2084,13 +2087,14 @@ struct HomeView: View {
                     }
                     .touchable(Rectangle(), short: 4, .vertical)
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
                 .accessibilityHint("Show this workout in History")
             }
         }
         // The last exercise ends as far from the card's edge as its words stand from the side.
         .padding(.horizontal, Theme.inset).padding(.bottom, byRow ? 14 : roomy ? 0 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
     }
 
@@ -2133,7 +2137,7 @@ struct HomeView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.row)
             .accessibilityHint("Show sets in History")
         }
         ForEach(Array(step.bouts.prefix(max(0, lines - liftLines)).enumerated()), id: \.offset) { _, entry in
@@ -2181,7 +2185,7 @@ struct HomeView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.row)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([exercise.name] + exercise.sets.map { Format.set(scale.set($0), units: unit) }).joined(separator: ", "))
             .accessibilityHint("Show sets in History")
@@ -2202,7 +2206,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
             .padding(.vertical, 6).contentShape(Rectangle())
         }
-        .buttonStyle(.press)
+        .buttonStyle(.row)
     }
 
     /// The workout is done, so nothing here is the one main action: Continue is glass too, across the whole width over
@@ -2215,7 +2219,7 @@ struct HomeView: View {
                 Label(previousSessionDate.map { "Continue workout · \($0)" } ?? "Continue workout",
                       systemImage: "play.fill")
             }
-            .buttonStyle(.second)
+            .buttonStyle(.second).felt()
             .onAppear { model.route.opening = .resume }
             // Side by side they share the width by what each needs (`SharedRow`): at equal widths "New workout"
             // was drawn smaller than "Log cardio" on a narrow screen.
@@ -3168,7 +3172,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 .animation(MenuMotion.button(isOpen, calm: true), value: isOpen)
                 .contentShape([.interaction, .accessibility], Circle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityLabel("\(name), \(current.title)")
         .accessibilityHint("Shows the choices")
         // Behind the icon, so they come out from under it.

@@ -325,11 +325,11 @@ struct GoalSheet: View {
         HStack(spacing: 8) {
             Button(action: { showPad(false); minus() }) { Image(systemName: "minus") }
                 .holdToRepeat { showPad(false); minus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26)).felt()
                 .accessibilityLabel("Less \(label)")
             Button(action: { showPad(false); plus() }) { Image(systemName: "plus") }
                 .holdToRepeat { showPad(false); plus() }
-                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26))
+                .buttonStyle(GlassSquircleStyle(height: 52, radius: 26)).felt()
                 .accessibilityLabel("More \(label)")
         }
     }
@@ -445,7 +445,7 @@ struct GoalSheet: View {
             Text(confirmRemove ? "Tap again to remove" : "Remove goal").rolls(confirmRemove, alignment: .center)
                 .animation(Theme.snappy, value: confirmRemove)
         }
-        .buttonStyle(.glassSquircle)
+        .buttonStyle(.glassSquircle).felt()
     }
 
     // MARK: Save

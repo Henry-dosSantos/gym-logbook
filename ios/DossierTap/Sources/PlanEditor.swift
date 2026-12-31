@@ -456,7 +456,7 @@ struct PlanEditor: View {
             HStack {
                 if !steps.isEmpty {
                     Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
-                        .buttonStyle(.glassCapsule)
+                        .buttonStyle(.glassCapsule).felt()
                         .transition(Theme.grow(.leading))
                 }
                 Spacer(minLength: 0)
@@ -794,7 +794,7 @@ struct PlanEditor: View {
                         .font(.caption.weight(.bold))
                     Spacer()
                     Button("Split") { split(group) }
-                        .buttonStyle(.glassCapsule)
+                        .buttonStyle(.glassCapsule).felt()
                         .accessibilityLabel("Split superset")
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -1116,7 +1116,7 @@ struct PlanEditor: View {
                 .transition(Theme.grow(.leading))
             }
             Button { addSet(row.id) } label: { Text("Add set") }
-                .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
                 .fixedSize(horizontal: !short, vertical: false)
             Button {
                 if last { remove(row.id) } else if let id = pick.set { removeSet(row.id, id) }
@@ -1125,7 +1125,7 @@ struct PlanEditor: View {
                     .contentTransition(.digits("\((index ?? 0) + 1)"))
                     .rolls(last, alignment: .center)
             }
-            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+            .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
             .accessibilityLabel(last ? "Remove exercise" : "Remove set \((index ?? 0) + 1)")
         }
     }
@@ -1705,7 +1705,7 @@ struct PlanEditor: View {
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .submitLabel(.done)
                     .onSubmit { nameDay(close) }
-                Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule)
+                Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule).felt()
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -1726,17 +1726,20 @@ struct PlanEditor: View {
                             }
                             .frame(minHeight: 48).contentShape(Rectangle())
                         }
-                        .buttonStyle(.press)
+                        .buttonStyle(.row(in: Theme.squircleSmall, out: 12))
                     }
                 }
+                // Room for a pressed row's gray, which the scroll view cut off.
+                .padding(.horizontal, 12)
             }
+            .padding(.horizontal, -12)
             .frame(maxHeight: 320)
             // Takes the day's own plan back out.
             if (saved != nil || !steps.isEmpty) && !draft.follows {
                 Button("Reset this day", systemImage: "arrow.counterclockwise") {
                     close { followSchedule() }
                 }
-                .buttonStyle(.glassCapsule)
+                .buttonStyle(.glassCapsule).felt()
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityHint("Puts back the workout your schedule has for this day")
             }

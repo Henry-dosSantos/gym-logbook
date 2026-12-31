@@ -202,7 +202,7 @@ struct ProgressPinButton: View {
                     }
                 }
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .scaleEffect(over && !Theme.reduceMotion ? 1.2 : 1)
         .animation(Theme.reduceMotion ? nil : Theme.spring, value: over)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("progress")) } action: { drag.pinButton = $0 }

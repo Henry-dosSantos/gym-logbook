@@ -91,7 +91,7 @@ struct CooldownCard: View {
             .background(Theme.tile, in: Theme.squircleSmall)
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.tile(Theme.squircleSmall))
     }
 }
 

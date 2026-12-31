@@ -305,7 +305,7 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
                             .background(Theme.tile)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row(in: Rectangle()))
                 } else {
                     content()
                 }

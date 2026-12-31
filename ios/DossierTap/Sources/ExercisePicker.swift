@@ -367,7 +367,7 @@ struct ExercisePicker: View {
             Button { addPicked() } label: {
                 Text(words).rolls(words, alignment: .center)
             }
-            .buttonStyle(.primary)
+            .buttonStyle(.primary).felt()
             .padding(.horizontal, Theme.margin)
         }
         .padding(.top, 10)
@@ -448,7 +448,7 @@ struct ExercisePicker: View {
 
             // Only out once there is a name to add, so it never shows greyed out.
             Button("Add", action: add)
-                .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                .buttonStyle(PrimaryButtonStyle(fullWidth: false)).felt()
                 .accessibilityLabel(newName.map { "Add \($0)" } ?? "Add exercise")
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { addWidth = $0 }
                 .modifier(ComesOut(glide: addGlide))
@@ -704,7 +704,7 @@ struct ExercisePicker: View {
                 .frame(minHeight: 52)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .accessibilityLabel(group.title)
             .accessibilityValue("\(group.names.count), \(open ? "expanded" : "collapsed")")
             if open {
@@ -718,6 +718,7 @@ struct ExercisePicker: View {
                 .transition(Theme.unfold)
             }
         }
+        .lightsRows(in: Theme.squircleSmall)
         .background(Theme.tile, in: Theme.squircleSmall)
         .unfolds(in: Theme.squircleSmall)
     }
@@ -799,7 +800,8 @@ struct ExercisePicker: View {
             .contentShape(Theme.squircleSmall)
         }
         // A tick has its own haptic (`picked`).
-        .buttonStyle(FluidButtonStyle(haptic: !ticks || listed))
+        .buttonStyle(FluidButtonStyle(haptic: !ticks || listed,
+                                       light: inGroup ? .over(AnyShape(Rectangle())) : .tile(AnyShape(Theme.squircleSmall))))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityHint(listed ? "Goes to it" : "")
         // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.

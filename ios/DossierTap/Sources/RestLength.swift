@@ -48,7 +48,7 @@ private struct RestLengthStepper: View {
                        increase: { seconds = ExerciseRest.stepped(seconds, up: true) })
             if seconds != usual {
                 Button("Use the usual \(RestFormat.clock(usual))") { seconds = usual }
-                    .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                    .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
                     .accessibilityLabel("Use the usual \(RestFormat.spoken(usual))")
                     .transition(Theme.unfold)
             }
@@ -110,7 +110,7 @@ struct RestLengthList: View {
                 .frame(minHeight: Theme.row)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .accessibilityHint(isOpen ? "Hide" : "Change the rest")
             if isOpen {
                 // Saved once the number stands still: a hold on + saved the settings at every step.
@@ -123,6 +123,7 @@ struct RestLengthList: View {
             }
         }
         .padding(.horizontal, Theme.inset)
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         .unfolds(in: Theme.squircle)
         .slidesOver(gap: 8)

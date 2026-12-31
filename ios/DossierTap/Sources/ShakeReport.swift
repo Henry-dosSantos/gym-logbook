@@ -492,7 +492,7 @@ struct FeedbackList: View {
                                 .padding(16)
                                 .background(Theme.tile, in: Theme.squircle)
                             }
-                            .buttonStyle(.press)
+                            .buttonStyle(.tile(Theme.squircle))
                         }
                     }
                     .padding(20)

@@ -255,7 +255,6 @@ struct RestVoicePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                Haptics.lightTap()
                 Task {
                     if voices.isEmpty { voices = await RestSpeech.load() }
                     withAnimation(Theme.snappy) { open.toggle() }

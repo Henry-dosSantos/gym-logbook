@@ -43,19 +43,19 @@ struct LogProblemView: View {
             Group {
                 if problem == .damaged {
                     Button("Try again") { model.retryLog() }
-                        .buttonStyle(GlassSquircleStyle())
+                        .buttonStyle(GlassSquircleStyle()).felt()
                     Button("Keep a copy and continue") { model.setLogAside() }
-                        .buttonStyle(PrimaryButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle()).felt()
                 } else if confirming {
                     Button("Go back") { confirming = false }
                         .buttonStyle(GlassSquircleStyle())
                     Button("Keep the file and start empty") { model.setLogAside() }
-                        .buttonStyle(PrimaryButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle()).felt()
                 } else {
                     Button("Start a new log") { confirming = true }
                         .buttonStyle(GlassSquircleStyle())
                     Button("Try again") { model.retryLog() }
-                        .buttonStyle(PrimaryButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle()).felt()
                 }
             }
             .transition(Theme.grow())

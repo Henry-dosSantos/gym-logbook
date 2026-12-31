@@ -289,7 +289,7 @@ struct DayEditor: View {
                 Button(action: save) {
                     Label { Text(saveLabel).rolls(saveLabel) } icon: { Image(systemName: "checkmark") }
                 }
-                .buttonStyle(.primary)
+                .buttonStyle(.primary).felt()
                 .padding(.bottom, 8)
                 .transition(Theme.rise)
             }

@@ -237,7 +237,7 @@ struct HistorySearch: View {
                                 .frame(minHeight: Theme.row)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.fluid)
+                            .buttonStyle(.row)
                             .overlay(alignment: .top) { Divider() }
                             .transition(Theme.unfold)
                         }
@@ -263,6 +263,7 @@ struct HistorySearch: View {
             LazyVStack(alignment: .leading, spacing: 0, content: rows)
                 .padding(.horizontal, Theme.inset)
                 .padding(.vertical, 4)
+                .lightsRows(in: Theme.squircle)
                 .background(Theme.tile, in: Theme.squircle)
                 .clipShape(Theme.squircle)
         }
@@ -286,7 +287,7 @@ struct HistorySearch: View {
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.row)
         .overlay(alignment: .top) { if !first { Divider() } }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
@@ -321,7 +322,7 @@ struct HistorySearch: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.row)
         .overlay(alignment: .top) { if !first { Divider() } }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)

@@ -97,7 +97,7 @@ struct GroupSheet: View {
                             Button("Ungroup") {
                                 withAnimation(reduceMotion ? nil : Theme.snappy) { model.ungroupExercise(member) }
                             }
-                            .buttonStyle(.glassCapsule)
+                            .buttonStyle(.glassCapsule).felt()
                         }
                         .padding(.horizontal, Theme.inset)
                         .padding(.vertical, 8)
@@ -161,7 +161,7 @@ struct GroupSheet: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row(in: Rectangle()))
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 .slidesOver(fill: Theme.tile)

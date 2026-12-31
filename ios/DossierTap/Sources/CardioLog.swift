@@ -323,7 +323,7 @@ struct CardioForm: View {
                     rememberClass()
                     onLog(entry)
                 }
-                .buttonStyle(.primary)
+                .buttonStyle(.primary).felt()
                 .disabled(minutes < 1)
                 .coachMark(.logClass, radius: Theme.radiusButton)
                 if let skipTo {
@@ -450,7 +450,7 @@ struct CardioForm: View {
             .picked(on, in: Theme.squircleSmall, off: Theme.tile, fill: Theme.accent, ink: Theme.onAccent)
             .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.tile(Theme.squircleSmall, felt: true))
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             typedName = item.name
             renaming = item
@@ -482,7 +482,7 @@ struct CardioForm: View {
                 .overlay(Theme.squircleSmall.strokeBorder(Theme.mid, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .contentShape(Theme.squircleSmall)
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
     }
 
     private var shown: [Field] {
@@ -1052,7 +1052,7 @@ struct CardioCard: View {
                     .font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Turn on") { Task { await health.setReads(true) } }
-                    .buttonStyle(.glassCapsule)
+                    .buttonStyle(.glassCapsule).felt()
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1097,7 +1097,7 @@ struct CardioCard: View {
                         .background(Theme.tile, in: Theme.squircleSmall)
                         .contentShape(Theme.squircleSmall)
                     }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.tile(Theme.squircleSmall))
                     .accessibilityLabel(last[name].map { "\(name), \($0.hasPrefix("Last time") ? $0 : "last time " + $0)" } ?? name)
                 }
             }
@@ -1132,7 +1132,7 @@ struct CardioCard: View {
                             .background(Theme.tile, in: Theme.squircleSmall)
                             .contentShape(Theme.squircleSmall)
                         }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(.tile(Theme.squircleSmall))
                         .accessibilityLabel(name)
                     }
                 }

@@ -293,14 +293,14 @@ struct SetRows: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let onTap {
                         Button { onTap(i) } label: { row(i, set, best: best).contentShape(Rectangle()) }
-                            .buttonStyle(.fluid)
+                            .buttonStyle(.row(in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous), out: 8))
                             .accessibilityHint("Edit this set")
                     } else {
                         row(i, set, best: best)
                     }
                     ForEach(Self.numberedDrops(set)) { drop in
                         Button { onDrop?(i, drop.index) } label: { dropLine(drop.value, best: best).contentShape(Rectangle()) }
-                            .buttonStyle(.fluid)
+                            .buttonStyle(.row(in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous), out: 8))
                             .allowsHitTesting(onDrop != nil)
                             .accessibilityLabel("Set \(i + 1), drop \(drop.index + 1), \(Format.set(drop.value, units: units))")
                             .accessibilityHint("Edit this drop")

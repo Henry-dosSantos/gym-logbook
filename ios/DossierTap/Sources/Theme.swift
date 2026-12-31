@@ -330,15 +330,28 @@ struct ContrastEdge<S: InsettableShape>: ViewModifier {
     }
 }
 
-/// A haptic on touch-down (isPressed going false to true), the way Apple's own buttons tick. Nil means none.
+extension EnvironmentValues {
+    @Entry fileprivate var pressFelt = false
+}
+
+extension View {
+    /// The press of this glass button is felt: for one that changes something and has no haptic of its own for it. A button
+    /// that only opens or closes something is not felt (Henry's pick, 2026-12-30, from Apple's "avoid overusing haptics").
+    func felt() -> some View { environment(\.pressFelt, true) }
+}
+
+/// A haptic on touch-down (isPressed going false to true), on a button marked `felt()`. Nil means none.
 private struct PressHaptic: ViewModifier {
     let feedback: SensoryFeedback?
     let isPressed: Bool
+    /// Felt without `felt()`.
+    var always = false
+    @Environment(\.pressFelt) private var felt
 
     /// One view either way: with an `if`, a button whose haptic comes and goes with its action (Log set, Log warm-up)
     /// was replaced by another one, and its glass shrank and blurred from the one to the other.
     func body(content: Content) -> some View {
-        content.sensoryFeedback(trigger: isPressed) { old, new in !old && new ? feedback : nil }
+        content.sensoryFeedback(trigger: isPressed) { old, new in !old && new && (always || felt) ? feedback : nil }
     }
 }
 
@@ -623,12 +636,14 @@ struct FluidButtonStyle: ButtonStyle {
     var anchor: UnitPoint = .center
     /// False: comes back up without swinging past its size.
     var bounces = true
+    var light = PressLight.none
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .modifier(FlatPress(isPressed: configuration.isPressed, anchor: anchor, bounces: bounces))
-            .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
+            .modifier(FlatPress(isPressed: configuration.isPressed, anchor: anchor, bounces: bounces, light: light))
+            .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed,
+                                  always: true))
     }
 }
 
@@ -638,6 +653,7 @@ private struct FlatPress: ViewModifier {
     let isPressed: Bool
     let anchor: UnitPoint
     let bounces: Bool
+    var light = PressLight.none
     @State private var stays = false
     @State private var tap = Tap()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -650,8 +666,11 @@ private struct FlatPress: ViewModifier {
     func body(content: Content) -> some View {
         let down = isPressed || stays
         content
+            .overlay { if case let .tile(shape) = light { PressGray(shape: shape, on: down) } }
             .modifier(PressScale(isPressed: down && !reduceMotion, grows: false, anchor: anchor))
             .animation(down || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back, value: down)
+            .overlay { if case let .over(shape, out) = light { PressGray(shape: shape, on: down).padding(.horizontal, -out) } }
+            .modifier(TellsCard(on: light.isCard, pressed: down))
             .onChange(of: isPressed) { _, now in if bounces { pressed(now) } }
     }
 
@@ -669,7 +688,105 @@ private struct FlatPress: ViewModifier {
     }
 }
 
+// MARK: - Pressed rows turn gray
+
+/// Where a pressed row turns gray, as in Apple's lists (Henry's pick, 2026-12-30). It comes at once and goes over 0.3 s, and
+/// the row still gives as it did.
+enum PressLight {
+    case none
+    /// The card the row stands on shows it, from edge to edge: the card has `lightsRows(in:)`.
+    case card
+    /// Over the row and `out` past its sides, standing still. For a row with a fill of its own behind it.
+    case over(AnyShape, out: CGFloat = 0)
+    /// The row is a tile of its own, and gives with its gray.
+    case tile(AnyShape)
+
+    fileprivate var isCard: Bool { if case .card = self { true } else { false } }
+}
+
+private struct PressGray: View {
+    let shape: AnyShape
+    let on: Bool
+
+    var body: some View {
+        shape.fill(Theme.ink.opacity(on ? 0.12 : 0))
+            .animation(on ? nil : .easeOut(duration: PressedRow.fades), value: on)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A row that is pressed, or was a moment ago, for its card.
+private struct PressedRow: PreferenceKey {
+    static let fades: TimeInterval = 0.3
+
+    struct Row: Identifiable {
+        let id: UUID
+        let on: Bool
+        let place: Anchor<CGRect>
+    }
+
+    static let defaultValue: [Row] = []
+    static func reduce(value: inout [Row], nextValue: () -> [Row]) { value += nextValue() }
+}
+
+private struct TellsCard: ViewModifier {
+    let on: Bool
+    let pressed: Bool
+    @State private var id = UUID()
+    /// Told until its gray has gone.
+    @State private var told = false
+
+    func body(content: Content) -> some View {
+        content
+            .anchorPreference(key: PressedRow.self, value: .bounds) { place in
+                on && (pressed || told) ? [PressedRow.Row(id: id, on: pressed, place: place)] : []
+            }
+            .task(id: pressed) {
+                guard on, pressed != told else { return }
+                if !pressed {
+                    try? await Task.sleep(for: .seconds(PressedRow.fades + 0.05))
+                    if Task.isCancelled { return }
+                }
+                told = pressed
+            }
+    }
+}
+
+extension View {
+    /// On a card, just before its fill: a pressed `.row` turns gray from edge to edge, cut off at the card's corners. The
+    /// first and the last row reach over the card's padding above and below them.
+    func lightsRows<S: Shape>(in shape: S) -> some View {
+        backgroundPreferenceValue(PressedRow.self) { rows in
+            GeometryReader { card in
+                ForEach(rows) { row in
+                    let place = card[row.place], end = card.size.height
+                    let top = place.minY < 20 ? 0 : place.minY, bottom = place.maxY > end - 20 ? end : place.maxY
+                    PressGray(shape: AnyShape(Rectangle()), on: row.on)
+                        .frame(width: card.size.width, height: max(0, bottom - top))
+                        .offset(y: top)
+                }
+            }
+            .clipShape(shape)
+        }
+        // A card on another card: only the inner one lights up.
+        .transformPreference(PressedRow.self) { $0 = [] }
+    }
+}
+
 extension ButtonStyle where Self == FluidButtonStyle {
+    /// A row of a card that has `lightsRows(in:)`. `felt`: its tap changes something, and nothing else says so.
+    static var row: FluidButtonStyle { FluidButtonStyle(haptic: false, light: .card) }
+    static func row(felt: Bool) -> FluidButtonStyle { FluidButtonStyle(haptic: felt, light: .card) }
+    /// A row with a fill of its own behind it, as wide as `shape`.
+    static func row<S: Shape>(in shape: S, out: CGFloat = 0, felt: Bool = false) -> FluidButtonStyle {
+        FluidButtonStyle(haptic: felt, light: .over(AnyShape(shape), out: out))
+    }
+    /// A row that is a tile of its own.
+    static func tile<S: Shape>(_ shape: S, felt: Bool = false) -> FluidButtonStyle {
+        FluidButtonStyle(haptic: felt, light: .tile(AnyShape(shape)))
+    }
+    /// Felt: for what changes something. What only opens or closes something is `.press`.
     static var fluid: FluidButtonStyle { FluidButtonStyle() }
     /// The fluid press without a haptic: used in place of `.plain`, so every text, row and icon button visibly
     /// gives under the finger. Also for a choice, which ticks as it changes: with `.fluid` one tap was felt twice.

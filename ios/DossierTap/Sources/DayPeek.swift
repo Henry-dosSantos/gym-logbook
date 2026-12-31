@@ -534,7 +534,7 @@ private struct WeekTiles: View {
                     WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big,
                              headroom: headroom)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .modifier(Released(on: rising == index))
             }
         }

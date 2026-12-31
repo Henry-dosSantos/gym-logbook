@@ -785,7 +785,7 @@ private struct OptionsList: View {
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.row(in: Rectangle(), felt: true))
                 .accessibilityAddTraits(marked ? .isSelected : [])
                 .menuRow(index + 1)
             }

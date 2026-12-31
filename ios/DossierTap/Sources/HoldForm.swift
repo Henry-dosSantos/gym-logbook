@@ -99,7 +99,7 @@ struct HoldForm: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDisabled(sliding)
             Button("Log") { onLog(Array(repeating: SetInput(weight: nil, measure: time), count: sets)) }
-                .buttonStyle(.primary)
+                .buttonStyle(.primary).felt()
             // One timer at a time: another exercise's may still be going.
             if timed, clock.run == nil {
                 Button { clock.start(name) } label: { Label("Start now", systemImage: "stopwatch") }

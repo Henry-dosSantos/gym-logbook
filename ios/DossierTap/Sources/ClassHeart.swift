@@ -77,7 +77,7 @@ struct ClassHeartTile: View {
             title
             Text(text).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             if asks {
-                Button("Turn on") { Task { await health.setReadsClasses(true) } }.buttonStyle(.glassCapsule)
+                Button("Turn on") { Task { await health.setReadsClasses(true) } }.buttonStyle(.glassCapsule).felt()
             }
         }
         .modifier(Tile())

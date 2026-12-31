@@ -51,7 +51,7 @@ struct AwayCard: View {
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             if let trip {
                 Button(trip.lowerBound > model.todayDate ? "Cancel this trip" : "I’m back", action: takeBack)
-                    .buttonStyle(.glassSquircle)
+                    .buttonStyle(.glassSquircle).felt()
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -232,7 +232,7 @@ struct AwayButton: View {
                 .background(Theme.tile, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityLabel("Change your time away")
         .cardCover(isPresented: $open) {
             AwayCard(start: model.todayDate, trip: trip) { $0() }.environmentObject(model)

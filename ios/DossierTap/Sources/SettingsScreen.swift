@@ -165,7 +165,7 @@ struct SettingsScreen: View {
         } label: {
             SettingsListRow(title: name, systemImage: icon, value: value, blurb: blurb)
         }
-        .buttonStyle(.press)
+        .buttonStyle(.row)
     }
 
     private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -533,6 +533,7 @@ private struct QuickStepStyle: ButtonStyle {
             .frame(width: Theme.tap)
             // Touches just outside count too.
             .contentShape(Rectangle().inset(by: -4))
+            .felt()
     }
 }
 
@@ -572,7 +573,7 @@ extension SettingsScreen {
                 Button { beginnerTips = true } label: {
                     SettingsRowLabel(title: "Lifting basics", systemImage: "lightbulb")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
         }
     }
@@ -583,13 +584,13 @@ extension SettingsScreen {
                 Button { Walkthrough.shared.begin(model) } label: {
                     SettingsRowLabel(title: "Tutorial", systemImage: "play.circle")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             SettingsCard(explain: "Walk through the first-run setup. Your log stays as it is.", rows: true) {
                 Button { withAnimation(Theme.spring) { model.restartSetup() } } label: {
                     SettingsRowLabel(title: "Set up again", systemImage: "arrow.counterclockwise")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
         }
     }
@@ -818,7 +819,7 @@ extension SettingsScreen {
         }
         Button("Add training session", systemImage: "plus") {
             withAnimation(Theme.spring) { model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()]) }
-        }.buttonStyle(.second)
+        }.buttonStyle(.second).felt()
     }
 
     /// Rotation (a rest day after every N workout days) or Weekly (a day type or Rest for each weekday).
@@ -940,7 +941,7 @@ extension SettingsScreen {
                 .frame(minHeight: Theme.tap)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .accessibilityLabel("Edit your workouts")
         }
     }
@@ -968,7 +969,7 @@ extension SettingsScreen {
                         .frame(minHeight: Theme.tap)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -1010,7 +1011,7 @@ extension SettingsScreen {
                     next.swapAt(i, i - 1)
                     withAnimation(Theme.spring) { model.setCustomSplit(next) }
                 } label: { Image(systemName: "arrow.up") }
-                .buttonStyle(GlassCircleStyle(size: Theme.tap))
+                .buttonStyle(GlassCircleStyle(size: Theme.tap)).felt()
                 .disabled(i == 0)
                 .accessibilityLabel("Move \(day) up")
                 Button {
@@ -1018,7 +1019,7 @@ extension SettingsScreen {
                     next.remove(at: i)
                     withAnimation(Theme.spring) { model.setCustomSplit(next) }
                 } label: { Image(systemName: "trash") }
-                .buttonStyle(GlassCircleStyle(size: Theme.tap))
+                .buttonStyle(GlassCircleStyle(size: Theme.tap)).felt()
                 .accessibilityLabel("Remove \(day)")
             }
         }
@@ -1248,7 +1249,7 @@ extension SettingsScreen {
                 } label: {
                     SettingsRowLabel(title: "Send feedback", systemImage: "square.and.pencil")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
@@ -1261,20 +1262,20 @@ extension SettingsScreen {
                 } label: {
                     SettingsRowLabel(title: "Feedback reports", systemImage: "bubble.left")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             // App Review Guideline 5.1.1(i): the privacy policy must be easy to reach inside the app.
             SettingsCard(explain: "What Dossier does with your data.", rows: true) {
                 Link(destination: AppLinks.privacy) {
                     SettingsRowLabel(title: "Privacy policy", systemImage: "hand.raised")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             SettingsCard(explain: "Answers to common questions, and how to reach us.", rows: true) {
                 Link(destination: AppLinks.support) {
                     SettingsRowLabel(title: "Support", systemImage: "questionmark.circle")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
         }
     }
@@ -1287,20 +1288,20 @@ extension SettingsScreen {
                 Button { importing = true } label: {
                     SettingsRowLabel(title: "Import", systemImage: "square.and.arrow.down")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             SettingsCard(explain: "Save a plain text copy.", rows: true) {
                 ShareLink(item: model.text, preview: SharePreview("Dossier log")) {
                     SettingsRowLabel(title: "Export", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             // This one and the next are in their places from the start; they open once their files are written, a moment
             // after the page.
             SettingsCard(explain: "One row for each set. Opens in Excel and Numbers.", rows: true) {
                 let asSheet = SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
                 if let sheetURL {
-                    ShareLink(item: sheetURL) { asSheet }.buttonStyle(.press)
+                    ShareLink(item: sheetURL) { asSheet }.buttonStyle(.row)
                 } else {
                     asSheet
                 }
@@ -1308,7 +1309,7 @@ extension SettingsScreen {
             SettingsCard(explain: "Share a readable training summary.", rows: true) {
                 let forAI = SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
                 if let exportURL {
-                    ShareLink(item: exportURL) { forAI }.buttonStyle(.press)
+                    ShareLink(item: exportURL) { forAI }.buttonStyle(.row)
                 } else {
                     forAI
                 }
@@ -1319,7 +1320,7 @@ extension SettingsScreen {
                 } label: {
                     SettingsRowLabel(title: "View log", systemImage: "text.alignleft")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
         }
     }
@@ -1332,7 +1333,7 @@ extension SettingsScreen {
                 } label: {
                     SettingsRowLabel(title: "Earlier versions", systemImage: "clock.arrow.circlepath")
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
             }
             // Without the iCloud entitlement the section is left out: a shipped build never says "not yet".
             if cloud.status != .notInBuild {
@@ -1356,7 +1357,7 @@ extension SettingsScreen {
                                 } label: {
                                     SettingsRowLabel(title: "iCloud copies", systemImage: "icloud.and.arrow.down")
                                 }
-                                .buttonStyle(.press)
+                                .buttonStyle(.row)
                             }
                             .transition(Theme.unfold)
                         }
@@ -1617,7 +1618,7 @@ private struct CloudCopyList: View {
                         } label: {
                             CopyRow(date: copy.date, facts: facts[copy.id])
                         }
-                        .buttonStyle(.press)
+                        .buttonStyle(.row)
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -1625,6 +1626,7 @@ private struct CloudCopyList: View {
             }
             .padding(.horizontal, Theme.inset).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .lightsRows(in: Theme.squircle)
             .background(Theme.tile, in: Theme.squircle)
             .padding(Theme.margin)
         }
@@ -1679,6 +1681,7 @@ private struct DayToggleStyle: ButtonStyle {
             .contentShape(Rectangle())
             .picked(selected, in: Circle())
             .modifier(GlassPress(isPressed: configuration.isPressed))
+            .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
@@ -1708,11 +1711,12 @@ private struct SnapshotList: View {
                     } label: {
                         CopyRow(date: snapshot.date, reason: reason(snapshot), facts: facts[snapshot.url])
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row)
                 }
             }
             .padding(.horizontal, Theme.inset).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .lightsRows(in: Theme.squircle)
             .background(Theme.tile, in: Theme.squircle)
             .padding(Theme.margin)
         }
@@ -1836,7 +1840,7 @@ struct WarmupDuration: View {
             Image(systemName: amount < 0 ? "minus" : "plus")
         }
         // Bordered and easy to hit, like every other − / + in the app.
-        .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.tap / 2))
+        .buttonStyle(GlassSquircleStyle(height: Theme.tap, radius: Theme.tap / 2)).felt()
         .frame(width: 52)
         .holdToRepeat { change(by: amount) }
         .accessibilityLabel(amount < 0 ? "Decrease rest by 15 seconds" : "Increase rest by 15 seconds")

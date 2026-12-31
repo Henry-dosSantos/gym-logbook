@@ -453,7 +453,7 @@ struct ImportFlow: View {
                     .accessibilityLabel("The chatbot’s log")
                 if !aiText.isEmpty {
                     Button("Clear", systemImage: "xmark.circle") { aiText = "" }
-                        .buttonStyle(GlassCapsuleStyle())
+                        .buttonStyle(GlassCapsuleStyle()).felt()
                         .transition(Theme.grow(.leading))
                 }
             }

@@ -333,7 +333,7 @@ struct ProgressScreen: View {
             } label: {
                 Text("Start a workout")
             }
-            .buttonStyle(.primary)
+            .buttonStyle(.primary).felt()
         }
         .padding(.vertical, Theme.group)
     }
@@ -427,7 +427,7 @@ struct ProgressScreen: View {
                                 .frame(minWidth: Theme.tap, minHeight: Theme.tap)
                                 .modifier(ChipStyle(active: false))
                         }
-                        .buttonStyle(.fluid)
+                        .buttonStyle(.press)
                         .accessibilityLabel("1RM calculator")
                         if !all.isEmpty {
                             ProgressPinButton(drag: drag, pins: layout.pins) {
@@ -580,7 +580,7 @@ struct ProgressScreen: View {
                     ForEach(rows, id: \.item.key) { row in
                         VStack(spacing: 0) {
                             if row.item.key != rows.first?.item.key { Divider().padding(.horizontal, Theme.inset) }
-                            exerciseLink(row.item) {
+                            exerciseLink(row.item, light: .over(AnyShape(Rectangle()))) {
                                 GoalRow(name: row.item.name, goal: row.goal, standing: row.standing,
                                         scale: model.progressScale(for: row.item.key), units: model.progressUnit(row.item.key),
                                         assisted: isAssisted(row.item.key) && row.goal.repsOf != .time,
@@ -620,7 +620,7 @@ struct ProgressScreen: View {
                 LazyVGrid(columns: [typeSize.isAccessibilitySize ? GridItem(.flexible())
                                         : GridItem(.adaptive(minimum: 144), spacing: Theme.near)], spacing: Theme.near) {
                     ForEach(pinned, id: \.key) { item in
-                        exerciseLink(item) {
+                        exerciseLink(item, light: .tile(AnyShape(Theme.squircle))) {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(item.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
@@ -677,17 +677,18 @@ struct ProgressScreen: View {
 
     /// The system's own push: it moves as soon as it is tapped, and back.
     @ViewBuilder
-    private func exerciseLink<Content: View>(_ item: ExerciseProgress, @ViewBuilder content: () -> Content) -> some View {
+    private func exerciseLink<Content: View>(_ item: ExerciseProgress, light: PressLight = .card,
+                                             @ViewBuilder content: () -> Content) -> some View {
         if splits {
             Button { selection = item.key } label: { content() }
-                .buttonStyle(.fluid)
+                .buttonStyle(FluidButtonStyle(haptic: false, light: light))
                 .accessibilityAddTraits(isShown(item) ? .isSelected : [])
         } else {
             Button {
                 guard !HoldGate.justHeld else { return }
                 selection = item.key
             } label: { content() }
-                .buttonStyle(.fluid)
+                .buttonStyle(FluidButtonStyle(haptic: false, light: light))
         }
     }
 
@@ -719,7 +720,7 @@ struct ProgressScreen: View {
                     .frame(minHeight: Theme.row)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.row)
                 // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
                 .holdForOptions {
                     groupMenu = groupMenu == group.id ? nil : group.id
@@ -745,6 +746,7 @@ struct ProgressScreen: View {
                 .transition(Theme.unfold)
             }
         }
+        .lightsRows(in: Theme.squircle)
         .background(Theme.tile, in: Theme.squircle)
         .unfolds(in: Theme.squircle)
         .dropsInto(group.id, drag)
@@ -781,7 +783,7 @@ struct ProgressScreen: View {
                 .frame(minHeight: Theme.row)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .accessibilityValue(open ? "expanded" : "collapsed")
             .accessibilityIdentifier("progress.older.\(group.id)")
             VStack(spacing: 0) {
@@ -864,6 +866,8 @@ struct ProgressScreen: View {
                             .accessibilityLabel("Actions for \(item.name)")
                             .accessibilityValue(open ? "expanded" : "collapsed")
                         }
+                        // Here, not on the group's tile: a search puts a fill behind every row.
+                        .lightsRows(in: Rectangle())
                     } actions: { button in
                         rowActions(item, pinned: pinned, from: button)
                     }
@@ -1081,7 +1085,7 @@ private struct ProgressOrganizer: View {
                 model.organizeProgress { $0.assign(draft, to: item) }
                 dismiss()
             }
-            .buttonStyle(.primary)
+            .buttonStyle(.primary).felt()
             .disabled(draft.isEmpty)
             .padding(.horizontal, Theme.margin)
             .padding(.bottom, 8)
@@ -1152,7 +1156,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row(in: Rectangle()))
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
             .accessibilityAddTraits(pinned ? .isSelected : [])
         }
@@ -1171,7 +1175,7 @@ private struct ProgressOrganizer: View {
             } label: {
                 rowLabel(item.name, symbol: on ? "checkmark.circle.fill" : "circle")
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row(in: Rectangle()))
             .disabled(included)
             .opacity(included ? 0.5 : 1)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -1190,7 +1194,7 @@ private struct ProgressOrganizer: View {
                 Image(systemName: pinned ? "pin.slash" : "pin").contentTransition(.symbolEffect(.replace))
             }
         }
-        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+        .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
         VStack(alignment: .leading, spacing: 8) {
             Text("Muscle groups").font(.title3.bold()).padding(.horizontal, Theme.inset)
             VStack(spacing: 0) {
@@ -1204,7 +1208,7 @@ private struct ProgressOrganizer: View {
                     } label: {
                         rowLabel(group, symbol: on ? "checkmark.circle.fill" : "circle")
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row(in: Rectangle()))
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -1299,7 +1303,7 @@ private struct SearchRow: View {
                 .modifier(ChipStyle(active: count > 0 && !isOpen))
                 .animation(Theme.motion(MenuMotion.calm), value: isOpen)
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(.press)
             .fixedSize(horizontal: true, vertical: false)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { filtersWidth = $0 }
             .foldsBehindSearch(searchSize, gap: 8, below: typeSize.isAccessibilitySize)
@@ -1421,7 +1425,7 @@ private struct FilterChips: View {
                 } label: {
                     Text(option.title).filterChip(active)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
             if clear {
@@ -1436,7 +1440,7 @@ private struct FilterChips: View {
                     }
                     .filterChip(false)
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .grown(on)
                 .animation(reduceMotion ? nil : Theme.snappy, value: on)
                 .disabled(!on)
@@ -1551,7 +1555,7 @@ private struct PlaceFilter: View {
                 .animation(MenuMotion.button(on, calm: true), value: on)
                 .contentShape(Circle())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
         .accessibilityLabel("Places shown, \(places.filter(shown.contains).map(\.title).joined(separator: ", "))")
         // Behind the icon, so they come out from under it.
         .background(alignment: .topTrailing) {
@@ -2075,7 +2079,7 @@ struct ExerciseDetail: View {
                 }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.fluid)
+        .buttonStyle(.press)
     }
 
     // MARK: Goal
@@ -2086,7 +2090,7 @@ struct ExerciseDetail: View {
             let standing = GoalStanding(goal, points: sessions(for: goal), now: now)
             VStack(spacing: 0) {
                 Button { showGoal = true } label: { goalCard(goal, standing) }
-                    .buttonStyle(.fluid)
+                    .buttonStyle(.press)
                     .accessibilityHint("Edit the goal")
                 goalStep(goal, standing.status)
             }
@@ -2115,7 +2119,7 @@ struct ExerciseDetail: View {
                             .font(.headline)
                             .fixedSize(horizontal: oneLine, vertical: false)
                     }
-                    .buttonStyle(PrimaryButtonStyle(height: Theme.secondHeight, radius: Theme.radiusSecond))
+                    .buttonStyle(PrimaryButtonStyle(height: Theme.secondHeight, radius: Theme.radiusSecond)).felt()
                 }
             }
         case .past:
@@ -2127,7 +2131,7 @@ struct ExerciseDetail: View {
                 } label: {
                     Text("Four more weeks").font(.headline).fixedSize(horizontal: oneLine, vertical: false)
                 }
-                .buttonStyle(PrimaryButtonStyle(height: Theme.secondHeight, radius: Theme.radiusSecond))
+                .buttonStyle(PrimaryButtonStyle(height: Theme.secondHeight, radius: Theme.radiusSecond)).felt()
                 Button { showGoal = true } label: {
                     Text("Change goal").fixedSize(horizontal: oneLine, vertical: false)
                 }
@@ -2390,7 +2394,7 @@ struct ExerciseDetail: View {
                 .animation(reduceMotion ? nil : Theme.snappy, value: focused == session.entryIndex)
                 .contentShape(Theme.squircle)
             }
-            .buttonStyle(.fluid)
+            .buttonStyle(FluidButtonStyle(haptic: false, light: list ? .over(AnyShape(Rectangle())) : .tile(AnyShape(Theme.squircle))))
             .accessibilityHint("Opens this workout in History")
             .accessibilityIdentifier("progress.session")
             .id(session.entryIndex)

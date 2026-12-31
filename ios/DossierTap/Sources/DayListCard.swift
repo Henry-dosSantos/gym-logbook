@@ -130,7 +130,7 @@ struct DayListCard: View {
             } label: {
                 Image(systemName: row.listed ? "minus" : "plus").contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(GlassCircleStyle(size: 36))
+            .buttonStyle(GlassCircleStyle(size: 36)).felt()
             .frame(width: Theme.tap, height: Theme.tap)
             // Today always has a workout to start.
             .disabled(row.listed && only)
@@ -149,7 +149,7 @@ struct DayListCard: View {
                 .frame(minHeight: 56)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.press)
+            .buttonStyle(.row)
             .disabled(!row.listed)
             .accessibilityLabel(row.listed ? "Rename \(row.name)" : row.name)
             if row.listed {
@@ -169,6 +169,7 @@ struct DayListCard: View {
             }
         }
         .padding(.horizontal, 6)
+        .lightsRows(in: Theme.squircleSmall)
         .background(Theme.tile, in: Theme.squircleSmall)
     }
 
@@ -183,7 +184,7 @@ struct DayListCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("\(merge.from) merged into \(merge.into)")
                     Button("Unmerge") { withAnimation(Theme.spring) { model.unmerge(merge) } }
-                        .buttonStyle(.glassCapsule)
+                        .buttonStyle(.glassCapsule).felt()
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 6)

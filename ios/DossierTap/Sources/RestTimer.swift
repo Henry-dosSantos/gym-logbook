@@ -464,7 +464,7 @@ struct RestTimerSheet: View {
                             } label: {
                                 Text("\u{2212}15")
                             }
-                            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                            .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
                             .holdToRepeat { withAnimation(Theme.spring) { model.addRest(-15) } }
                             .accessibilityLabel("15 seconds less")
 
@@ -473,7 +473,7 @@ struct RestTimerSheet: View {
                             } label: {
                                 Text("+15")
                             }
-                            .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                            .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
                             .holdToRepeat { withAnimation(Theme.spring) { model.addRest(15) } }
                             .accessibilityLabel("15 seconds more")
                         }
@@ -484,7 +484,7 @@ struct RestTimerSheet: View {
                             withAnimation(Theme.spring) { model.skipRest() }
                             dismiss()
                         }
-                        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
+                        .buttonStyle(GlassCapsuleStyle(fullWidth: true)).felt()
                     }
                     .frame(maxWidth: 360)
                 }
@@ -509,7 +509,7 @@ struct RestTimerSheet: View {
             .contentTransition(.digits(time))
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Keep") { withAnimation(Theme.spring) { model.keepRest() } }
-                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: .impact(weight: .light), fullWidth: false, radius: Theme.tap / 2))
+                .buttonStyle(PrimaryButtonStyle(height: Theme.tap, haptic: .impact(weight: .light), fullWidth: false, radius: Theme.tap / 2)).felt()
                 .accessibilityLabel("Keep \(spoken) after every set of \(name)")
         }
         .padding(.leading, 4)

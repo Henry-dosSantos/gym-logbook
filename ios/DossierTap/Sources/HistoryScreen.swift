@@ -865,6 +865,7 @@ struct HistoryScreen: View {
             // The last exercise ends as far from the edge as its words stand from the side.
             .padding(.horizontal, Theme.inset).padding(.bottom, rows ? 5 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .lightsRows(in: Theme.squircle)
             .background(Theme.tile, in: Theme.squircle)
             .contentShape(Theme.squircle)
     }
@@ -922,7 +923,7 @@ struct HistoryScreen: View {
                                 Button { route.historyPlan = PlanTarget(date: day, focus: exercise.name) } label: {
                                     exerciseRow(PeekDay.Row(planned: exercise, id: 0, model), done: false)
                                 }
-                                .buttonStyle(.fluid)
+                                .buttonStyle(.row)
                                 .transition(Theme.unfold)
                                 .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
                             }
@@ -1016,11 +1017,12 @@ struct HistoryScreen: View {
                     .frame(height: Self.switcherRow)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.row(felt: true))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(.vertical, Self.switcherInset)
+        .lightsRows(in: Theme.squircleSmall)
         .background(Theme.well, in: Theme.squircleSmall)
         .overlay(Theme.squircleSmall.strokeBorder(Theme.edge, lineWidth: 1))
         .padding(.bottom, Theme.group)
@@ -1054,7 +1056,7 @@ struct HistoryScreen: View {
                     } label: {
                         exerciseRow(PeekDay.Row(logged: exercise, entry: workout.entry, id: 0, model), done: true)
                     }
-                    .buttonStyle(.press)
+                    .buttonStyle(.row)
                     .accessibilityHint("Edit this workout")
                 }
                 ForEach(Array(model.cardio(on: workout.entry).enumerated()), id: \.offset) { _, bout in
@@ -1089,7 +1091,7 @@ struct HistoryScreen: View {
         } label: {
             Label("Do it again", systemImage: "arrow.counterclockwise").fixedSize()
         }
-        .buttonStyle(.second)
+        .buttonStyle(.second).felt()
         .accessibilityHint("Plans today with these exercises at today’s weights")
         // Offered its room first: shared evenly, its words ran out of their half on a narrow phone.
         .layoutPriority(1)

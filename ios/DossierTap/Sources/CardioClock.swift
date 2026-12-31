@@ -112,7 +112,7 @@ struct CardioTimerPage: View {
                     Text(paused ? "Resume" : "Pause").rolls(paused, alignment: .center)
                         .animation(reduceMotion ? nil : Theme.snappy, value: paused)
                 }
-                .buttonStyle(.glassSquircle)
+                .buttonStyle(.glassSquircle).felt()
                 Button("Finish", action: onFinish)
                     .buttonStyle(.primary)
                     .accessibilityHint("Fills in the \(fills)")

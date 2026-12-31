@@ -264,6 +264,18 @@ for path in sorted(root.rglob("*.swift")):
         if style[1] not in ("StillButtonStyle", "PadKeyStyle") and not re.search(
                 r"GlassPress\(|FlatPress\(|TouchDown\(|GlassSquircleStyle\(", style[0]):
             found.append(f"{path.name}: {style[1]} shows no press: GlassPress for glass, .press for the rest (Theme.swift)")
+# A pressed row turns gray (`PressLight`, Theme.swift). `.row` leaves that to its card, which must have `lightsRows(in:)`.
+# And a button that only opens or closes something is not felt (Henry, 2026-12-30): no .fluid, no .felt().
+for path in sorted(root.rglob("*.swift")):
+    if path.name == "Theme.swift":
+        continue
+    text = path.read_text(encoding="utf-8")
+    if re.search(r"buttonStyle\(\.row(\)|\(felt:)", text) and not re.search(r"\.lightsRows\(in:|\bSettingsCard\(", text):
+        found.append(f"{path.name}: .row turns gray on its card, and no card here has .lightsRows(in:)")
+    for only in re.finditer(r"Button(?:\([^\n{}]*\))? \{\s*(?:dismiss\(\)|(?:cover|\w+) = (?:true|\.\w+))\s*\}(?:(?!\bButton\b).)*?"
+                            r"(\.buttonStyle\([^\n]*)", text, re.S):
+        if ".fluid)" in only[1] or ".felt()" in only[1] or "felt: true" in only[1]:
+            found.append(f"{path.name}:{text[:only.start(1)].count(chr(10)) + 1}: only opens or closes something, so it is not felt")
 # What a finger lets go of goes on at the finger's speed: `.letGo(left:speed:)`, `RowPull.settle` or a spring that is given it.
 for name in ("NameSwipe.swift", "WeekSwipe.swift", "LiftSwipe.swift"):
     if not re.search(r"\.letGo\(left:|initialVelocity:", (root / name).read_text(encoding="utf-8")):

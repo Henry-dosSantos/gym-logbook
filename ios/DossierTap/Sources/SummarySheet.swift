@@ -543,7 +543,7 @@ private struct SummaryContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.fluid)
+                .buttonStyle(.press)
                 .accessibilityLabel("Note: \(note)")
                 .accessibilityHint("Changes the note")
                 .modifier(Arrival(ready: ready, delay: 0.32))
