@@ -88,8 +88,11 @@ card and a glass "Keep going".
   Order exercises by completion is on by default. Each exercise moves once when its working target is reached.
   You can change this in Settings. The plan stays intact.
 - **Delete an exercise.** The trash circle beside the exercise name, or Delete on a Today row, or (after Finish) hold a
-  row on the Completed card for its trash button. Each asks first on the app's own sheet ("Delete Bench?", Yes,
-  delete / Cancel) and removes every set and note of it from today (`deleteExercise`).
+  row on the Completed card for its trash button. It removes every set and note of it from today.
+- **Asking or Undo.** What Undo brings back whole is done at once, with an Undo bar for 10 seconds (`UndoBar`,
+  `AppModel.deletionForUndo`): sets, warm-ups, exercises, cardio, goals, muscle groups. The app asks first only where
+  there is no Undo, or more happens than was tapped: restoring, merging two exercises, replacing a plan made by hand,
+  discarding edits, a place's spot, a swipe on the Completed card. Deleting a whole workout takes a second tap and has Undo.
 - **Max.** The weight keypad and the set editor have a Max button: the whole stack, for a machine you have maxed
   out. Logged as `max-8`, shown as "Max".
 - **Bands.** An exercise with "band" in its name is logged with a band in place of a weight: a color, a thickness or

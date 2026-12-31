@@ -2272,7 +2272,7 @@ struct HomeView: View {
 struct WorkoutList: View {
     @PageModel private var model: AppModel
     var onNote: ((String, String?) -> Void)? = nil
-    var onDelete: ((String, Int) -> Void)? = nil
+    var onDelete: ((String) -> Void)? = nil
     /// Holding a card offers these and Delete.
     var onRename: ((String) -> Void)? = nil
     var onSwitch: ((String) -> Void)? = nil
@@ -2388,8 +2388,7 @@ struct WorkoutList: View {
                                             enabled: cardio.isEmpty && !raised,
                                             closed: self.leaving?.keys.contains(key) == true,
                                             onNote: logged.isEmpty ? nil : { onNote(step.name, lift?.note) },
-                                            asks: { model.hasLogged(step.name) },
-                                            onDelete: { onDelete(step.name, logged.count) }) { card }
+                                            onDelete: { onDelete(step.name) }) { card }
                         } else {
                             card
                         }
@@ -2577,7 +2576,7 @@ struct WorkoutList: View {
         }
         if card.dots { options += moves(card) }
         options.append(MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
-            onDelete?(card.name, model.today.exercises.first { $0.key == card.key }?.sets.count ?? 0)
+            onDelete?(card.name)
         })
         return options
     }

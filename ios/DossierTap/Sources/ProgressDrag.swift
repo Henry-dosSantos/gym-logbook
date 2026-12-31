@@ -366,7 +366,7 @@ struct GroupUndoBar: View {
         ZStack(alignment: .bottom) {
             if let change = drag.change {
                 UndoBar(text: change.text, icon: change.icon, label: "Undo \(change.text)", id: change.id,
-                        seconds: 5, margin: 0, undo: { undo(change) }, dismiss: { id in
+                        seconds: 10, margin: 0, undo: { undo(change) }, dismiss: { id in
                     guard drag.change?.id == id else { return }
                     withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { drag.change = nil }
                 })

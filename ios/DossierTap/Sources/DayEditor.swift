@@ -51,8 +51,22 @@ struct DayEditor: View {
     /// A cardio exercise picked from the list: its numbers replace the list on the same card.
     @State private var cardioPick: String?
     @State private var discarding = false
+    /// What was taken off last, and the day before and after it, for Undo.
+    @State private var gone: Gone?
+    /// How tall Save stands under the list.
+    @State private var saveRoom: CGFloat = 0
 
-    private struct DraftExercise: Identifiable, Codable {
+    private struct Gone: Identifiable {
+        let id = UUID()
+        let title: String
+        let before, after: Day
+        struct Day: Equatable {
+            let exercises: [DraftExercise]
+            let bouts: [CardioEntry]
+        }
+    }
+
+    private struct DraftExercise: Identifiable, Codable, Equatable {
         private(set) var id = UUID()
         let name: String
         var sets: [SetInput]
@@ -149,7 +163,11 @@ struct DayEditor: View {
             workoutForm
                 .readableColumn()
                 .scrollDismissesKeyboard(.interactively)
-                .safeAreaInset(edge: .bottom, spacing: 0) { saveActions.readableColumn() }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    saveActions.readableColumn()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { saveRoom = $0 }
+                }
+                .overlay(alignment: .bottom) { undoBar }
                 .animation(Theme.spring, value: canSave)
                 .background(Theme.background)
                 .pageTitle(title)
@@ -236,7 +254,7 @@ struct DayEditor: View {
                         }
                         Spacer()
                         Button {
-                            withAnimation(Theme.spring) { _ = bouts.remove(at: index) }
+                            takeOff("\(bout.name) removed") { bouts.remove(at: index) }
                         } label: {
                             Image(systemName: "minus.circle").font(.title3)
                                 .frame(minWidth: Theme.tap, minHeight: Theme.tap)
@@ -463,12 +481,43 @@ struct DayEditor: View {
         if let set {
             exercises[i].sets[edit.index] = set
         } else {
-            withAnimation(Theme.spring) { _ = exercises[i].sets.remove(at: edit.index) }
+            takeOff(Deletion.set(edit.index)) { exercises[i].sets.remove(at: edit.index) }
         }
     }
 
     private func remove(_ id: UUID) {
-        withAnimation(Theme.spring) { exercises.removeAll { $0.id == id } }
+        guard let name = exercises.first(where: { $0.id == id })?.name else { return }
+        takeOff("\(properName(name)) removed") { exercises.removeAll { $0.id == id } }
+    }
+
+    private var day: Gone.Day { .init(exercises: exercises, bouts: bouts) }
+
+    private func takeOff(_ title: String, _ change: () -> Void) {
+        let before = day
+        withAnimation(Theme.motion(Theme.spring)) {
+            change()
+            gone = Gone(title: title, before: before, after: day)
+        }
+    }
+
+    private var undoBar: some View {
+        ZStack(alignment: .bottom) {
+            // Until anything else is changed.
+            if let gone, gone.after == day {
+                UndoBar(text: gone.title, icon: "trash", label: "Undo, \(gone.title)", id: gone.id, seconds: 10, margin: Theme.margin) {
+                    withAnimation(Theme.motion(Theme.spring)) {
+                        exercises = gone.before.exercises
+                        bouts = gone.before.bouts
+                        self.gone = nil
+                    }
+                } dismiss: { id in
+                    if self.gone?.id == id { withAnimation(Theme.motion(Theme.snappy)) { self.gone = nil } }
+                }
+                .transition(Theme.grow(.bottom))
+            }
+        }
+        .readableColumn()
+        .padding(.bottom, saveRoom)
     }
 
     private func move(_ i: Int, by: Int) {

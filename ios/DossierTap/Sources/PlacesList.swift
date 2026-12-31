@@ -14,8 +14,9 @@ struct PlacesList: View {
     /// The place whose options are open.
     @State private var chosen: Place?
     @State private var menuSources = MenuSources()
-    /// A place that has a spot already, asked about before the spot moves.
+    /// A place that has a spot already, asked about before the spot moves or is forgotten: it can only be saved again there.
     @State private var moving: Place?
+    @State private var losing: Losing?
     /// The place whose button was tapped last: what went wrong is said there.
     @State private var asked: Place?
     /// A renamed place keeps the row it had: its new key -> the id of that row.
@@ -28,6 +29,12 @@ struct PlacesList: View {
         let id: String
         var place: Place?
         var listed = true
+    }
+
+    private struct Losing: Identifiable {
+        let place: Place
+        let removes: Bool
+        var id: String { place.key }
     }
 
     private func rowID(_ place: Place) -> String { rowIDs[place.key] ?? place.key }
@@ -83,6 +90,17 @@ struct PlacesList: View {
             ClosesCard { dismiss in
                 ConfirmCard(title: "Move \(place.title) to where you are now?", confirmTitle: "I\u{2019}m here now",
                             confirm: { dismiss { save(place) } }, cancel: { dismiss() })
+            }
+        }
+        .cardCover(item: $losing) { ask in
+            ClosesCard { dismiss in
+                ConfirmCard(title: ask.removes ? "Remove \(ask.place.title)?" : "Forget where \(ask.place.title) is?",
+                            message: (ask.removes ? "Where it is will be forgotten too. " : "") + "To save the spot again, you have to be there.",
+                            confirmTitle: ask.removes ? "Remove" : "Forget", confirm: {
+                    dismiss {
+                        if ask.removes { remove(ask.place) } else { withAnimation(Theme.spring) { finder.forget(ask.place) } }
+                    }
+                }, cancel: { dismiss() })
             }
         }
     }
@@ -217,11 +235,13 @@ struct PlacesList: View {
         list.append(MenuOption(title: "Change icon", systemImage: "square.grid.2x2") { dressing = place })
         if finder.isSet(place) {
             list.append(MenuOption(title: "Forget where it is", systemImage: "location.slash") {
-                withAnimation(Theme.spring) { finder.forget(place) }
+                losing = Losing(place: place, removes: false)
             })
         }
         if place != .gym, !training {
-            list.append(MenuOption(title: "Remove", systemImage: "minus.circle", destructive: true) { remove(place) })
+            list.append(MenuOption(title: "Remove", systemImage: "minus.circle", destructive: true) {
+                if finder.isSet(place) { losing = Losing(place: place, removes: true) } else { remove(place) }
+            })
         }
         return OptionsMenu(title: place.title,
                            message: place == .gym ? "The gym keeps its name and always stays on the list."

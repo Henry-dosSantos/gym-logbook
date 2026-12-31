@@ -334,7 +334,7 @@ final class LookQA: XCTestCase {
             sleep(1); shot("edit")
             if tap(["Set 1, "]) { shot("edit-card"); _ = tap(["Increase reps", "More reps", "One more rep", "Increase"]); _ = tap(["Save", "Done", "Save set"]); shot("edit-saved") }
             _ = tap(["Add set"]); shot("edit-added"); _ = tap(["Add set"]); shot("edit-added2")
-            if tap(["Set 4, ", "Set 5, "]) { _ = tap(["Delete", "Delete set"]); _ = tap(["Delete"], wait: 1); shot("edit-deleted") }
+            if tap(["Set 4, ", "Set 5, "]) { _ = tap(["Delete", "Delete set"]); shot("edit-deleted") }
             if tap(["Warm-up 1", "Set 2, "]) { shot("edit-warmup"); _ = tap(["Warm-up"]); shot("edit-switched"); _ = tap(["Done"]); shot("edit-switched-done") }
             scroll(up: true); shot("edit-down")
             _ = tap(["Close"]); _ = tap(["Discard changes"]); sleep(1); shot("edit-left")

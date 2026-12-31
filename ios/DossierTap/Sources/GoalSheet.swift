@@ -7,6 +7,8 @@ struct GoalSheet: View {
     let key: String
     let name: String
     /// The exercise's sessions (estimated 1RM points), to start the numbers from.
+    /// Delete goal was tapped, and the card has gone.
+    let delete: () -> Void
     let points: [ProgressPoint]
     /// The same with the sessions at Max in them, and those without weight: what a goal in reps goes by.
     let charted: [ProgressPoint]
@@ -30,14 +32,15 @@ struct GoalSheet: View {
     /// The reps of a goal in reps, apart from those a weight is done for.
     @State private var most: Int
     @State private var month: Date
-    @State private var confirmRemove = false
     /// The number pad is up for the weight.
     @State private var typing = false
     /// The goal the card opened with.
     @State private var start: KeptGoal
 
     /// The numbers are there before the card first draws: set as it rose, they rolled up from 0.
-    init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], times: [ProgressPoint], model: AppModel) {
+    init(key: String, name: String, points: [ProgressPoint], charted: [ProgressPoint], reps counted: [RepsPoint], times: [ProgressPoint], model: AppModel,
+         delete: @escaping () -> Void) {
+        self.delete = delete
         self.key = key
         self.name = name
         self.points = points
@@ -436,14 +439,9 @@ struct GoalSheet: View {
 
     private var removeButton: some View {
         Button {
-            if confirmRemove {
-                dismiss { withAnimation(Theme.spring) { model.goals.remove(for: key) } }
-            } else {
-                withAnimation(Theme.snappy) { confirmRemove = true }
-            }
+            dismiss { delete() }
         } label: {
-            Text(confirmRemove ? "Tap again to delete" : "Delete goal").rolls(confirmRemove, alignment: .center)
-                .animation(Theme.snappy, value: confirmRemove)
+            Text("Delete goal")
         }
         .buttonStyle(.glassSquircle).felt()
     }
