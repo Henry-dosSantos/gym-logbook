@@ -209,12 +209,14 @@ extension AppModel {
     }
 
     private func leftExercise(_ name: String, on day: DayDate) -> PlannedExercise {
+        // As hard as it was meant to be here.
+        let rpes = plans.plan(on: sessionDate)?.exercise(name, settings.aliases)?.targets ?? []
         // Held for a time or carried a distance: as it was done last.
         if let last = lastTime(doc, settings, name, now, place: dayPlace(on: day))?.sets, !last.isEmpty,
-           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last) }
+           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last, rpes: rpes) }
         return PlannedExercise(name: properName(name),
                                sets: plannedSuggestion(doc, settings, name, now, effort: dayEffort(on: day),
-                                                       place: dayPlace(on: day), units: prefs.logUnit))
+                                                       place: dayPlace(on: day), units: prefs.logUnit), rpes: rpes)
     }
 
     /// Puts what today's workout left on the next one, for that once, or takes it off again.

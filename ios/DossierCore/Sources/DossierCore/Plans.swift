@@ -124,6 +124,16 @@ public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
         let own = sets.indices.map { rpes.indices.contains($0) ? rpes[$0] : nil }
         self.rpes = own.contains { $0 != nil } ? own : nil
     }
+
+    /// Other sets, each at the RPE of the one it takes the place of. One more is meant to be as hard as the last one.
+    mutating func retake(_ new: [SetInput]) {
+        if var rpes {
+            let last = rpe(sets.count - 1)
+            while rpes.count < new.count { rpes.append(rpes.count < sets.count ? nil : last) }
+            self.rpes = rpes
+        }
+        sets = new
+    }
 }
 
 /// A workout planned for a day: its day type and its exercises in the order they will be done. Kept apart from the
@@ -406,7 +416,7 @@ public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ set
                                     place: place, units: units, calendar: calendar)
         guard old != new else { continue }
         if ex.sets == old, !new.isEmpty {
-            out.exercises[i].sets = new
+            out.exercises[i].retake(new)
             continue
         }
         for j in ex.sets.indices where j < old.count && j < new.count && ex.sets[j] == old[j] {
@@ -432,7 +442,7 @@ public func refitted(_ plan: PlannedWorkout, _ doc: Doc, _ settings: Settings, _
                               calendar: calendar).map(\.plain)
         }
         if suggested(old, oldPlace) == ex.sets || suggested(.full, oldPlace) == ex.sets {
-            out.exercises[i].sets = suggested(effort, place)
+            out.exercises[i].retake(suggested(effort, place))
         } else {
             let before = suggested(old, oldPlace, count: ex.sets.count), after = suggested(effort, place, count: ex.sets.count)
             for j in ex.sets.indices where j < before.count && j < after.count && ex.sets[j] == before[j] {
