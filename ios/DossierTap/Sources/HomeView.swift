@@ -47,8 +47,8 @@ struct HomeView: View {
     @Environment(AppRoute.self) private var route
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
-    /// Finishes a forgotten workout, as ended then: the summary comes up, as after Finish on the Workout tab.
-    let onFinish: (Date) -> Void
+    /// Finishes the workout, a forgotten one as ended then: the summary comes up, as after Finish on the Workout tab.
+    let onFinish: (Date?) -> Void
     @State private var showSaveProblem = false
     /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
     @State private var shortPage = false
@@ -1404,7 +1404,7 @@ struct HomeView: View {
         }
     }
 
-    /// Back to workout; or, when Finish was forgotten, finishing at the last set first.
+    /// Back to workout; or, when Finish was forgotten or nothing is left to log, finishing first.
     @ViewBuilder
     private func backToWorkout(tight: Bool) -> some View {
         if let last = model.forgottenFinish {
@@ -1417,19 +1417,24 @@ struct HomeView: View {
                 Button("Keep going") { model.keepGoing() }
                     .buttonStyle(GlassSquircleStyle(height: Theme.secondHeight, radius: Theme.radiusSecond)).felt()
             }
+        } else if model.nothingLeftToLog {
+            VStack(spacing: 8) {
+                Button("Finish workout") { onFinish(nil) }
+                    .buttonStyle(PrimaryButtonStyle()).felt()
+                backButton.buttonStyle(.second).felt()
+            }
         } else {
-            backButton(tight: tight)
+            backButton.buttonStyle(PrimaryButtonStyle())
         }
     }
 
-    private func backButton(tight: Bool) -> some View {
+    private var backButton: some View {
         Button {
             model.route.toWorkout(.back) { model.atHome = false }
         } label: {
             Label(previousSessionDate.map { "Back to workout · \($0)" } ?? "Back to workout",
                   systemImage: "play.fill")
         }
-        .buttonStyle(PrimaryButtonStyle())
         .onAppear { model.route.opening = .back }
     }
 

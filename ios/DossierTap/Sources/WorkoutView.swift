@@ -1333,6 +1333,7 @@ struct WorkoutView: View {
 
     private func cardioLogger(_ name: String) -> some View {
         let logged = model.todayCardio.filter { model.key($0.name) == model.key(name) }
+        let finishes = model.nothingLeftToLog
         return VStack(spacing: 12) {
             if let last = logged.last {
                 // From the top: Undo stays where it is when the line beside it gets longer or shorter.
@@ -1355,7 +1356,8 @@ struct WorkoutView: View {
                 .transition(Theme.unfold)
             }
             CardioForm(name: name, standalone: false, logged: !logged.isEmpty, tight: lowPage,
-                       skipTo: model.workoutNextName, onSkip: { turnPage(forward: true) },
+                       skipTo: finishes ? nil : model.workoutNextName, onSkip: { turnPage(forward: true) },
+                       onFinish: finishes ? { finishFromPage() } : nil,
                        last: model.lastBout(name, before: model.currentEntry) ?? model.lastBout(name), timed: !model.isSample,
                        saysLast: !lowPage || columns || typeSize > .xLarge || model.workoutSteps.count < 2,
                        host: .workout, session: model.sessionID) { entry in
@@ -1365,6 +1367,7 @@ struct WorkoutView: View {
         }
         .coordinateSpace(.named(UndoTaps.space))
         .overlay(alignment: .topLeading) { UndoGuard(taps: undos, shown: !logged.isEmpty) }
+        .onChange(of: finishes, initial: true) { _, now in if now { undos.finishCame() } }
     }
 
     /// The exercise name. Swipe sideways to move through today's workout.
@@ -2679,13 +2682,15 @@ struct WorkoutView: View {
     /// What the main button does now. One button whatever it says: its words change and it grows, shrinks or takes
     /// the warm-up colour. As one button for each it was drawn twice while they changed over.
     private enum MainAction: Equatable {
-        case start(String?), logWarmup(editing: Bool), next(String), logSet, logDrop
+        case start(String?), logWarmup(editing: Bool), next(String), logSet, logDrop, finish
     }
 
     private var mainAction: MainAction {
         if model.current == nil { return .start(model.workoutNextName) }
         if model.warmupMode { return .logWarmup(editing: model.warmupEditing != nil) }
         if model.dropMode { return .logDrop }
+        // Before Next: with every exercise done, there is none to go on to wherever the list is left.
+        if model.nothingLeftToLog { return .finish }
         if model.currentDone, let next = model.workoutNextName { return .next(next) }
         return .logSet
     }
@@ -2698,6 +2703,7 @@ struct WorkoutView: View {
         // A lift with no weight yet: ask for it, then log the set as soon as it is typed.
         case .logSet: if model.needsWeight { cover = .wheel(.weightThenLog) } else { logSet() }
         case .logDrop: logSet()
+        case .finish: finishFromPage()
         }
     }
 
@@ -2708,7 +2714,14 @@ struct WorkoutView: View {
         case .next(let name): return "Next: \(name)"
         case .logSet: return "Log set"
         case .logDrop: return "Log drop"
+        case .finish: return "Finish workout"
         }
+    }
+
+    /// Finish on the page comes up where Log set (or Next) was just tapped: a tap still going on there is not meant for it.
+    private func finishFromPage() {
+        guard undos.finishIsMeant() else { return }
+        finish()
     }
 
     private var oneMoreSet: some View {
@@ -2743,6 +2756,8 @@ struct WorkoutView: View {
         let saves = logs || main == .logDrop
         // Not beside "Next", which goes to the same place, or while a logged warm-up is being changed.
         let skips = logs || main == .logWarmup(editing: false)
+        // This exercise has its sets, so another one is the small button.
+        let hasAll = if case .next = main { true } else { main == .finish }
         return VStack(spacing: Theme.near) {
             HStack(spacing: Theme.near) {
                 Button { press(main) } label: {
@@ -2773,7 +2788,7 @@ struct WorkoutView: View {
             .modifier(KeepsHeight(on: steadyPage))
             if showsUndo {
                 HStack(spacing: Theme.near) {
-                    if case .next = main { oneMoreSet.transition(Theme.grow(.leading)) }
+                    if hasAll { oneMoreSet.transition(Theme.grow(.leading)) }
                     if model.dropMode || model.canDrop {
                         dropButton(wordless: typeSize > .xLarge && main != .logDrop && main != .logSet)
                             .transition(Theme.grow(.leading))
@@ -2820,7 +2835,7 @@ struct WorkoutView: View {
                 .animation(reduceMotion ? nil : Theme.spring, value: model.rampToFill.isEmpty)
                 // In the place of the suggestion, which goes the same way.
                 .transition(Theme.change)
-            } else if case .next = main, !showsUndo {
+            } else if hasAll, !showsUndo {
                 oneMoreSet.transition(Theme.grow())
             } else if logs, warming, deletedHere?.rampWaits == true {
                 // The suggestion opens here once Undo has gone.
@@ -2841,6 +2856,7 @@ struct WorkoutView: View {
             }
         }
         .animation(reduceMotion ? nil : undos.pace, value: model.currentSets.isEmpty)
+        .onChange(of: main == .finish, initial: true) { _, now in if now { undos.finishCame() } }
     }
 }
 
@@ -4425,6 +4441,18 @@ private struct RangeScroll: ViewModifier {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { self?.guards = false }
         }
+    }
+
+    @ObservationIgnored private var finishQuiet: TimeInterval = 0
+
+    /// Finish has taken the main button's place.
+    func finishCame() { finishQuiet = ProcessInfo.processInfo.systemUptime }
+
+    /// False for a tap that only carries on from the ones before Finish came up. Each such tap starts the wait anew.
+    func finishIsMeant() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { finishQuiet = now }
+        return now - finishQuiet > 0.7
     }
 
     func wentBack(to page: String?) -> Bool {
