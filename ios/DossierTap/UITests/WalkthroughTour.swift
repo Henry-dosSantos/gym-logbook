@@ -28,7 +28,6 @@ final class WalkthroughTour: XCTestCase {
         pickClass("Pilates")
         begin()
         doStep("start") { self.tap(self.button("Start Push")) }
-        doStep("plus") { self.tap(self.button("Increase weight")) }
         doStep("log") { self.tap(self.button("Log set")) }
         pause(1)
         app.terminate()
@@ -47,7 +46,6 @@ final class WalkthroughTour: XCTestCase {
         let before = files()
         begin()
         doStep("start") { self.tap(self.button("Start Push")) }
-        doStep("plus") { self.tap(self.button("Increase weight")) }
         guard at("log") else { return }
         mark("skip")
         tap(app.buttons["coach.skip"])
@@ -176,7 +174,7 @@ final class WalkthroughTour: XCTestCase {
         for _ in 0..<10 where go.exists { tap(go); pause(0.9) }
         shot("setup last page")
         mark("walk from setup")
-        tap(app.buttons["Start"])
+        tap(app.buttons["Start the tutorial"])
         guard title("start").waitForExistence(timeout: 12) else { return fail("setup did not start the practice workout") }
         let before = files(home)
         workout()
@@ -199,11 +197,11 @@ final class WalkthroughTour: XCTestCase {
         pause(2)
         func press(_ label: String, _ step: String) {
             // Lower choices of a long page lie behind Continue on a small phone.
-            for _ in 0..<4 where !["Continue", "Start"].contains(label) && button(label).frame.midY > app.frame.height - 110 {
+            for _ in 0..<4 where !["Continue", "Start the tutorial"].contains(label) && button(label).frame.midY > app.frame.height - 110 {
                 app.swipeUp(velocity: .slow)
                 pause(0.4)
             }
-            for _ in 0..<4 where !["Continue", "Start", "Back"].contains(label) && button(label).frame.minY < 70 {
+            for _ in 0..<4 where !["Continue", "Start the tutorial", "Back"].contains(label) && button(label).frame.minY < 70 {
                 app.swipeDown(velocity: .slow)
                 pause(0.4)
             }
@@ -220,16 +218,12 @@ final class WalkthroughTour: XCTestCase {
         press("Brand new lifter", "picks beginner")
         press("Back", "back to welcome")
         press("Continue", "on to split")
-        press("Continue", "to units and look")
-        press("Kilograms", "picks kg")
-        press("Light", "picks light")
-        press("Pounds", "picks lb in light")
-        press("Dark", "picks dark")
-        press("Back", "back to split")
-        press("Continue", "on to units and look")
         press("Continue", "to the last page")
-        press("Skip the tutorial", "skips the tutorial")
-        press("Start", "ends")
+        press("Kilograms", "picks kg")
+        press("Pounds", "picks lb")
+        press("Back", "back to split")
+        press("Continue", "on to the last page")
+        press("Skip the tutorial", "ends")
         XCTAssertTrue(app.buttons["tab.today"].waitForExistence(timeout: 10), "setup did not end on Today")
         pause(2)
         app.terminate()
@@ -245,7 +239,7 @@ final class WalkthroughTour: XCTestCase {
             tap(button("Continue"))
             pause(1)
         }
-        press("Start", "ends in the walkthrough")
+        press("Start the tutorial", "ends in the walkthrough")
         XCTAssertTrue(title("start").waitForExistence(timeout: 12), "the practice workout did not start after setup")
         pause(2)
         app.terminate()
@@ -311,7 +305,6 @@ final class WalkthroughTour: XCTestCase {
     /// The practice workout, from Start to its summary.
     private func workout() {
         doStep("start") { self.tap(self.button("Start Push")) }
-        doStep("plus") { self.tap(self.button("Increase weight")) }
         doStep("log") { self.tap(self.button("Log set")) }
         doStep("swipe") { self.drag(self.any("workout.exercise"), from: 0.75, by: -170) }
         doStep("finish") { self.tap(self.button("Finish workout")) }

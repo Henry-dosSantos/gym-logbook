@@ -64,13 +64,14 @@ final class BackupQA: XCTestCase {
         start()
         XCTAssert(app.buttons["Continue"].waitForExistence(timeout: 120))
         sleep(6)
-        for i in 1...3 {
+        for i in 1...2 {
             shot("setup-\(i)")
             app.buttons["Continue"].tap(); usleep(1_500_000)
         }
-        shot("setup-4")
-        if env["BACKUP_TOUR"] != "keep" { tap("Skip the tutorial") }
-        app.buttons["Start"].tap(); sleep(4)
+        shot("setup-3")
+        // Settings that came back can have the tutorial done already.
+        let last = env["BACKUP_TOUR"] != "keep" ? ["Skip the tutorial", "Done"] : ["Start the tutorial", "Done"]
+        last.map { app.buttons[$0] }.first(where: \.exists)?.tap(); sleep(4)
         shot("today")
         XCTAssert(app.buttons["tab.today"].waitForExistence(timeout: 20))
         app.buttons["tab.progress"].tap(); sleep(2); shot("progress")
