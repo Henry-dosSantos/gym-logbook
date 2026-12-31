@@ -356,7 +356,7 @@ extension SettingsScreen {
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
             rowDivider()
-            destination("Backups", "icloud", blurb: "Put everything back as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
+            destination("Backups", "icloud", blurb: "Restore everything as it was on an earlier day.", value: cloud.status == .on ? "iCloud" : "Daily") { backupCard }
             rowDivider()
             destination("Help and tips", "questionmark.circle", blurb: "The tutorial, the first setup and the lifting basics.") { tutorialRow; beginnerCard }
             rowDivider()
@@ -580,7 +580,7 @@ extension SettingsScreen {
 
     fileprivate var tutorialRow: some View {
         VStack(alignment: .leading, spacing: Theme.section) {
-            SettingsCard(explain: "A practice workout and short topics to pick from: warm-ups, drop sets, plans, charts and more. It runs on sample workouts, so your own log stays as it is.", rows: true) {
+            SettingsCard(explain: "A practice workout and short topics to choose from: warm-ups, drop sets, plans, charts and more. It runs on sample workouts, so your own log stays as it is.", rows: true) {
                 Button { Walkthrough.shared.begin(model) } label: {
                     SettingsRowLabel(title: "Tutorial", systemImage: "play.circle")
                 }
@@ -612,7 +612,7 @@ extension SettingsScreen {
                 }
             }
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
-            SettingsCard(explain: "How much heavier the next weight is. After two sessions in a row at the top of the range, add this and aim for one rep under the top.") {
+            SettingsCard(explain: "How much heavier the next weight is. After two workouts in a row at the top of the range, add this and aim for one rep under the top.") {
                 SettledValue(value: increment,
                              save: { weight in withAnimation(Theme.quick) { model.setWeightToAdd(model.scale.stored(weight)) } }) { added in
                     StepperRow(title: "Weight to add",
@@ -656,19 +656,19 @@ extension SettingsScreen {
 
     /// On from the start (Henry, 2026-12-30).
     fileprivate var likelyCard: some View {
-        SettingToggle("Likely dates on goals", "When you’ll probably reach a goal, from your last three months. Shows once a lift has 8 sessions and is clearly going up. It’s an estimate, and progress often slows down.",
+        SettingToggle("Likely dates on goals", "When you’ll probably reach a goal, from your last three months. Shows once a lift has 8 workouts and is clearly going up. It’s an estimate, and progress often slows down.",
                       isOn: Binding(get: { model.prefs.goalLikely }, set: { on in withAnimation(Theme.snappy) { model.setGoalLikely(on) } }))
     }
 
     private static let graphExplain = "Steady: your heaviest set each day, with easier days as gray dots off the line. Estimated max: the most you could lift once, worked out from your best set each day."
 
     private static let trainBlurb = "The rest timer starts by itself when you log a set, and your next set is read out when it ends. RPE is how hard a set felt, from 6 to 10. 1RM is the most you could lift once."
-    private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps. In Edit plan, pick how hard each set should be."
+    private static let rpeBlurb = "Rate how hard each set felt, from 6 to 10, under the weight and reps. In Edit plan, choose how hard each set should be."
     private static let oneRMBlurb = "The most you could lift once, estimated from each set. Also on your charts and past workouts."
 
     fileprivate var unitsCard: some View {
         VStack(alignment: .leading, spacing: Theme.section) {
-            SettingsCard(title: "Weight", explain: "Shows every weight in the unit you pick, plans, history and goals included. Your original numbers stay saved.", choices: true) {
+            SettingsCard(title: "Weight", explain: "Shows every weight in the unit you choose, plans, history and goals included. Your original numbers stay saved.", choices: true) {
                 ChoiceBar(options: [("lb", "lb"), ("kg", "kg")],
                           selection: Binding(get: { model.prefs.units }, set: { model.setUnits($0) }))
             }
@@ -718,7 +718,7 @@ extension SettingsScreen {
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             }
             if model.prefs.weekColors {
-                SettingsCard(explain: "Pick a set of colors, then tap a workout to change its own. Picking a color another workout has swaps the two.") {
+                SettingsCard(explain: "Choose a set of colors, then tap a workout to change its own. Choosing a color another workout has swaps the two.") {
                     choiceTitle("Palette")
                     WorkoutColorPicker()
                 }
@@ -827,7 +827,7 @@ extension SettingsScreen {
                 }
             }
         }
-        Button("Add training session", systemImage: "plus") {
+        Button("Add activity", systemImage: "plus") {
             withAnimation(Theme.spring) { model.setExtraTraining(model.prefs.additionalTraining + [ExtraTraining()]) }
         }.buttonStyle(.second).felt()
     }
@@ -1244,7 +1244,7 @@ extension SettingsScreen {
 
     fileprivate var warmupCard: some View {
         SettingsCard(title: "Warm-ups",
-                     explain: "How long you rest after a warm-up set, when the rest timer is on. Working sets keep their own time.") {
+                     explain: "How long you rest after a warm-up set, when the rest timer is on. Regular sets keep their own time.") {
             SettledValue(value: model.prefs.warmupSeconds, save: { model.setWarmupSeconds($0) }) { rest in
                 WarmupDuration(seconds: rest)
             }
@@ -1261,7 +1261,7 @@ extension SettingsScreen {
                 }
                 .buttonStyle(.row)
             }
-            SettingToggle("Shake to report", "Shake the phone to write a note with a picture of the screen. Nothing is sent until you tap Submit.", isOn: Binding(
+            SettingToggle("Shake to report", "Shake your \(Device.name) to write a note with a picture of the screen. Nothing is sent until you tap Send.", isOn: Binding(
                 get: { model.prefs.shakeToReport },
                 set: { model.setShakeToReport($0) }
             ))
@@ -1324,7 +1324,7 @@ extension SettingsScreen {
                     forAI
                 }
             }
-            SettingsCard(explain: "Every workout, newest first. Your original log is stored on this phone.", rows: true) {
+            SettingsCard(explain: "Every workout, newest first. Your original log is stored on this \(Device.name).", rows: true) {
                 NavigationLink {
                     LogPages(text: model.text)
                 } label: {
@@ -1337,7 +1337,7 @@ extension SettingsScreen {
 
     fileprivate var backupCard: some View {
         SettingsSection(title: "Backups") {
-            SettingsCard(explain: "Put everything back as it was on an earlier day. A copy is saved on this \(Device.name) before the first change each day, and before an import or a restore.", rows: true) {
+            SettingsCard(explain: "Restore everything as it was on an earlier day. A copy is saved on this \(Device.name) before the first change each day, and before an import or a restore.", rows: true) {
                 NavigationLink {
                     SnapshotList()
                 } label: {
@@ -1376,11 +1376,11 @@ extension SettingsScreen {
                         switch cloud.status {
                         case .starting: SettingBlurb("Checking iCloud…")
                         case .on:
-                            SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to put one back. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")\(healthClasses ? " So does your heart rate in classes." : "")")
+                            SettingBlurb("Your workouts, plans, goals and settings are copied to iCloud Drive after every change, with a copy for each of the last \(CloudSync.keepDays) days. Open iCloud copies to restore one. A new device gets them back on first launch.\(healthReads ? " Walks, runs and rides you added from your Apple Watch stay on this \(Device.name): Apple doesn’t allow Health data in iCloud." : "")\(healthClasses ? " So does your heart rate in classes." : "")")
                             if let last = cloud.lastBackup {
                                 SettingBlurb("Last backup \(last.formatted(date: .omitted, time: .shortened)).")
                             }
-                        case .signedOut: SettingBlurb("Sign in to iCloud and turn on iCloud Drive in the Settings app.")
+                        case .signedOut: SettingBlurb("Sign in to iCloud and turn on iCloud Drive in \(Device.name) Settings.")
                         case .notInBuild: EmptyView()
                         }
                     }
@@ -1445,7 +1445,7 @@ extension SettingsScreen {
                 }
             }
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
-            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. Walks, runs and rides from your Watch are only offered to you, and saved in your log if you tap Add. Your heart rate is saved with the class it was read for. Both are kept on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves them out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can put it back any time in Settings, Backups.")
+            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. Walks, runs and rides from your Watch are only offered to you, and saved in your log if you tap Add. Your heart rate is saved with the class it was read for. Both are kept on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves them out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can restore it any time in Settings, under Backups.")
                 .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.snappy, value: health.status)
@@ -1582,7 +1582,7 @@ private struct CopyRow: View {
     private var last: String {
         switch facts {
         case nil: return " "
-        case .away: return "In iCloud. Downloads when you put it back."
+        case .away: return "In iCloud. Downloads when you restore it."
         case .unreadable: return "This copy can’t be read."
         case .read(let copy):
             guard let date = copy.lastDate else { return "No workouts" }
@@ -1649,7 +1649,7 @@ private struct CloudCopyList: View {
             await readCopies(found.map { ($0.url, $0.date) }, into: $facts)
         }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
-            ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this copy back?",
+            ConfirmCard(title: restoreFailed ? "Restore paused" : "Restore this copy?",
                         message: restoreFailed
                             ? "Couldn’t download, back up or save the copy. Nothing was changed."
                             : restoreMessage(withSetup: pickedSetup),
@@ -1736,7 +1736,7 @@ private struct SnapshotList: View {
             await readCopies(snapshots.map { ($0.url, $0.date) }, into: $facts)
         }
         .cardCover(isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
-            ConfirmCard(title: restoreFailed ? "Restore paused" : "Put this version back?",
+            ConfirmCard(title: restoreFailed ? "Restore paused" : "Restore this version?",
                         message: restoreFailed
                             ? "Couldn’t read, back up or save this version. Nothing was changed."
                             : restoreMessage(withSetup: pickedSetup),

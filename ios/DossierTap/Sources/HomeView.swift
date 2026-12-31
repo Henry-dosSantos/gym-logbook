@@ -1665,7 +1665,7 @@ struct HomeView: View {
     }
 
     private func trendCard(_ items: [ExerciseProgress], fill: Bool) -> some View {
-        padCard("Trend", note: items.isEmpty ? nil : "Best set by session", fill: fill) {
+        padCard("Trend", note: items.isEmpty ? nil : "Best set by workout", fill: fill) {
             // Nothing logged twice yet: what will be here, instead of an empty half of the screen.
             if items.isEmpty {
                 SampleChartOutline()
@@ -2543,7 +2543,7 @@ struct WorkoutList: View {
     }
 
     private func options(_ card: CardHold.Card) -> [MenuOption] {
-        var options = [MenuOption(title: "Edit name", systemImage: "pencil") { onRename?(card.name) },
+        var options = [MenuOption(title: "Rename", systemImage: "pencil") { onRename?(card.name) },
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
         if cardioSpec(card.name) == nil {
             let timed = model.usesTime(card.name)

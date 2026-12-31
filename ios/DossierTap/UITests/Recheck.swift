@@ -409,7 +409,7 @@ extension LaunchTour {
             tapMarked("morph Chest opens", chest)
         }
         guard open("exercise chart", ["Bench"], scroll: true) else { return }
-        let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
+        let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' workouts, '")).firstMatch
         let strip = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         guard chart.waitForExistence(timeout: 3) else { broken("no chart", "exercise chart"); return }
         // Every period, by its button, then the strip's window moved by its middle.

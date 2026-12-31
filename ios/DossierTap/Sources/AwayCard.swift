@@ -66,7 +66,7 @@ struct AwayCard: View {
     // MARK: What it says
 
     private var words: some View {
-        let title = until.map { "Until \(AwayText.day($0))" } ?? "Pick your last day away"
+        let title = until.map { "Until \(AwayText.day($0))" } ?? "Choose your last day away"
         let next = waiting
         return VStack(alignment: .leading, spacing: 4) {
             if start > model.todayDate {
@@ -288,7 +288,7 @@ struct GoingAwayButton: View {
         Button(trip.map { "Away until \($0.upperBound.date().formatted(.dateTime.month(.wide).day()))" } ?? "Going away",
                systemImage: "airplane") { open = true }
             .buttonStyle(.glassSquircle)
-            .accessibilityHint(trip == nil ? "Picks the last day of a trip" : "Changes or ends the trip")
+            .accessibilityHint(trip == nil ? "Chooses the last day of a trip" : "Changes or ends the trip")
             .cardCover(isPresented: $open, pageStays: true) {
                 AwayCard(start: max(trip?.lowerBound ?? date, model.firstFreeDay), trip: trip, leave: leave)
                     .environmentObject(model)

@@ -41,7 +41,7 @@ struct GroupSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.section) {
-                    Text("Pick every exercise that is really \(name). Their sessions join this chart under this name. Your log stays as you wrote it, and you can separate them any time.")
+                    Text("Choose every exercise that is really \(name). Their workouts join this chart under this name. Your log stays as you wrote it, and you can separate them any time.")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                     if !members.isEmpty { groupedTile.transition(Theme.unfold) }
@@ -86,7 +86,7 @@ struct GroupSheet: View {
 
     private var groupedTile: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("In this group").font(.title3.bold()).padding(.horizontal, Theme.inset)
+            Text("In this chart").font(.title3.bold()).padding(.horizontal, Theme.inset)
             VStack(spacing: 0) {
                 ForEach(Array(members.enumerated()), id: \.element) { i, member in
                     VStack(spacing: 0) {
@@ -94,7 +94,7 @@ struct GroupSheet: View {
                         HStack {
                             Text(properName(member)).font(.body.weight(.semibold))
                             Spacer()
-                            Button("Ungroup") {
+                            Button("Separate") {
                                 withAnimation(reduceMotion ? nil : Theme.snappy) { model.ungroupExercise(member) }
                             }
                             .buttonStyle(.glassCapsule).felt()
@@ -148,7 +148,7 @@ struct GroupSheet: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ex.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading).lineLimit(4).minimumScaleFactor(0.8)
-                                Text(ex.sessions == 1 ? "1 session" : "\(ex.sessions) sessions")
+                                Text(ex.sessions == 1 ? "1 workout" : "\(ex.sessions) workouts")
                                     .font(.subheadline.weight(.semibold))
                             }
                             Spacer()

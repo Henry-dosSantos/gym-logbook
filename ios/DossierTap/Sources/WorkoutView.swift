@@ -945,7 +945,7 @@ struct WorkoutView: View {
             RestLengthCard(name: name, seconds: model.workingRest(name), usual: model.usualRest(name)) { model.setRest(name, $0) }
         case .rename:
             ClosesCard { dismiss in
-                PromptCard(title: "Rename day", placeholder: "Name", text: $newDay, actionTitle: "Save",
+                PromptCard(title: "Rename workout", placeholder: "Name", text: $newDay, actionTitle: "Rename",
                            suggestions: model.workoutNames, action: {
                     let day = newDay.trimmingCharacters(in: .whitespaces)
                     dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
@@ -994,12 +994,12 @@ struct WorkoutView: View {
         case .oneRM?: return .calculator
         case nil: break
         }
-        if Unsaved.has(Unsaved.prompt("Rename day")) {
+        if Unsaved.has(Unsaved.prompt("Rename workout")) {
             newDay = model.today.day ?? ""
             return .rename
         }
         if Unsaved.has(Unsaved.prompt("Add another workout today")) { return .session }
-        return Unsaved.value(Unsaved.prompt("Edit name"), as: KeptName.self)?.about.map { .editName($0) }
+        return Unsaved.value(Unsaved.prompt("Rename exercise"), as: KeptName.self)?.about.map { .editName($0) }
     }
 
     /// No "are you sure": finishing is never final, Continue workout on Today goes straight back in.
@@ -1742,7 +1742,7 @@ struct WorkoutView: View {
                 .multilineTextAlignment(.leading)
                 .lineLimit(3).minimumScaleFactor(0.6)
                 .fixedSize(horizontal: false, vertical: true)
-                // "WARM UP - " comes and goes: the whole name changes, since its lines break elsewhere.
+                // "WARM-UP - " comes and goes: the whole name changes, since its lines break elsewhere.
                 .rolls(lift.prefix)
                 // Changed without a swipe (Skip, the list), it is pushed out by the next one.
                 .id(lift.name)
@@ -1750,7 +1750,7 @@ struct WorkoutView: View {
         }
     }
 
-    /// The exercise name; in warm-up mode "WARM UP - Bench Press", the prefix in the warm-up colour.
+    /// The exercise name; in warm-up mode "WARM-UP - Bench Press", the prefix in the warm-up colour.
     private func headerName(_ lift: LiftName) -> Text {
         guard !lift.prefix.isEmpty else { return Text(lift.name) }
         return Text("\(Text(lift.prefix).foregroundStyle(Theme.accentInk))\(lift.name)")
@@ -1758,7 +1758,7 @@ struct WorkoutView: View {
 
     private var namePrefix: String {
         guard model.warmupMode else { return "" }
-        return model.warmupEditing == nil ? "WARM UP\u{00A0}- " : "EDIT WARM UP\u{00A0}- "
+        return model.warmupEditing == nil ? "WARM\u{2011}UP\u{00A0}- " : "EDIT WARM\u{2011}UP\u{00A0}- "
     }
 
     private var placeInWorkout: String {
@@ -2050,7 +2050,7 @@ struct WorkoutView: View {
                 plus: { withAnimation(Theme.quick) { model.weightUp() } },
                 noun: model.showsBand ? "band" : "weight",
                 spoken: spokenWeight,
-                tapHint: model.showsBand ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
+                tapHint: model.showsBand ? "Choose the band’s color and thickness" : "Type the weight, or change its unit",
                 dragBegin: {
                     guard let start = model.dragWeightStart else { return false }
                     weightDragStart = start
@@ -2090,7 +2090,7 @@ struct WorkoutView: View {
     /// "135 lb", "60 lb each", "Max", "Bodyweight": the weight tile's value for VoiceOver.
     private var spokenWeight: String {
         switch model.displayWeight(model.draft.weight) {
-        case nil: return model.showsBand ? "No band picked" : model.bodyweightOK ? "Bodyweight" : "No weight yet"
+        case nil: return model.showsBand ? "No band chosen" : model.bodyweightOK ? "Bodyweight" : "No weight yet"
         case .max: return "Max"
         case let .band(band): return band.phrase
         case let .number(n): return "\(jsNumber(n)) \(model.liftUnit)\(model.draft.pair ? " each" : "")"
@@ -4075,13 +4075,13 @@ struct DeleteExerciseSheet: View {
         ConfirmCard(title: "Delete \(name)?",
                     message: sets == 0 ? "It comes off today’s workout."
                         : "\(Format.setCount(sets)) from today will be deleted.",
-                    confirmTitle: "Yes, delete",
+                    confirmTitle: "Delete",
                     confirm: { dismiss { onConfirm() } },
                     cancel: { dismiss() })
     }
 }
 
-/// A held card's Edit name. What is typed stays in here: kept by the workout, every letter worked the whole page out again.
+/// A held card's Rename. What is typed stays in here: kept by the workout, every letter worked the whole page out again.
 private struct EditNameCard: View {
     let name: String
     let save: (String) -> Void
@@ -4096,8 +4096,8 @@ private struct EditNameCard: View {
     }
 
     var body: some View {
-        PromptCard(title: "Edit name", message: "Every set logged under this name moves with it.",
-                   placeholder: "Name", text: $text, actionTitle: "Save",
+        PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
+                   placeholder: "Name", text: $text, actionTitle: "Rename",
                    suggestions: text.isEmpty ? [] : (model.next + model.allNames + exerciseCatalog).filter {
                        model.key($0) != model.key(name)
                    }, about: name, action: {
@@ -4132,7 +4132,7 @@ private struct PlaceButton: View {
         .buttonStyle(.press)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { state.frame = $0 }
         .accessibilityLabel("Place, \(shown.title)")
-        .accessibilityHint("Shows the places to pick from for this whole workout")
+        .accessibilityHint("Shows the places to choose from for this whole workout")
     }
 }
 

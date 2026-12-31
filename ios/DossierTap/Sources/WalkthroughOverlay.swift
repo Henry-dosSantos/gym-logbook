@@ -380,7 +380,7 @@ private struct CoachCard: View {
             switch card {
             case .welcome:
                 words("This is a tutorial",
-                      "Do a short practice workout, right in the app. It takes about a minute, and then you pick what else to see.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
+                      "Do a short practice workout, right in the app. It takes about a minute, and then you choose what else to see.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
                 if tour.asksClasses {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Do you take classes too?").font(.headline)
@@ -394,13 +394,13 @@ private struct CoachCard: View {
                 }
             case .topics:
                 if tour.finished.isEmpty {
-                    words("Tutorial", "Pick what to see. It runs on sample workouts, so your own log stays as it is.")
+                    words("Tutorial", "Choose what to see. It runs on sample workouts, so your own log stays as it is.")
                 } else if tour.finished == [.basics] {
                     words("That’s a workout", "You’re ready for your own. Want to see more first? Each takes under a minute.")
                 } else if tour.finished.isSuperset(of: tour.topics) {
                     words("That’s all of it", "You’ve seen everything here. Time for your own workout.")
                 } else {
-                    words("What’s next?", "Pick another, or go and train.")
+                    words("What’s next?", "Choose another, or go and train.")
                 }
                 topicList
                 if tour.firstTime {
@@ -421,7 +421,7 @@ private struct CoachCard: View {
                         .accessibilityHidden(true)
                     Spacer(minLength: 0)
                 }
-                Text("Phone in your bag?")
+                Text("iPhone in your bag?")
                     .font(.title.bold())
                     .fontDesign(.rounded)
                     .accessibilityAddTraits(.isHeader)

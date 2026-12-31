@@ -232,7 +232,7 @@ struct PlaceSwitchCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                SettingBlurb("Picks your place when you open Dossier before a workout.")
+                SettingBlurb("Chooses your place when you open Dossier before a workout.")
                 if finder.isOn, !finder.isDenied {
                     SettingBlurb("Tap \u{201C}I\u{2019}m here now\u{201D} once at each place.").transition(Theme.unfold)
                 }

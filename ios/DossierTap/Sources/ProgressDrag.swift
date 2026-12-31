@@ -404,7 +404,7 @@ struct GroupNameCard: View {
     private var words: (title: String, message: String?, action: String) {
         switch naming.kind {
         case .new(let item, _): return ("New group", "\(item.name) moves into it.", "Create")
-        case .rename(let name): return ("Rename \(name)", nil, "Save")
+        case .rename(let name): return ("Rename \(name)", nil, "Rename")
         }
     }
 

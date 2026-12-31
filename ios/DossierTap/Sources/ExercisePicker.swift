@@ -293,7 +293,7 @@ struct ExercisePicker: View {
         .cardCover(item: Binding<PickerName?>(get: { renamingFrom.map(PickerName.init) },
                                               set: { if $0 == nil { renamingFrom = nil } })) { _ in
             PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
-                       placeholder: "Name", text: $renameText, actionTitle: "Save",
+                       placeholder: "Name", text: $renameText, actionTitle: "Rename",
                        suggestions: renameText.isEmpty ? [] : (yourNames + exerciseCatalog).filter {
                            model.key($0) != model.key(renamingFrom ?? "")
                        }, action: {

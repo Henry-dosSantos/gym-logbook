@@ -369,7 +369,7 @@ struct SetupFlow: View {
         }
         if !hasLog {
             out.append(SetupOption(.auto, "Not sure yet", symbol: "questionmark",
-                                   detail: "Pick a workout each day. Dossier learns your order as you go."))
+                                   detail: "Choose a workout each day. Dossier learns your order as you go."))
         }
         return out
     }

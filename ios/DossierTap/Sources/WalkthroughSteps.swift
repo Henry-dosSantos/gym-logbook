@@ -152,7 +152,7 @@ extension Walkthrough {
         let step = "\(jsNumber(sample.step)) \(sample.prefs.units)"
         var out = [
             CoachStep(id: "start", target: .marks([.start]), title: "Today is ready",
-                      text: "Dossier picks the workout, every set and the weight to start at. Tap Start \(SampleLog.nextDay).",
+                      text: "Dossier chooses the workout, every set and the weight to start at. Tap Start \(SampleLog.nextDay).",
                       tab: .today,
                       done: { model, _ in model.sessionActive },
                       perform: { $0.start(SampleLog.nextDay) }),
@@ -167,7 +167,7 @@ extension Walkthrough {
                       done: { $0.today.setCount > $1.sets },
                       perform: { $0.logDraft() }),
             CoachStep(id: "swipe", target: .marks([.exercise]), title: "On to the next exercise",
-                      text: "Swipe left on the name. A tap on it lets you pick any other.",
+                      text: "Swipe left on the name. A tap on it lets you choose any other.",
                       gesture: .swipe, tab: .workout, glides: true, pause: 0.7,
                       done: { $0.current != $1.exercise },
                       perform: { $0.pageWorkout(forward: true) }),
@@ -235,7 +235,7 @@ extension Walkthrough {
                       tab: .today,
                       done: { model, _ in model.route.tab == .history },
                       perform: { $0.route.tab = .history }),
-            CoachStep(id: "days", target: .marks([.days]), title: "Pick a day",
+            CoachStep(id: "days", target: .marks([.days]), title: "Choose a day",
                       text: "Filled days are workouts you did, outlined ones are coming up. Tap one, or hold and slide across them.",
                       tab: .history, pause: 1.2,
                       done: { _, _ in shared.signals.contains(.pickedDay) },
@@ -286,7 +286,7 @@ extension Walkthrough {
     private static func classStep(_ kind: CardioActivity) -> CoachStep {
         CoachStep(id: "class.\(kind.rawValue)", target: .marks([.logClass]),
                   title: "Been to \(kind == .pilates ? "Pilates" : "a core class")?",
-                  text: "Pick it as the workout on Today to get this card, with the class and how long it was. Tap Log class.",
+                  text: "Choose it as the workout on Today to get this card, with the class and how long it was. Tap Log class.",
                   tab: .today, pause: 0.6,
                   prepare: { model in
                       Task { @MainActor in
