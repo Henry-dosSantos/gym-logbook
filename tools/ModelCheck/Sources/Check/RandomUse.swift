@@ -280,7 +280,16 @@ import Foundation
         case 56:
             let day = m.todayDate.adding(days: Int.random(in: 1...6, using: &random))
             if chance(3) { try? m.removePlan(on: day) } else { try? m.savePlan(m.suggestedPlan(pick(days)!, on: day)) }
-            return ("plan", 0...0)
+            // One with an effort of its own, for a coming day or for today.
+            if chance(3) {
+                let day = m.todayDate.adding(days: Int.random(in: 0...4, using: &random)), effort = Effort.allCases.randomElement(using: &random)!
+                var plan = m.suggestedPlan(pick(days)!, on: day, effort: effort)
+                plan.effort = effort
+                try? m.savePlan(plan)
+            }
+            // The effort of a workout that is done.
+            if chance(3), let entry = pick(m.history)?.entry { m.setEffort(entry: entry, Effort.allCases.randomElement(using: &random)!) }
+            return ("plan or effort", 0...0)
         case 57:
             m.logPastWorkout(on: m.todayDate.adding(days: -Int.random(in: 1...20, using: &random)), dayName: pick(days)!,
                              [PlannedExercise(name: pick(names) ?? "Bench", sets: [anySet(), anySet()])])

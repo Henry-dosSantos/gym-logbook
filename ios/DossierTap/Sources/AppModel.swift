@@ -757,9 +757,7 @@ final class AppModel: ObservableObject {
         doc = parseDoc(text)
         doc.finished = prefs.finished
         today = todayState(doc, settings, Date())
-        let starting = prefs.initialEffort(doc, on: Date())
-        effort = starting.effort
-        effortReason = starting.reason
+        startEffort()
         logProblem = logFile?.problem
         watchStores()
         // Once per install, and only when the log and the settings were both really read.
@@ -772,6 +770,8 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(true, forKey: "benchRangeKept")
         }
         refresh()
+        // A plan from a day off may be today's only now.
+        startEffort()
         if today.started {
             // Seed an upgraded session without interpreting historical sets as new completions.
             saveOrder(sessionOrder(workoutSteps, automatic: false))
@@ -1671,7 +1671,8 @@ final class AppModel: ObservableObject {
 
     /// What today's `dayName` would be without a plan: the list Start opens and History shows (`workoutList`). For a
     /// workout never done, the few that would fit it, which `start` hands on.
-    func predictedItems(_ dayName: String) -> [PlanItem] {
+    func predictedItems(_ dayName: String, effort: Effort? = nil) -> [PlanItem] {
+        let effort = effort ?? self.effort
         guard let dayKey = normalizeDay(dayName).key else { return [] }
         let now = self.now
         var names = workoutList(doc, settings, day: dayName, now, place: place, unavailable: unavailable,
@@ -1841,12 +1842,13 @@ final class AppModel: ObservableObject {
         editedDrafts.removeAll()
         let left = (effort: todayEffort, place: place)
         if !endIfNothingLeft() { leaveWorkout() }
-        if let plan {
+        if var plan {
             // Its numbers are the ones at the effort and place changed during the workout: Today says so too.
             if !today.started {
                 if left.effort != effort { chooseEffort(left.effort) }
                 if left.place != place { setPlace(left.place) }
             }
+            plan.effort = plans.plan(on: plan.date)?.effort
             do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
             dropPicks(against: plan)
             selectDay(nil)
@@ -1983,7 +1985,7 @@ final class AppModel: ObservableObject {
 
     /// Switches today's effort mid-workout and fills the current set again to match.
     func changeEffort(_ new: Effort) {
-        changeHeader(setEffort(text, new, now))
+        changeHeader(DossierCore.setEffort(text, new, now))
         refill()
     }
 
@@ -2856,6 +2858,20 @@ final class AppModel: ObservableObject {
     func setPlace(entry: Int, _ new: Place) {
         guard entry != currentEntry else { return setPlace(new) }
         apply(DossierCore.setPlace(text, entry: entry, new))
+        refill()
+    }
+
+    /// How hard a workout was meant to be. Nil without a name, as `place`.
+    func effort(entry: Int) -> Effort? {
+        guard doc.entries.indices.contains(entry), doc.entries[entry].dayLine != nil else { return nil }
+        return tagsOf(doc.entries[entry]).effort
+    }
+
+    /// Changes it on any workout. Its sets stay as they were done; what is suggested next follows, as an easier day is no
+    /// measure for it.
+    func setEffort(entry: Int, _ new: Effort) {
+        guard entry != currentEntry else { return changeEffort(new) }
+        apply(DossierCore.setEffort(text, entry: entry, new))
         refill()
     }
 
@@ -5438,11 +5454,23 @@ final class AppModel: ObservableObject {
     /// Works out Home's effort again (a new day, or the sport settings changed) while today is not started.
     private func rerunStartingEffort() {
         guard !today.started else { return }
-        let starting = prefs.initialEffort(doc, on: now)
-        effort = starting.effort
-        effortReason = starting.reason
+        startEffort()
         planCache.removeAll()
         cachedPreview = nil
+    }
+
+    /// The effort picked for today's workout in Edit plan, else the one the day starts at. Its plan's sets are for it, also
+    /// while the workout is under way.
+    private func startEffort() {
+        let planned = plans.plan(on: today.started ? sessionDate : todayDate)?.effort
+        let starting: (effort: Effort, reason: String?) = planned.map { ($0, nil) } ?? prefs.initialEffort(doc, on: now)
+        if effort != starting.effort { effort = starting.effort }
+        if effortReason != starting.reason { effortReason = starting.reason }
+    }
+
+    /// Today's plan changed: Home's effort follows the one picked for it. `before`: the one picked before the change.
+    func followPlannedEffort(before: Effort?) {
+        if plans.plan(on: todayDate)?.effort != before { rerunStartingEffort() }
     }
 
     /// The next set for `name` at today's effort, remembered as the suggestion.

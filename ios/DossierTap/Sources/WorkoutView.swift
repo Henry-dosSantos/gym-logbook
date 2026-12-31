@@ -4724,15 +4724,6 @@ private struct WorkoutOptionsSheet: View {
     @Binding var sessionName: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// One line on what the picked effort does to the weights.
-    private var effortLine: String {
-        switch model.todayEffort {
-        case .full: return "Your usual weights."
-        case .maintain: return "Same weights, one fewer set."
-        case .light: return "About 85% of the weight, one fewer set."
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
@@ -4743,9 +4734,9 @@ private struct WorkoutOptionsSheet: View {
                           selection: Binding(get: { model.todayEffort },
                                              set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.changeEffort(new) } }),
                           symbol: { $0.symbol })
-                Text(effortLine)
+                Text(model.todayEffort.line)
                     .font(.footnote)
-                    .rolls(effortLine)
+                    .rolls(model.todayEffort.line)
                     .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
             }
 

@@ -319,7 +319,7 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
     var slots: [String: [DayDate]] = [:]
     func wait(_ plan: PlannedWorkout) {
         // Only a workout picked, with nothing of its own to bring along.
-        guard !plan.exercises.isEmpty else { return }
+        guard !plan.exercises.isEmpty || plan.effort != nil else { return }
         var plan = plan
         plan.chosen = nil
         plan.turn = nil
@@ -408,14 +408,14 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
 
 /// `plans` without the exercises of those that hold just what is suggested for their day anyway: they then follow
 /// each new workout like any suggestion, instead of staying as they were when they were saved. Only the workout is
-/// kept of one picked over the schedule's. A plan changed by hand is left alone.
+/// kept of one picked over the schedule's, and with it the effort picked for one. A plan changed by hand is left alone.
 public func plansWithoutCopies(_ plans: [DayDate: PlannedWorkout], from today: DayDate,
                                suggested: (PlannedWorkout) -> [PlannedExercise]) -> [DayDate: PlannedWorkout] {
     var out = plans
     for (day, plan) in plans where day >= today && !plan.exercises.isEmpty && plan.supersets == nil {
         guard plan.exercises == suggested(plan) else { continue }
         out[day]?.exercises = []
-        if plan.chosen == nil { out[day] = nil }
+        if plan.chosen == nil, plan.effort == nil { out[day] = nil }
     }
     return out
 }

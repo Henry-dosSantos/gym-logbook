@@ -153,6 +153,9 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// What an away day held before the trip, for when the user is back early: at most one plan. A list, because a
     /// value cannot hold another of its own kind.
     public var under: [PlannedWorkout]?
+    /// How hard it is meant to be, picked for this workout in Edit plan; its sets are the ones for it. It goes with the
+    /// workout to another day. Nil: whatever its day starts at. Optional, so older plans load.
+    public var effort: Effort?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {

@@ -82,6 +82,8 @@ func sets(_ log: String) -> Int {
     // The app has its plans before it works out the days. That may tidy a plan, and the files' are what is compared.
     m.refreshAll()
     try! m.plans.replace(PlanStore.shared.plans)
+    // Today's effort may be the one in its plan.
+    m.setSportName(prefs.sportName)
     m.goals.putBack(GoalStore.shared.goals, celebrated: GoalStore.shared.celebrated)
     if let exercise { m.select(exercise) }
     return answers(m, prefs, exercise: exercise != nil)

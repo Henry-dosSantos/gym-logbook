@@ -550,6 +550,7 @@ struct HomeView: View {
                                   exercises: items.map { PlannedExercise(name: $0.name, sets: $0.sets) })
         if let saved = model.plans.plan(on: model.todayDate), normalizeDay(saved.dayName).key == choice?.key {
             plan.carried = saved.carried
+            plan.effort = saved.effort
             for i in plan.exercises.indices {
                 plan.exercises[i].aim(at: saved.exercise(plan.exercises[i].name, model.settings.aliases)?.targets ?? [])
             }
@@ -3007,6 +3008,15 @@ extension Effort {
         case .full: return "Normal"
         case .maintain: return "Maintain"
         case .light: return "Light"
+        }
+    }
+
+    /// What it does to the sets.
+    var line: String {
+        switch self {
+        case .full: return "Your usual weights."
+        case .maintain: return "Same weights, one fewer set."
+        case .light: return "About 85% of the weight, one fewer set."
         }
     }
 

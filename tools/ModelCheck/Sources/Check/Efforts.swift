@@ -127,6 +127,84 @@ import Foundation
     m.select(name)
     if full.count > 1 { expect(m.draft.plain == full[1].plain && m.targetCount(name) == full.count, "Normal again after a set: \(m.draft.logText) of \(m.targetCount(name))") }
 
+    plannedEfforts(m, day, expect)
+    loggedEfforts(m, expect)
+
     guard problems.isEmpty else { fail("efforts:\n  " + problems.joined(separator: "\n  ")) }
     print("ok: Light, Maintain and Normal on Today, \(day)")
+}
+
+/// The effort picked in Edit plan: on that workout alone, with it to another day, and Home's own on the day itself.
+@MainActor private func plannedEfforts(_ m: AppModel, _ day: String, _ expect: (Bool, String) -> Void) {
+    if m.sessionActive { _ = m.finish() }
+    // From here on nothing of today is in the way.
+    if let entry = m.currentEntry { m.deleteWorkout(entry: entry, dateLine: m.dateLine(entry: entry) ?? "") }
+    guard !m.today.started else { return expect(false, "today's workout is still there") }
+    if m.effort != .full { m.chooseEffort(.full) }
+
+    let later = m.todayDate.adding(days: 2), usual = m.usualEffort(on: later)
+    func coming(_ e: Effort) -> PlannedWorkout {
+        var plan = m.suggestedPlan(day, on: later, effort: usual)
+        let sets = m.sets(of: plan.exercises, on: later, dayName: day, from: usual, to: e)
+        for i in sets.indices { plan.exercises[i].sets = sets[i] }
+        plan.effort = e == usual ? nil : e
+        return plan
+    }
+    let normal = coming(.full), light = coming(.light)
+    expect(zip(normal.exercises, light.exercises).contains { $0.sets.count > $1.sets.count }, "a coming day: Light takes no set off")
+    expect(light.exercises == m.suggestedPlan(day, on: later, effort: .light).exercises, "a coming day: the sets aren't those of a Light day")
+    try! m.savePlan(light)
+    let at = m.plans.plans.values.first { $0.effort == .light }?.date
+    expect(at != nil, "a coming day: Light is not kept")
+    if let at {
+        expect(m.dayEffort(on: at) == .light && m.dayEffort(on: at.adding(days: 1)) == m.usualEffort(on: at.adding(days: 1)), "Light is on another day too")
+        expect(m.savedPlan(on: at)?.exercises == light.exercises, "a coming day: other sets than it was saved with")
+        expect(m.effort == .full, "a coming day's Light is on Today")
+        // Normal and Light picked on Today don't take it away.
+        m.chooseEffort(.maintain); m.chooseEffort(.full)
+        expect(m.savedPlan(on: at)?.exercises == light.exercises && m.dayEffort(on: at) == .light, "Today's effort took a coming day's away")
+        let data = try! JSONEncoder().encode(m.plans.plan(on: at)!)
+        expect((try! JSONDecoder().decode(PlannedWorkout.self, from: data)).effort == .light, "Light is not saved")
+        try! m.removePlan(on: at)
+    }
+
+    // Today's: Home is on it, and a pick there is the newer word.
+    var plan = m.suggestedPlan(day, on: m.todayDate, effort: .light)
+    let sets = plan.exercises
+    plan.effort = .light
+    try! m.savePlan(plan)
+    expect(m.effort == .light && m.savedPlan(on: m.todayDate)?.exercises == sets, "today planned Light: Today is on \(m.effort)")
+    expect(m.prefs.effort == .full, "Light for one workout is remembered for all")
+    m.wake()
+    expect(m.effort == .light, "today planned Light: \(m.effort) after another app")
+    m.chooseEffort(.maintain)
+    m.wake()
+    expect(m.effort == .maintain && m.plans.plan(on: m.todayDate)?.effort == nil, "Maintain picked on Today over a planned Light: \(m.effort)")
+    m.chooseEffort(.full)
+    try! m.savePlan(plan)
+    m.pickToday(normalizeDay(day).key)
+    try! m.removePlan(on: m.todayDate)
+    expect(m.effort == .full, "the Light plan is gone and Today is on \(m.effort)")
+}
+
+/// The effort of a workout that is done: its own line alone, what comes next, and all back with X.
+@MainActor private func loggedEfforts(_ m: AppModel, _ expect: (Bool, String) -> Void) {
+    guard let last = m.history.last(where: { m.effort(entry: $0.entry) == .full && $0.exercises.contains { $0.sets.count > 1 } }),
+          m.history.count > 3 else { return }
+    let before = m.text, place = m.place(entry: last.entry), coming = m.todayDate.adding(days: 1)
+    func next() -> [[SetInput]] { last.exercises.map { m.suggestedSets($0.name, on: coming) } }
+    let targets = next()
+    m.setEffort(entry: last.entry, .light)
+    expect(m.effort(entry: last.entry) == .light && m.place(entry: last.entry) == place, "a past workout: not on Light")
+    expect(m.workout(entry: last.entry)?.exercises.map(\.sets) == last.exercises.map(\.sets), "a past workout: its sets changed")
+    expect(zip(before.components(separatedBy: "\n"), m.text.components(separatedBy: "\n")).filter { $0 != $1 }.count == 1, "a past workout: more than one line changed")
+    if ProcessInfo.processInfo.environment["SHOW"] == "1" {
+        for (x, (a, b)) in zip(last.exercises, zip(targets, next())) { print(last.date.logText, x.name, x.sets.map(\.logText), a.map(\.logText), "->", b.map(\.logText)) }
+    }
+    expect(next() != targets, "a past workout on Light: what is suggested next is as before")
+    m.setEffort(entry: last.entry, .full)
+    expect(m.text == before && next() == targets, "a past workout: Normal again is not as before")
+    m.setEffort(entry: last.entry, .maintain)
+    m.revertLog(to: before, since: Date())
+    expect(m.text == before && next() == targets, "a past workout: X doesn't bring it back")
 }

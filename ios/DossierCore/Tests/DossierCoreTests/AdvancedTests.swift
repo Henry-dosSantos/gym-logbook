@@ -213,3 +213,30 @@ final class HomePlaceTests: XCTestCase {
         }
     }
 }
+
+final class AnyWorkoutEffortTests: XCTestCase {
+    func testEffortOfAnyWorkoutKeepsThePlaceAndTheRest() {
+        let log = "12/1/26\nPush (home)\nBench-135-8/135-8/\n\n12/3/26\nPull\nRows-100-8/\n"
+        let light = setEffort(log, entry: 0, .light)
+        XCTAssertEqual(tagsOf(parseDoc(light).entries[0]), DayTags(effort: .light, place: .home))
+        XCTAssertEqual(tagsOf(parseDoc(light).entries[1]), DayTags())
+        XCTAssertEqual(parseDoc(light).entries[0].dayKey, parseDoc(log).entries[0].dayKey)
+        XCTAssertEqual(setEffort(light, entry: 0, .full), log)
+        XCTAssertEqual(setEffort(log, entry: 7, .light), log)
+        // No name, no line to write it on.
+        XCTAssertEqual(setEffort("12/1/26\nBench-135-8/\n", entry: 0, .light), "12/1/26\nBench-135-8/\n")
+    }
+
+    func testAnEffortStaysWithItsPlan() throws {
+        let day = DayDate(year: 2026, month: 12, day: 5)
+        var plan = PlannedWorkout(date: day, dayName: "Push", exercises: [PlannedExercise(name: "Bench", sets: [SetInput(weight: .number(115), reps: 8)])])
+        plan.effort = .light
+        XCTAssertEqual(try JSONDecoder().decode(PlannedWorkout.self, from: JSONEncoder().encode(plan)), plan)
+        // The very sets a Light day has anyway: they follow the log again, and the effort stays.
+        let open = plansWithoutCopies([day: plan], from: day) { $0.exercises }
+        XCTAssertEqual(open[day]?.exercises, [])
+        XCTAssertEqual(open[day]?.effort, .light)
+        plan.effort = nil
+        XCTAssertNil(plansWithoutCopies([day: plan], from: day) { $0.exercises }[day])
+    }
+}
