@@ -25,7 +25,7 @@ enum Theme {
     /// Shared with the rest timer and Live Activity.
     static let accent = Color(light: 0xFF9F0A, dark: 0xFF9F0A, lightStrong: 0xC75400)
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
-    static let finished = Color(light: 0xC75400, dark: 0xFF9F0A, lightStrong: 0x8A3800, darkStrong: 0xFFB340)
+    static let finished = Color(light: 0xB84E00, dark: 0xFF9F0A, lightStrong: 0x8A3800, darkStrong: 0xFFB340)
     /// The accent as words and symbols. `accent`, `warmup` and `timer` are for fills, lines and dots: on white their orange
     /// is too pale to read (2:1).
     static let accentInk = finished
