@@ -40,6 +40,11 @@ struct RectangleFace: View {
     var body: some View {
         // The smallest watch gives two lines of a name and the line under it less height than they ask for.
         ViewThatFits(in: .vertical) {
+            // A rest is watched for its time: the largest there is room for.
+            if glance.kind == .rest {
+                lines(spacing: 0, long: .footnote.weight(.semibold), under: .caption, time: 26)
+                lines(spacing: 0, long: .footnote.weight(.semibold), under: .caption, time: 20)
+            }
             lines(spacing: 1, long: .footnote.weight(.semibold), under: .caption).padding(.vertical, 4)
             lines(spacing: 0, long: .system(size: 11, weight: .semibold), under: .system(size: 12))
             lines(spacing: 0, long: .system(size: 10, weight: .semibold), under: .system(size: 11))
@@ -48,11 +53,13 @@ struct RectangleFace: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func lines(spacing: CGFloat, long: Font, under: Font) -> some View {
+    private func lines(spacing: CGFloat, long: Font, under: Font, time: CGFloat? = nil) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
-            HStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(glance.label.uppercased())
-                if glance.kind == .rest { Countdown(glance: glance) }
+                if glance.kind == .rest {
+                    Countdown(glance: glance).font(.system(size: time ?? 11, weight: .bold, design: .rounded))
+                }
             }
             .font(.system(.caption2, design: .rounded, weight: .bold))
             .foregroundStyle(orange)
@@ -105,7 +112,7 @@ struct CircleFace: View {
             case .set where glance.number != nil:
                 Circle().fill(.white.opacity(0.14))
                 VStack(spacing: -2) {
-                    Text(glance.label.hasPrefix("Warm") ? "W" : "SET").font(.system(size: 10, weight: .bold, design: .rounded))
+                    Text(glance.label.hasPrefix("Warm") ? "W" : "SET").font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(orange).widgetAccentable()
                     Text("\(glance.number ?? 0)").font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                 }

@@ -324,6 +324,9 @@ for name in ("NameSwipe.swift", "WeekSwipe.swift", "LiftSwipe.swift"):
 for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(encoding="utf-8").splitlines(), 1):
     if re.search(r"\.asymmetric\(|\.scale\(scale: 0?\.[0-4]", l):
         found.append(f"WatchRoot.swift:{i}: come and go as `rolls` and `grow` there do")
+    # Pages and the words beside the clock pushed each other away like slides (Henry, 2026-12-30).
+    if re.search(r"\.offset\(.*\? 0 : -?\d{2,}\)|\.transition\(\.(offset|slide|push)", l):
+        found.append(f"WatchRoot.swift:{i}: fades where it stands (`Pages`, `stands`, `rolls`), it does not slide away")
 
 for f in found:
     print("UI RULE " + f)

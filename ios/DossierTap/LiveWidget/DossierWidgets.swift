@@ -70,7 +70,7 @@ struct NextWorkoutWidget: Widget {
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Workout")
-        .description("Today’s workout: what is next, or how far you are.")
+        .description("See today’s workout: what is next, or how far you are.")
         .supportedFamilies(Self.families)
     }
 
@@ -111,14 +111,15 @@ private struct NextWorkoutView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
-                if let line = summary(s) { Text(line).lineLimit(1).minimumScaleFactor(0.75) }
+                // Gray, not see-through: the Lock Screen takes how light it is for how strong it stands out.
+                if let line = summary(s) { Text(line).foregroundStyle(Color(white: 0.75)).lineLimit(1).minimumScaleFactor(0.75) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemSmall:
             VStack(alignment: .leading, spacing: 4) {
                 Header(s: s, count: summary(s))
                 Spacer(minLength: 0)
-                WeekRow(s: s, now: entry.date, circle: 17)
+                WeekRow(s: s, now: entry.date, circle: 18)
             }
             .foregroundStyle(.primary)
         case .systemMedium:
@@ -126,9 +127,9 @@ private struct NextWorkoutView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Header(s: s, count: summary(s))
                     Spacer(minLength: 0)
-                    WeekRow(s: s, now: entry.date, circle: 17)
+                    WeekRow(s: s, now: entry.date, circle: 18)
                 }
-                .frame(width: 122)
+                .frame(width: 126)
                 // As many as fit with their whole names.
                 ViewThatFits(in: .vertical) {
                     ForEach([4, 3, 2, 1], id: \.self) {
@@ -229,7 +230,8 @@ private struct ItemList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ForEach(items.indices, id: \.self) { i in
+            // By name: when an exercise is done its row leaves and the others move up, in place of every row changing its words.
+            ForEach(Array(items.enumerated()), id: \.element.name) { i, _ in
                 if i > 0 { Divider() }
                 // Beside each other on one line, or the numbers under a long name.
                 ViewThatFits(in: .horizontal) {
@@ -261,6 +263,8 @@ private struct ItemList: View {
 }
 
 /// The current week in the app's day look: filled for a workout, outlined for one still to come, today the strongest.
+/// Small and medium have the weekday's letter in its circle: a letter over a date there took 9 points each, under Apple's
+/// smallest of 11, and seven circles of one size were wider than the smallest iPhone's widget.
 private struct WeekRow: View {
     let s: WidgetSnapshot
     let now: Date
@@ -268,6 +272,27 @@ private struct WeekRow: View {
     @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
+        Group {
+            if circle < 24 { letters } else { dates }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(s.workoutsThisWeek(now)) workouts this week")
+    }
+
+    private var letters: some View {
+        HStack(spacing: 0) {
+            ForEach(s.weekStrip(now), id: \.date) { day in
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { mark(day, Text(day.date, format: .dateTime.weekday(.narrow)), size: 11) }
+                    .frame(maxWidth: circle)
+                    .padding(.horizontal, 1)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var dates: some View {
         HStack(spacing: 0) {
             ForEach(Array(s.weekStrip(now).enumerated()), id: \.element.date) { i, day in
                 if i > 0 { Spacer(minLength: 1) }
@@ -275,24 +300,22 @@ private struct WeekRow: View {
                     Text(day.date, format: .dateTime.weekday(.narrow))
                         .font(.system(size: circle * 0.36 + 3, weight: .bold, design: .rounded))
                         .foregroundStyle(day.isToday ? Color.primary : mid)
-                    number(day)
+                    mark(day, Text(day.date, format: .dateTime.day()), size: circle * 0.5).frame(width: circle, height: circle)
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(s.workoutsThisWeek(now)) workouts this week")
     }
 
-    private func number(_ day: WidgetSnapshot.WeekDay) -> some View {
+    private func mark(_ day: WidgetSnapshot.WeekDay, _ words: Text, size: CGFloat) -> some View {
         // On a tinted or clear Home Screen every color becomes one, so a number on a solid circle would vanish.
         let solid = day.isToday && day.done && mode == .fullColor
         let ring: CGFloat = day.isToday ? (solid ? 0 : 1.8) : !day.done && day.planned ? 1 : 0
-        return Text(day.date, format: .dateTime.day())
-            .font(.system(size: circle * 0.5 + (circle < 24 ? 1 : 0), weight: .bold, design: .rounded))
+        return words
+            .font(.system(size: size, weight: .bold, design: .rounded))
             .monospacedDigit()
             .fixedSize()
             .foregroundStyle(solid ? AnyShapeStyle(.background) : AnyShapeStyle(day.done || day.isToday ? Color.primary : mid))
-            .frame(width: circle, height: circle)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Circle().fill(Color.primary.opacity(solid ? 1 : day.done ? 0.28 : 0)))
             .overlay(Circle().strokeBorder(day.isToday ? Color.primary : mid, lineWidth: ring))
             .widgetAccentable(day.done)
@@ -328,7 +351,7 @@ struct ScheduleWidget: Widget {
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Today & Tomorrow")
-        .description("Your workout or rest day today and what’s scheduled tomorrow.")
+        .description("See your workout or rest day today and what’s scheduled tomorrow.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -341,7 +364,7 @@ struct TwoColumnWidget: Widget {
                 .widgetURL(URL(string: "dossier://today"))
         }
         .configurationDisplayName("Side by side")
-        .description("Today and tomorrow in two columns.")
+        .description("See today and tomorrow in two columns.")
         .supportedFamilies([.systemMedium])
     }
 }

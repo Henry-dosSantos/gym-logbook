@@ -13,21 +13,19 @@ private let islandInset: CGFloat = 10
 struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-            let state = context.state
-            if state.visible(state.lockScreen, stale: context.isStale) {
-                LockScreenRest(state: state, stale: context.isStale)
-            } else {
-                Label("Dossier", systemImage: "dumbbell.fill").font(.headline).padding(14)
-            }
+            ActivityCard(state: context.state, stale: context.isStale)
         } dynamicIsland: { context in
             let state = context.state
             let visible = state.visible(state.island, stale: context.isStale)
             let rest: RestPhase = visible ? RestPhase(state: state, stale: context.isStale) : .idle
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: rest.symbol)
-                        .font(.title3.weight(.semibold))
+                    RestMark(rest: rest)
+                        .frame(width: 28, height: 28)
                         .foregroundStyle(.white)
+                        // On the middle of the time across the camera from it.
+                        .frame(height: 41)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(visible ? (rest.isDone ? "Time to lift" : "Workout") : "Dossier")
                         .padding(.leading, islandInset)
                 }
@@ -43,9 +41,11 @@ struct WorkoutLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: rest.symbol)
-                    .font(.body.weight(.semibold))
+                // The same ring as on the Lock Screen and in the Island held open: one thing in three places.
+                RestMark(rest: rest, line: 3)
+                    .frame(width: 20, height: 20)
                     .foregroundStyle(.white)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(visible ? (rest.isDone ? "Time to lift" : "Workout") : "Dossier")
             } compactTrailing: {
                 if visible {
@@ -53,7 +53,7 @@ struct WorkoutLiveActivity: Widget {
                         if state.cardio == true {
                             Image(systemName: "waveform.path.ecg")
                         } else {
-                            Text("S\(state.setNumber)").monospacedDigit().accessibilityLabel("Set \(state.setNumber)")
+                            CompactSet(number: state.setNumber)
                         }
                     } else {
                         CompactTime(rest: rest)
@@ -62,8 +62,11 @@ struct WorkoutLiveActivity: Widget {
             } minimal: {
                 MinimalRest(rest: rest)
             }
-            .keylineTint(.white.opacity(0.5))
+            .keylineTint(rest.isDone ? LivePalette.timer : .white.opacity(0.5))
         }
+        // A card of its own in the Watch's Smart Stack and in CarPlay. Without it both showed the two halves of the
+        // Island: a symbol and a time, and never the exercise.
+        .supplementalActivityFamilies([.small])
     }
 }
 
@@ -122,7 +125,124 @@ private enum RestPhase {
     }
 }
 
+/// The rest as a ring that drains; full, with the bell in it, once it is over. The dumbbell with no rest going.
+private struct RestMark: View {
+    let rest: RestPhase
+    var tint = LivePalette.timer
+    var line: CGFloat = 4
+
+    var body: some View {
+        if let interval = rest.interval {
+            RestRing(interval: interval, tint: tint)
+        } else if rest.isDone {
+            GeometryReader { room in
+                Circle().strokeBorder(tint, lineWidth: line)
+                    .overlay { Image(systemName: "bell.fill").font(.system(size: room.size.width * 0.4, weight: .bold)).foregroundStyle(tint) }
+            }
+        } else {
+            GeometryReader { room in
+                Image(systemName: rest.symbol)
+                    .font(.system(size: room.size.width * 0.78, weight: .semibold))
+                    .frame(width: room.size.width, height: room.size.height)
+            }
+        }
+    }
+}
+
+/// The room the widest of these times takes and no more: a running time asks for all it is offered. On the Lock Screen a
+/// long name ended in dots beside it, and in the Island it left a gap at the camera. Always wide enough for the time
+/// that counts on after the rest, so nothing beside it moves when the rest ends.
+private struct TimeRoom<Time: View>: View {
+    let widest: [String]
+    let font: Font
+    @ViewBuilder let time: Time
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            ForEach(widest, id: \.self) { Text($0).font(font).monospacedDigit().lineLimit(1).fixedSize() }
+        }
+        .hidden()
+        .accessibilityHidden(true)
+        .overlay(alignment: .trailing) { time }
+    }
+}
+
+private extension RestPhase {
+    /// Ten minutes or more takes a digit more.
+    var isLong: Bool { interval.map { $0.upperBound.timeIntervalSince($0.lowerBound) >= 600 } ?? false }
+}
+
 // MARK: - Lock Screen
+
+/// The Lock Screen's card, or the small one of the Watch and CarPlay.
+private struct ActivityCard: View {
+    let state: State
+    let stale: Bool
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        let visible = state.visible(state.lockScreen, stale: stale)
+        if family == .small {
+            SmallRest(state: state, rest: visible ? RestPhase(state: state, stale: stale) : .idle, visible: visible)
+        } else if visible {
+            LockScreenRest(state: state, stale: stale)
+        } else {
+            Label("Dossier", systemImage: "dumbbell.fill").font(.headline).padding(14)
+        }
+    }
+}
+
+/// The Smart Stack's: 152 by 69.5 points on the smallest Watch, 198 by 81.5 on the largest. The time first, then what it
+/// is for; with no rest, the exercise and its set.
+private struct SmallRest: View {
+    let state: State
+    let rest: RestPhase
+    let visible: Bool
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            lines(large: 28, name: 15, set: 13)
+            lines(large: 22, name: 13, set: 12)
+            lines(large: 20, name: 12, set: 11)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func lines(large: CGFloat, name: CGFloat, set: CGFloat) -> some View {
+        let digits = Font.system(size: large, weight: .semibold, design: .rounded)
+        VStack(alignment: .leading, spacing: 0) {
+            if !visible {
+                Label("Dossier", systemImage: "dumbbell.fill").font(.system(size: name + 2, weight: .semibold))
+            } else if case .idle = rest {
+                line(state.exercise, .system(size: name, weight: .semibold)).opacity(0.72)
+                if !state.weight.isEmpty { line(state.weight, digits).contentTransition(.numericText()) }
+            } else {
+                HStack(spacing: 6) {
+                    if let interval = rest.interval {
+                        Countdown(interval: interval, font: digits, alignment: .leading)
+                    } else if let since = rest.over {
+                        OverTime(since: since, font: digits, alignment: .leading).foregroundStyle(LivePalette.timer)
+                    } else {
+                        Text("Rest over").font(digits).foregroundStyle(LivePalette.timer)
+                    }
+                    Spacer(minLength: 0)
+                    RestMark(rest: rest, line: 3).frame(width: large * 0.8, height: large * 0.8).accessibilityHidden(true)
+                }
+                line(state.exercise, .system(size: name, weight: .semibold))
+                if !state.weight.isEmpty {
+                    line(state.weight, .system(size: set, weight: .medium)).opacity(0.72).contentTransition(.numericText())
+                }
+            }
+        }
+    }
+
+    private func line(_ words: String, _ font: Font) -> some View {
+        Text(words).font(font).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+    }
+}
 
 private struct LockScreenRest: View {
     let state: State
@@ -143,34 +263,23 @@ private struct LockScreenRest: View {
         scheme == .light ? Color(red: 199 / 255, green: 84 / 255, blue: 0) : LivePalette.timer
     }
 
-    /// The rest as a ring that drains, full again and still once it is over.
-    @ViewBuilder private var symbol: some View {
-        if let interval = rest.interval {
-            RestRing(interval: interval, tint: orange)
-        } else if rest.over != nil {
-            Circle().strokeBorder(orange, lineWidth: 4).padding(2)
-        } else {
-            Image(systemName: rest.symbol)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.primary)
-        }
-    }
-
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            symbol
+            RestMark(rest: rest, tint: orange)
+                .foregroundStyle(.primary)
                 .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
             RestCaption(state: state, onIsland: false)
-            Spacer(minLength: 8)
-            if let interval = rest.interval {
-                let long = interval.upperBound.timeIntervalSince(interval.lowerBound) >= 600
-                timeRoom(long ? "88:88" : "8:88") {
-                    Countdown(interval: interval, font: Self.digits).foregroundStyle(.primary)
+            if rest.interval != nil || rest.over != nil {
+                // One room for both times: the name and the set stay where they are when the rest ends.
+                TimeRoom(widest: rest.isLong ? ["88:88", "+8:88"] : ["+8:88"], font: Self.digits) {
+                    // Orange numbers were hard to read over a colorful wallpaper: only the ring is orange.
+                    if let interval = rest.interval {
+                        Countdown(interval: interval, font: Self.digits).foregroundStyle(.primary)
+                    } else if let since = rest.over {
+                        OverTime(since: since, font: Self.digits).foregroundStyle(.primary)
+                    }
                 }
-            } else if let since = rest.over {
-                // Orange numbers were hard to read over a colorful wallpaper: only the ring is orange.
-                timeRoom("+8:88") { OverTime(since: since, font: Self.digits).foregroundStyle(.primary) }
             }
         }
         .padding(14)
@@ -178,35 +287,38 @@ private struct LockScreenRest: View {
         .activitySystemActionForegroundColor(.primary)
     }
 
-    private static let digits = Font.system(size: 34, weight: .semibold, design: .rounded)
-
-    /// The room the widest time takes and no more: a running time asks for all it is offered, half the card, and a long
-    /// name ended in dots beside it.
-    private func timeRoom(_ widest: String, @ViewBuilder _ time: () -> some View) -> some View {
-        Text(widest).font(Self.digits).monospacedDigit().lineLimit(1).fixedSize().hidden()
-            .accessibilityHidden(true)
-            .overlay(alignment: .trailing, content: time)
-    }
+    /// The largest thing on the card, as in Apple's Timer: it is what a glance is for.
+    private static let digits = Font.system(size: 40, weight: .semibold, design: .rounded)
 }
 
+/// The exercise and the set to do. The numbers are what the lifter came to read, so they are the larger line.
 private struct RestCaption: View {
     let state: State
     var onIsland = true
 
+    private func numbers(_ size: CGFloat) -> some View {
+        Text(state.weight)
+            .font(.system(size: size, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            // Only the digits that change roll.
+            .contentTransition(.numericText())
+    }
+
     var body: some View {
-        VStack(alignment: onIsland ? .leading : .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(state.exercise)
-                .font(.headline.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
                 // The Lock Screen's words share the row with the time: two lines cut a long name off there.
                 .lineLimit(onIsland ? 2 : 3)
                 .minimumScaleFactor(0.6)
             // An exercise that comes next may have no set planned.
             if !state.weight.isEmpty {
-                Text(state.weight)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(onIsland ? AnyShapeStyle(.white.opacity(0.72)) : AnyShapeStyle(Color.primary.opacity(0.72)))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
+                ViewThatFits(in: .horizontal) {
+                    numbers(20).lineLimit(1).fixedSize()
+                    numbers(17).lineLimit(1).fixedSize()
+                    numbers(15).lineLimit(2).minimumScaleFactor(0.7)
+                }
             }
         }
         .foregroundStyle(onIsland ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -223,9 +335,9 @@ private struct IslandTime: View {
     var body: some View {
         Group {
             if let interval = rest.interval {
-                Countdown(interval: interval, font: .system(.title, design: .rounded, weight: .semibold))
+                Countdown(interval: interval, font: .system(size: 34, weight: .semibold, design: .rounded))
             } else if let since = rest.over {
-                OverTime(since: since, font: .system(.title, design: .rounded, weight: .semibold))
+                OverTime(since: since, font: .system(size: 34, weight: .semibold, design: .rounded))
                     .foregroundStyle(LivePalette.timer)
             } else if rest.isDone {
                 Image(systemName: "bell.fill")
@@ -264,22 +376,17 @@ private struct CompactTimeBody: View {
     let rest: RestPhase
     let limited: Bool
 
+    private static let font = Font.system(.body, design: .rounded, weight: .semibold)
+
     var body: some View {
         Group {
-            if let interval = rest.interval {
-                if limited {
-                    RingTime(rest: rest)
-                } else {
-                    Countdown(interval: interval, font: .system(.body, design: .rounded, weight: .semibold))
-                        .frame(maxWidth: 56)
-                }
+            if limited, rest.interval != nil || rest.over != nil {
+                RingTime(rest: rest)
+            } else if let interval = rest.interval {
+                TimeRoom(widest: [rest.isLong ? "88:88" : "8:88"], font: Self.font) { Countdown(interval: interval, font: Self.font) }
             } else if let since = rest.over {
-                if limited {
-                    RingTime(rest: rest)
-                } else {
-                    OverTime(since: since, font: .system(.body, design: .rounded, weight: .semibold))
-                        .foregroundStyle(LivePalette.timer)
-                        .frame(maxWidth: 60)
+                TimeRoom(widest: ["+8:88"], font: Self.font) {
+                    OverTime(since: since, font: Self.font).foregroundStyle(LivePalette.timer)
                 }
             } else if rest.isDone {
                 Image(systemName: "bell.fill")
@@ -291,26 +398,61 @@ private struct CompactTimeBody: View {
     }
 }
 
+/// With no rest going. "S3" alone was a riddle; it stays only where the Island gives 28 points.
+private struct CompactSet: View {
+    let number: Int
+
+    var body: some View {
+        if #available(iOS 27, *) {
+            LimitedCompactSet(number: number)
+        } else {
+            CompactSetBody(number: number, limited: false)
+        }
+    }
+}
+
+@available(iOS 27, *)
+private struct LimitedCompactSet: View {
+    let number: Int
+    @Environment(\.isDynamicIslandLimitedInWidth) private var limited
+
+    var body: some View { CompactSetBody(number: number, limited: limited) }
+}
+
+private struct CompactSetBody: View {
+    let number: Int
+    let limited: Bool
+
+    var body: some View {
+        Text(limited ? "S\(number)" : "Set \(number)")
+            .font(.system(limited ? .footnote : .body, design: .rounded, weight: .semibold))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .foregroundStyle(.white)
+            .accessibilityLabel("Set \(number)")
+    }
+}
+
 /// The Lock Screen's ring with the time inside, for where the Island has room for one small circle only: beside
-/// another app's activity, and on a narrow Island. Once the rest is over the ring is full and orange.
+/// another app's activity, and on a narrow Island. Once the rest is over the ring is full and its time orange.
 private struct RingTime: View {
     let rest: RestPhase
 
     /// Smaller for a rest of ten minutes or more: "10:00" was cut to "10:…".
     private var font: Font {
-        let long = rest.interval.map { $0.upperBound.timeIntervalSince($0.lowerBound) >= 600 } ?? false
-        return .system(size: long ? 7 : 9, weight: .bold, design: .rounded)
+        .system(size: rest.isLong ? 7 : 9, weight: .bold, design: .rounded)
     }
 
     var body: some View {
         ZStack {
             if let interval = rest.interval {
-                RestRing(interval: interval).accessibilityHidden(true)
+                RestRing(interval: interval, tint: LivePalette.timer).accessibilityHidden(true)
                 Countdown(interval: interval, font: font, alignment: .center).frame(width: 21)
             } else if let since = rest.over {
                 Circle().strokeBorder(LivePalette.timer, lineWidth: 2).accessibilityHidden(true)
                 // No plus sign, and still at 9:59: more characters would be too small to read.
                 OverTime(since: since, font: font, sign: "", alignment: .center, limit: 599).frame(width: 21)
+                    .foregroundStyle(LivePalette.timer)
                     .accessibilityLabel("Rest over")
             }
         }
@@ -373,7 +515,7 @@ private struct OverTime: View {
 /// Drains as the rest runs out, like the app's own ring, even when the app is not running.
 private struct RestRing: View {
     let interval: ClosedRange<Date>
-    var tint = Color.white
+    let tint: Color
 
     var body: some View {
         ProgressView(timerInterval: interval, countsDown: true) {
