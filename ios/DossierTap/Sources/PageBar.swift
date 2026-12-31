@@ -594,18 +594,18 @@ extension View {
             .transition(Theme.transition(.held))
     }
 
-    /// A search's results, in place of the page's usual list: they slide up over it and, once the search is cleared, back
-    /// down off it. The list under them has `.staysUnderResults()`.
-    func risesOver() -> some View {
+    /// A search's results, in place of the page's usual list: they come up where it was and, once the search is cleared,
+    /// give it its place back. That list has `.givesWayToResults()`.
+    func takesListsPlace() -> some View {
         frame(maxWidth: .infinity, alignment: .topLeading)
             .background(alignment: .top) { Theme.background.frame(height: 3000) }
             .geometryGroup()
             .zIndex(1)
-            .transition(Theme.transition(.offset(y: 900)).animation(SearchResults.motion))
+            .transition(Theme.settle.animation(SearchResults.motion))
     }
 
-    func staysUnderResults() -> some View {
-        transition(Theme.transition(.held).animation(SearchResults.motion))
+    func givesWayToResults() -> some View {
+        transition(Theme.settle.animation(SearchResults.motion))
     }
 }
 

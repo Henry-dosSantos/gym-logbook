@@ -17,11 +17,15 @@ import UIKit
 //   anything else in another's place     .transition(Theme.change)
 //   a number that changes                Text(number).contentTransition(.digits(number))
 //   rows under a title, a row in a list  .transition(Theme.unfold)
+//   a whole page in another's place      .transition(Theme.settle)
 //   what comes up as that closes         .transition(Theme.follow(height))
-//   a page, a form after a list          .transition(Theme.slide(.trailing)), in something clipped
+//   a form after a list, a step deeper   .transition(Theme.over).zIndex(1), and Theme.under on the list, clipped
+//   something from beyond an edge        .transition(Theme.slide(.bottom)), in something clipped
 //   pages in an order                    .turnsPage(number, way), in .holdsPages(way)
-//   rows that replace other rows         .transition(Theme.swap(.leading)) and (.trailing), in something clipped
 //   a choice that is on or off           label.picked(on, in: Capsule()); a row of them, one on: ChoiceBar
+//
+// `Theme.uncover` is for what really lies under something that moves off it (a swiped row's Delete, a card's number pad).
+// Anywhere else an edge running over a thing that stands still is a slide show's wipe (Henry, 2026-12-30).
 //
 // Each needs an animated change (`withAnimation`, `.animation(_, value:)`), like any transition. Under Reduce Motion each
 // is a short cross-fade. tools/UICheck/rules.py fails CI on a transition made anywhere else.
@@ -41,11 +45,20 @@ extension Theme {
     /// for that.
     static var change: AnyTransition { transition(AnyTransition(BlurReplaceTransition(configuration: .downUp))) }
 
-    /// Fades in from its top edge down as the page makes room for it, and goes back the same way as the room closes. It
-    /// stands still meanwhile, so it never runs over what is above or below it.
-    static var unfold: AnyTransition { uncover(.top) }
+    /// The page makes room, and it comes up in it whole. It goes the same way: gone first, then the room closes. It never
+    /// runs over what is above or below it.
+    static var unfold: AnyTransition { transition(AnyTransition(Unfold())) }
 
-    /// The same from any edge, for something whose room opens that way.
+    /// A whole page, or a long list, gives way to another in the same place: the old one is gone as the new one comes
+    /// up, both at almost full size. No blur: these are too large to blur in every frame.
+    static var settle: AnyTransition { transition(AnyTransition(Settle())) }
+
+    /// A step deeper, as in Apple's own navigation: the new page comes from the right over the one it came from, which
+    /// moves only a third as far and dims away. Back is the same the other way round.
+    static var over: AnyTransition { transition(AnyTransition(Over())) }
+    static var under: AnyTransition { transition(AnyTransition(Under())) }
+
+    /// Seen from one edge on, as what lies over it moves off.
     static func uncover(_ edge: Edge) -> AnyTransition { transition(AnyTransition(Uncover(edge: edge))) }
 
     /// What takes the place of something above it that closes (`unfold`), `height` tall: it comes up right under that
@@ -58,16 +71,6 @@ extension Theme {
     /// A button pinned at the bottom of the screen: up from under the edge, past the strip below it, and back down.
     static var rise: AnyTransition { transition(.move(edge: .bottom).combined(with: .offset(y: 60))) }
 
-    /// A whole page whose content gives way to what comes next: it goes up as the next comes up under it, and comes back
-    /// down as that one goes.
-    @MainActor static func onward(_ way: PageWay) -> AnyTransition { transition(AnyTransition(Onward(way: way))) }
-
-    /// Rows that take each other's place inside a tile: one set lies to the left, the other to the right. A little
-    /// further than their own width, past the tile's padding.
-    static func swap(_ side: HorizontalEdge) -> AnyTransition {
-        transition(.move(edge: side == .leading ? .leading : .trailing)
-            .combined(with: .offset(x: side == .leading ? -32 : 32)))
-    }
 }
 
 extension View {
@@ -115,12 +118,6 @@ extension View {
     /// themselves the words of every pill changed while the pills moved.
     func changes<ID: Hashable>(with id: ID) -> some View {
         ZStack(alignment: .topLeading) { self.id(id).transition(Theme.change) }
-    }
-
-    /// `Theme.unfold` for something that stays in the layout.
-    func uncovered(_ on: Bool, from edge: Edge = .top) -> some View {
-        clipShape(Uncovered(part: on || Theme.reduceMotion ? 1 : 0, edge: edge))
-            .opacity(on ? 1 : 0)
     }
 
     /// `Theme.grow` for something that stays in the layout.
@@ -219,6 +216,73 @@ private struct GrowStep: ViewModifier, Animatable {
     }
 }
 
+private struct Unfold: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(UnfoldStep(room: phase.isIdentity ? 1 : 0))
+    }
+}
+
+/// One number for the room and the fade, so a turn half way takes both back together. Nothing shows until most of the
+/// room is there: faded evenly all the way, the edge was seen running down over it.
+private struct UnfoldStep: ViewModifier, Animatable {
+    var room: CGFloat
+    var animatableData: CGFloat {
+        get { room }
+        set { room = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(Uncovered(part: room, edge: .top))
+            .opacity(shown(room, from: 0.65))
+    }
+}
+
+private struct Settle: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(SettleStep(place: phase.isIdentity ? 1 : 0))
+    }
+}
+
+/// The two never show at once by more than a trace: what comes starts as what goes is nearly gone.
+private struct SettleStep: ViewModifier, Animatable {
+    var place: CGFloat
+    var animatableData: CGFloat {
+        get { place }
+        set { place = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // From the top: a long list grown from its middle would slide by its first rows.
+            .scaleEffect(0.97 + 0.03 * place, anchor: .top)
+            .opacity(shown(place, from: 0.4))
+    }
+}
+
+/// How much of something is seen when `part` of its way is done: nothing up to `from`, all of it just before the end.
+private func shown(_ part: CGFloat, from: CGFloat) -> CGFloat {
+    let x = min(1, max(0, (part - from) / (0.97 - from)))
+    return x * x * (3 - 2 * x)
+}
+
+/// Solid, for it lies on the page it came from. Moved as one group, like `Slide`.
+private struct Over: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        MoveTransition(edge: .trailing).apply(content: content.background(Theme.background).geometryGroup(), phase: phase)
+    }
+}
+
+private struct Under: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let stands = phase.isIdentity
+        content
+            .geometryGroup()
+            .visualEffect { view, place in view.offset(x: stands ? 0 : -0.3 * place.size.width) }
+            .opacity(stands ? 1 : 0)
+    }
+}
+
 private struct Uncover: Transition {
     let edge: Edge
 
@@ -232,8 +296,7 @@ private struct Follow: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         content
-            .clipShape(Uncovered(part: phase.isIdentity ? 1 : 0, edge: .top))
-            .opacity(phase.isIdentity ? 1 : 0)
+            .modifier(UnfoldStep(room: phase.isIdentity ? 1 : 0))
             .offset(y: phase.isIdentity ? 0 : height)
     }
 }
@@ -273,19 +336,6 @@ private struct Slide: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         MoveTransition(edge: edge).apply(content: content.geometryGroup(), phase: phase)
-    }
-}
-
-/// Its own height is not far enough: the end of the page stopped behind the clock and was cut away there, and the next
-/// one began behind the tab bar.
-private struct Onward: Transition {
-    let way: PageWay
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        let stands = phase.isIdentity, below = (phase == .willAppear) == way.forward
-        content.visualEffect { view, place in
-            view.offset(y: stands ? 0 : below ? place.size.height + 120 : -place.frame(in: .global).maxY - 20)
-        }
     }
 }
 

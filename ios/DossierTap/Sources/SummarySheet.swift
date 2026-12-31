@@ -678,7 +678,7 @@ private struct SummaryContent: View {
                 HStack(spacing: 0) {
                     Text("\(bests.count)").monospacedDigit().rolls(bests.count)
                     Text(" personal best")
-                    if bests.count != 1 { Text("s").transition(Theme.uncover(.leading)) }
+                    if bests.count != 1 { Text("s").transition(Theme.grow(.leading)) }
                 }
                 .font(density.dense ? .subheadline.bold() : .headline)
                 .accessibilityElement(children: .ignore)
@@ -841,7 +841,7 @@ private struct Arrival: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(y: ready ? 0 : 10)
-            .uncovered(ready)
+            .opacity(ready ? 1 : 0)
             .animation(.spring(duration: 0.34, bounce: 0.09).delay(Entrance.lead + delay), value: ready)
     }
 }

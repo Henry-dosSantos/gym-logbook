@@ -359,7 +359,7 @@ struct ProgressScreen: View {
                                 matches(items)
                             }
                         }
-                        .risesOver()
+                        .takesListsPlace()
                     } else {
                         let groups = sections(all)
                         Group {
@@ -398,7 +398,7 @@ struct ProgressScreen: View {
                             }
                             .padding(.top, Theme.group)
                         }
-                        .staysUnderResults()
+                        .givesWayToResults()
                     }
                     if splits { ScrollEnd(shown: $listEnds) }
                 }

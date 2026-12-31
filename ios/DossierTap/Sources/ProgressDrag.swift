@@ -198,7 +198,7 @@ struct ProgressPinButton: View {
                 .overlay {
                     if dragged != nil && !over {
                         Capsule().strokeBorder(Theme.text, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                            .transition(Theme.uncover(.leading))
+                            .transition(Theme.grow())
                     }
                 }
         }

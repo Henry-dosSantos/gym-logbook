@@ -99,7 +99,7 @@ struct SettingsScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
-        .risesOver()
+        .takesListsPlace()
     }
 
     @ViewBuilder private var matchingCards: some View {
@@ -190,8 +190,8 @@ struct SettingsScreen: View {
                 if searching {
                     settingsIndex
                 } else {
-                    AnyView(quickSection).staysUnderResults()
-                    Group { settingsGroups }.staysUnderResults()
+                    AnyView(quickSection).givesWayToResults()
+                    Group { settingsGroups }.givesWayToResults()
                 }
             }
             .animation(Theme.snappy, value: search)
@@ -231,7 +231,7 @@ struct SettingsScreen: View {
                             searchField.frame(minHeight: 52)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: Theme.section) {
-                                    if searching { settingsIndex } else { Group { settingsGroups }.staysUnderResults() }
+                                    if searching { settingsIndex } else { Group { settingsGroups }.givesWayToResults() }
                                 }
                                 .animation(Theme.snappy, value: search)
                                 .padding(.bottom, Theme.group)
@@ -850,7 +850,7 @@ extension SettingsScreen {
                                canDecrease: { model.schedule.restEvery > 1 }, canIncrease: { model.schedule.restEvery < 7 },
                                decrease: { setRestEvery(model.schedule.restEvery - 1) },
                                increase: { setRestEvery(model.schedule.restEvery + 1) })
-                        .transition(Theme.swap(.leading))
+                        .transition(Theme.change)
                 } else {
                     let weekdays = Calendar.log.weekdaySymbols
                     // In the locale's week order, as the days of Other training under it.
@@ -865,7 +865,7 @@ extension SettingsScreen {
                                 withAnimation(Theme.snappy) { model.setSchedule(next) }
                             }
                         }
-                        .transition(Theme.swap(.trailing))
+                        .transition(Theme.change)
                     }
                 }
             }

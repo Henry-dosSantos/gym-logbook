@@ -208,10 +208,10 @@ struct DayEditor: View {
                     }
                     picking = false
                 }
-                .transition(Theme.slide(.trailing))
+                .transition(Theme.over).zIndex(1)
             } else {
                 ExercisePicker(onPick: add, workout: (dayName, exercises.map(\.name)), dismissesOnPick: false)
-                    .transition(Theme.slide(.leading))
+                    .transition(Theme.under)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: cardioPick)
