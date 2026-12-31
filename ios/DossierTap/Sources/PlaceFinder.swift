@@ -32,6 +32,8 @@ import UIKit
     @ObservationIgnored private let store = try? TextStore.applicationSupport()
     /// Made once it is needed (`connect`): most people never turn this on, and it holds up the app's opening.
     @ObservationIgnored private lazy var locator = Locator()
+    /// Since the app was opened.
+    @ObservationIgnored private var askedAgain = false
     private static let file = "place-spots"
 
     private init() {
@@ -118,7 +120,17 @@ import UIKit
 
     /// Puts Today on the place the phone is at. Never during a workout, and never over a place picked by hand that day.
     func look(_ model: AppModel) {
-        guard isOn, isAllowed, !saved.spots.isEmpty, wants(model) else { return }
+        guard isOn, !saved.spots.isEmpty, wants(model) else { return }
+        // "Allow Once" ends with the app: iOS wants to be asked again the next time, or the switch did nothing from then on.
+        if status == .notDetermined, !askedAgain {
+            askedAgain = true
+            Task {
+                await LaunchGate.calm()
+                if wants(model), await allowed() { look(model) }
+            }
+            return
+        }
+        guard isAllowed else { return }
         Task {
             guard let here = await locator.find(kCLLocationAccuracyHundredMeters, newerThan: 120) else { return }
             // Not over the opening, or with a card up: Today changes in view, at rest.
@@ -214,7 +226,7 @@ struct PlaceSwitchCard: View {
                 if finder.isOn, finder.isDenied {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        denied
+                        PermissionNote("Dossier may not see where you are. Allow Location while using the app in the iPhone\u{2019}s Settings.")
                     }
                     .transition(Theme.unfold)
                 }
@@ -231,16 +243,6 @@ struct PlaceSwitchCard: View {
             .padding(.horizontal, 16)
         }
         .animation(Theme.spring, value: finder.isDenied)
-    }
-
-    private var denied: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Dossier may not see where you are. Allow Location while using the app in the iPhone\u{2019}s Settings.")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            PhoneSettingsButton()
-        }
-        .padding(.vertical, 12)
     }
 }
 

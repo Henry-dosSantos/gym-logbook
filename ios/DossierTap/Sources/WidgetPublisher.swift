@@ -12,6 +12,7 @@ final class WidgetPublisher {
 
     private var watching: AnyCancellable?
     private var lastWritten: WidgetSnapshot?
+    private var savedDays: [String: [String]]?
     private var lastControl: LogSetState?
     private let writer = DispatchQueue(label: "widget-snapshot", qos: .utility)
 
@@ -62,7 +63,10 @@ final class WidgetPublisher {
 
     /// The coming days for the watch face (`WatchPlan.days`). A day of a trip is "Away" there as in the widgets.
     var comingDays: [String: String]? {
-        guard let days = lastWritten?.unopened else { return nil }
+        // Opened in the background by the watch, nothing has been written yet: the days from the last time are in the file.
+        // Without them the watch face knew no workout after midnight.
+        if lastWritten == nil, savedDays == nil { savedDays = WidgetSnapshot.load()?.unopened }
+        guard let days = lastWritten?.unopened ?? savedDays else { return nil }
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: .now)
         return (1...6).reduce(into: [:]) { out, offset in

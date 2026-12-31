@@ -19,6 +19,7 @@ import Foundation
 // Check drops: drop sets from the button, Undo and the watch.
 // Check supersets: the rest after a superset round.
 // Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
+// Check rests: a rest goes on when iOS closed the app in the middle of it, and the Watch's Undo and Siri's know the last set.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
 // Check speed SHORT LONG: a tap on the log in the file LONG may not take much longer than on the one in SHORT.
 
@@ -97,6 +98,7 @@ MainActor.assumeIsolated {
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
     case "unlogged": unlogged()
+    case "rests": keptRests()
     case "restDays": restDays()
     case "classes": classes()
     case "tutorial": tutorial()

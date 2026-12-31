@@ -944,7 +944,10 @@ struct CardioCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { offers = currentOffers }
-        .task { await health.refreshRecorded() }
+        .task {
+            await health.refreshRecorded()
+            if await health.askAgain() { await health.refreshRecorded() }
+        }
         .onChange(of: health.recorded) {
             withAnimation(reduceMotion ? nil : Theme.snappy) { offers = currentOffers }
         }
