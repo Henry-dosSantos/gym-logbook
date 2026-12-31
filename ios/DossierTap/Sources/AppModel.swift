@@ -2898,15 +2898,54 @@ final class AppModel: ObservableObject {
         deleteWorkout(entry: entry, dateLine: dateLine)
         // One emptied before it was deleted has nothing to bring back.
         guard text != before, let workout else { return nil }
-        return DeletedWorkout(name: workout.dayName ?? "Workout", date: workout.date, entry: entry, before: before,
+        return DeletedWorkout(name: workout.dayName ?? "Workout", date: workout.date, entries: [entry], before: before,
                               after: text, finished: finished, plans: coming, plansAfter: plans.plans)
     }
 
-    /// Undo still puts `deleted` back exactly: nothing else changed the log since.
-    func canUndoDelete(_ deleted: DeletedWorkout) -> Bool { text == deleted.after }
+    /// `day` has something to clear: a workout in the log, or one coming. Not the plan of a workout under way.
+    func canClear(_ day: DayDate) -> Bool {
+        if historyByDate[day] != nil { return true }
+        guard day >= todayDate, day > todayDate || !today.started,
+              let name = plans.plan(on: day)?.dayName ?? suggestedDayTypes(through: day)[day] else { return false }
+        return !isRestDay(name)
+    }
+
+    /// Clear day: every workout logged on `day` is deleted. A coming day with none becomes Rest, as when Rest is picked
+    /// for it, so its workout waits for the next day. Nil when there was nothing to clear.
+    func clearDayForUndo(_ day: DayDate) -> DeletedWorkout? {
+        guard canClear(day) else { return nil }
+        let before = text, finished = prefs.finished, coming = plans.plans
+        // From the last one up: the places of the others stay what they are.
+        let logged = (historyByDate[day] ?? []).sorted { $0.entry > $1.entry }
+        guard !logged.isEmpty else {
+            let name = coming[day]?.dayName ?? suggestedDayTypes(through: day)[day] ?? "Workout"
+            if day == todayDate { selectDay(nil) }
+            pickWorkout(restDayName, on: day)
+            guard plans.plans != coming else { return nil }
+            return DeletedWorkout(name: name, date: day, entries: [], before: before, after: text, finished: finished,
+                                  plans: coming, plansAfter: plans.plans, cleared: true)
+        }
+        // The workout under way comes back with its list, its exercise on screen and its rest.
+        let kept = deletionForUndo("") {
+            for workout in logged {
+                if let line = dateLine(entry: workout.entry) { deleteWorkout(entry: workout.entry, dateLine: line) }
+            }
+        }
+        guard let kept else { return nil }
+        return DeletedWorkout(name: logged.count == 1 ? logged[0].dayName ?? "Workout" : "\(logged.count) workouts", date: day,
+                              entries: logged.map(\.entry), before: before, after: text, finished: finished, plans: coming,
+                              plansAfter: plans.plans, cleared: true, kept: kept)
+    }
+
+    /// Undo still puts `deleted` back exactly: nothing else changed the log since, or the plans where only they changed.
+    func canUndoDelete(_ deleted: DeletedWorkout) -> Bool {
+        text == deleted.after && (!deleted.entries.isEmpty || plans.plans == deleted.plansAfter)
+    }
 
     func undoDeleteWorkout(_ deleted: DeletedWorkout) {
         guard canUndoDelete(deleted) else { return }
+        if let kept = deleted.kept { return undo(kept) }
+        if deleted.entries.isEmpty { return putBackPlans(deleted.plans, on: deleted.date) }
         setPrefs { $0.finished = deleted.finished }
         let same = plans.plans == deleted.plansAfter
         apply(deleted.before)
@@ -6136,18 +6175,22 @@ struct SessionList {
     }
 }
 
-/// A workout deleted in History, kept for a few seconds so Undo can bring it back.
+/// A workout deleted in History, or a day cleared there, kept for a few seconds so Undo can bring it back.
 struct DeletedWorkout: Identifiable, Equatable {
     let id = UUID()
     let name: String
     let date: DayDate
-    /// Its place in the log.
-    let entry: Int
+    /// The places in the log, in the order they were deleted. None for a planned day.
+    let entries: [Int]
     let before: String
     let after: String
     let finished: String?
     let plans: [DayDate: PlannedWorkout]
     let plansAfter: [DayDate: PlannedWorkout]
+    /// By Clear day.
+    var cleared = false
+    /// What a workout under way needs besides the log.
+    var kept: Deletion?
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 

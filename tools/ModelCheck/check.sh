@@ -54,6 +54,9 @@ run drops "$work/1.txt" drops
 echo "== Log set, Undo, Log set, Undo"
 run backAndForth "$work/1.txt" backAndForth
 
+echo "== Clear day and its Undo"
+run clearing "$work/1.txt" clearing
+
 echo "== Filled warm-ups, undone and deleted"
 run warmups "$work/1.txt" warmups
 

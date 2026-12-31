@@ -757,6 +757,12 @@ struct HistoryScreen: View {
                         .id(logged.id)
                         .transition(Theme.unfold)
                 }
+                if !model.isSample {
+                    clearDay(day, of: workouts.map(\.entry))
+                        .padding(.top, Theme.section - Theme.near)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { spots.clearDay = $0 }
+                        .transition(Theme.unfold)
+                }
             } else {
                 // One piece, that comes up under the workout as that one closes.
                 VStack(alignment: .leading, spacing: 8) { notLogged(day, today: today) }
@@ -791,11 +797,36 @@ struct HistoryScreen: View {
         deleted.reversed().reduce(entry) { place, gone in place >= gone ? place + 1 : place }
     }
 
+    /// At the end of a day with a workout, logged or coming. `what` it holds: once that changes, the first tap is forgotten.
+    private func clearDay<What: Equatable>(_ day: DayDate, of what: What) -> some View {
+        TapTwiceButton(words: "Clear day", again: "Tap again to clear", other: what) {
+            let logged = model.historyByDate[day] ?? []
+            var closing = spots.clearDay + Theme.near
+            for workout in logged { closing += (spots.workouts["session-\(steady(workout.entry))"] ?? 0) + Theme.near }
+            takeAway(closing: closing) {
+                let gone = model.clearDayForUndo(day)
+                return (gone, gone?.entries)
+            }
+        }
+    }
+
     /// Edit workout has closed on its Delete: the workout closes up toward the date, what the day holds now comes up
     /// under it, the day in the month loses its mark, and the page glides to its top, all as one movement.
     private func deleteWorkout(_ target: WorkoutEditTarget, dateLine: String) {
         let id = "session-\(steady(target.entry))"
-        spots.closing = (spots.workouts[id] ?? 0) + 8
+        // Clear day goes with the last one.
+        takeAway(closing: (spots.workouts[id] ?? 0) + spots.clearDay + 2 * Theme.near) {
+            let before = model.text
+            let gone = model.deleteWorkoutForUndo(entry: target.entry, dateLine: dateLine)
+            // One emptied first is gone too, with nothing to undo.
+            return (gone, model.text == before ? nil : [target.entry])
+        }
+    }
+
+    /// `closing`: how tall what goes is, down to where the day's next words stand. `delete` gives what Undo needs, and the
+    /// places in the log that went, nil when nothing changed.
+    private func takeAway(closing: CGFloat, _ delete: () -> (gone: DeletedWorkout?, entries: [Int]?)) {
+        spots.closing = closing
         spots.home = nil
         spots.turn += 1
         let turn = spots.turn
@@ -804,11 +835,11 @@ struct HistoryScreen: View {
         // No spring: it runs the height of a workout, and would swing past the date.
         let motion = Theme.motion(.smooth(duration: 0.4))
         withAnimation(motion) {
-            let before = model.text
-            let gone = model.deleteWorkoutForUndo(entry: target.entry, dateLine: dateLine)
-            guard model.text != before else { return }
-            deleted.append(target.entry)
-            undo.deleted = gone
+            let done = delete()
+            guard let entries = done.entries else { return }
+            switchingName = nil
+            deleted += entries
+            undo.deleted = done.gone
             // With it, not after: what is next on this day would come in late.
             refreshSuggestions()
         }
@@ -824,7 +855,7 @@ struct HistoryScreen: View {
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             undo.deleted = nil
             guard model.canUndoDelete(gone) else { return }
-            if deleted.last == gone.entry { deleted.removeLast() }
+            if deleted.suffix(gone.entries.count).elementsEqual(gone.entries) { deleted.removeLast(gone.entries.count) }
             model.undoDeleteWorkout(gone)
             let day = gone.date
             if year != day.year || month != day.month {
@@ -934,6 +965,11 @@ struct HistoryScreen: View {
             Button(name == nil ? "Plan day" : "Edit plan") { route.historyPlan = PlanTarget(date: day) }
                 .buttonStyle(.second)
                 .padding(.top, Theme.block)
+            if let name, !rest, !model.isSample, day > model.todayDate || !model.today.started {
+                clearDay(day, of: name)
+                    .padding(.top, Theme.section)
+                    .transition(Theme.unfold)
+            }
         }
     }
 
@@ -1169,7 +1205,7 @@ struct HistoryScreen: View {
     var deleted: DeletedWorkout?
 }
 
-/// "Pull deleted" with Undo above the tabs for 10 seconds, or until the log changes in another way.
+/// "Pull deleted" or "Pull cleared" with Undo above the tabs for 10 seconds, or until the log changes in another way.
 private struct DeletedWorkoutBar: View {
     let state: DeletedWorkoutState
     let margin: CGFloat
@@ -1182,7 +1218,8 @@ private struct DeletedWorkoutBar: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if let gone = shown {
-                UndoBar(text: "\(gone.name) deleted", icon: "trash", label: "Undo delete \(gone.name)", id: gone.id,
+                UndoBar(text: "\(gone.name) \(gone.cleared ? "cleared" : "deleted")", icon: "trash",
+                        label: "Undo \(gone.cleared ? "clear" : "delete") \(gone.name)", id: gone.id,
                         seconds: 10, margin: margin) {
                     undo(gone)
                 } dismiss: { id in
@@ -1230,6 +1267,8 @@ private final class SwitcherSpots {
     /// How tall each workout on the page is, and the one being deleted with the gap under it.
     var workouts: [String: CGFloat] = [:]
     var closing: CGFloat = 0
+    /// Clear day under a day's workouts, with the gap over it.
+    var clearDay: CGFloat = 0
 
     /// How far the page is scrolled, and how far it can be.
     var y: CGFloat = 0
