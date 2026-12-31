@@ -246,9 +246,9 @@ struct CardioForm: View {
                     minutes = clock.finish()
                     reach[.minutes] = max(reach[.minutes] ?? 0, minutes)
                 }))
-                .transition(Theme.slide(.trailing))
+                .transition(Theme.over).zIndex(1)
             } else {
-                form.transition(Theme.slide(.leading))
+                form.transition(Theme.under)
             }
         }
         // The two pass each other inside the card, or from edge to edge of the workout's page.
@@ -908,12 +908,12 @@ struct CardioCard: View {
                     withAnimation(Theme.spring) { model.logHold(pick, sets) }
                     dismiss()
                 }
-                .transition(Theme.slide(.trailing))
+                .transition(Theme.over).zIndex(1)
             } else if let pick {
                 CardioForm(name: pick, standalone: true, last: model.lastBout(pick), timed: !model.isSample, onLog: onLog)
-                    .transition(Theme.slide(.trailing))
+                    .transition(Theme.over).zIndex(1)
             } else {
-                list.transition(Theme.slide(.leading))
+                list.transition(Theme.under)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: pick)
@@ -1275,7 +1275,7 @@ struct ClassLogCard: View {
         ZStack {
             if cooling {
                 CooldownCard()
-                    .transition(Theme.slide(.trailing))
+                    .transition(Theme.over).zIndex(1)
             } else {
                 CardioForm(name: name, title: name, standalone: true, host: .classLog(name), onCooldown: { entry in
                     log(entry)
@@ -1284,7 +1284,7 @@ struct ClassLogCard: View {
                     log(entry)
                     dismiss()
                 }
-                .transition(Theme.slide(.leading))
+                .transition(Theme.under)
             }
         }
         .clipped()

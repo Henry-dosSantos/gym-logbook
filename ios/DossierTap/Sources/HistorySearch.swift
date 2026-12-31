@@ -76,7 +76,7 @@ struct HistorySearch: View {
             if results {
                 resultsPage
                     .geometryGroup()
-                    .transition(Theme.transition(.offset(y: 1000)).animation(SearchResults.motion))
+                    .transition(Theme.settle.animation(SearchResults.motion))
                     .zIndex(1)
             }
             bar

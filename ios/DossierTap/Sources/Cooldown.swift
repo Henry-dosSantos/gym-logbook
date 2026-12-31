@@ -23,16 +23,16 @@ struct CooldownCard: View {
         ZStack {
             switch page {
             case .menu:
-                menu.transition(Theme.slide(.leading))
+                menu.transition(Theme.under)
             case .cardio(let name):
                 CardioForm(name: name, standalone: true, startMinutes: 10, last: model.lastBout(name)) { entry in
                     model.logCardio(entry)
                     dismiss()
                 }
-                .transition(Theme.slide(.trailing))
+                .transition(Theme.over).zIndex(1)
             case .routine(let kind):
                 CooldownRoutine(kind: kind, moves: kind.moves(lower: lower), back: { go(.menu) })
-                    .transition(Theme.slide(.trailing))
+                    .transition(Theme.over).zIndex(1)
             }
         }
         .clipped()

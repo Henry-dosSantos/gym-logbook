@@ -55,10 +55,10 @@ struct SetupFlow: View {
                                go(to: .split)
                            },
                            start: importing)
-                    .transition(Theme.slide(.trailing))
+                    .transition(Theme.over).zIndex(1)
             } else {
                 pages
-                    .transition(Theme.slide(.leading))
+                    .transition(Theme.under)
             }
         }
         .background(Theme.background)

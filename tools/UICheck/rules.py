@@ -37,6 +37,12 @@ RULES = [
     ("gone since Henry's pick of Apple's way (2026-12-30): Theme.change for .sweep and .roll, .changes(with:) for .swept, "
      ".fills for .spreads, and .rolls takes only the words",
      r"Theme\.(sweep|roll\b|lines)|\.(swept|spreads)\(|\.rolls\(.*\b(past|room):", {}),
+    ("an edge that runs over a thing that stands still is a slide show's wipe (Henry, 2026-12-30): .unfold for what the page "
+     "makes room for, .change or .grow in place. .uncover only for what lies under something that moves off it",
+     r"Theme\.uncover\(|\.uncovered\(", {"SwipeToDelete.swift": 1, "NoteDeleteSwipe.swift": 1, "CardCover.swift": 1}),
+    ("whole pages do not push each other up, down or aside like slides (Henry, 2026-12-30): Theme.settle in place, .over and "
+     ".under for a step deeper, .turnsPage for pages in an order",
+     r"Theme\.(onward|swap)\b|\.transition\(Theme\.slide\(\.(trailing|top)\)|\.offset\(y: \d{3,}\)\)", {}),
     ("nothing shrinks to a point or grows out of one (Henry, 2026-12-30): Theme.grow or .grown(on), which fade it over the "
      "last of its size",
      r"\.scale\(scale: 0?\.[0-4]|scaleEffect\(.*(?:[?:] *0(?:\.[0-4]\d*)? *[:,)]|max\(0\.0)",

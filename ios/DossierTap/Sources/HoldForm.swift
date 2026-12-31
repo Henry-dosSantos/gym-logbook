@@ -52,9 +52,9 @@ struct HoldForm: View {
             if timing {
                 CardioTimerPage(name: name, standalone: true, tight: false, skipTo: nil, onSkip: {}, fills: "time",
                                 onClose: { dismiss() }, onFinish: { seconds = clock.finishSeconds() })
-                    .transition(Theme.slide(.trailing))
+                    .transition(Theme.over).zIndex(1)
             } else {
-                form.transition(Theme.slide(.leading))
+                form.transition(Theme.under)
             }
         }
         .clipped()

@@ -2571,7 +2571,7 @@ struct WorkoutView: View {
             .accessibilityHint(ramp.learned ? "Learned from the warm-ups you typed before"
                                : "A suggestion. The warm-ups you change are what it learns from")
             .accessibilityIdentifier("Fill warm-up ramp")
-            .transition(Theme.uncover(.trailing))
+            .transition(Theme.change)
         }
     }
 
@@ -2785,7 +2785,7 @@ struct WorkoutView: View {
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel("Delete warm-up")
-                        .transition(Theme.uncover(.trailing))
+                        .transition(Theme.change)
                     } else {
                         rampButton
                     }
@@ -2800,9 +2800,7 @@ struct WorkoutView: View {
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .animation(reduceMotion ? nil : Theme.spring, value: model.rampToFill.isEmpty)
-                // Solid and on top: it comes in over the suggestion, which folds up behind it.
-                .background(Theme.background)
-                .zIndex(1)
+                // In the place of the suggestion, which goes the same way.
                 .transition(Theme.change)
             } else if case .next = main, !showsUndo {
                 oneMoreSet.transition(Theme.grow())
@@ -2812,8 +2810,7 @@ struct WorkoutView: View {
             } else if logs, warming, !model.rampToFill.isEmpty, let ramp = model.currentRamp {
                 AnyView(rampCard(model.rampToFill, learned: ramp.learned))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    // Covered from its bottom edge up as Log set or the logged warm-ups take its room.
-                    .transition(Theme.unfold)
+                    .transition(Theme.change)
             } else if logs, warming, model.currentWarmups.isEmpty {
                 // Nothing to suggest (no weight yet, or bodyweight).
                 Button { enterWarmupMode() } label: {
@@ -2822,8 +2819,7 @@ struct WorkoutView: View {
                 .buttonStyle(.press)
                 .accessibilityLabel("Warm-up")
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                // Covered from its top as Log set grows down over it.
-                .transition(Theme.uncover(.bottom))
+                .transition(Theme.change)
             }
         }
         .animation(reduceMotion ? nil : undos.pace, value: model.currentSets.isEmpty)

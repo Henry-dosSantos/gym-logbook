@@ -28,8 +28,6 @@ struct HomeView: View {
     @State private var listFloor = ListFloor()
     /// The day of the week that is open over the page.
     @State private var peek = DayPeek()
-    /// Which way Today goes from one state to the next.
-    @State private var stage = PageWay()
     /// The name on its way as it is swiped.
     @State private var nameSlide = NameSlide()
     /// The current touch on the name pulled the list open by sliding down.
@@ -112,8 +110,6 @@ struct HomeView: View {
             let pad = screen.pairs(in: geo) && !typeSize.isAccessibilitySize
             let stacked = Fold.of(geo).above != nil
             let finished = showsFinished
-            // The day before the workout, the workout, and after it, one under the other.
-            let _ = stage.turned(to: finished ? 2 : showsActiveWorkout ? 1 : 0)
             // Kept out of sight while a second workout is underway: it is Today again if all of that is taken back.
             if finished || keepsFinished {
                 Held(still: !model.workoutFinished) {
@@ -143,7 +139,7 @@ struct HomeView: View {
                 .accessibilityHidden(!finished)
                 // The second workout's own finished page comes in as a new one.
                 .id(remembered.session)
-                .transition(Theme.onward(stage))
+                .transition(Theme.settle)
             }
             if finished {
                 EmptyView()
@@ -153,7 +149,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { activeColumns }
                     else { activeWorkout(tight: tight) }
                 }
-                .transition(Theme.onward(stage))
+                .transition(Theme.settle)
             } else {
                 Group {
                     if model.idleRestDay { illustratedRest(paired: pad, tight: tight) }
@@ -162,7 +158,7 @@ struct HomeView: View {
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
                 }
-                .transition(Theme.onward(stage))
+                .transition(Theme.settle)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listFloor.page = $0 }
@@ -1089,7 +1085,7 @@ struct HomeView: View {
                         Text(verbatim: count)
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
                             .rolls(count, alignment: .trailing)
-                            .transition(Theme.uncover(.trailing))
+                            .transition(Theme.grow(.trailing))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -1889,10 +1885,10 @@ struct HomeView: View {
                                 Text(step.left == 1 ? "1 set left" : "\(step.left) sets left")
                                     .font(.subheadline).foregroundStyle(Theme.mid)
                                     .rolls(step.left, alignment: .trailing)
-                                    .transition(Theme.uncover(.trailing))
+                                    .transition(Theme.grow(.trailing))
                             } else {
                                 targetPill(step)
-                                    .transition(Theme.uncover(.trailing))
+                                    .transition(Theme.grow(.trailing))
                             }
                         }
                         .foregroundStyle(Theme.text)
@@ -2417,7 +2413,7 @@ struct WorkoutList: View {
                                 // Past the gap and under the next one's round end, or the two ends left a notch.
                                 .padding(.bottom, last ? 0 : -14)
                                 .grown(!loose, .top)
-                                .transition(Theme.uncover(.top))
+                                .transition(Theme.grow(.top))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -2429,7 +2425,7 @@ struct WorkoutList: View {
                                 .foregroundStyle(Theme.text)
                                 .frame(height: 20)
                                 .grown(!loose, .leading)
-                                .transition(Theme.uncover(.leading))
+                                .transition(Theme.grow(.leading))
                                 .accessibilityHidden(true)
                         }
                     }

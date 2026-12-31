@@ -243,17 +243,17 @@ struct ExercisePicker: View {
                             .padding(.horizontal, Theme.margin)
                             .slidesOver(gap: Theme.section)
                     }
-                    // The two lists stand side by side: picking one slides it in as the other leaves.
+                    // Picking one of the two lists: it takes the other's place.
                     ZStack(alignment: .top) {
                         switch tab {
                         case .yours:
                             VStack(alignment: .leading, spacing: Theme.section) { yours }
                                 .padding(.horizontal, Theme.margin)
-                                .transition(Theme.transition(.move(edge: .leading)))
+                                .transition(Theme.settle)
                         case .catalog:
                             catalogList
                                 .padding(.horizontal, Theme.margin)
-                                .transition(Theme.transition(.move(edge: .trailing)))
+                                .transition(Theme.settle)
                         }
                     }
                     .background { Theme.background.padding(.top, -Theme.section) }
@@ -643,9 +643,9 @@ struct ExercisePicker: View {
                 VStack(spacing: 8) {
                     ForEach(catalogGroups + (offersCardio ? [.cardio] : []), id: \.title) { catalogGroup($0, mine: mine) }
                 }
-                .staysUnderResults()
+                .givesWayToResults()
             } else {
-                catalogResults(mine).risesOver()
+                catalogResults(mine).takesListsPlace()
             }
         }
     }

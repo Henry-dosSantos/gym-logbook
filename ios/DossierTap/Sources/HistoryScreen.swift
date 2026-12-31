@@ -224,18 +224,14 @@ struct HistoryScreen: View {
             monthHeader(days)
             ZStack(alignment: .top) {
                 if jumping {
-                    // On the tile's own color and over the days: where it is the taller of the two, its last line ran
-                    // across the weekdays.
                     jumpPanel(days)
-                        .background(Theme.tile)
-                        .transition(Theme.slide(.top))
-                        .zIndex(1)
+                        .transition(Theme.change)
                 } else {
                     grid(byDate, today: today, available: available, leastRow: leastRow)
-                        .transition(Theme.slide(.bottom))
+                        .transition(Theme.change)
                 }
             }
-            // The months come down over the days from under the title as the days go down. Out to the tile's edge.
+            // The months take the days' place. Out to the tile's edge.
             .padding(.horizontal, 10)
             .clipped()
             .padding(.horizontal, -10)
