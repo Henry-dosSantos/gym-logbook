@@ -587,7 +587,7 @@ struct WorkoutEditor: View {
     }
 
     private var deleteWorkout: some View {
-        DeleteWorkoutButton(other: gone?.id) {
+        TapTwiceButton(words: "Delete workout", again: "Tap again to delete", other: gone?.id) {
             guard !deleting, !saving else { return }
             // A name still being typed goes with it, or it would land on the next workout.
             deleting = true
@@ -612,11 +612,13 @@ struct WorkoutEditor: View {
     }
 }
 
-/// Asks on the spot: the first tap turns it red, the second deletes. It keeps its own state, so the tap draws only the
-/// button again and not every exercise over it.
-private struct DeleteWorkoutButton: View {
-    /// The last thing deleted on the page: another delete puts this one back to its first tap.
-    let other: UUID?
+/// Delete workout and Clear day. Asks on the spot: the first tap turns it red, the second does it. It keeps its own
+/// state, so the tap draws only the button again and not every exercise over it.
+struct TapTwiceButton<Other: Equatable>: View {
+    let words: String
+    let again: String
+    /// What it is about, or the last thing deleted on the page: another one puts this back to its first tap.
+    let other: Other
     let delete: () -> Void
     @State private var on = false
 
@@ -631,7 +633,7 @@ private struct DeleteWorkoutButton: View {
             // The trash stays, and only the words change.
             HStack(spacing: 8) {
                 Image(systemName: "trash")
-                Text(on ? "Tap again to delete" : "Delete workout").rolls(on)
+                Text(on ? again : words).rolls(on)
             }
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 52)

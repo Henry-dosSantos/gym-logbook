@@ -250,6 +250,8 @@ private final class PlanMemo {
     var proxy: ScrollViewProxy?
     /// Takes the boxes' room away once the list has glided out of it.
     var rooming: Task<Void, Never>?
+    /// The day was just cleared, and the page is on its way to its top.
+    var clearing = false
     /// The exercises and the effort before the first of several picks of an effort, and the exercises after the last.
     var ease: (rows: [PlanRow], effort: Effort, after: [PlanRow])?
     /// What the page asks of the whole log, looked up once. Asked at every step of a slide, it went through every workout
@@ -486,6 +488,7 @@ struct PlanEditor: View {
                     title
                         .padding(.horizontal, 6)
                         .padding(.bottom, 6)
+                        .id(Self.top)
                     if !resting {
                         let ids = draft.rows.map(\.id)
                         VStack(spacing: 10) {
@@ -507,6 +510,11 @@ struct PlanEditor: View {
                             .transition(Theme.unfold)
                     }
                     GoingAwayButton(date: date, leave: { leave(for: $0) })
+                    if !resting, !model.isSample, !draft.dayName.isEmpty || !draft.rows.isEmpty {
+                        TapTwiceButton(words: "Clear day", again: "Tap again to clear", other: draft, delete: clearDay)
+                            .padding(.top, Theme.section - 10)
+                            .transition(Theme.unfold)
+                    }
                     Color.clear.frame(height: 0).id(Self.end).accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
@@ -537,7 +545,7 @@ struct PlanEditor: View {
 
     /// Room for the boxes at the end of the list. Not while an exercise is carried: the page would move under it.
     private func makeRoom() {
-        guard lifted == nil else { return }
+        guard lifted == nil, !memo.clearing else { return }
         let next = pick == nil ? 0 : dockHeight + 16
         guard next != room else { return }
         let least = strip + Theme.section
@@ -575,6 +583,7 @@ struct PlanEditor: View {
         }
     }
 
+    private static let top = "planTop"
     private static let end = "planEnd"
 
     private var justOpened: Bool { Date().timeIntervalSince(opened) < 0.25 }
@@ -1862,6 +1871,24 @@ struct PlanEditor: View {
                                           : model.suggestedPlan(name, on: date, effort: now))
         other.effort = picked
         show(other, tag)
+    }
+
+    /// The day becomes Rest, in one step of Undo. The button is at the page's end: the page would drop by all that goes in
+    /// one frame, so it keeps its length until it has glided to its top.
+    private func clearDay() {
+        memo.rooming?.cancel()
+        if let page = memo.page, page.contentOffset.y > 1 {
+            memo.clearing = true
+            room = max(room, page.contentOffset.y + page.containerSize.height)
+        }
+        pickDay(restDayName)
+        guard memo.clearing else { return }
+        withAnimation(glide) { memo.proxy?.scrollTo(Self.top, anchor: .top) }
+        memo.rooming = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            memo.clearing = false
+            makeRoom()
+        }
     }
 
     private func followSchedule() {

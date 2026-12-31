@@ -16,7 +16,7 @@ extension RandomUse {
         let entry = max(0, m.doc.entries.count - 1 - (chance(2) ? 0 : Int.random(in: 0..<30, using: &random)))
         func effort() -> Effort { Effort.allCases.randomElement(using: &random)! }
         func weekdays() -> [Int] { (1...7).filter { _ in chance(3) } }
-        switch Int.random(in: 0..<(travels ? 60 : 50), using: &random) {
+        switch Int.random(in: 0..<(travels ? 61 : 51), using: &random) {
         case 0: m.setSchedule(Schedule(mode: .rotation, restEvery: Int.random(in: 1...7, using: &random))); return ("rotation", 0...0)
         case 1:
             m.setSchedule(Schedule(mode: .weekly, weekly: (0..<7).map { _ in chance(3) ? restDayName : pick(days) ?? restDayName }))
@@ -191,7 +191,17 @@ extension RandomUse {
             if chance(2) { m.removeRecorded(bout) }
             return ("run from the Watch", 0...0)
         case 46: if m.sessionActive { m.rename(pick(["Push", "Arms", "Legs", ""])!) }; return ("rename today", 0...0)
-        case 47, 50...:
+        case 50:
+            let day = pick([m.todayDate.adding(days: some), m.workout(entry: entry)?.date ?? m.todayDate])!
+            let before = m.persistedText, plans = m.plans.plans, staged = m.persistedText != m.text
+            guard let gone = m.clearDayForUndo(day) else { return ("nothing", 0...0) }
+            if m.historyByDate[day] != nil { fail("\(day.logText) was cleared and has a workout") }
+            guard chance(2), m.canUndoDelete(gone) else { return ("clear day", nil) }
+            m.undoDeleteWorkout(gone)
+            if !staged, m.persistedText != before { fail("a cleared day didn't come back as it was") }
+            if m.plans.plans != plans { fail("a cleared day's plans didn't come back") }
+            return ("clear day, undone", nil)
+        case 47, 51...:
             guard travels else { m.wake(); return ("wake", 0...0) }
             if chance(3) {
                 let zone = pick(["America/New_York", "Asia/Tokyo", "Pacific/Auckland", "America/Los_Angeles", "Asia/Kolkata", "Pacific/Honolulu"])!
