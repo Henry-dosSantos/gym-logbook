@@ -256,6 +256,18 @@ for i, l in enumerate(body("WorkoutView.swift", "struct WorkoutView: View", "\np
 # A highlight that travels between rows by matched geometry was in two rows at once when a set was logged and undone fast.
 if "matchedGeometryEffect" in (root / "SetTable.swift").read_text(encoding="utf-8"):
     found.append("SetTable.swift: the highlight is one view that `SetStack` places, not one in each row")
+# Every button shows that it is pressed, also on a quick tap (GlassPress and FlatPress in Theme.swift watch the finger; iOS
+# holds a button's own state back for 0.15 s in a page that scrolls).
+for path in sorted(root.rglob("*.swift")):
+    text = path.read_text(encoding="utf-8")
+    for style in re.finditer(r"^(?:private )?struct (\w+): ButtonStyle \{.*?^\}", text, re.M | re.S):
+        if style[1] not in ("StillButtonStyle", "PadKeyStyle") and not re.search(
+                r"GlassPress\(|FlatPress\(|TouchDown\(|GlassSquircleStyle\(", style[0]):
+            found.append(f"{path.name}: {style[1]} shows no press: GlassPress for glass, .press for the rest (Theme.swift)")
+# What a finger lets go of goes on at the finger's speed: `.letGo(left:speed:)`, `RowPull.settle` or a spring that is given it.
+for name in ("NameSwipe.swift", "WeekSwipe.swift", "LiftSwipe.swift"):
+    if not re.search(r"\.letGo\(left:|initialVelocity:", (root / name).read_text(encoding="utf-8")):
+        found.append(f"{name}: let go, it carries on at the finger's speed (.letGo)")
 # The Watch has twins of these moves: the same both ways there too, and nothing from a point.
 for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(encoding="utf-8").splitlines(), 1):
     if re.search(r"\.asymmetric\(|\.scale\(scale: 0?\.[0-4]", l):

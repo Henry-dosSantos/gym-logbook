@@ -1,3 +1,4 @@
+import DossierCore
 import SwiftUI
 import UIKit
 
@@ -413,12 +414,11 @@ struct CardStage<Card: View>: View {
 
     private func released(_ value: DragGesture.Value) {
         guard !letGo, held == nil, !closeGuard.pad.contains(value.startLocation) else { return }
-        let travel = value.translation.height
-        let flick = travel >= 38 && value.velocity.height > 520
         // Unsaved edits: the card springs back and asks (its Discard changes? card) instead of closing.
-        guard grip.holds, travel >= 84 || flick, closeGuard.allows() else { return springBack(at: value.velocity.height) }
+        let fall = value.velocity.height
+        guard grip.holds, cardCloses(pulled: value.translation.height, speed: fall, way: way), closeGuard.allows() else { return springBack(at: fall) }
         letGo = true
-        speed = value.velocity.height
+        speed = fall
         closeByHand()
     }
 

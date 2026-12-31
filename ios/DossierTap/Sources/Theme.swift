@@ -245,18 +245,31 @@ extension Glass {
 /// back" when scrolling up to the top; reproduced in the CI tour's "glass drag settings" strip). A button's press
 /// state waits while the scroll view decides and is cancelled by a scroll, so this only ever shows on a real tap.
 /// Only the buttons of the top bars keep `.interactive()`; tools/UICheck/rules.py fails CI on any other use.
-/// A main button (Start, Log set) answers the touch itself: see `answersTouch`.
+/// A main button (Start, Log set) answers from the moment the finger lands: `atOnce`.
+///
+/// A scrolling page holds a button's press state back for 0.15 s, and most taps are over by then: they showed nothing. So
+/// the finger is watched too (`TouchDown`), and a press shows once it has rested for a moment, or as it lifts, for 0.1 s at
+/// least. A finger that sets off to scroll is gone from its spot before that.
 struct GlassPress: ViewModifier {
     let isPressed: Bool
+    /// The main button: from the moment the finger lands.
+    var atOnce = false
+    @State private var touched = false
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let down = isPressed || touched && enabled
         content
-            .modifier(PressScale(isPressed: isPressed && !reduceMotion, grows: true))
-            .brightness(isPressed ? 0.06 : 0)
-            .animation(isPressed ? .spring(duration: 0.16, bounce: 0) : PressScale.back, value: isPressed)
+            .modifier(PressScale(isPressed: down && !reduceMotion, grows: true))
+            .brightness(down ? 0.06 : 0)
+            .animation(down ? .spring(duration: 0.16, bounce: 0) : PressScale.back, value: down)
+            .gesture(TouchDown(wait: atOnce ? 0 : 0.06) { touched = $0 })
     }
 }
+
+/// The shortest a press shows, however quick the tap.
+private let shortestPress: TimeInterval = 0.1
 
 /// Every button moves by about the same few points under the finger, whatever its size (Henry's pick, 2026-12-30). By
 /// one share of its width, Log set grew by 14 points and a round button by not quite 2.
@@ -355,46 +368,46 @@ struct PrimaryButtonStyle: ButtonStyle {
             .contentShape(shape)
             .glassEffect(.regular.tint(tint), in: shape)
             .glassEffectTransition(.identity)
-            .modifier(AnswersTouch(isPressed: configuration.isPressed))
+            .modifier(GlassPress(isPressed: configuration.isPressed, atOnce: true))
             .modifier(PressHaptic(feedback: haptic, isPressed: configuration.isPressed))
     }
 }
 
-/// `GlassPress` from the moment the finger lands. In a page that scrolls, iOS holds a button's own press state back for
-/// about 0.15 s, and a quick tap is over by then: the button showed nothing until its work was done. A finger that moves
-/// on to scroll lets go of it again.
-private struct AnswersTouch: ViewModifier {
-    let isPressed: Bool
-    @Environment(\.isEnabled) private var enabled
-    @State private var touched = false
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(GlassPress(isPressed: isPressed || touched && enabled))
-            .gesture(TouchDown { touched = $0 })
-    }
-}
-
 /// Tells when a finger is on a view and still. It never takes the touch: taps, holds and scrolls go on as without it.
-private struct TouchDown: UIGestureRecognizerRepresentable {
+struct TouchDown: UIGestureRecognizerRepresentable {
+    /// How long the finger rests before it is told, 0 for at once. One that lifts sooner is told as it lifts.
+    var wait: TimeInterval = 0
     let changed: (Bool) -> Void
 
     final class Watcher: UIGestureRecognizer {
+        var wait: TimeInterval = 0
         var changed: (Bool) -> Void = { _ in }
         private var start: CGPoint?
+        private var shown = false
+        private var since: TimeInterval = 0
+        /// Counts what is still to come, so that the end of one tap can't end the next one's press.
+        private var turn = 0
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             guard start == nil, let touch = touches.first else { return }
+            // This finger stops a page that is still running: that is no press.
+            guard !Self.stopsScroll(touch.view) else { return state = .failed }
             start = touch.location(in: nil)
-            changed(true)
+            turn += 1
+            guard wait > 0 else { return show() }
+            after(wait) { if $0.start != nil { $0.show() } }
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-            guard let start, let now = touches.first?.location(in: nil), hypot(now.x - start.x, now.y - start.y) > 8 else { return }
+            guard let start, let now = touches.first?.location(in: nil),
+                  hypot(now.x - start.x, now.y - start.y) > (shown ? 8 : 4) else { return }
             over()
         }
 
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { over() }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if start != nil { show() }
+            over()
+        }
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { over() }
         override func reset() {
             super.reset()
@@ -406,10 +419,40 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
             state = .failed
         }
 
+        private func show() {
+            guard !shown else { return }
+            shown = true
+            since = ProcessInfo.processInfo.systemUptime
+            changed(true)
+        }
+
         private func letGo() {
             guard start != nil else { return }
             start = nil
-            changed(false)
+            turn += 1
+            guard shown else { return }
+            after(shortestPress - (ProcessInfo.processInfo.systemUptime - since)) {
+                $0.shown = false
+                $0.changed(false)
+            }
+        }
+
+        /// Unless another touch or its end comes first.
+        private func after(_ seconds: TimeInterval, _ then: @escaping (Watcher) -> Void) {
+            guard seconds > 0 else { return then(self) }
+            let this = turn
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                if let self, self.turn == this { then(self) }
+            }
+        }
+
+        private static func stopsScroll(_ view: UIView?) -> Bool {
+            var next = view
+            while let now = next {
+                if let scroll = now as? UIScrollView, scroll.isDecelerating { return true }
+                next = now.superview
+            }
+            return false
         }
 
         override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
@@ -428,6 +471,7 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
         watcher.cancelsTouchesInView = false
         watcher.delaysTouchesEnded = false
         watcher.delegate = context.coordinator
+        watcher.wait = wait
         watcher.changed = changed
         return watcher
     }
@@ -579,15 +623,49 @@ struct FluidButtonStyle: ButtonStyle {
     var anchor: UnitPoint = .center
     /// False: comes back up without swinging past its size.
     var bounces = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .wordReach(word)
-            .modifier(PressScale(isPressed: configuration.isPressed && !reduceMotion, grows: false, anchor: anchor))
-            .animation(configuration.isPressed || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back,
-                       value: configuration.isPressed)
+            .modifier(FlatPress(isPressed: configuration.isPressed, anchor: anchor, bounces: bounces))
             .modifier(PressHaptic(feedback: haptic ? .impact(weight: .light) : nil, isPressed: configuration.isPressed))
+    }
+}
+
+/// The press of something that is not glass. A row waits to see whether the finger scrolls, as Apple's lists do, so on a
+/// quick tap the press comes as the finger lifts: it stays for a moment then, or nothing was seen of it.
+private struct FlatPress: ViewModifier {
+    let isPressed: Bool
+    let anchor: UnitPoint
+    let bounces: Bool
+    @State private var stays = false
+    @State private var tap = Tap()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    final class Tap {
+        var began: TimeInterval = 0
+        var turn = 0
+    }
+
+    func body(content: Content) -> some View {
+        let down = isPressed || stays
+        content
+            .modifier(PressScale(isPressed: down && !reduceMotion, grows: false, anchor: anchor))
+            .animation(down || !bounces ? .spring(duration: 0.18, bounce: 0) : PressScale.back, value: down)
+            .onChange(of: isPressed) { _, now in if bounces { pressed(now) } }
+    }
+
+    private func pressed(_ now: Bool) {
+        tap.turn += 1
+        let this = tap.turn, time = ProcessInfo.processInfo.systemUptime
+        if now {
+            tap.began = time
+            stays = true
+            return
+        }
+        let left = shortestPress - (time - tap.began)
+        guard left > 0 else { return stays = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + left) { if tap.turn == this { stays = false } }
     }
 }
 

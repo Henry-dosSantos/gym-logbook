@@ -932,7 +932,7 @@ private struct SummarySwipeDelete: ViewModifier {
                 }
                 .onEnded { value in
                     let d = value.translation
-                    if d.width < -70, -d.width > abs(d.height) * 4 { request() }
+                    if d.width < -70, value.velocity.width < 300, -d.width > abs(d.height) * 4 { request() }
                 })
             .accessibilityAction(named: "Delete exercise", request)
     }

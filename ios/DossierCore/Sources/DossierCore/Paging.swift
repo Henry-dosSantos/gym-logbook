@@ -94,3 +94,31 @@ public func reorderDestination(mids: [Double], from: Int, current: Int, center: 
 public func tabOrder(sessionActive: Bool) -> [String] {
     sessionActive ? ["today", "workout", "history", "progress", "settings"] : ["today", "history", "progress", "settings"]
 }
+
+/// Where something let go at `speed` (points a second) would come to rest by itself, in points from here: UIScrollView's
+/// normal deceleration, as Apple works it out in "Designing Fluid Interfaces" (WWDC 2018).
+public func coasts(_ speed: Double) -> Double { speed / 1000 * 0.998 / (1 - 0.998) }
+
+/// Whether a card pulled down `pulled` points and let go at `speed` (points a second, down) closes: where it was heading
+/// decides, not only how far it had come. Pushed back up as it is let go, it stays. `way`: from its place to off the screen.
+public func cardCloses(pulled: Double, speed: Double, way: Double) -> Bool {
+    pulled > 30 && pulled + coasts(speed) > min(180, max(60, way / 2))
+}
+
+/// How a page let go by a finger goes on to its place at the finger's own speed: a curve with a real end, unlike a spring,
+/// for what may only happen once it stands. `rate`: the finger's speed toward that place, as a share of what is left a
+/// second. `slope` is how steep the curve starts, in ways per its own time.
+public func letGoCurve(rate: Double) -> (seconds: Double, slope: Double) {
+    guard rate.isFinite, rate > 0 else { return (0.34, 0) }
+    // Steeper than 4 it is nearly there in the first frames, and looks like a cut.
+    let seconds = min(0.34, max(0.2, 4 / rate))
+    return (seconds, min(4, rate * seconds))
+}
+
+/// A switch under a finger that slides over it: 12 points turn it, either way, as often as the finger turns round. `from`:
+/// where it was turned last, moved along while the finger goes further that way.
+public func switchSlide(isOn: Bool, from: Double, across: Double) -> (isOn: Bool, from: Double) {
+    let way = isOn ? across - from : from - across
+    if way > 0 { return (isOn, across) }
+    return way < -12 ? (!isOn, across) : (isOn, from)
+}

@@ -142,6 +142,8 @@ struct SidewaysScrub: UIGestureRecognizerRepresentable {
     /// Where the finger lifted, or nil when the system took it away.
     var ended: (CGPoint?) -> Void = { _ in }
     var rest: TimeInterval?
+    /// It lies over buttons: a tap stays theirs, a finger that goes sideways is taken from them.
+    var overTaps = false
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
 
@@ -151,6 +153,7 @@ struct SidewaysScrub: UIGestureRecognizerRepresentable {
         drag.slack = 6
         drag.ratio = 1.5
         drag.rest = rest
+        drag.overTaps = overTaps
         drag.beforeAnyPan = true
         drag.delegate = context.coordinator
         return drag
@@ -224,6 +227,15 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
 func rubber(_ over: CGFloat, room: CGFloat) -> CGFloat {
     guard over != 0, room > 0 else { return 0 }
     return over / (1 / 0.55 + abs(over) / room)
+}
+
+extension Animation {
+    /// What a finger has let go of on its way to its place, `left` to go at `speed`, both in the same unit and direction
+    /// (`letGoCurve`). By a curve that always began alike, a slow swipe shot off and a quick one was held back.
+    static func letGo(left: CGFloat, speed: CGFloat) -> Animation {
+        let curve = letGoCurve(rate: abs(left) < 0.001 ? 0 : Double(speed / left))
+        return .timingCurve(0.2, 0.2 * curve.slope, 0.25, 1, duration: curve.seconds)
+    }
 }
 
 /// How a row with buttons behind it moves, the same in every list.
@@ -324,8 +336,9 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
         guard !removing else { return }
-        // Opens only when pulled most of the way to the button, or flicked there deliberately.
-        if offset < -reveal * 0.7 || (velocity < -700 && offset < -reveal * 0.4) {
+        // Opens only when pulled most of the way to the button, or flicked there deliberately. Flicked back, it closes from
+        // wherever it is.
+        if (offset < -reveal * 0.7 && velocity < 300) || (velocity < -700 && offset < -reveal * 0.4) {
             withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { offset = -reveal }
             open = id
         } else {
@@ -428,7 +441,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     private func release(_ dx: CGFloat, _ velocity: CGFloat) {
         dragBase = nil
         guard !actions.isEmpty else { return }
-        if offset < -reveal * 0.4 || velocity < -400 {
+        if (offset < -reveal * 0.4 && velocity < 300) || velocity < -400 {
             withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { offset = -reveal }
             open = id
         } else {

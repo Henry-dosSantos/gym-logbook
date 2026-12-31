@@ -248,7 +248,7 @@ struct NoteDeleteSwipe<Content: View>: View {
         // Pulled most of the way to the first button, or flicked there. Open already: a pull back closes it.
         let offset = place.x
         let opens = base < 0 ? offset < -reveal * 0.75 && velocity < 400
-                             : offset < -slot * 0.7 || velocity < -700 && offset < -slot * 0.35
+                             : offset < -slot * 0.7 && velocity < 300 || velocity < -700 && offset < -slot * 0.35
         guard opens else { return close(velocity) }
         withAnimation(RowPull.settle(from: offset, to: -reveal, speed: velocity)) { place.move(to: -reveal) }
         open.key = id

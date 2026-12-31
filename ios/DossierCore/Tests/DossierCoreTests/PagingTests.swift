@@ -130,4 +130,46 @@ final class PagingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pageSettleDuration(progress: 0.05, commit: true, velocity: 6000, width: 400), 0.24)
         XCTAssertLessThanOrEqual(pageSettleVelocity(progress: 0.05, commit: true, velocity: 6000, width: 400), 6)
     }
+
+    func testACardClosesWhereItWasHeading() {
+        // Pulled a little and held still, it goes back; half way down, or flicked, it closes.
+        XCTAssertFalse(cardCloses(pulled: 90, speed: 0, way: 700))
+        XCTAssertTrue(cardCloses(pulled: 190, speed: 0, way: 700))
+        XCTAssertTrue(cardCloses(pulled: 40, speed: 600, way: 700))
+        // A short card has less far to go.
+        XCTAssertTrue(cardCloses(pulled: 130, speed: 0, way: 250))
+        // Pushed back up as it is let go, it stays, however far down it was.
+        XCTAssertFalse(cardCloses(pulled: 260, speed: -500, way: 700))
+        // A twitch is no pull.
+        XCTAssertFalse(cardCloses(pulled: 12, speed: 2000, way: 250))
+    }
+
+    func testWhatIsLetGoStartsAtTheFingersSpeed() {
+        for rate in stride(from: 0.5, through: 20.0, by: 0.5) {
+            let curve = letGoCurve(rate: rate)
+            XCTAssertEqual(curve.slope / curve.seconds, rate, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(curve.slope, 4)
+        }
+        // Held to what still looks like a slide.
+        XCTAssertEqual(letGoCurve(rate: 90).seconds, 0.2)
+        XCTAssertEqual(letGoCurve(rate: 90).slope, 4)
+        // Standing still, or on its way back: from rest.
+        for rate in [0, -5, .infinity, .nan] { XCTAssertEqual(letGoCurve(rate: rate).slope, 0) }
+    }
+
+    func testASwitchTurnsWithTheFinger() {
+        var state = (isOn: false, from: 0.0)
+        func move(_ points: [Double]) -> Bool {
+            for x in points { state = switchSlide(isOn: state.isOn, from: state.from, across: x) }
+            return state.isOn
+        }
+        XCTAssertFalse(move([8, 11]))
+        XCTAssertTrue(move([14, 30, 42]))
+        // Back again from the furthest point, without lifting.
+        XCTAssertTrue(move([34]))
+        XCTAssertFalse(move([29]))
+        // Off already: further off changes nothing.
+        XCTAssertFalse(move([-20, -40, -30]))
+        XCTAssertTrue(move([-27]))
+    }
 }

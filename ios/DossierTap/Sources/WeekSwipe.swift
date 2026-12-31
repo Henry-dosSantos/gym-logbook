@@ -55,17 +55,19 @@ import UIKit
         place = to
     }
 
-    /// `way`: 1 to the next week, -1 to the one before, 0 back to where it was.
-    fileprivate func settle(_ way: Int) {
+    /// `way`: 1 to the next week, -1 to the one before, 0 back to where it was. `speed`: the finger's, points a second to
+    /// the right.
+    fileprivate func settle(_ way: Int, speed: CGFloat = 0) {
         if way == 0, drawn.count == 1, place == CGFloat(page) { return }
-        glide(to: min(range.upperBound, max(range.lowerBound, page + way)))
+        let next = min(range.upperBound, max(range.lowerBound, page + way))
+        glide(to: next, by: .letGo(left: CGFloat(next) - place, speed: -speed / max(1, span)))
     }
 
-    private func glide(to next: Int) {
+    private func glide(to next: Int, by curve: Animation = WeekSlide.curve) {
         turn += 1
         let this = turn
         draw(min(page, next)...max(page, next))
-        withAnimation(Self.curve) {
+        withAnimation(curve) {
             page = next
             place = CGFloat(next)
         } completion: {
@@ -258,7 +260,7 @@ private struct WeekSwipe: UIGestureRecognizerRepresentable {
             // A flick counts however short it is. One back to where it came from takes the swipe back.
             let goes = speed * dx < 0 && abs(speed) > 150 ? false : abs(dx) > 60 || abs(speed) > 250
             let way = goes ? (dx < 0 ? 1 : -1) : 0
-            if Theme.reduceMotion { slide.step(way) } else { slide.settle(way) }
+            if Theme.reduceMotion { slide.step(way) } else { slide.settle(way, speed: speed) }
         case .cancelled, .failed:
             slide.settle(0)
         default: break

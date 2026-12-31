@@ -9,35 +9,86 @@ import SwiftUI
 /// A switch in the app's style. On: a solid white track with a black knob, so it never reads as "all white" the way
 /// the stock switch does when tinted the text colour. Off: a grey track with a white knob, so it reads as off rather than disabled.
 /// As wide and as high as Apple's own on iOS 26 (measured in its Settings), with its long knob.
+///
+/// Under a finger the knob stretches toward the middle and the row stays still, and the knob goes with a finger that slides
+/// across, as Apple's does.
 struct DossierToggleStyle: ToggleStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View { DossierSwitch(configuration: configuration) }
+}
 
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : Theme.snappy) { configuration.isOn.toggle() }
-        } label: {
-            HStack(spacing: Theme.group) {
-                configuration.label
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Capsule()
-                    .fill(configuration.isOn ? Theme.text : Color(uiColor: .systemGray3))
-                    .frame(width: 63, height: 28)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Capsule()
-                            .fill(configuration.isOn ? Theme.onText : Color.white)
-                            .frame(width: 37)
-                            .padding(2)
-                    }
-            }
-            .frame(minHeight: Theme.tap)
-            .contentShape(Rectangle())
+private struct DossierSwitch: View {
+    let configuration: ToggleStyleConfiguration
+    /// Where the finger was as it last turned the switch, while it slides.
+    @State private var turnedAt: Double?
+
+    var body: some View {
+        Button { set(!configuration.isOn) } label: {
+            configuration.label
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.press)
+        .buttonStyle(SwitchStyle(isOn: configuration.isOn, slides: turnedAt != nil, slid: slid) {
+            withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { turnedAt = nil }
+        })
         .sensoryFeedback(.selection, trigger: configuration.isOn)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
+    }
+
+    private func set(_ on: Bool) {
+        withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { configuration.isOn = on }
+    }
+
+    private func slid(_ across: CGFloat) {
+        let on = configuration.isOn, next = switchSlide(isOn: on, from: turnedAt ?? 0, across: across)
+        if turnedAt == nil { withAnimation(Theme.reduceMotion ? nil : Theme.snappy) { turnedAt = next.from } }
+        else if turnedAt != next.from { turnedAt = next.from }
+        if next.isOn != on { set(next.isOn) }
+    }
+}
+
+private struct SwitchStyle: ButtonStyle {
+    let isOn: Bool
+    let slides: Bool
+    let slid: (CGFloat) -> Void
+    let ended: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, isOn: isOn, slides: slides, slid: slid, ended: ended)
+    }
+
+    private struct Row: View {
+        let configuration: ButtonStyleConfiguration
+        let isOn: Bool
+        let slides: Bool
+        let slid: (CGFloat) -> Void
+        let ended: () -> Void
+        @State private var touched = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let down = configuration.isPressed || slides || touched && enabled
+            HStack(spacing: Theme.group) {
+                configuration.label
+                Capsule()
+                    .fill(isOn ? Theme.text : Color(uiColor: .systemGray3))
+                    .frame(width: 63, height: 28)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Capsule()
+                            .fill(isOn ? Theme.onText : Color.white)
+                            .frame(width: down && !Theme.reduceMotion ? 44 : 37)
+                            .padding(2)
+                    }
+                    .animation(.spring(duration: 0.24, bounce: 0), value: down)
+                    .contentShape(Rectangle().inset(by: -8))
+                    .gesture(SidewaysScrub(changed: { _, across in if enabled { slid(across) } }, ended: { _ in ended() },
+                                           overTaps: true))
+            }
+            .frame(minHeight: Theme.tap)
+            .contentShape(Rectangle())
+            .gesture(TouchDown(wait: 0.06) { touched = $0 })
         }
     }
 }
@@ -54,7 +105,8 @@ extension EnvironmentValues {
     @Entry var choicesFade = false
 }
 
-/// A row of glass capsules, one selected: the app's segmented control.
+/// A row of glass capsules, one selected: the app's segmented control. A tap picks, and so does a finger that slides along
+/// the row: the pill goes with it, and what it stands on as the finger lifts is picked.
 struct ChoiceBar<Value: Hashable>: View {
     /// Each choice's label and value.
     let options: [(String, Value)]
@@ -65,8 +117,22 @@ struct ChoiceBar<Value: Hashable>: View {
     var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.choicesFade) private var fades
+    @Environment(\.isEnabled) private var enabled
+    /// Under a sliding finger, and until the choice it lifted from has been taken on.
+    @State private var slid: Int?
+    @State private var spots = Spots()
+
+    /// Where each choice stands in the row.
+    private final class Spots {
+        private(set) var places: [Int: CGRect] = [:]
+        var turn = 0
+        func take(_ new: [Int: CGRect]) { places = new }
+    }
+
+    private var shown: Value { slid.flatMap { options.indices.contains($0) ? options[$0].1 : nil } ?? selection }
 
     var body: some View {
+        let picked = shown
         GlassEffectContainer(spacing: Theme.near) {
             row { i, scale in
                 let value = options[i].1
@@ -87,28 +153,55 @@ struct ChoiceBar<Value: Hashable>: View {
         // choices fade, each has its own.
         .overlayPreferenceValue(ChoicePlaces.self) { places in
             GeometryReader { bar in
+                let _ = spots.take(places.mapValues { bar[$0] })
                 if fades {
                     row { i, scale in
                         label(i, scale)
                             .foregroundStyle(Theme.onText)
                             .background(Theme.text)
                             .clipShape(Capsule())
-                            .opacity(options[i].1 == selection ? 1 : 0)
+                            .opacity(options[i].1 == picked ? 1 : 0)
                     }
-                    .animation(Theme.fade, value: selection)
-                } else if let picked = options.firstIndex(where: { $0.1 == selection }), let place = places[picked] {
+                    .animation(Theme.fade, value: picked)
+                } else if let at = options.firstIndex(where: { $0.1 == picked }), let place = places[at] {
                     row { label($0, $1).foregroundStyle(Theme.onText) }
                         .background(Theme.text)
                         .clipShape(PickedWindow(place: bar[place]))
                         // Under Reduce Motion it stands still: one pill for each choice.
-                        .id(Theme.reduceMotion ? picked : 0)
+                        .id(Theme.reduceMotion ? at : 0)
                         .transition(Theme.transition(.identity))
                 }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .sensoryFeedback(.selection, trigger: selection)
+        .sensoryFeedback(.selection, trigger: picked)
+        .gesture(SidewaysScrub(changed: { point, _ in slide(to: point) }, ended: lift, overTaps: true))
+        .onChange(of: selection) { _, _ in if slid != nil { slid = nil } }
+    }
+
+    private func slide(to point: CGPoint) {
+        guard enabled else { return }
+        spots.turn += 1
+        // The nearest one: the gaps between them, and a finger that has left the row, count too.
+        func far(_ place: CGRect) -> CGFloat {
+            hypot(max(place.minX - point.x, 0, point.x - place.maxX), max(place.minY - point.y, 0, point.y - place.maxY))
+        }
+        guard let near = spots.places.filter({ options.indices.contains($0.key) }).min(by: { far($0.value) < far($1.value) })?.key,
+              near != slid else { return }
+        withAnimation(Theme.snappy) { slid = near }
+    }
+
+    /// Nil: the system took the finger away, and nothing is picked.
+    private func lift(_ point: CGPoint?) {
+        guard let at = slid, options.indices.contains(at) else { return }
+        guard point != nil, options[at].1 != selection else { return withAnimation(Theme.snappy) { slid = nil } }
+        withAnimation(Theme.snappy) { selection = options[at].1 }
+        // A choice that was not taken after all.
+        let this = spots.turn
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if spots.turn == this, slid != nil { withAnimation(Theme.snappy) { slid = nil } }
+        }
     }
 
     /// At accessibility text sizes the choices stack, one per line, so no label is ever cut to "D…".

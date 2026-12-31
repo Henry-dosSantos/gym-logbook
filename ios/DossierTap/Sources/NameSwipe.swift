@@ -61,8 +61,9 @@ import UIKit
     /// `way`: 1 to the next name, -1 to the one before, 0 back to where it was. `waits`: what a new name changes under
     /// it follows once the name has arrived. Done as it set off, working out Today's new workout held up the first
     /// frame until the glide's time had passed, and the name jumped into place. Of several quick swipes only the last
-    /// name is told.
-    fileprivate func settle(_ way: Int, title: String, names: () -> [String], waits: Bool, choose: @escaping (Int) -> Void) {
+    /// name is told. `speed`: the finger's, points a second to the right.
+    fileprivate func settle(_ way: Int, title: String, names: () -> [String], waits: Bool, speed: CGFloat = 0,
+                            choose: @escaping (Int) -> Void) {
         turn += 1
         let this = turn, ring = names(), old = kept[page] ?? title
         var chosen: Int?
@@ -79,7 +80,7 @@ import UIKit
         if waits, let chosen { pending = { choose(chosen) } }
         // A curve that ends when it says so: a spring counts as over while the name still has a few points to go, and
         // the page's work held it there.
-        withAnimation(.timingCurve(0.2, 0.75, 0.25, 1, duration: 0.3)) {
+        withAnimation(.letGo(left: CGFloat(page) - place, speed: -speed / max(1, span))) {
             place = CGFloat(page)
         } completion: {
             guard self.turn == this else { return }
@@ -232,7 +233,8 @@ private struct NameSwipe: UIGestureRecognizerRepresentable {
             if Theme.reduceMotion {
                 if goes { slide.step(dx < 0 ? 1 : -1, title: title, names: names, choose: choose) }
             } else {
-                slide.settle(goes ? (dx < 0 ? 1 : -1) : 0, title: title, names: names, waits: waits, choose: choose)
+                slide.settle(goes ? (dx < 0 ? 1 : -1) : 0, title: title, names: names, waits: waits, speed: speed,
+                             choose: choose)
             }
         case .cancelled, .failed:
             slide.settle(0, title: title, names: names, waits: waits, choose: choose)
