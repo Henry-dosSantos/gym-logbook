@@ -99,6 +99,9 @@ struct PeriodPills: View {
                         .touchable(Capsule(), short: 6, .vertical)
                 }
                 .buttonStyle(.press)
+                .accessibilityLabel(stop.period.spoken)
+                .accessibilityInputLabels([stop.period.title, stop.period.spoken])
+                .accessibilityIdentifier(stop.period.title)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -108,5 +111,15 @@ struct PeriodPills: View {
         .sensoryFeedback(.selection, trigger: selected)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Period")
+    }
+}
+
+private extension ProgressPeriod {
+    /// "3M" as VoiceOver says it: "3 months".
+    var spoken: String {
+        guard let count = Int(title.dropLast()), let unit = ["W": "week", "M": "month", "Y": "year"][title.suffix(1)] else {
+            return self == .ytd ? "This year" : title
+        }
+        return "\(count) \(unit)\(count == 1 ? "" : "s")"
     }
 }

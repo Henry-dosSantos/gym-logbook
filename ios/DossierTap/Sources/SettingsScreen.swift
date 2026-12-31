@@ -1179,7 +1179,7 @@ extension SettingsScreen {
                         .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                                .strokeBorder(phraseFocused ? Theme.accent : Theme.text.opacity(0.35), lineWidth: phraseFocused ? 2 : 1)
+                                .strokeBorder(phraseFocused ? Theme.accent : Theme.outline, lineWidth: phraseFocused ? 2 : 1)
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { phraseFocused = true }

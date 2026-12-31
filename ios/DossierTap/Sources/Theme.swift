@@ -19,13 +19,13 @@ enum Theme {
     static let onText = Color(uiColor: .systemBackground)
     /// Apple's systemGreen, its darker one in Light Mode: the bright one was hard to see on white. Only a finished
     /// workout and a reached goal. What stands on it is `onText`.
-    static let success = Color(light: 0x248A3D, dark: 0x30D158)
+    static let success = Color(light: 0x248A3D, dark: 0x30D158, lightStrong: 0x1A6B2E)
     /// Same green. Older call sites; new ones use `success`.
     static let reward = success
     /// Shared with the rest timer and Live Activity.
-    static let accent = LivePalette.timer
+    static let accent = Color(light: 0xFF9F0A, dark: 0xFF9F0A, lightStrong: 0xC75400)
     /// "Completed" on Today: the finish summary's orange, darker in Light Mode so it stays readable on a tile.
-    static let finished = Color(light: 0xC75400, dark: 0xFF9F0A)
+    static let finished = Color(light: 0xC75400, dark: 0xFF9F0A, lightStrong: 0x8A3800, darkStrong: 0xFFB340)
     /// The accent as words and symbols. `accent`, `warmup` and `timer` are for fills, lines and dots: on white their orange
     /// is too pale to read (2:1).
     static let accentInk = finished
@@ -35,8 +35,8 @@ enum Theme {
     static let restOver = Color(light: 0xA84600, dark: 0xFF9F0A)
     static let restOverFill = Color(light: 0xFFF1E0, dark: 0x2B1C05)
     /// Warm-up mode on the workout screen: its tiles and button.
-    static let warmup = LivePalette.timer
-    static let timer = LivePalette.timer
+    static let warmup = accent
+    static let timer = accent
     /// A little brighter than `.secondary`, for the line read while logging a set.
     static let mid = Color.primary.opacity(0.72)
     /// Grouped tiles behind the numbers: #1C1C1E in Dark Mode, white in Light.
@@ -45,7 +45,16 @@ enum Theme {
     static let well = Color(uiColor: .tertiarySystemGroupedBackground)
 
     /// The hairline around a card or menu that lies over the page.
-    static let edge = Color.primary.opacity(0.16)
+    static let edge = line(0.16, strong: 0.6)
+    /// The outline of a button or pill with no fill.
+    static let outline = line(0.35, strong: 0.7)
+
+    /// A thin or faint thing in the text color, `opacity` strong: more of it under Increase Contrast.
+    static func line(_ opacity: Double, strong: Double) -> Color {
+        Color(uiColor: UIColor { traits in
+            UIColor.label.resolvedColor(with: traits).withAlphaComponent(traits.accessibilityContrast == .high ? strong : opacity)
+        })
+    }
 
     /// Corner radii, all continuous (squircles).
     static let radiusLarge: CGFloat = 36
@@ -605,7 +614,7 @@ struct ExtraPillStyle: ButtonStyle {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.tap)
-            .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Theme.outline, lineWidth: 1))
             .contentShape(Capsule())
             .modifier(GlassPress(isPressed: configuration.isPressed))
             .modifier(PressHaptic(feedback: .impact(weight: .light), isPressed: configuration.isPressed))

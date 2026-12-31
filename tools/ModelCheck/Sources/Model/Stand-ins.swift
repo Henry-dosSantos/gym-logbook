@@ -7,6 +7,7 @@ import SwiftUI
 enum Theme { static let quick = Animation(), spring = Animation() }
 enum Device { @MainActor static let name = "iPhone" }
 enum AppearanceFade { @MainActor static func run(to _: String, _ change: () -> Void) { change() } }
+enum Spoken { @MainActor static func say(_: String) {} }
 enum ShakeCapture { static var enabled = true }
 enum RestSpeech {
     static let enabledKey = "speakWhenRestEnds", phraseKey = "restSpeechPhrase", voiceKey = "restSpeechVoice"

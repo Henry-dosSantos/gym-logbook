@@ -2110,7 +2110,7 @@ struct ExerciseDetail: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.secondHeight)
                 .background(Theme.tile, in: Capsule())
                 .overlay {
-                    Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1)
+                    Capsule().strokeBorder(Theme.outline, lineWidth: 1)
                 }
                 .contentShape(Capsule())
         }
@@ -2208,15 +2208,24 @@ struct ExerciseDetail: View {
         let reached = status == .reached
         let steps = standing.steps(scale: model.progressScale(for: key), units: units)
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                // Digits of one width: with their own, the words after a changed number were drawn twice as they moved.
-                Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)")
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 8)
-                // The day itself stands at the graph's end.
-                if let left = goalTimeLeft(goal, status) { Text(left).lineLimit(1).layoutPriority(1) }
+            // Digits of one width: with their own, the words after a changed number were drawn twice as they moved.
+            let asked = Text("Goal: \(Format.set(goalSet, units: units))\(noHelp)").monospacedDigit()
+            // The day itself stands at the graph's end.
+            let left = goalTimeLeft(goal, status)
+            Group {
+                if typeSize > .xLarge {
+                    // Large text: side by side, the goal ended in dots.
+                    VStack(alignment: .leading, spacing: 2) {
+                        asked.fixedSize(horizontal: false, vertical: true)
+                        if let left { Text(left).foregroundStyle(Theme.mid) }
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline) {
+                        asked.lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer(minLength: 8)
+                        if let left { Text(left).lineLimit(1).layoutPriority(1) }
+                    }
+                }
             }
             .font(.headline)
 
@@ -2474,6 +2483,8 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
     let full: MaxScale?
     /// What a point says: its set, or its estimate.
     let read: (ProgressPoint) -> String
+    /// What the chart shows, in a sentence.
+    let summary: String
 
     func makeChartDescriptor() -> AXChartDescriptor {
         let values = points.map { $0.load(full) }
@@ -2494,7 +2505,7 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
         let series = AXDataSeriesDescriptor(name: name, isContinuous: true, dataPoints: zip(days, points).map { day, point in
             AXDataPoint(x: day, y: point.load(full), label: read(point) + (easier.contains(point.date) ? ", easier day" : ""))
         })
-        return AXChartDescriptor(title: "\(name) best set", summary: nil, xAxis: x, yAxis: y,
+        return AXChartDescriptor(title: "\(name) best set", summary: summary, xAxis: x, yAxis: y,
                                  additionalAxes: [], series: [series])
     }
 }
@@ -2684,6 +2695,7 @@ private struct TrendExplorer: View {
     /// What each zoom in (swipe or pinch) came from, so the zoom-out button steps back one level per tap.
     @State private var zoomTrail: [ZoomWindow?] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Where the sessions with the whole stack stand: from the whole line, so a period never moves them.
     private var full: MaxScale? { series.maxScale }
@@ -2774,8 +2786,12 @@ private struct TrendExplorer: View {
             return alone || Calendar.log.isDate(first, inSameDayAs: last) ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
+        let spoken = "\(readout). \(Format.spokenChange(readoutSubtitle))"
+        // At accessibility sizes the readout has a row of its own: beside the buttons its second line ended in dots.
+        let large = regular && typeSize.isAccessibilitySize
+        let top = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
-            HStack(alignment: .top, spacing: 8) {
+            top {
                 Button {
                     if let held { open?(held.date) }
                 } label: {
@@ -2796,7 +2812,8 @@ private struct TrendExplorer: View {
                         ZStack(alignment: .leading) {
                             Text("0").font(regular ? .headline : .subheadline.weight(.semibold)).hidden()
                             subtitleWords(readoutSubtitle, detail: detail, gain: gain)
-                                .lineLimit(1).minimumScaleFactor(0.5)
+                                // Both lines' room is kept, so the chart stays put when one is enough.
+                                .lineLimit(large ? 2 : 1, reservesSpace: large).minimumScaleFactor(0.5)
                                 .rolls(readoutSubtitle)
                                 // While fingers move the chart, the days it shows, as over a chart in Apple's Health.
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2809,6 +2826,7 @@ private struct TrendExplorer: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
+                .accessibilityLabel(spoken)
                 .accessibilityHint(held == nil ? "" : "Opens this workout")
                 // Under a finger the words keep up with it; any other change (Today, a period, lb or kg) moves them. Inside
                 // the animations: outside them it was overruled, and a slide piled up a change for every new date.
@@ -2870,6 +2888,8 @@ private struct TrendExplorer: View {
                         .id(line)
                         .transition(Theme.change)
                         .opacity(alone ? 0 : 1)
+                        // The days and weights stand in room that stops growing here (`foot`, `trail`).
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     if alone {
                         // No days to mark with a single workout: its own, and the next.
                         VStack(spacing: 0) {
@@ -2900,7 +2920,7 @@ private struct TrendExplorer: View {
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (span.map { ", \($0)" } ?? "") + (written.map { ". Note: \($0)" } ?? ""))
-                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
+                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading, summary: spoken))
                     // Nothing in this period, but there is before it. Outside the chart's one element, so VoiceOver reaches the button.
                     .overlay {
                         ZStack {
@@ -2958,6 +2978,8 @@ private struct TrendExplorer: View {
         .onChange(of: period) { _, _ in
             zoomOut()
             Walkthrough.shared.note(.changedPeriod)
+            // The numbers over the chart change with it, away from the button.
+            Spoken.say(spoken)
         }
         .onChange(of: [first, last]) { _, _ in scale = PeriodScale(now: now, first: first, last: last) }
         .onChange(of: DayDate(now)) { _, _ in scale = PeriodScale(now: now, first: first, last: series.last?.date) }
@@ -3604,6 +3626,8 @@ private struct TrendPlot: View, Animatable {
     var usual: [UsualRange?] = []
     /// How long a stretch and how many weights it shows once it stands still, for its marks (`chartRest`). Not animated.
     var aim: (length: Double, low: Double, high: Double) = (1, 0, 1)
+    /// An easier day is a ring then, not only gray.
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var needsShape
 
     func resting(length: Double, low: Double, high: Double) -> TrendPlot {
         var plot = self
@@ -3746,7 +3770,7 @@ private struct TrendPlot: View, Animatable {
                 var rule = Path()
                 rule.move(to: CGPoint(x: 0, y: gy))
                 rule.addLine(to: CGPoint(x: size.width, y: gy))
-                context.stroke(rule, with: .color(Theme.text.opacity((dash.isEmpty ? 0.12 : 0.2) * strength)),
+                context.stroke(rule, with: .color((dash.isEmpty ? Theme.line(0.12, strong: 0.4) : Theme.line(0.2, strong: 0.5)).opacity(strength)),
                                style: StrokeStyle(lineWidth: 1, dash: dash))
                 labels.append((context.resolve(Text(name).font(.caption2.weight(.semibold)).foregroundStyle(Theme.mid)), gy - 3, strength))
             }
@@ -3775,7 +3799,7 @@ private struct TrendPlot: View, Animatable {
                 var rule = Path()
                 rule.move(to: CGPoint(x: x, y: 0))
                 rule.addLine(to: CGPoint(x: x, y: size.height))
-                context.stroke(rule, with: .color(Theme.text.opacity(0.09 * mark.strength)), lineWidth: 1)
+                context.stroke(rule, with: .color(Theme.line(0.09, strong: 0.35).opacity(mark.strength)), lineWidth: 1)
                 let name = context.resolve(Text(Self.name(mark)).font(.caption2.weight(.semibold)).foregroundStyle(Theme.mid))
                 let room = name.measure(in: size)
                 // One that would run off the side is on its way out.
@@ -3840,7 +3864,8 @@ private struct TrendPlot: View, Animatable {
                 let box = CGRect(x: spot.x - radius, y: spot.y - radius, width: radius * 2, height: radius * 2)
                 if easier[i] { gray.addEllipse(in: box) } else { dots.addEllipse(in: box) }
             }
-            line.fill(gray, with: .color(Theme.text.opacity(0.5)))
+            line.fill(gray, with: .color(needsShape ? Theme.background : Theme.line(0.5, strong: 0.75)))
+            if needsShape { line.stroke(gray, with: .color(Theme.text), lineWidth: 1.5) }
             line.fill(dots, with: .color(Theme.text))
             // The line ends left of the weights. One too wide for its room (large text, "1,002.5") still goes over
             // it, and the line parts softly around the number.
@@ -3926,7 +3951,7 @@ private struct TrendPlot: View, Animatable {
                     drawing = true
                 }
             }
-            context.stroke(edges, with: .color(Theme.text.opacity(0.6)),
+            context.stroke(edges, with: .color(Theme.line(0.6, strong: 0.9)),
                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round, dash: [0.5, 5.5]))
         }
     }
@@ -4060,6 +4085,7 @@ struct ProgressUnitSwitch: View {
         .padding(3)
         .background(Theme.tile, in: Capsule())
         .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .sensoryFeedback(.selection, trigger: unit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Weight units")

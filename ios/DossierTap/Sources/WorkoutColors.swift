@@ -124,12 +124,16 @@ extension Color {
     }
 
     /// One color for Light mode and another for Dark, following the app's appearance.
-    init(light: UInt32, dark: UInt32) {
+    /// `lightStrong`, `darkStrong`: in their place under Increase Contrast.
+    init(light: UInt32, dark: UInt32, lightStrong: UInt32? = nil, darkStrong: UInt32? = nil) {
         func ui(_ hex: UInt32) -> UIColor {
             UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                     blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
+        self.init(uiColor: UIColor {
+            let strong = $0.accessibilityContrast == .high
+            return $0.userInterfaceStyle == .dark ? ui(strong ? darkStrong ?? dark : dark) : ui(strong ? lightStrong ?? light : light)
+        })
     }
 }
 
