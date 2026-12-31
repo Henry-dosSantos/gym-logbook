@@ -200,7 +200,7 @@ struct BarLoader: View {
         } label: {
             HStack(spacing: 5) {
                 Text(words).monospacedDigit().rolls(words, alignment: .center)
-                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(picking ? 180 : 0))
                     .accessibilityHidden(true)
             }

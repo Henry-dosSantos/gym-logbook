@@ -860,7 +860,7 @@ struct PlanEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
-                        .font(.subheadline.weight(.bold))
+                        .font(.footnote.weight(.semibold))
                         .rotationEffect(.degrees(open ? 180 : 0))
                         .opacity(cardio ? 0 : 1)
                         .accessibilityHidden(true)
@@ -1721,7 +1721,7 @@ struct PlanEditor: View {
                                 Text(name).font(.headline)
                                 Spacer()
                                 if normalizeDay(draft.dayName).key == normalizeDay(name).key {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: "checkmark").font(.body.weight(.semibold))
                                 }
                             }
                             .frame(minHeight: 48).contentShape(Rectangle())

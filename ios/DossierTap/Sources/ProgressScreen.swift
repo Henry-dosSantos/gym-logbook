@@ -713,7 +713,7 @@ struct ProgressScreen: View {
                                 .contentTransition(.digits("\(group.items.count)"))
                         }
                         Image(systemName: "chevron.down")
-                            .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                     .padding(.horizontal, Theme.inset)
@@ -775,7 +775,7 @@ struct ProgressScreen: View {
                         }
                     }
                     Image(systemName: "chevron.down")
-                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .padding(.horizontal, Theme.inset)
@@ -900,7 +900,7 @@ struct ProgressScreen: View {
                 Button("Delete group", systemImage: "trash") { deleteGroup(group) }
                     .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             } else {
-                Button("Reset \(group)", systemImage: "arrow.uturn.backward") {
+                Button("Reset \(group)", systemImage: "arrow.counterclockwise") {
                     withAnimation(motion) { groupMenu = nil }
                     up.resetGroup = GroupReset(id: group)
                 }
@@ -1154,7 +1154,7 @@ private struct ProgressOrganizer: View {
             Button {
                 withAnimation(motion) { model.organizeProgress { $0.togglePin(item.key) } }
             } label: {
-                rowLabel(item.name, symbol: pinned ? "pin.fill" : "plus.circle")
+                rowLabel(item.name, symbol: pinned ? "pin.fill" : "pin")
             }
             .buttonStyle(.row(in: Rectangle()))
             .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(item.name)")
@@ -1287,12 +1287,12 @@ private struct SearchRow: View {
                 let filters = count > 0 ? "Filters \(count)" : "Filters"
                 // As wide with "Done" as before. Its width moved with the chips, and the search field beside it was
                 // laid out and drawn again on every frame of that.
-                Label(on > 0 ? "Filters \(on)" : "Filters", systemImage: "slider.horizontal.3")
+                Label(on > 0 ? "Filters \(on)" : "Filters", systemImage: "line.3.horizontal.decrease")
                     .hidden()
                     .overlay {
                         // Picks change it out of sight, under "Done". It changes in sight only when they are cleared from
                         // below.
-                        Label(filters, systemImage: "slider.horizontal.3")
+                        Label(filters, systemImage: "line.3.horizontal.decrease")
                             .fixedSize()
                             .rolls(filters)
                             .takesTurn(!isOpen)
@@ -1435,7 +1435,7 @@ private struct FilterChips: View {
                     withAnimation(reduceMotion ? nil : Theme.snappy) { selection = [] }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "xmark").font(.caption.bold())
+                        Image(systemName: "xmark").font(.caption.weight(.semibold))
                         Text("Clear")
                     }
                     .filterChip(false)

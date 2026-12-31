@@ -690,7 +690,7 @@ struct ChoicePill<Icon: View>: View {
             HStack(spacing: 7) {
                 icon
                 Text(text).monospacedDigit().rolls(text)
-                Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
             }
         }
         .buttonStyle(ChoiceStyle(on: open, opens: true))

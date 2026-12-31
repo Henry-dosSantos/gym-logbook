@@ -73,7 +73,7 @@ struct RestLengthList: View {
                 .font(.subheadline)
                 .monospacedDigit()
             HStack {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
                     ClearButton(text: $search)

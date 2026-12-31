@@ -822,7 +822,7 @@ struct SettingsRowLabel: View {
     var body: some View {
         HStack(spacing: Theme.group) {
             Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
+                .font(.body.weight(.medium))
                 .frame(width: 28)
             Text(title)
                 .font(.body.weight(.medium))
@@ -861,7 +861,7 @@ struct SettingsListRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
+                .font(.body.weight(.medium))
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: 32, height: 32)
             // Side by side when both fit on one line; otherwise the value goes under the name and both wrap, so

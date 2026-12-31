@@ -67,6 +67,11 @@ RULES = [
      r"foregroundStyle\([^)]*(Theme\.(accent|warmup|timer)|LivePalette\.timer)\b", {}),
     ("white words on the bright orange can't be read in Light: give what stands on it Theme.onAccent",
      r"\bfill: Theme\.(accent|warmup|timer)\b(?!.*ink: Theme\.onAccent)", {}),
+    ("one action, one icon (Icons.swift): timer for any rest, stopwatch for what is counted by time, line.3.horizontal.decrease "
+     "to filter, chart.line.uptrend.xyaxis for progress, forward.end and backward.end to skip",
+     r'"(hourglass|clock|slider\.horizontal\.3|chart\.xyaxis\.line|forward|(forward|backward)\.fill|flag\.fill)"', {}),
+    ("the pencil changes a plan or a workout; square.and.pencil writes a note (Henry, 2026-12-21; Icons.swift)",
+     r'"Edit[^"]*", (systemImage: )?"square\.and\.pencil"', {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
