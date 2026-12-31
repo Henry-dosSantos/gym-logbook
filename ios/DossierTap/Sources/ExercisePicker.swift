@@ -239,7 +239,7 @@ struct ExercisePicker: View {
                             .slidesOver(gap: Theme.section)
                     }
                     if let didYouMean {
-                        row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
+                        row(didYouMean, icon: "magnifyingglass", prefix: "Did you mean ")
                             .padding(.horizontal, Theme.margin)
                             .slidesOver(gap: Theme.section)
                     }
@@ -345,7 +345,7 @@ struct ExercisePicker: View {
                         Button { tick(name) } label: {
                             HStack(spacing: 8) {
                                 Text(name).fixedSize()
-                                Image(systemName: "xmark").font(.footnote.weight(.bold))
+                                Image(systemName: "xmark").font(.footnote.weight(.semibold))
                             }
                             .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
                             .foregroundStyle(Theme.text)
@@ -696,7 +696,7 @@ struct ExercisePicker: View {
                         Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
                     }
                     Image(systemName: "chevron.down")
-                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .foregroundStyle(Theme.text)
@@ -819,7 +819,7 @@ struct ExercisePicker: View {
         })
         if cardioSpec(name) == nil {
             let timed = model.usesTime(name)
-            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "stopwatch") {
                 withAnimation(Theme.spring) { model.setUsesTime(name, !timed) }
             })
         }

@@ -434,10 +434,13 @@ struct ImportFlow: View {
                     aiStep(3, "It lists anything that looks wrong and what it would change. Reply \u{201C}Approve all\u{201D}, or tell it what to change.")
                     aiStep(4, "Copy the log it sends back and paste it here.")
                 }
-                Button(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                Button {
                     UIPasteboard.general.string = aiImportPrompt
                     withAnimation(Theme.quick) { copied = true }
                     Haptics.success()
+                } label: {
+                    Label(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.glassSquircle)
                 .padding(.top, 4)

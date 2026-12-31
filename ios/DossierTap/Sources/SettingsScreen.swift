@@ -897,7 +897,7 @@ extension SettingsScreen {
             Button { choosing = Choosing(id: weekday) } label: {
                 HStack(spacing: 4) {
                     Text(current).rolls(current)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
                 }
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -963,7 +963,7 @@ extension SettingsScreen {
                             }
                             .padding(.vertical, 6)
                             Spacer()
-                            if on { Image(systemName: "checkmark").font(.body.weight(.bold)).transition(Theme.grow()) }
+                            if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).transition(Theme.grow()) }
                         }
                         .foregroundStyle(Theme.text)
                         .frame(minHeight: Theme.tap)
@@ -1018,7 +1018,7 @@ extension SettingsScreen {
                     var next = days
                     next.remove(at: i)
                     withAnimation(Theme.spring) { model.setCustomSplit(next) }
-                } label: { Image(systemName: "trash") }
+                } label: { Image(systemName: "minus") }
                 .buttonStyle(GlassCircleStyle(size: Theme.tap)).felt()
                 .accessibilityLabel("Remove \(day)")
             }
@@ -1159,7 +1159,7 @@ extension SettingsScreen {
             }
             .padding(.vertical, 12)
             Divider()
-            destination("Rest for each exercise", "hourglass", blurb: "Give any exercise its own rest.", scrollBar: true) { RestLengthList() }
+            destination("Rest for each exercise", "timer", blurb: "Give any exercise its own rest.", scrollBar: true) { RestLengthList() }
         }
     }
 
@@ -1786,7 +1786,7 @@ struct WarmupDuration: View {
     }
 
     private var label: some View {
-        Label("Warm-up rest", systemImage: "clock").font(.body.weight(.semibold))
+        Label("Warm-up rest", systemImage: "timer").font(.body.weight(.semibold))
     }
 
     private func shown(_ seconds: Int) -> String { seconds == 0 ? "Off" : RestFormat.clock(seconds) }

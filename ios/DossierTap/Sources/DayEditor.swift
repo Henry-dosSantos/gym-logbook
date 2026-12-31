@@ -251,7 +251,7 @@ struct DayEditor: View {
                 }
                 // A class day logs the class (type, time, level) on the same card as cardio.
                 if let activity = classActivity(dayName), !resting, bouts.isEmpty {
-                    Button("Log \(activity.title) class", systemImage: "figure.pilates") {
+                    Button("Log \(activity.title) class", systemImage: CardioSymbol.symbol(activity.title)) {
                         cardioPick = activity.title
                         picking = true
                     }
@@ -376,7 +376,7 @@ struct DayEditor: View {
         var options: [MenuOption] = []
         // A time has no range to work through.
         if !model.usesTime(name) {
-            options.append(.init(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)", systemImage: "arrow.up.and.down") {
+            options.append(.init(title: "Rep range \(range.lowerBound)\u{2013}\(range.upperBound)", systemImage: "arrow.up.and.down.text.horizontal") {
                 rangeEdit = RangeEdit(name: name)
             })
         }

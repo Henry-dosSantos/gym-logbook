@@ -1221,7 +1221,7 @@ struct HomeView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.near)) : AnyLayout(HStackLayout(spacing: Theme.near))
         if !resting || model.tripToday == nil {
             layout {
-                actionTile("Edit plan", "square.and.pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
+                actionTile("Edit plan", "pencil", detail: resting ? upcomingLabel(plan.date) : nil, height: height) {
                     editPlan(plan)
                 }
                 if resting || !isCardioDay(plan.dayName) || !plan.exercises.isEmpty {
@@ -2547,11 +2547,11 @@ struct WorkoutList: View {
                        MenuOption(title: "Switch exercise", systemImage: "arrow.left.arrow.right") { onSwitch?(card.name) }]
         if cardioSpec(card.name) == nil {
             let timed = model.usesTime(card.name)
-            options.append(MenuOption(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+            options.append(MenuOption(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "stopwatch") {
                 withAnimation(reduceMotion ? nil : Theme.snappy) { model.setUsesTime(card.name, !timed) }
             })
             if let onRest, model.prefs.restTimer {
-                options.append(MenuOption(title: "Rest \(RestFormat.clock(model.workingRest(card.name)))", systemImage: "hourglass") {
+                options.append(MenuOption(title: "Rest \(RestFormat.clock(model.workingRest(card.name)))", systemImage: "timer") {
                     onRest(card.name)
                 })
             }
@@ -2799,7 +2799,7 @@ struct WorkoutList: View {
                         Text("Not done").foregroundStyle(Theme.mid).fixedSize()
                             .transition(Theme.grow(.trailing))
                     } else if done {
-                        Image(systemName: "checkmark").font(.subheadline.bold()).accessibilityLabel("Done")
+                        Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).accessibilityLabel("Done")
                             .transition(Theme.grow(.trailing))
                     }
                 }

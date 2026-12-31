@@ -373,7 +373,7 @@ struct HistoryScreen: View {
                     Text(jumping ? String(jumpYear) : monthTitle).font(.headline).fontDesign(.rounded)
                         .monospacedDigit()
                         .rolls(jumping ? String(jumpYear) : monthTitle)
-                    Image(systemName: "chevron.down").font(.caption.bold())
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                         .rotationEffect(.degrees(jumping ? 180 : 0))
                 }
                 .frame(minHeight: Theme.tap)
@@ -1078,14 +1078,14 @@ struct HistoryScreen: View {
         // While today has a workout already there is nothing to set up.
         let repeats = model.canRepeat && !model.isSample
         let edit = { (words: String) in
-            Button { editingWorkout = past } label: { Label(words, systemImage: "square.and.pencil").fixedSize() }
+            Button { editingWorkout = past } label: { Label(words, systemImage: "pencil").fixedSize() }
                 .buttonStyle(.second)
                 .accessibilityLabel("Edit workout")
         }
         let again = Button {
             if model.repeatReplacesPlan(entry: past.entry) { repeating = past } else { repeatWorkout(past.entry) }
         } label: {
-            Label("Do it again", systemImage: "arrow.counterclockwise").fixedSize()
+            Label("Do it again", systemImage: "repeat").fixedSize()
         }
         .buttonStyle(.second).felt()
         .accessibilityHint("Plans today with these exercises at today’s weights")

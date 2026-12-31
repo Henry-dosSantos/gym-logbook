@@ -302,7 +302,7 @@ struct WorkoutView: View {
         ToolbarItem(placement: .topBarTrailing) {
             // Icon only, so a long day title keeps its room.
             Button { cover = .note } label: {
-                Label("Note", systemImage: model.note == nil ? "square.and.pencil" : "pencil.line")
+                Label { Text("Note") } icon: { NoteIcon(written: model.note != nil) }
                     .labelStyle(.iconOnly)
             }
             .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
@@ -313,7 +313,7 @@ struct WorkoutView: View {
             Button {
                 finish()
             } label: {
-                Label("Finish", systemImage: "flag.checkered")
+                Label { Text("Finish") } icon: { FinishIcon(ready: model.nothingLeftToLog) }
                     .labelStyle(.titleAndIcon)
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.onText)
@@ -363,7 +363,7 @@ struct WorkoutView: View {
     @ViewBuilder
     private var besideCount: some View {
         if let name = model.current, let reason = shownReason {
-            let symbol = reason.isPicked ? "flag.fill" : "chart.line.uptrend.xyaxis"
+            let symbol = reason.isPicked ? "bookmark.fill" : "chart.line.uptrend.xyaxis"
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 // One line, never taller than the count's: smaller, then shorter, where it has no room.
                 ViewThatFits(in: .horizontal) {
@@ -415,7 +415,7 @@ struct WorkoutView: View {
             HStack(spacing: 6) {
                 // Large text: the whole of it ran off the screen after the count.
                 (wordless ? mark : Text("\(mark) Note")).fontWeight(.semibold)
-                Image(systemName: "chevron.down").font(.caption.bold())
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
             .foregroundStyle(Theme.finished)
@@ -1078,7 +1078,7 @@ struct WorkoutView: View {
     /// Note and Finish, each in its own glass.
     @ViewBuilder private var barButtons: some View {
         Button { cover = .note } label: {
-            Image(systemName: model.note == nil ? "square.and.pencil" : "pencil.line")
+            NoteIcon(written: model.note != nil)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .frame(width: 44, height: 44)
@@ -1092,8 +1092,8 @@ struct WorkoutView: View {
         Button {
             finish()
         } label: {
-            Image(systemName: "flag.checkered")
-                .font(.body.weight(.bold))
+            FinishIcon(ready: ready)
+                .font(.body.weight(.semibold))
                 .foregroundStyle(ready ? Theme.onText : Theme.text)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
@@ -1587,7 +1587,7 @@ struct WorkoutView: View {
     private func chartButton(_ name: String, inBar: Bool) -> some View {
         Button { route.progressExercise = name } label: {
             toolIcon(inBar: inBar) {
-                Image(systemName: "chart.xyaxis.line").font(.system(size: 15, weight: .semibold))
+                Image(systemName: "chart.line.uptrend.xyaxis").font(.system(size: 15, weight: .semibold))
             }
         }
         .buttonStyle(.press)
@@ -2134,7 +2134,7 @@ struct WorkoutView: View {
                         Button {
                             cover = .writeNote(.exercise(name, exercise?.note))
                         } label: {
-                            Image(systemName: exercise?.note == nil ? "square.and.pencil" : "pencil.line")
+                            NoteIcon(written: exercise?.note != nil)
                         }
                         .buttonStyle(GlassCircleStyle())
                         .transition(Theme.grow(.trailing))
@@ -2212,7 +2212,7 @@ struct WorkoutView: View {
         Button {
             cover = .writeNote(.exercise(name, model.currentExercise?.note))
         } label: {
-            Image(systemName: hasNote ? "pencil.line" : "square.and.pencil")
+            NoteIcon(written: hasNote)
                 .font(.body.weight(.semibold))
                 .frame(width: 40, height: Theme.tap)
                 .contentShape(Rectangle())
@@ -2326,7 +2326,7 @@ struct WorkoutView: View {
                         scrollPosition.scrollTo(edge: .top)
                     }
                 },
-                MenuOption(title: "Make regular set", systemImage: "arrow.uturn.down") { makeWorking(index) },
+                MenuOption(title: "Make regular set", systemImage: "arrow.left.arrow.right") { makeWorking(index) },
                 MenuOption(title: "Delete warm-up", systemImage: "trash", destructive: true) { deleteWarmup(index, row.set) },
             ])
         }
@@ -3246,7 +3246,7 @@ private struct SwitchPill: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(words).rolls(words, alignment: .center)
-                Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
+                Image(systemName: "arrow.left.arrow.right").font(.caption2.weight(.semibold))
             }
             .font(.subheadline.weight(.semibold))
             .fontDesign(.rounded)
@@ -3785,7 +3785,7 @@ struct SetEditSheet: View {
                 Button(action: turn) {
                     HStack(spacing: 4) {
                         words.rolls(label, alignment: .center)
-                        Image(systemName: "arrow.left.arrow.right").font(.caption2.bold())
+                        Image(systemName: "arrow.left.arrow.right").font(.caption2.weight(.semibold))
                     }
                     .padding(.leading, 12)
                     // The whole height a finger needs, without making this box taller than the one beside it.
@@ -4897,7 +4897,7 @@ struct UndoBar: View {
                     // Another one before this is gone: its words take their place.
                     .rolls(text)
             } icon: {
-                Image(systemName: icon)
+                Image(systemName: icon).contentTransition(.symbolEffect(.replace))
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.text)
