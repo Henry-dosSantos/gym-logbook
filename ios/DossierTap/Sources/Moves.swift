@@ -49,8 +49,8 @@ extension Theme {
     /// runs over what is above or below it.
     static var unfold: AnyTransition { transition(AnyTransition(Unfold())) }
 
-    /// A whole page, or a long list, gives way to another in the same place: the old one is gone as the new one comes
-    /// up, both at almost full size. No blur: these are too large to blur in every frame.
+    /// A whole page, or a long list, gives way to another in the same place: the old one fades as the new one comes up,
+    /// both at almost full size. No blur: these are too large to blur in every frame.
     static var settle: AnyTransition { transition(AnyTransition(Settle())) }
 
     /// A step deeper, as in Apple's own navigation: the new page comes from the right over the one it came from, which
@@ -234,7 +234,7 @@ private struct UnfoldStep: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         content
             .clipShape(Uncovered(part: room, edge: .top))
-            .opacity(shown(room, from: 0.65))
+            .opacity(shown(room, from: 0.55))
     }
 }
 
@@ -244,7 +244,7 @@ private struct Settle: Transition {
     }
 }
 
-/// The two never show at once by more than a trace: what comes starts as what goes is nearly gone.
+/// Each shows a third half way: later, the screen went dark between them, and earlier they were read through each other.
 private struct SettleStep: ViewModifier, Animatable {
     var place: CGFloat
     var animatableData: CGFloat {
@@ -256,7 +256,7 @@ private struct SettleStep: ViewModifier, Animatable {
         content
             // From the top: a long list grown from its middle would slide by its first rows.
             .scaleEffect(0.97 + 0.03 * place, anchor: .top)
-            .opacity(shown(place, from: 0.4))
+            .opacity(shown(place, from: 0.2))
     }
 }
 
