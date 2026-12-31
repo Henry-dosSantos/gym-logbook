@@ -48,12 +48,13 @@ struct GoalStairsDrawing {
     private func weight(_ value: Double) -> String { assisted && value == 0 ? "No help" : steps.label(value) }
     private func day(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
 
-    /// "Likely Jan 29 to Jun 14", "Likely by Mar 19" when it could be any day now.
+    /// "At this pace, Jan 29 to Feb 12", "At this pace, by Jan 14" when it could be any day now. Never "likely": two
+    /// weeks are too few for that (`GoalOutlook`).
     static func words(_ likely: ClosedRange<Date>, now: Date = Date()) -> String {
         func day(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
-        if likely.lowerBound <= now { return "Likely by \(day(likely.upperBound))" }
+        if likely.lowerBound <= now { return "At this pace, by \(day(likely.upperBound))" }
         let one = Calendar.log.isDate(likely.lowerBound, inSameDayAs: likely.upperBound)
-        return one ? "Likely \(day(likely.lowerBound))" : "Likely \(day(likely.lowerBound)) to \(day(likely.upperBound))"
+        return "At this pace, \(day(likely.lowerBound))" + (one ? "" : " to \(day(likely.upperBound))")
     }
 
     func draw(_ context: GraphicsContext) {

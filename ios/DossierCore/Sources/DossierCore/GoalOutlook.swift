@@ -4,13 +4,15 @@ import Foundation
 /// normal session stands from the trend. Only with 8 sessions or more over at least 3 weeks.
 ///
 /// Tried on Henry's own log (2026-12-30): the next session stood inside `swing` 77 to 79% of the time, against the 80%
-/// meant. The days are less sure: the lift was there by the last of them 5 to 6 times in 10, because progress slows down
-/// and a straight line does not. So they are "likely" and never a promise, and the day set for the goal stays.
+/// meant. The two weeks (2026-12-31, 595 goals set at past sessions) held the day the set was really done 8% of the time,
+/// 17% for a goal at most 2.5% off; 9% were done sooner. First passage of a random walk with drift, a slowing trend and a
+/// drift learned from the other lifts all came within a point or two of that, so the straight line stays. The words on
+/// screen say what it is, the days at this pace, never that they are likely; the day set for the goal stays.
 public struct GoalOutlook: Equatable, Sendable {
     /// How far above or below the trend 8 of 10 sessions stand, on the measure of `pacePoints`.
     public let swing: Double
-    /// The days the trend is likely to be at the goal, none before today. Nil when it isn't clearly going up, when the
-    /// last of them is over 26 weeks off, or when the lift is there already on paper.
+    /// The two weeks around the day the trend is at the goal, none before today; fewer when the trend is that sure.
+    /// Nil when it isn't clearly going up, when it may take over 26 weeks, or when the lift is there already on paper.
     public let likely: ClosedRange<Date>?
     private let level: Double
     private let slope: Double
@@ -21,6 +23,8 @@ public struct GoalOutlook: Equatable, Sendable {
 
     private static let week: TimeInterval = 7 * 86400
     static let fewest = 8
+    /// Weeks on either side of the trend's day.
+    static let either = 1.0
 
     /// `pace`: the exercise's sessions as `pacePoints` measures them, oldest first.
     public init?(_ goal: Goal, _ pace: [ProgressPoint], now: Date, calendar: Calendar = .log) {
@@ -66,12 +70,16 @@ public struct GoalOutlook: Equatable, Sendable {
         let gap = target - my, b = -2 * gap * slope, c = gap * gap - t * t * variance / n
         let root = max(0, b * b - 4 * a * c).squareRoot()
         let early = mx + (-b - root) / (2 * a), late = mx + (-b + root) / (2 * a)
+        // Judged by the whole range: how sure the trend is decides whether to say anything at all.
         guard late >= 0, late <= 26 else {
             likely = nil
             return
         }
         func day(_ weeks: Double) -> Date { calendar.date(byAdding: .day, value: Int((weeks * 7).rounded()), to: today) ?? today }
-        likely = day(max(0, early))...day(late)
+        // Never wider than two weeks (Henry, 2026-12-31): the week on either side of the trend's own day, moved on when
+        // some of it is over already.
+        let from = max(0, early, mx + gap / slope - Self.either)
+        likely = day(from)...day(max(from, min(late, from + 2 * Self.either)))
     }
 }
 

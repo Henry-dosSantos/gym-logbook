@@ -110,7 +110,7 @@ struct GoalRow: View {
     let scale: WeightScale
     let units: String
     let assisted: Bool
-    /// Settings, Likely dates.
+    /// Settings, Expected dates.
     let showsLikely: Bool
 
     private var reached: Bool { standing.status == .reached }
