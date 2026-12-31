@@ -1119,11 +1119,11 @@ final class AppModel: ObservableObject {
         let before = text
         let order = (prefs.workoutOrder, prefs.workoutOrderDate, prefs.completedKeys, prefs.pinnedKeys)
         let removed = removedToday
-        let wasCurrent = current.map(key) == key(name)
+        let wasCurrent = current.map(key) == key(name), rest = restUnderWay
         deleteExercise(name)
         guard text != before || removedToday != removed else { return nil }
         return DeletedExercise(name: name, before: before, after: text, order: order.0, orderDate: order.1,
-                               completed: order.2, pinned: order.3, removed: removed, wasCurrent: wasCurrent)
+                               completed: order.2, pinned: order.3, removed: removed, wasCurrent: wasCurrent, rest: rest)
     }
 
     /// Undo still puts `deleted` back exactly: nothing else changed the log, and it wasn't added again.
@@ -1144,6 +1144,8 @@ final class AppModel: ObservableObject {
         }
         refresh()
         if deleted.wasCurrent { select(deleted.name) } else { refill() }
+        // It ended with the exercise, and the clock has gone on meanwhile.
+        if restEnds == nil, let rest = deleted.rest, rest.end > now { goOn(rest) }
     }
 
     /// Exercises deleted from the session underway (keys), until they are picked again.
@@ -2913,6 +2915,40 @@ final class AppModel: ObservableObject {
         refill()
     }
 
+    /// Does `delete` (a set, a warm-up, an exercise or cardio of any workout), and keeps what Undo needs to put it back
+    /// exactly. Nil when it changed nothing.
+    func deletionForUndo(_ title: String, _ delete: () -> Void) -> Deletion? {
+        let before = text, finished = prefs.finished, coming = plans.plans, on = current, home = atHome, rest = restUnderWay
+        let list = SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins)
+        delete()
+        guard text != before else { return nil }
+        return Deletion(title: title, before: before, after: text, finished: finished, plans: coming, plansAfter: plans.plans,
+                        list: list, current: on, atHome: home, rest: rest)
+    }
+
+    /// Undo still puts `deleted` back exactly: nothing else changed the log since.
+    func canUndo(_ deleted: Deletion) -> Bool { text == deleted.after }
+
+    func undo(_ deleted: Deletion) {
+        guard canUndo(deleted) else { return }
+        let same = plans.plans == deleted.plansAfter
+        apply(deleted.before)
+        setPrefs {
+            deleted.list.restore(&$0)
+            $0.finished = deleted.finished
+        }
+        cachedSteps = nil
+        if same, plans.plans != deleted.plans {
+            do { try plans.replace(deleted.plans) } catch { StorageProblem.saveFailed("plans", error) }
+        }
+        refreshAll()
+        atHome = deleted.atHome
+        // To the exercise it was on: what came back is seen there.
+        if today.started, let on = deleted.current { select(on) } else if current == nil { pickCurrent() }
+        refill()
+        if restEnds == nil, let rest = deleted.rest, rest.end > now { goOn(rest) }
+    }
+
     /// The date line of a workout, to tell later that it is still the one at its place.
     func dateLine(entry: Int) -> String? {
         doc.entries.indices.contains(entry) ? doc.entries[entry].dateLine.text : nil
@@ -3148,13 +3184,32 @@ final class AppModel: ObservableObject {
         guard restRead, !isSample else { return }
         var kept: KeptRest?
         if let end = restEnds ?? restOverSince {
-            kept = KeptRest(session: sessionID, end: end, total: restTotal, length: restLength, source: restSource,
-                            exercise: restExercise, floor: restFloor, changed: restChanged)
+            kept = rest(to: end)
         } else if let rest = dropHeld?.rest {
             kept = KeptRest(session: sessionID, end: rest.end, total: rest.total, length: rest.length, source: rest.source,
                             exercise: rest.exercise, floor: rest.floor, changed: rest.changed)
         }
         Self.keep(kept, Self.restKey)
+    }
+
+    private func rest(to end: Date) -> KeptRest {
+        KeptRest(session: sessionID, end: end, total: restTotal, length: restLength, source: restSource,
+                 exercise: restExercise, floor: restFloor, changed: restChanged)
+    }
+
+    /// The rest running now, for an Undo of what ends it.
+    private var restUnderWay: KeptRest? { restEnds.map(rest(to:)) }
+
+    private func goOn(_ kept: KeptRest) {
+        restSource = kept.source
+        restExercise = kept.exercise
+        restFloor = kept.floor
+        restChanged = kept.changed
+        restLength = kept.length
+        restTotal = kept.total
+        restEnds = kept.end
+        restRemaining = Int(kept.end.timeIntervalSince(now).rounded(.up))
+        countRest()
     }
 
     private static func keep<Value: Encodable>(_ value: Value?, _ key: String) {
@@ -3176,16 +3231,7 @@ final class AppModel: ObservableObject {
         newestLogged = newestLogged ?? Self.kept(Self.loggedKey)
         guard restEnds == nil, let kept: KeptRest = Self.kept(Self.restKey) else { return }
         switch sessionActive && prefs.restTimer ? kept.state(at: now, session: sessionID, limit: Self.restOverLimit) : .gone {
-        case .running:
-            restSource = kept.source
-            restExercise = kept.exercise
-            restFloor = kept.floor
-            restChanged = kept.changed
-            restLength = kept.length
-            restTotal = kept.total
-            restEnds = kept.end
-            restRemaining = Int(kept.end.timeIntervalSince(now).rounded(.up))
-            countRest()
+        case .running: goOn(kept)
         case .over: countRestOver(from: kept.end)
         case .gone: writeRest()
         }
@@ -6068,6 +6114,25 @@ struct DeletedWorkout: Identifiable, Equatable {
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
+/// Something deleted from a workout, kept for a few seconds so Undo can bring it back.
+struct Deletion: Identifiable {
+    let id = UUID()
+    /// "Set 2 deleted".
+    let title: String
+    let before, after: String
+    let finished: String?
+    let plans, plansAfter: [DayDate: PlannedWorkout]
+    let list: SessionList
+    /// The exercise that was on screen.
+    let current: String?
+    let atHome: Bool
+    let rest: KeptRest?
+
+    static func set(_ index: Int, warmup: Bool = false, drop: Int? = nil) -> String {
+        "\(drop != nil ? "Drop" : warmup ? "Warm-up" : "Set") \((drop ?? index) + 1) deleted"
+    }
+}
+
 /// An exercise deleted from today, kept for a few seconds so Undo can bring it back.
 struct DeletedExercise: Identifiable, Equatable {
     let id = UUID()
@@ -6080,4 +6145,6 @@ struct DeletedExercise: Identifiable, Equatable {
     let pinned: [String]
     let removed: [String]
     let wasCurrent: Bool
+    let rest: KeptRest?
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }

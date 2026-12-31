@@ -7,7 +7,6 @@ private enum WorkoutCover: Identifiable {
     case options, picker, rest, note, rename, session, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
-    case deleteExercise(ExerciseRef)
     case editName(String)
     case mergeNames(String, String)
     case switchExercise(String)
@@ -26,7 +25,6 @@ private enum WorkoutCover: Identifiable {
         case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
-        case .deleteExercise(let ref): return "delete-\(ref.id)"
         case .editName(let name): return "name-\(name)"
         case .mergeNames(let from, let into): return "merge-\(from)\n\(into)"
         case .switchExercise(let name): return "switch-\(name)"
@@ -141,6 +139,8 @@ struct WorkoutView: View {
     @State private var trashShown = false
     /// The exercise just deleted, for Undo.
     @State private var deletedExercise: DeletedExercise?
+    /// A set deleted from its card.
+    @State private var deletedSet: Deletion?
     @State private var leavingCards = LeavingCards()
     /// The exercise just switched for another, for Undo.
     @State private var switchedExercise: SwitchedExercise?
@@ -201,9 +201,10 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownSetDelete?.id)
         // One Undo at a time: the latest.
         .onChange(of: model.supersetUndo?.id) { _, new in
-            if new != nil { deletedExercise = nil; switchedExercise = nil; loggedAll = nil }
+            if new != nil { deletedExercise = nil; switchedExercise = nil; loggedAll = nil; deletedSet = nil }
         }
     }
 
@@ -863,7 +864,7 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: { deleteOrAsk($0, sets: model.currentSets.count) })
+            ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: deleteExercise)
                 .environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
@@ -886,12 +887,19 @@ struct WorkoutView: View {
                 if let set {
                     revised?.weight = set.weight == model.displayWeight(edit.set.weight) ? edit.set.weight : model.logWeight(set.weight)
                 }
-                if let drop = edit.drop {
-                    guard let name = model.current, let entry = model.currentEntry else { return }
-                    model.editDrop(entry: entry, name, at: edit.index, drop, to: revised)
-                } else {
-                    model.editSet(at: edit.index, to: revised)
+                let change = {
+                    if let drop = edit.drop {
+                        guard let name = model.current, let entry = model.currentEntry else { return }
+                        model.editDrop(entry: entry, name, at: edit.index, drop, to: revised)
+                    } else {
+                        model.editSet(at: edit.index, to: revised)
+                    }
                 }
+                guard set == nil else { return change() }
+                deletedSet = model.deletionForUndo(Deletion.set(edit.index, drop: edit.drop), change)
+                deletedExercise = nil
+                switchedExercise = nil
+                loggedAll = nil
             }
             .environmentObject(model)
         case .wheel(let target):
@@ -908,8 +916,6 @@ struct WorkoutView: View {
             RestTimerSheet().environmentObject(model)
         case .note:
             NoteSheet().environmentObject(model)
-        case .deleteExercise(let ref):
-            DeleteExerciseSheet(name: ref.name, sets: ref.sets) { deleteExercise(ref.name) }
         case .editName(let name):
             EditNameCard(name: name) { editName(name, to: $0) }.environmentObject(model)
         case .mergeNames(let from, let into):
@@ -1501,7 +1507,7 @@ struct WorkoutView: View {
                         .accessibilityIdentifier("workout.exercise")
                         // Where it is in today's workout ("Set 2 of 3, Exercise 2 of 5"), read with the swipe up/down hint.
                         .accessibilityValue(placeInWorkout)
-                        .accessibilityAction(named: "Delete \(name) from today") { askDelete(name) }
+                        .accessibilityAction(named: "Delete \(name) from today") { trash(name) }
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: turnPage(forward: true)
@@ -1556,7 +1562,7 @@ struct WorkoutView: View {
             .allowsHitTesting(!trashShown)
             .accessibilityHidden(barHoldsTools)
             if trashShown {
-                Button { askDelete(name) } label: {
+                Button { trash(name) } label: {
                     Image(systemName: "trash.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
@@ -1624,11 +1630,13 @@ struct WorkoutView: View {
         withAnimation(reduceMotion ? nil : Theme.snappy) { trashShown = false }
     }
 
-    /// "Delete Bench?" in the app's own card; yes deletes with Undo for a few seconds.
-    private func askDelete(_ name: String) {
+    /// Nothing is asked: Undo brings back all of it.
+    private func trash(_ name: String) {
         hideTrash()
-        cover = .deleteExercise(ExerciseRef(name: name, sets: model.currentSets.count))
+        deleteExercise(name)
     }
+
+    private var shownSetDelete: Deletion? { deletedSet.flatMap { model.canUndo($0) ? $0 : nil } }
 
     /// The exercise just deleted, while its Undo would still put it back: any other change to the log ends it.
     private var shownDelete: DeletedExercise? { deletedExercise.flatMap { model.canUndoDelete($0) ? $0 : nil } }
@@ -1642,6 +1650,7 @@ struct WorkoutView: View {
             guard let logged = model.logAll(name, sets) else { return }
             deletedExercise = nil
             switchedExercise = nil
+            deletedSet = nil
             loggedAll = logged
         }
     }
@@ -1660,21 +1669,17 @@ struct WorkoutView: View {
         }
     }
 
-    /// Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
-    private func deleteOrAsk(_ name: String, sets: Int) {
-        if model.hasLogged(name) { cover = .deleteExercise(ExerciseRef(name: name, sets: sets)) } else { deleteExercise(name) }
-    }
-
     private func deleteExercise(_ name: String) {
         let key = model.key(name)
         guard !leavingCards.keys.contains(key) else { return }
-        // The list closes first (or the card that asked goes down). The rest takes several frames and waits for that.
+        // The list closes first. The rest takes several frames and waits for that.
         let time = reduceMotion ? 0 : 0.24
         leavingCards.delete(key, after: time + 0.02, moving: reduceMotion ? nil : .smooth(duration: time),
                             back: reduceMotion ? nil : Theme.spring) {
             withAnimation(Theme.spring) {
                 guard let deleted = model.deleteExerciseForUndo(name) else { return false }
                 deletedExercise = deleted
+                deletedSet = nil
                 switchedExercise = nil
                 return true
             }
@@ -1685,6 +1690,7 @@ struct WorkoutView: View {
         withAnimation(reduceMotion ? nil : Theme.spring) {
             guard let switched = model.switchExercise(name, to: pick) else { return }
             deletedExercise = nil
+            deletedSet = nil
             switchedExercise = switched
         }
     }
@@ -1695,7 +1701,7 @@ struct WorkoutView: View {
         ZStack(alignment: .bottom) {
             if let deleted = shownDelete {
                 UndoBar(text: "\(deleted.name) deleted", icon: "trash", label: "Undo delete \(deleted.name)", id: deleted.id,
-                        seconds: 6, margin: screen.margin) {
+                        seconds: 10, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         leavingCards.keys.remove(model.key(deleted.name))
                         model.undoDeleteExercise(deleted)
@@ -1705,9 +1711,12 @@ struct WorkoutView: View {
                     if deletedExercise?.id == id { deletedExercise = nil }
                 }
                 .transition(Theme.grow(.bottom))
+            } else if let deleted = shownSetDelete {
+                DeletionUndoBar(deleted: deleted, margin: screen.margin) { deletedSet = nil }
+                    .transition(Theme.grow(.bottom))
             } else if let switched = shownSwitch {
                 UndoBar(text: "Switched to \(switched.to)", icon: "arrow.left.arrow.right",
-                        label: "Undo, back to \(switched.from)", id: switched.id, seconds: 6, margin: screen.margin) {
+                        label: "Undo, back to \(switched.from)", id: switched.id, seconds: 10, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoSwitch(switched)
                         switchedExercise = nil
@@ -1718,7 +1727,7 @@ struct WorkoutView: View {
                 .transition(Theme.grow(.bottom))
             } else if let logged = shownLogAll {
                 UndoBar(text: "\(logged.name): \(Format.setCount(logged.count)) logged", icon: "checkmark",
-                        label: "Undo, \(logged.name) as it was", id: logged.id, seconds: 6, margin: screen.margin) {
+                        label: "Undo, \(logged.name) as it was", id: logged.id, seconds: 10, margin: screen.margin) {
                     withAnimation(reduceMotion ? nil : Theme.spring) {
                         model.undoLogAll(logged)
                         loggedAll = nil
@@ -2630,7 +2639,8 @@ struct WorkoutView: View {
         noteCard
         if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { deleteOrAsk($0, sets: $1) },
+                        // At once, sets logged or not: Undo brings back all of it.
+                        onDelete: deleteExercise,
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onRest: { cover = .restLength($0) },
@@ -2848,13 +2858,6 @@ struct SkipExerciseButton: View {
         .accessibilityValue(next.map { "Next: \($0)" } ?? "")
         .accessibilityIdentifier("workout.skip")
     }
-}
-
-/// An exercise to delete, with how many sets go with it (for the question).
-struct ExerciseRef: Identifiable {
-    let name: String
-    let sets: Int
-    var id: String { name }
 }
 
 /// Whose note is being written: an exercise (by name) or a set of the one on screen (by index), with the note
@@ -3542,7 +3545,6 @@ struct SetEditSheet: View {
     @State private var weightEdited: NumberEntry?
     @State private var repsEdited: NumberEntry?
     @State private var bar = LoadedBar()
-    @State private var confirmingDelete = false
     @State private var noteText = ""
     @State private var rpeValue: Double?
     /// Max (the whole stack) was tapped.
@@ -3707,14 +3709,6 @@ struct SetEditSheet: View {
             NumberPad(entry: field == .reps ? reps : weight, mark: field == .reps ? measured?.mark : .point,
                       plates: field == .reps ? nil : loading, confirm: .init(title: "Done", ok: weightOK && repsOK, action: save))
         }
-        .cardCover(isPresented: $confirmingDelete) {
-            ConfirmCard(title: "Delete \(kind.lowercased()) \((drop ?? index) + 1)?",
-                        message: Format.set(original, units: (displayUnit ?? model.prefs.units)),
-                        confirmTitle: "Delete \(kind.lowercased())", confirm: {
-                confirmingDelete = false
-                dismiss { withAnimation(Theme.spring) { onSave(nil) } }
-            }, cancel: { confirmingDelete = false })
-        }
         .onAppear {
             noteText = note ?? ""
             rpeValue = rpe
@@ -3775,7 +3769,8 @@ struct SetEditSheet: View {
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
-                Keypad.away { confirmingDelete = true }
+                // Nothing is asked: every page with this card has Undo.
+                dismiss { withAnimation(Theme.motion(Theme.spring)) { onSave(nil) } }
             } label: {
                 if deleteWord {
                     Label("Delete \(kind.lowercased())", systemImage: "trash")
@@ -4083,24 +4078,6 @@ private struct NotDoneCard: View {
     }
 
     private func save() { dismiss { [text] in onSave(text) } }
-}
-
-/// "Delete Bench?": the app's own question, not a system alert. Cancel, the grabber and a tap outside leave
-/// everything as it was.
-struct DeleteExerciseSheet: View {
-    let name: String
-    let sets: Int
-    let onConfirm: () -> Void
-    @CloseCard private var dismiss
-
-    var body: some View {
-        ConfirmCard(title: "Delete \(name)?",
-                    message: sets == 0 ? "It comes off today’s workout."
-                        : "\(Format.setCount(sets)) from today will be deleted.",
-                    confirmTitle: "Delete",
-                    confirm: { dismiss { onConfirm() } },
-                    cancel: { dismiss() })
-    }
 }
 
 /// A held card's Rename. What is typed stays in here: kept by the workout, every letter worked the whole page out again.
@@ -4990,6 +4967,23 @@ struct UndoBar: View {
     private func settle() {
         guard pull != 0 else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { pull = 0 }
+    }
+}
+
+/// "Set 2 deleted" with Undo. `clear`: it has gone, or was used.
+struct DeletionUndoBar: View {
+    let deleted: Deletion
+    let margin: CGFloat
+    let clear: () -> Void
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        UndoBar(text: deleted.title, icon: "trash", label: "Undo, \(deleted.title)", id: deleted.id, seconds: 10, margin: margin) {
+            withAnimation(Theme.motion(Theme.spring)) {
+                model.undo(deleted)
+                clear()
+            }
+        } dismiss: { if $0 == deleted.id { withAnimation(Theme.motion(Theme.snappy), clear) } }
     }
 }
 

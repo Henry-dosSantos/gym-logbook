@@ -117,15 +117,11 @@ private struct GoalTarget: View {
     }
 }
 
-/// A muscle group to reset, or "all groups".
-private struct GroupReset: Identifiable { let id: String }
-
 /// What is open over the Progress list. A class of its own: in the page's state, every tap that opened a chart or a card
 /// had the whole list worked out and drawn again first, and what it opened waited for that.
 @MainActor @Observable private final class ProgressUp {
     var selection: String?
     var panel: ProgressPanel?
-    var resetGroup: GroupReset?
     var combine: CombineTarget?
     var naming: GroupNaming?
     var calculator = false
@@ -158,15 +154,6 @@ private struct ProgressCards: ViewModifier {
         content
             .cardCover(item: $up.classGroup, tall: true) { group in
                 ClassListCard(group: group)
-            }
-            .cardCover(item: $up.resetGroup) { reset in
-                ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups."
-                                + (reset.id == "all groups" && !model.prefs.organization.custom.isEmpty ? " The groups you made are deleted." : "")
-                                + " Your pins and workout log stay intact.",
-                            confirmTitle: "Reset", confirm: {
-                    withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
-                    up.resetGroup = nil
-                }, cancel: { up.resetGroup = nil })
             }
             .cardCover(isPresented: $up.calculator, swipeAnywhere: false) {
                 OneRMCalculator().environmentObject(model)
@@ -712,22 +699,7 @@ struct ProgressScreen: View {
                         groupMenu = nil
                     }
                 } label: {
-                    HStack {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(group.id).font(.body.weight(.semibold))
-                            Spacer()
-                            Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
-                                .contentTransition(.digits("\(group.items.count)"))
-                        }
-                        // The dots' room.
-                        if open { Color.clear.frame(width: 32, height: 1) }
-                        Image(systemName: "chevron.down")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                    .padding(.horizontal, Theme.inset)
-                    .frame(minHeight: Theme.row)
-                    .contentShape(Rectangle())
+                    groupTitle(group, open: open)
                 }
                 .buttonStyle(.row)
                 // Hold still: the group's actions open under its header, like an exercise row's (no system menu).
@@ -739,19 +711,10 @@ struct ProgressScreen: View {
                 .accessibilityAction(named: "Add exercises") { up.panel = .group(group.id) }
                 .accessibilityAction(named: "Edit pins") { up.panel = .pins }
                 .accessibilityAction(named: layout.isCustom(group.id) ? "Delete group" : "Reset \(group.id)") {
-                    if layout.isCustom(group.id) { deleteGroup(group.id) } else { up.resetGroup = GroupReset(id: group.id) }
+                    if layout.isCustom(group.id) { deleteGroup(group.id) } else { resetGroups(group.id) }
                 }
                 // Holding the header opens the same. Only on the open group: on all of them they said nothing more.
-                .overlay(alignment: .trailing) {
-                    if open {
-                        DotsButton(label: "Options for \(group.id)") {
-                            withAnimation(motion) { groupMenu = groupMenu == group.id ? nil : group.id }
-                        }
-                        .accessibilityValue(groupMenu == group.id ? "expanded" : "collapsed")
-                        .padding(.trailing, Self.groupDots - Theme.tap / 2)
-                        .transition(Theme.grow())
-                    }
-                }
+                .overlay(alignment: .trailing) { if open { dotsButton(group.id) } }
             } actions: { button in
                 groupActions(group.id, from: button)
             }
@@ -771,6 +734,34 @@ struct ProgressScreen: View {
         .unfolds(in: Theme.squircle)
         .dropsInto(group.id, drag)
         .transition(Theme.unfold)
+    }
+
+    private func groupTitle(_ group: ProgressSection, open: Bool) -> some View {
+        HStack {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.id).font(.body.weight(.semibold))
+                Spacer()
+                Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
+                    .contentTransition(.digits("\(group.items.count)"))
+            }
+            // The dots' room.
+            if open { Color.clear.frame(width: 32, height: 1) }
+            Image(systemName: "chevron.down")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
+                .rotationEffect(.degrees(open ? 180 : 0))
+        }
+        .padding(.horizontal, Theme.inset)
+        .frame(minHeight: Theme.row)
+        .contentShape(Rectangle())
+    }
+
+    private func dotsButton(_ group: String) -> some View {
+        DotsButton(label: "Options for \(group)") {
+            withAnimation(motion) { groupMenu = groupMenu == group ? nil : group }
+        }
+        .accessibilityValue(groupMenu == group ? "expanded" : "collapsed")
+        .padding(.trailing, Self.groupDots - Theme.tap / 2)
+        .transition(Theme.grow())
     }
 
     /// The exercises of a group not done in the last months, behind one row that says when the last of them was.
@@ -931,21 +922,26 @@ struct ProgressScreen: View {
                 Button("Delete group", systemImage: "trash") { deleteGroup(group) }
                     .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             } else {
-                Button("Reset \(group)", systemImage: "arrow.counterclockwise") {
-                    withAnimation(motion) { groupMenu = nil }
-                    up.resetGroup = GroupReset(id: group)
-                }
+                Button("Reset \(group)", systemImage: "arrow.counterclockwise") { resetGroups(group) }
                 .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
             }
-            Button("Reset all groups", systemImage: "arrow.counterclockwise") {
-                withAnimation(motion) { groupMenu = nil }
-                up.resetGroup = GroupReset(id: "all groups")
-            }
+            Button("Reset all groups", systemImage: "arrow.counterclockwise") { resetGroups(nil) }
             .menuTravels(from: button, in: ActionsRowSpace.name, grows: true)
         }
         .buttonStyle(GlassCapsuleStyle(height: 40))
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
+    }
+
+    /// Back to the groups the exercises came with; nil for all of them, the user's own groups gone. Pins and the log stay.
+    private func resetGroups(_ group: String?) {
+        withAnimation(motion) {
+            groupMenu = nil
+            changeGroups(icon: "arrow.counterclockwise") { layout in
+                layout.reset(group, in: model.progressExercises)
+                return "\(group ?? "All groups") reset"
+            }
+        }
     }
 
     /// A group the user made. Its exercises go back to the groups they had, so there is nothing to ask first.
@@ -1669,6 +1665,7 @@ struct ExerciseDetail: View {
 
     @State private var period: ProgressPeriod
     @State private var showGoal = false
+    @State private var goneGoal: GoneGoal?
     @State private var showGroup = false
     /// 0 nothing, 1 ring draws, 2 disc fills and check draws. Nil: settled (already celebrated or not reached).
     @State private var badgePhase: Int?
@@ -1791,6 +1788,39 @@ struct ExerciseDetail: View {
 
     /// Nil while a goal waits for the exercise to be switched back between time and reps.
     private var goal: Goal? { model.openGoal(key) }
+
+    /// A goal just deleted, for Undo.
+    private struct GoneGoal: Identifiable {
+        let id = UUID()
+        let key: String
+        let goal: Goal
+        let celebrated: Bool?
+    }
+
+    private func deleteGoal() {
+        guard let old = model.goals.goals[key] else { return }
+        withAnimation(Theme.motion(Theme.spring)) {
+            goneGoal = GoneGoal(key: key, goal: old, celebrated: model.goals.celebrated[key])
+            model.goals.remove(for: key)
+        }
+    }
+
+    private var goalUndo: some View {
+        ZStack(alignment: .bottom) {
+            if let gone = goneGoal, gone.key == key, model.goals.goals[key] == nil {
+                UndoBar(text: "Goal deleted", icon: "target", label: "Undo delete goal", id: gone.id, seconds: 10,
+                        margin: screen.margin) {
+                    withAnimation(Theme.motion(Theme.spring)) {
+                        model.goals.bringBack(gone.goal, celebrated: gone.celebrated, for: gone.key)
+                        goneGoal = nil
+                    }
+                } dismiss: { id in
+                    if goneGoal?.id == id { withAnimation(Theme.motion(Theme.snappy)) { goneGoal = nil } }
+                }
+                .transition(Theme.grow(.bottom))
+            }
+        }
+    }
     /// What the chart plots: the heaviest set of each session (reps, when there is no weight).
     private var displayedSeries: [ProgressPoint] { displayed(series) }
     /// The sessions with a weight, at their estimates and in the units shown. Never on a goal's measure: with one that
@@ -2033,9 +2063,10 @@ struct ExerciseDetail: View {
         // page; left automatic, it appeared after the slide and shoved the chart down (the "opens, then jumps").
         .toolbarVisibility(.visible, for: .navigationBar)
         .cardCover(isPresented: $showGoal, tall: true) {
-            GoalSheet(key: key, name: name, points: weighed, charted: points, reps: reps, times: times, model: model)
+            GoalSheet(key: key, name: name, points: weighed, charted: points, reps: reps, times: times, model: model, delete: deleteGoal)
                 .environmentObject(model)
         }
+        .overlay(alignment: .bottom) { goalUndo }
         // The goal that was being set when iOS closed the app.
         .task {
             guard !model.isSample, Unsaved.value(.goal, as: KeptGoal.self)?.key == key else { return }

@@ -455,7 +455,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
     }
 }
 
-/// Hold a card still to pop a small red trash button out of its corner; tap the trash to ask, then delete.
+/// Hold a card still to pop a small red trash button out of its corner; tap the trash to delete.
 /// A drag that starts on the card still scrolls (the hold fails as soon as the finger moves). One card at a time
 /// (`shown` is shared by the list); the owner hides it again on scroll or a tap elsewhere.
 private struct HoldForTrash<ID: Hashable>: ViewModifier {
@@ -505,7 +505,7 @@ private struct HoldForTrash<ID: Hashable>: ViewModifier {
 }
 
 extension View {
-    /// Hold to show a trash button on this card; `request` runs when it is tapped (ask before deleting there).
+    /// Hold to show a trash button on this card; `request` runs when it is tapped (deletes, with Undo).
     func holdForTrash<ID: Hashable>(id: ID, shown: Binding<ID?>, label: String, allowed: Bool = true,
                                     request: @escaping () -> Void) -> some View {
         modifier(HoldForTrash(id: id, shown: shown, label: label, allowed: allowed, request: request))

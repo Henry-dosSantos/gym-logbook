@@ -144,8 +144,7 @@ struct NoteDeleteSwipe<Content: View>: View {
     var closed = false
     /// Nil: nothing logged to write a note on.
     let onNote: (() -> Void)?
-    /// Delete asks first, so the card goes back in place. Otherwise the card leaves with the swipe.
-    let asks: () -> Bool
+    /// The card leaves with the swipe.
     let onDelete: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -261,10 +260,6 @@ struct NoteDeleteSwipe<Content: View>: View {
 
     private func delete() {
         guard !removing else { return }
-        guard !asks() else {
-            close()
-            return onDelete()
-        }
         removing = true
         turn += 1
         let mine = turn

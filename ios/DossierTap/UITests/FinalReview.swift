@@ -376,13 +376,9 @@ extension LaunchTour {
             shot("set saved")
             if set1.exists, set1.isHittable {
                 tapMarked("set card opens again", set1)
-                if step("set delete question", ["Delete set"]) {
-                    shot("set delete question")
-                    let yes = app.buttons.matching(NSPredicate(format: "label ==[c] 'Delete set 1' OR label ==[c] 'Delete set'"))
-                    if let b = (0..<min(yes.count, 4)).map({ yes.element(boundBy: $0) }).last(where: { $0.isHittable }) {
-                        tapMarked("morph set deleted", b)
-                    }
-                }
+                step("close set deleted", ["Delete set"])
+                shot("set deleted, Undo")
+                step("morph set brought back", ["Undo, Set 1 deleted"])
             }
         } else { log("NOT FOUND a logged set"); dump("set card") }
         recover("set card")
@@ -582,8 +578,8 @@ extension LaunchTour {
             shot("edit set added")
             let minus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete workout'")).firstMatch
             if minus.exists, minus.isHittable {
-                tapMarked("morph edit remove armed", minus)
-                step("morph edit exercise removed", ["Confirm delete"])
+                tapMarked("morph edit exercise removed", minus)
+                shot("edit exercise removed, Undo")
             }
             if step("edit discard question", ["Close"]) {
                 shot("edit discard question")
@@ -705,8 +701,8 @@ extension LaunchTour {
                 if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
             }
             if step("goal card again", ["Goal:", "Edit the goal"]) {
-                step("morph goal remove armed", ["Delete goal"], scroll: true)
-                step("close goal removed", ["Tap again to delete"])
+                step("close goal removed", ["Delete goal"], scroll: true)
+                shot("goal removed, Undo")
                 recover("goal")
             }
         }

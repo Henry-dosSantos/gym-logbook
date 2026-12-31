@@ -26,8 +26,6 @@ struct WorkoutEditor: View {
     @State private var picking = false
     @State private var cardioPick: String?
     @State private var editing: LoggedSet?
-    /// The delete waiting for its second tap: "ex-<key>" or "bout-<n>". The whole workout's is its button's own.
-    @State private var armed: String?
     /// The name is being changed: a field in its place, with the other workout names one tap away.
     @State private var renaming = false
     @State private var nameDraft = ""
@@ -59,16 +57,10 @@ struct WorkoutEditor: View {
     @State private var swipeOpen: String?
     /// The card held to show its trash button: "ex-<key>" or "bout-<n>".
     @State private var trashShown: String?
-    /// The exercise or bout whose trash was tapped: asked about before it goes.
-    @State private var trashAsk: TrashAsk?
-
-    private struct TrashAsk: Identifiable {
-        let name: String
-        /// Nil for an exercise; the bout's position for cardio.
-        let bout: Int?
-        let sets: Int
-        var id: String { bout.map { "bout-\($0)" } ?? "ex-\(name)" }
-    }
+    /// What was deleted last, for Undo.
+    @State private var gone: Deletion?
+    /// How tall Save changes stands under the list.
+    @State private var saveRoom: CGFloat = 0
 
     private struct LoggedSet: Identifiable {
         let name: String
@@ -98,15 +90,12 @@ struct WorkoutEditor: View {
                     ForEach(workout?.exercises ?? [], id: \.key) { exercise in
                         // Swipe left to delete, or use the minus; the card keeps its own buttons.
                         SwipeToDelete(id: "ex-\(exercise.key)", open: $swipeOpen,
-                                      deleteLabel: "Delete \(properName(exercise.name))", onTap: nil, onDelete: {
-                            armed = nil
-                            withAnimation(animation) { model.removeExercise(entry: at.entry, exercise.name) }
-                        }) {
+                                      deleteLabel: "Delete \(properName(exercise.name))", onTap: nil, onDelete: { takeOut(exercise) }) {
                             exerciseCard(exercise)
                         }
                         .holdForTrash(id: "ex-\(exercise.key)", shown: $trashShown,
                                       label: "Delete \(properName(exercise.name))") {
-                            trashAsk = TrashAsk(name: exercise.name, bout: nil, sets: exercise.sets.count)
+                            takeOut(exercise)
                         }
                         .transition(Theme.unfold)
                     }
@@ -114,14 +103,11 @@ struct WorkoutEditor: View {
                         let index = row.index
                         let bout = row.value
                         SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Delete \(bout.name)",
-                                      onTap: nil, onDelete: {
-                            armed = nil
-                            withAnimation(animation) { model.removeCardio(entry: at.entry, bout: index) }
-                        }) {
+                                      onTap: nil, onDelete: { takeOut(bout, at: index) }) {
                             boutCard(index, bout)
                         }
                         .holdForTrash(id: "bout-\(index)", shown: $trashShown, label: "Delete \(bout.name)") {
-                            trashAsk = TrashAsk(name: bout.name, bout: index, sets: 0)
+                            takeOut(bout, at: index)
                         }
                         .transition(Theme.unfold)
                     }
@@ -138,7 +124,6 @@ struct WorkoutEditor: View {
                 .padding(.bottom, Theme.section)
                 .readableColumn()
                 .animation(animation, value: model.text)
-                .animation(reduceMotion ? nil : Theme.snappy, value: armed)
                 // A tap anywhere else puts a held card's trash away.
                 .simultaneousGesture(TapGesture().onEnded { if !HoldGate.justHeld { hideTrash() } }, isEnabled: trashShown != nil)
             }
@@ -153,6 +138,18 @@ struct WorkoutEditor: View {
                     .padding(.bottom, 8)
                     .background(Theme.background)
                     .fadesListAbove()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { saveRoom = $0 }
+            }
+            .overlay(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    if let gone, model.canUndo(gone) {
+                        DeletionUndoBar(deleted: gone, margin: Theme.margin) { self.gone = nil }
+                            .transition(Theme.grow(.bottom))
+                    }
+                }
+                .readableColumn()
+                // Over Save changes, not on it.
+                .padding(.bottom, saveRoom)
             }
             .pageTitle("Edit workout")
             .toolbar {
@@ -162,26 +159,6 @@ struct WorkoutEditor: View {
                         if hasEdits { discarding = true } else { dismiss() }
                     }
                     .accessibilityHint("Discards the changes made here")
-                }
-            }
-            .cardCover(item: $trashAsk) { ask in
-                ClosesCard { dismiss in
-                    ConfirmCard(title: "Delete \(properName(ask.name))?",
-                                message: ask.bout != nil ? "It will be deleted from this workout."
-                                    : ask.sets == 1 ? "Its set will be deleted from this workout."
-                                    : "Its \(ask.sets) sets will be deleted from this workout.",
-                                confirmTitle: "Delete", confirm: {
-                        armed = nil
-                        dismiss {
-                            withAnimation(animation) {
-                                if let bout = ask.bout {
-                                    model.removeCardio(entry: at.entry, bout: bout)
-                                } else {
-                                    model.removeExercise(entry: at.entry, ask.name)
-                                }
-                            }
-                        }
-                    }, cancel: { dismiss() })
                 }
             }
             .cardCover(isPresented: $discarding) {
@@ -229,7 +206,7 @@ struct WorkoutEditor: View {
                 }, onDrop: edit.warmup || edit.drop != nil ? nil : {
                     withAnimation(animation) { model.putDrop(entry: at.entry, edit.name, to: edit.index) }
                 }) { set in
-                    withAnimation(animation) {
+                    let change = {
                         let revised = model.scale(for: edit.name).edit(set, original: edit.set)
                         if let drop = edit.drop {
                             model.editDrop(entry: at.entry, edit.name, at: edit.index, drop, to: revised)
@@ -239,10 +216,14 @@ struct WorkoutEditor: View {
                             model.editSet(entry: at.entry, edit.name, at: edit.index, to: revised)
                         }
                     }
+                    if set == nil {
+                        takeOut(Deletion.set(edit.index, warmup: edit.warmup, drop: edit.drop), change)
+                    } else {
+                        withAnimation(animation, change)
+                    }
                 }
                 .environmentObject(model)
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: armed) { _, new in new != nil }
         }
     }
 
@@ -526,7 +507,6 @@ struct WorkoutEditor: View {
     }
 
     private func exerciseCard(_ exercise: TodayExercise) -> some View {
-        let id = "ex-\(exercise.key)"
         let scale = model.scale(for: exercise.name)
         let unit = model.unit(exercise.name)
         let warmups = self.warmups(exercise)
@@ -543,9 +523,7 @@ struct WorkoutEditor: View {
                         .transition(Theme.grow(.trailing))
                         .accessibilityHidden(true)
                 }
-                removeButton(id, label: "Delete \(properName(exercise.name))") {
-                    model.removeExercise(entry: at.entry, exercise.name)
-                }
+                removeButton("Delete \(properName(exercise.name))") { takeOut(exercise) }
             }
             // Tap a warm-up to fix it, delete it, or make it a regular set (the same card as a set).
             EditPills(warmups: warmups.map(scale.set), sets: exercise.sets.map(scale.set), units: unit,
@@ -577,46 +555,39 @@ struct WorkoutEditor: View {
                 Text(bout.summary).font(.subheadline).monospacedDigit()
             }
             Spacer(minLength: 8)
-            removeButton("bout-\(index)", label: "Delete \(bout.name)") {
-                model.removeCardio(entry: at.entry, bout: index)
-            }
+            removeButton("Delete \(bout.name)") { takeOut(bout, at: index) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.tile, in: Theme.squircle)
     }
 
-    /// A minus that turns into a red Delete on the first tap; the second tap removes. Tapping elsewhere disarms.
-    private func removeButton(_ id: String, label: String, remove: @escaping () -> Void) -> some View {
-        let on = armed == id
-        return Button {
-            if on {
-                armed = nil
-                withAnimation(animation) { remove() }
-            } else {
-                armed = id
-            }
-        } label: {
-            Group {
-                if on {
-                    Text("Delete").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(minHeight: Theme.tap)
-                        .background(Color.red, in: Capsule())
-                        .transition(Theme.grow())
-                } else {
-                    Image(systemName: "minus.circle").font(.title3)
-                        .transition(Theme.grow())
-                }
-            }
-            .frame(minWidth: Theme.tap, minHeight: Theme.tap)
-            .contentShape(Rectangle())
+    /// Deletes at once: Undo brings it back, and X everything.
+    private func removeButton(_ label: String, remove: @escaping () -> Void) -> some View {
+        Button(action: remove) {
+            Image(systemName: "minus.circle").font(.title3)
+                .frame(minWidth: Theme.tap, minHeight: Theme.tap)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .accessibilityLabel(on ? "Confirm delete" : label)
+        .accessibilityLabel(label)
+    }
+
+    private func takeOut(_ title: String, _ change: () -> Void) {
+        guard !deleting, !saving else { return }
+        withAnimation(animation) { gone = model.deletionForUndo(title, change) }
+    }
+
+    private func takeOut(_ exercise: TodayExercise) {
+        takeOut("\(properName(exercise.name)) deleted") { model.removeExercise(entry: at.entry, exercise.name) }
+    }
+
+    private func takeOut(_ bout: CardioEntry, at index: Int) {
+        takeOut("\(bout.name) deleted") { model.removeCardio(entry: at.entry, bout: index) }
     }
 
     private var deleteWorkout: some View {
-        DeleteWorkoutButton(disarmed: armed != nil, arm: { if armed != nil { armed = nil } }) {
+        DeleteWorkoutButton(other: gone?.id) {
             guard !deleting, !saving else { return }
             // A name still being typed goes with it, or it would land on the next workout.
             deleting = true
@@ -644,9 +615,8 @@ struct WorkoutEditor: View {
 /// Asks on the spot: the first tap turns it red, the second deletes. It keeps its own state, so the tap draws only the
 /// button again and not every exercise over it.
 private struct DeleteWorkoutButton: View {
-    /// Another delete on the page waits for its second tap: only one at a time.
-    let disarmed: Bool
-    let arm: () -> Void
+    /// The last thing deleted on the page: another delete puts this one back to its first tap.
+    let other: UUID?
     let delete: () -> Void
     @State private var on = false
 
@@ -655,7 +625,6 @@ private struct DeleteWorkoutButton: View {
             if on {
                 delete()
             } else {
-                arm()
                 on = true
             }
         } label: {
@@ -673,7 +642,7 @@ private struct DeleteWorkoutButton: View {
             .animation(Theme.snappy, value: on)
         }
         .buttonStyle(.fluid)
-        .onChange(of: disarmed) { _, other in if other { on = false } }
+        .onChange(of: other) { _, _ in on = false }
     }
 }
 

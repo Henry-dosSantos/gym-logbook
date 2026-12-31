@@ -602,7 +602,7 @@ final class LaunchTour: XCTestCase {
         }
     }
 
-    /// In Edit workout: swipe a row left to show its delete, swipe it back, hold it for the trash, then cancel.
+    /// In Edit workout: swipe a row left to show its delete, swipe it back, hold it for the trash, delete it and undo that.
     func editorGestures() {
         let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete workout'"))
         guard removes.count > 0 else { broken("Edit workout shows no exercise to swipe", "editor gestures"); return }
@@ -632,17 +632,13 @@ final class LaunchTour: XCTestCase {
         guard trash.waitForExistence(timeout: 1) else {
             broken("holding the \(exercise) row did not show the trash button", "drag hold for trash"); return
         }
-        tapMarked("trash confirm", trash)
-        let cancel = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel")).firstMatch
-        if cancel.waitForExistence(timeout: 2) {
-            mark("close trash confirm"); cancel.tap(); pause(closing); alive("close trash confirm")
-        } else {
-            broken("the trash button did not ask before deleting \(exercise)", "trash confirm")
-        }
-        if same.count == 0 { broken("\(exercise) is gone after Cancel", "close trash confirm") }
+        tapMarked("morph row deleted", trash)
+        if let undo = find(["Undo, "], wait: 3) { undo.tap(); pause(1); alive("row brought back") }
+        else { broken("no Undo after deleting \(exercise)", "row deleted") }
+        if same.count == 0 { broken("\(exercise) is gone after Undo", "row brought back") }
     }
 
-    /// Hold the exercise name: the trash pops in; it asks first, deletes, and Undo brings the exercise back.
+    /// Hold the exercise name: the trash pops in; it deletes, and Undo brings the exercise back.
     func holdToDelete() {
         let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH ' from today'")).firstMatch
         // The big name at the top (a header the app also marks as a button).
@@ -655,8 +651,8 @@ final class LaunchTour: XCTestCase {
         }
         // The trash leaves by itself after 5 s untouched, and a crawling CI Mac can take longer than that to answer, so
         // its place is read in one go and touched at once. If it left all the same, the name is held again.
-        var asked: XCUIElement?
-        for attempt in 1...3 where asked == nil {
+        var deleted = false
+        for attempt in 1...3 where !deleted {
             name.press(forDuration: 0.8)
             guard trash.waitForExistence(timeout: 2) else {
                 XCTFail("HOLD: no trash after holding the exercise name")
@@ -667,25 +663,11 @@ final class LaunchTour: XCTestCase {
                 log("the trash left before the tap (hold \(attempt))")
                 continue
             }
-            mark("delete exercise card")
+            mark("morph exercise deleted")
             point(place.midX, place.midY).tap()
-            opened += 1
-            pause(settle)
-            alive("open delete exercise card")
-            asked = find(["Delete"], wait: 2)
-            if asked == nil {
-                log("no delete question (hold \(attempt))")
-                closeCard("delete exercise card")
-                workoutTop()
-            }
+            deleted = find(["Undo delete"], wait: 3) != nil
+            if !deleted { workoutTop() }
         }
-        guard let yes = asked else {
-            XCTFail("HOLD: the trash never asked before deleting")
-            dump("hold to delete")
-            return
-        }
-        yes.tap()
-        pause(1)
         shot("deleted with undo")
         if let undo = find(["Undo delete"], wait: 2) {
             if undo.exists { undo.tap() } else { log("Undo delete bar went away before the tap") }

@@ -51,6 +51,8 @@ struct ImportFlow: View {
     @State private var confirming = false
     @State private var importFailed = false
     @State private var aiText = ""
+    /// What Clear took away. Undo stands in its place while the box is empty.
+    @State private var clearedText: String?
     /// The pick on the first step: AI is suggested and picked to begin with.
     @State private var choice = Start.ai
     @State private var copied = false
@@ -464,8 +466,11 @@ struct ImportFlow: View {
                     .frame(minHeight: 160)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .accessibilityLabel("The chatbot’s log")
-                if !aiText.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle") { aiText = "" }
+                if !aiText.isEmpty || clearedText != nil {
+                    let empty = aiText.isEmpty
+                    Button(empty ? "Undo" : "Clear", systemImage: empty ? "arrow.uturn.backward" : "xmark.circle") {
+                        (aiText, clearedText) = empty ? (clearedText ?? "", nil) : ("", aiText)
+                    }
                         .buttonStyle(GlassCapsuleStyle()).felt()
                         .transition(Theme.grow(.leading))
                 }

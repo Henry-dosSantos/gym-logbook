@@ -89,6 +89,14 @@ final class GoalStore: ObservableObject {
         save()
     }
 
+    /// Undo of `remove`, unless there is a new one by now.
+    func bringBack(_ goal: Goal, celebrated was: Bool?, for key: String) {
+        guard goals[key] == nil else { return }
+        goals[key] = goal
+        celebrated[key] = was
+        save()
+    }
+
     /// After a rename: the goal follows the exercise, unless the new name already has one.
     func move(from old: String, to new: String) {
         guard old != new, let goal = goals[old] else { return }
