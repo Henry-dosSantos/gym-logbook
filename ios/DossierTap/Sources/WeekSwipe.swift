@@ -63,11 +63,11 @@ import UIKit
         glide(to: next, by: .letGo(left: CGFloat(next) - place, speed: -speed / max(1, span)))
     }
 
-    private func glide(to next: Int, by curve: Animation = WeekSlide.curve) {
+    private func glide(to next: Int, by curve: Animation? = nil) {
         turn += 1
         let this = turn
         draw(min(page, next)...max(page, next))
-        withAnimation(curve) {
+        withAnimation(curve ?? Self.curve) {
             page = next
             place = CGFloat(next)
         } completion: {
