@@ -2354,7 +2354,8 @@ struct WorkoutList: View {
                         if !consumedPress { choose(step.name) }
                     } label: {
                         row(step.name, selected: selected, joined: joined, logged: logged,
-                            planned: missed[key] == nil ? planned : [], cardio: cardio, notDone: missed[key])
+                            planned: missed[key] == nil ? planned : [], cardio: cardio, notDone: missed[key],
+                            dots: onRename != nil && cardio.isEmpty)
                             .overlay {
                                 // Gains and loses its width in place, as in the plan (`PlanEditor`).
                                 Theme.squircleSmall
@@ -2367,22 +2368,18 @@ struct WorkoutList: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityValue(group != nil ? "In a superset" : "")
                         .accessibilityIdentifier("workoutRow." + key)
-                        .accessibilityAction(named: "Move up") {
-                            if let i = keys.firstIndex(of: key), i > 0 { model.moveStep(key, to: i - 1) }
-                        }
-                        .accessibilityAction(named: "Move down") {
-                            if let i = keys.firstIndex(of: key), i + 1 < keys.count { model.moveStep(key, to: i + 1) }
-                        }
+                        .accessibilityAction(named: "Move up") { shift(key, up: true) }
+                        .accessibilityAction(named: "Move down") { shift(key, up: false) }
                         .accessibilityActions {
                             // Taking it out of one is in the card's menu, whose options are actions too.
                             if group == nil, let i = keys.firstIndex(of: key), i + 1 < steps.count {
                                 Button("Superset with the one below") {
-                                    withAnimation(reduceMotion ? nil : Theme.snappy) {
-                                        model.joinSuperset(step.name, onto: steps[i + 1].name)
-                                    }
+                                    joinBelow(step.name, steps[i + 1].name)
                                 }
                             }
                         }
+                        // What a hold, a swipe and a drag do, in sight. On the card, so it goes aside with it.
+                        .overlay(alignment: .topTrailing) { dots(step.name, key) }
                     Group {
                         // Swipe left for Delete and, with sets logged, a note.
                         if let onNote, let onDelete {
@@ -2537,9 +2534,10 @@ struct WorkoutList: View {
     }
 
     /// What a hold on this card offers. Nil for cardio already done: it has no name or sets to change here.
-    private func heldCard(_ name: String, _ key: String) -> CardHold.Card? {
+    /// `dots`: from the dots on the card.
+    private func heldCard(_ name: String, _ key: String, dots: Bool = false) -> CardHold.Card? {
         guard onRename != nil, !model.todayCardio.contains(where: { model.key($0.name) == key }) else { return nil }
-        return CardHold.Card(id: key, name: name)
+        return CardHold.Card(key: key, name: name, dots: dots)
     }
 
     private func options(_ card: CardHold.Card) -> [MenuOption] {
@@ -2556,8 +2554,8 @@ struct WorkoutList: View {
                 })
             }
         }
-        let missed = model.notDoneToday[card.id] != nil
-        if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.id && !$0.sets.isEmpty }) {
+        let missed = model.notDoneToday[card.key] != nil
+        if let onNotDone, cardioSpec(card.name) == nil, !model.today.exercises.contains(where: { $0.key == card.key && !$0.sets.isEmpty }) {
             options.insert(MenuOption(title: missed ? "Edit reason" : "Couldn\u{2019}t do it", systemImage: "square.and.pencil") {
                 onNotDone(card.name, true)
             }, at: 0)
@@ -2566,9 +2564,9 @@ struct WorkoutList: View {
             }
         }
         if let onLogAll, !missed {
-            let left = model.setsToLogAll(card.name, planned: todayPlan.first { model.key($0.name) == card.id }?.sets ?? [])
+            let left = model.setsToLogAll(card.name, planned: todayPlan.first { model.key($0.name) == card.key }?.sets ?? [])
             if !left.isEmpty {
-                let begun = model.today.exercises.contains { $0.key == card.id && !$0.sets.isEmpty }
+                let begun = model.today.exercises.contains { $0.key == card.key && !$0.sets.isEmpty }
                 let title = left.count == 1 ? (begun ? "Log the last set" : "Log 1 set")
                                             : "Log \(begun ? "the last" : "all") \(left.count) sets"
                 options.insert(MenuOption(title: title, systemImage: "checkmark.circle") { onLogAll(card.name, left) }, at: 0)
@@ -2577,17 +2575,66 @@ struct WorkoutList: View {
         if !model.superset(of: card.name).isEmpty {
             options.append(MenuOption(title: "Remove from superset", systemImage: "minus.circle") { leaveSuperset(card) })
         }
+        if card.dots { options += moves(card) }
         options.append(MenuOption(title: "Delete", systemImage: "trash", destructive: true) {
-            onDelete?(card.name, model.today.exercises.first { $0.key == card.id }?.sets.count ?? 0)
+            onDelete?(card.name, model.today.exercises.first { $0.key == card.key }?.sets.count ?? 0)
         })
         return options
+    }
+
+    /// What dragging the card does, for the dots. A held card is dragged, so its menu leaves these out.
+    private func moves(_ card: CardHold.Card) -> [MenuOption] {
+        let steps = model.workoutSteps
+        guard let at = steps.firstIndex(where: { model.key($0.name) == card.key }) else { return [] }
+        var moves: [MenuOption] = []
+        if at + 1 < steps.count, model.superset(of: card.name).isEmpty {
+            let below = steps[at + 1].name
+            moves.append(MenuOption(title: "Superset with \(properName(below))", systemImage: "link") { joinBelow(card.name, below) })
+        }
+        if place(card.key, up: true) != nil {
+            moves.append(MenuOption(title: "Move up", systemImage: "arrow.up") { shift(card.key, up: true) })
+        }
+        if place(card.key, up: false) != nil {
+            moves.append(MenuOption(title: "Move down", systemImage: "arrow.down") { shift(card.key, up: false) })
+        }
+        return moves
+    }
+
+    @ViewBuilder private func dots(_ name: String, _ key: String) -> some View {
+        if let held = heldCard(name, key, dots: true) {
+            DotsButton(label: "Options for \(properName(name))") {
+                openCard.key = nil
+                hold.card = held
+            }
+            .menuSource(held.id, in: hold.sources)
+            .padding(.top, 3)
+        }
+    }
+
+    private func place(_ key: String, up: Bool) -> Int? {
+        shiftedPlace(of: key, in: model.workoutSteps.map { model.key($0.name) },
+                     groups: model.supersets.map { $0.map(model.key) }, up: up)
+    }
+
+    private func shift(_ key: String, up: Bool) {
+        guard let place = place(key, up: up) else { return }
+        withAnimation(settle) { model.moveStep(key, to: place) }
+    }
+
+    /// A superset of an exercise and the one under it, in the order they stand. One that is in a superset already takes
+    /// this one in at its end.
+    private func joinBelow(_ name: String, _ below: String) {
+        let alone = model.superset(of: below).isEmpty
+        withAnimation(reduceMotion ? nil : Theme.snappy) {
+            model.joinSuperset(alone ? below : name, onto: alone ? name : below)
+        }
     }
 
     /// Out of its superset, right after it: from the middle of three, the other two close up.
     private func leaveSuperset(_ card: CardHold.Card) {
         let keys = model.workoutSteps.map { model.key($0.name) }
-        let partners = model.superset(of: card.name).map(model.key).filter { $0 != card.id }
-        guard let at = keys.firstIndex(of: card.id), !partners.isEmpty else { return }
+        let partners = model.superset(of: card.name).map(model.key).filter { $0 != card.key }
+        guard let at = keys.firstIndex(of: card.key), !partners.isEmpty else { return }
         let last = partners.compactMap { keys.firstIndex(of: $0) }.max() ?? at
         let first = partners.compactMap { keys.firstIndex(of: $0) }.min() ?? at
         withAnimation(reduceMotion ? nil : Theme.snappy) {
@@ -2759,7 +2806,7 @@ struct WorkoutList: View {
     }
 
     private func row(_ name: String, selected: Bool, joined: Bool, logged: [SetInput], planned: [SetInput],
-                     cardio: [CardioEntry], notDone: String? = nil) -> some View {
+                     cardio: [CardioEntry], notDone: String? = nil, dots: Bool = false) -> some View {
         let count = model.targetCount(name)
         // When it was last logged or changed, so a pinned (dragged) exercise is easy to tell apart.
         let changed = stamp.flatMap { $0.key == model.key(name) ? $0.at : nil } ?? model.lastActivity(name)
@@ -2791,7 +2838,7 @@ struct WorkoutList: View {
                         .geometryGroup()
                         // A card in a superset is 14 pt narrower. The name keeps the same room in and out of one:
                         // broken into other lines on the way, its words ran over each other.
-                        .padding(.trailing, joined ? 8 : 22)
+                        .padding(.trailing, (joined ? 0 : 14) + (dots ? 0 : 8))
                     if selected {
                         Text("Now").font(.subheadline.bold())
                             .transition(Theme.grow(.trailing))
@@ -2803,6 +2850,8 @@ struct WorkoutList: View {
                             .transition(Theme.grow(.trailing))
                     }
                 }
+                // Clear of the dots, which stand over the card's corner.
+                .padding(.trailing, dots ? Theme.tap - Theme.inset : 0)
                 if !pills, let entry = model.currentEntry {
                     WarmupLines(name: name, sets: model.warmups(entry: entry, name))
                 }
@@ -2868,8 +2917,11 @@ struct WorkoutList: View {
 @MainActor @Observable final class CardHold {
     struct Card: Identifiable {
         /// The exercise's key.
-        let id: String
+        let key: String
         let name: String
+        /// Opened from the dots, which it then grows out of. They also offer what dragging the card does.
+        var dots = false
+        var id: String { dots ? key + " dots" : key }
     }
 
     /// The card whose menu is up.

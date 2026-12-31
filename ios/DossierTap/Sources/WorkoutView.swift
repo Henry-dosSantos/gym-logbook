@@ -862,7 +862,8 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker(willShow: { pickedBehindCard = !columns }).environmentObject(model)
+            ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: { deleteOrAsk($0, sets: model.currentSets.count) })
+                .environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
@@ -1650,6 +1651,11 @@ struct WorkoutView: View {
         } else {
             withAnimation(reduceMotion ? nil : Theme.spring) { model.renameWithUndo(name, to: new, merged: false) }
         }
+    }
+
+    /// Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
+    private func deleteOrAsk(_ name: String, sets: Int) {
+        if model.hasLogged(name) { cover = .deleteExercise(ExerciseRef(name: name, sets: sets)) } else { deleteExercise(name) }
     }
 
     private func deleteExercise(_ name: String) {
@@ -2617,14 +2623,7 @@ struct WorkoutView: View {
         noteCard
         if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { name, sets in
-                            // Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
-                            if model.hasLogged(name) {
-                                cover = .deleteExercise(ExerciseRef(name: name, sets: sets))
-                            } else {
-                                deleteExercise(name)
-                            }
-                        },
+                        onDelete: { deleteOrAsk($0, sets: $1) },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onRest: { cover = .restLength($0) },

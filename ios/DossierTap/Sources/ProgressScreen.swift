@@ -179,7 +179,7 @@ private struct ProgressCards: ViewModifier {
                 GroupNameCard(naming: naming) { named(naming, $0) }
             }
             .cardCover(item: $up.panel, tall: true, swipeAnywhere: false) { route in
-                ProgressOrganizer(route: route, all: all)
+                ProgressOrganizer(route: route, all: all) { up.naming = GroupNaming(kind: .new($0, from: nil)) }
                     .environmentObject(model)
             }
     }
@@ -701,11 +701,14 @@ struct ProgressScreen: View {
         }
     }
 
+    /// From the trailing edge of a group's header to the middle of its dots, which stand before the arrow.
+    private static let groupDots: CGFloat = 58
+
     private func groupView(_ group: ProgressSection, first: String?) -> some View {
         let open = (expanded ?? first) == group.id
         return VStack(spacing: 0) {
             // Held, the header's actions come out of it.
-            ActionsRow(isOpen: groupMenu == group.id) {
+            ActionsRow(isOpen: groupMenu == group.id, button: open ? Self.groupDots : nil) {
                 Button {
                     guard !HoldGate.justHeld else { return }
                     // One smooth, unbouncy glide: quick, but the rows unroll instead of popping in.
@@ -721,6 +724,8 @@ struct ProgressScreen: View {
                             Text("\(group.items.count)").font(.subheadline).foregroundStyle(Theme.mid)
                                 .contentTransition(.digits("\(group.items.count)"))
                         }
+                        // The dots' room.
+                        if open { Color.clear.frame(width: 32, height: 1) }
                         Image(systemName: "chevron.down")
                             .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -740,6 +745,17 @@ struct ProgressScreen: View {
                 .accessibilityAction(named: "Edit pins") { up.panel = .pins }
                 .accessibilityAction(named: layout.isCustom(group.id) ? "Delete group" : "Reset \(group.id)") {
                     if layout.isCustom(group.id) { deleteGroup(group.id) } else { up.resetGroup = GroupReset(id: group.id) }
+                }
+                // Holding the header opens the same. Only on the open group: on all of them they said nothing more.
+                .overlay(alignment: .trailing) {
+                    if open {
+                        DotsButton(label: "Options for \(group.id)") {
+                            withAnimation(motion) { groupMenu = groupMenu == group.id ? nil : group.id }
+                        }
+                        .accessibilityValue(groupMenu == group.id ? "expanded" : "collapsed")
+                        .padding(.trailing, Self.groupDots - Theme.tap / 2)
+                        .transition(Theme.grow())
+                    }
                 }
             } actions: { button in
                 groupActions(group.id, from: button)
@@ -1028,6 +1044,8 @@ struct ProgressScreen: View {
 private struct ProgressOrganizer: View {
     let route: ProgressPanel
     let all: [ExerciseProgress]
+    /// Asks for the name of a new group for this exercise.
+    let newGroup: (ExerciseProgress) -> Void
     @PageModel private var model: AppModel
     @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1229,6 +1247,13 @@ private struct ProgressOrganizer: View {
             .background(Theme.tile, in: Theme.squircle)
             .sensoryFeedback(.selection, trigger: draft)
         }
+        // Dragging the exercise onto New group does the same.
+        Button("New group", systemImage: "plus") {
+            // What was ticked is kept, as with Done.
+            if !draft.isEmpty { model.organizeProgress { $0.assign(draft, to: item) } }
+            dismiss { newGroup(item) }
+        }
+        .buttonStyle(GlassCapsuleStyle(fullWidth: true))
         Button("Reset exercise", systemImage: "arrow.counterclockwise") {
             withAnimation(motion) { draft = [ProgressOrganization.original(item)] }
         }

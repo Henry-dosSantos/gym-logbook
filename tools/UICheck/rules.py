@@ -326,6 +326,28 @@ for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(enco
     if re.search(r"\.offset\(.*\? 0 : -?\d{2,}\)|\.transition\(\.(offset|slide|push)", l):
         found.append(f"WatchRoot.swift:{i}: fades where it stands (`Pages`, `stands`, `rolls`), it does not slide away")
 
+# What a hold, a swipe or a drag does can also be done by tapping something in sight (Apple, Human Interface Guidelines:
+# Gestures, Accessibility, Context menus). Which one it is, for each file with such a gesture.
+SEEN = {
+    "HomeView.swift": r"\bDotsButton\(",  # the workout list; Today's name list has Edit list
+    "PlanEditor.swift": r"\bDotsButton\(",
+    "ProgressScreen.swift": r"\bDotsButton\(",
+    "WorkoutEditor.swift": r"\bremoveButton\(",
+    "ExercisePicker.swift": r'editing \? "Done" : "Edit"',
+    "PlacesList.swift": r"\bnameButton\(",  # a tap on the place opens the same options
+    "WorkoutView.swift": r'secondaryAction\("Delete"',  # a tap on a warm-up; an exercise is deleted from its list or its name's card
+    "CardioLog.swift": r'accessibilityLabel\("Rename ',
+    "SummarySheet.swift": r"",  # only on the finish summary: Continue workout and Edit workout have the button
+}
+for path in sorted(root.rglob("*.swift")):
+    text = path.read_text(encoding="utf-8")
+    if re.search(r"\.holdForOptions( \{|\()|\.holdForTrash\(|\b(SwipeToDelete|NoteDeleteSwipe|NameSwipeRow)\(id:|LongPressGesture\(|\.modifier\(SummarySwipeDelete",
+                 text) and path.name != "SwipeToDelete.swift":
+        if path.name not in SEEN:
+            found.append(f"{path.name}: a hold or a swipe needs a button in sight that does the same, named in SEEN (rules.py)")
+        elif not re.search(SEEN[path.name], text):
+            found.append(f"{path.name}: the button that does what a hold or a swipe does is gone ({SEEN[path.name]})")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

@@ -387,7 +387,24 @@ struct CardioForm: View {
     /// The class's type as a grid of tiles (format above its focus), then the level for Pilates.
     @ViewBuilder private var classPickers: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Class").font(.footnote.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.mid)
+            HStack(spacing: 8) {
+                Text("Class").font(.footnote.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.mid)
+                Spacer(minLength: 0)
+                // Holding a class does the same.
+                if let item = types.first(where: { $0.name == classType }) {
+                    Button {
+                        typedName = item.name
+                        renaming = item
+                    } label: {
+                        Text("Rename").font(.subheadline.weight(.semibold))
+                            .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .padding(.vertical, -12)
+                    .accessibilityLabel("Rename \(item.name)")
+                }
+            }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 ForEach(types, id: \.name) { item in classTile(item) }
                 addTypeTile

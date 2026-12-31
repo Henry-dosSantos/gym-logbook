@@ -217,8 +217,8 @@ extension Walkthrough {
                       prepare: logged,
                       done: { model, _ in model.dropMode },
                       perform: { model in if !model.dropMode { model.beginDrop() } }),
-            CoachStep(id: "card", target: .marks([.card]), title: "Hold any exercise",
-                      text: "That lets you switch it or count time instead of reps. Keep holding and drag it onto another for a superset. Swipe left to delete it.",
+            CoachStep(id: "card", target: .marks([.card]), title: "Tap the dots on an exercise",
+                      text: "Switch it, make a superset, count time or delete it. Faster: hold it and drag it onto another, or swipe left to delete.",
                       gesture: .look, tab: .workout, optional: true),
         ]
         return out

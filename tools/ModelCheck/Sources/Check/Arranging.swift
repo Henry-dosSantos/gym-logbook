@@ -126,6 +126,19 @@ extension RandomUse {
         case 37: 
             guard m.sessionActive, let step = pick(m.workoutSteps) else { return ("nothing", 0...0) }
             let had = m.workoutSteps.map(\.name).sorted()
+            // Move up and Move down, behind the dots of its card.
+            if chance(2) {
+                let keys = m.workoutSteps.map { m.key($0.name) }, key = m.key(step.name)
+                let groups = m.supersets.map { $0.map(m.key) }
+                guard let place = shiftedPlace(of: key, in: keys, groups: groups, up: chance(2)) else { return ("nothing", 0...0) }
+                var after = keys.filter { $0 != key }
+                after.insert(key, at: place)
+                m.moveStep(key, to: place)
+                let now = m.workoutSteps.map { m.key($0.name) }
+                if now != after { fail("\(key) moved to \(place) left \(now), not \(after)") }
+                if Set(m.supersets.map { Set($0.map(m.key)) }) != Set(groups.map(Set.init)) { fail("moving \(key) changed the supersets \(groups) to \(m.supersets)") }
+                return ("move up or down", 0...0)
+            }
             m.moveStep(step.name, to: some)
             if m.workoutSteps.map(\.name).sorted() != had { fail("an exercise got lost on its way") }
             return ("move a step", 0...0)

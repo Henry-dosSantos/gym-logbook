@@ -4,7 +4,7 @@ import SwiftUI
 /// Add or pick the exercise, on its own screen. Adding is the main thing: a name field at the top (the keyboard waits
 /// for a tap on it), with Add beside it, and a gentle "Did you mean" under it when a new name looks like a typo of one
 /// you have. Under that, the same text filters your exercises (up next first) or a catalog of common ones.
-/// Long-press one of yours to rename it; the exercise on screen has its own Rename. A name from the catalog or
+/// Hold one of yours to rename or hide it, or tap Edit over them; the exercise on screen has its own Rename and Delete. A name from the catalog or
 /// typed by hand that matches one of yours (case and spacing aside) is logged under yours.
 /// During a workout a tap ticks an exercise, as many as wanted, and the button at the bottom puts them all on today's
 /// list with nothing logged. One that is on the list already comes on screen at once.
@@ -25,6 +25,8 @@ struct ExercisePicker: View {
     var insteadOf: String? = nil
     /// Another exercise is on the workout screen, behind this card.
     var willShow: (() -> Void)? = nil
+    /// Deletes the exercise on the workout screen from today, once this card is gone.
+    var onDelete: ((String) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @CloseCard private var dismiss
     @State private var search = ""
@@ -37,6 +39,8 @@ struct ExercisePicker: View {
     /// The exercise whose options card is up (opened by holding its row).
     @State private var optionsFor: String?
     @State private var menuSources = MenuSources()
+    /// Edit over your exercises: a tap on one opens its options, and the hidden ones are there too.
+    @State private var editing = false
     /// A rename whose new name is another exercise: confirm before the two become one.
     @State private var merging: Merge?
     /// An exercise was picked and the card is closing: it goes down as it was. Now, the checkmark and Up next changed
@@ -95,7 +99,7 @@ struct ExercisePicker: View {
 
     /// Hidden exercises stay out of the lists until a search names them.
     private func listed(_ name: String) -> Bool {
-        matches(name) && (offersCardio || cardioSpec(name) == nil) && (!query.isEmpty || !model.hidden.contains(model.key(name)))
+        matches(name) && (offersCardio || cardioSpec(name) == nil) && (!query.isEmpty || editing || !model.hidden.contains(model.key(name)))
     }
 
     /// What to do in place of `insteadOf`. A search goes through the lists under it.
@@ -279,6 +283,8 @@ struct ExercisePicker: View {
                 }
             }
         }
+        // A search can leave out the list that Done stands over.
+        .onChange(of: query) { _, _ in if editing { withAnimation(Theme.snappy) { editing = false } } }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !picked.isEmpty { addBar.transition(Theme.rise) }
         }
@@ -552,7 +558,11 @@ struct ExercisePicker: View {
 
     private func currentCard(_ name: String) -> some View {
         // Large text: Rename goes under the name, which was cut in the middle of a word beside it.
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
+        // So do two buttons, which left a name little room on a small iPhone.
+        // With one exercise there is no list on the workout screen to delete it from.
+        let deletes = onDelete != nil && model.workoutSteps.count == 1
+        let under = deletes || typeSize.isAccessibilitySize
+        let layout = under ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.group))
                                                   : AnyLayout(HStackLayout(spacing: Theme.group))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
@@ -563,11 +573,18 @@ struct ExercisePicker: View {
                     .font(.title3.weight(.semibold))
                     .lineLimit(4).minimumScaleFactor(0.8)
             }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            Button {
-                startRename(name)
-            } label: {
-                Label("Rename", systemImage: "pencil")
+            if !under { Spacer(minLength: 8) }
+            let buttons = under ? AnyLayout(PillFlow(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            buttons {
+                Button {
+                    startRename(name)
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                if deletes {
+                    Button("Delete", systemImage: "trash") { dismiss { onDelete?(name) } }
+                        .accessibilityLabel("Delete \(name) from today")
+                }
             }
             .buttonStyle(.glassCapsule)
         }
@@ -590,7 +607,7 @@ struct ExercisePicker: View {
             insteadSection
             section("Up next", suggested)
             section(atPlace, atApartment)
-            section("All exercises", rest)
+            section("All exercises", rest, edits: true)
             if query.isEmpty { section("Cardio", bouts, owned: false) }
         }
     }
@@ -730,10 +747,25 @@ struct ExercisePicker: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ names: [String], owned: Bool = true) -> some View {
+    private func section(_ title: String, _ names: [String], owned: Bool = true, edits: Bool = false) -> some View {
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
+                HStack(spacing: 8) {
+                    Text(title).font(.headline)
+                    Spacer(minLength: 0)
+                    // Holding a name opens the same options.
+                    if edits {
+                        Button { withAnimation(Theme.snappy) { editing.toggle() } } label: {
+                            Text(editing ? "Done" : "Edit").font(.body.weight(.semibold))
+                                .rolls(editing, alignment: .trailing)
+                                .frame(minWidth: Theme.tap, minHeight: Theme.tap, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .padding(.vertical, -10)
+                        .accessibilityLabel(editing ? "Done editing" : "Edit your exercises")
+                    }
+                }
                 exerciseGrid {
                     ForEach(names, id: \.self) { name in
                         row(name, icon: unavailable(name) ? "slash.circle" : nil, owned: owned)
@@ -767,9 +799,12 @@ struct ExercisePicker: View {
 
     private func row(_ name: String, icon: String?, prefix: String = "", owned: Bool = false, inGroup: Bool = false,
                      last: Substitute? = nil) -> some View {
-        let listed = ticks && listedToday.contains(model.key(name)), on = ticks && isPicked(name)
+        // Only where Done is, over the same list.
+        let edits = editing && owned && tab == .yours
+        let listed = ticks && !edits && listedToday.contains(model.key(name)), on = ticks && !edits && isPicked(name)
         return Button {
-            if !HoldGate.justHeld { choose(name) }
+            guard !HoldGate.justHeld else { return }
+            if edits { optionsFor = name } else { choose(name) }
         } label: {
             HStack(spacing: Theme.group) {
                 if let icon {
@@ -788,7 +823,12 @@ struct ExercisePicker: View {
                 }
                 Spacer(minLength: 8)
                 if let last, !typeSize.isAccessibilitySize { lastTime(last) }
-                if listed {
+                if edits {
+                    if model.hidden.contains(model.key(name)) {
+                        Text("Hidden").font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid).fixedSize()
+                    }
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold)).accessibilityHidden(true)
+                } else if listed {
                     Text("In workout").font(.footnote.weight(.semibold)).fixedSize()
                 } else if ticks {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
@@ -806,10 +846,10 @@ struct ExercisePicker: View {
             .contentShape(Theme.squircleSmall)
         }
         // A tick has its own haptic (`picked`).
-        .buttonStyle(FluidButtonStyle(haptic: !ticks || listed,
+        .buttonStyle(FluidButtonStyle(haptic: !edits && (!ticks || listed),
                                        light: inGroup ? .over(AnyShape(Rectangle())) : .tile(AnyShape(Theme.squircleSmall))))
         .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityHint(listed ? "Goes to it" : "")
+        .accessibilityHint(edits ? "Opens its options" : listed ? "Goes to it" : "")
         // Hold still for Rename, Hide and Not available here, in a menu that grows out of the row.
         .modifier(HoldOptions(enabled: owned) { optionsFor = name })
         .menuSource(name, in: menuSources)
