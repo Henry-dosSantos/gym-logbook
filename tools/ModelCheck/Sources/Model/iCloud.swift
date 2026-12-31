@@ -30,3 +30,13 @@ extension FileManager {
     }
     func startDownloadingUbiquitousItem(at _: URL) throws {}
 }
+
+/// The app's own asks Apple's search and waits for an upload. Here iCloud answers at once, unless a check keeps it silent.
+@MainActor
+final class CloudAnswer {
+    static var silent = false
+    var found: Bool { false }
+    var onFound: (() -> Void)?
+    func isIn(_: URL) async -> Bool { !Self.silent }
+    func finish() {}
+}

@@ -5481,6 +5481,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Adds the workouts logged on this phone to the log iCloud had all along, and takes the plans, goals and settings that
+    /// go with it. Both logs as they were are in Earlier versions first. Not during a workout (`CloudSync.check`).
+    func combineWithCloud(_ cloudText: String, setup: Data?) -> Bool {
+        let units = setup.flatMap { SetupBackup(data: $0) }?.prefs
+        var cloudUnit = prefs.logUnit
+        for key in ["units", "baseUnits"] { if case let .string(unit)? = units?[key] { cloudUnit = unit } }
+        // Weights it can't put in the old log's unit stay out of it, in Earlier versions.
+        let mine = logInUnits(text, from: prefs.logUnit, to: cloudUnit)
+        let finished = prefs.finished
+        do {
+            guard let backups else { throw CocoaError(.fileWriteUnknown) }
+            try backups.snapshotBefore("icloud other phone", cloudText, setup: setup, now)
+            let new = mine.map { mergeLogs(cloudText, $0, now) } ?? cloudText
+            try replaceLog(new, reason: "icloud", setup: setup, mirror: false)
+            // Today's workout was finished here, and the old phone's settings know nothing of it.
+            setPrefs {
+                $0.onboarded = true
+                $0.finished = todayEntry(parseDoc(new), now).map { "\($0.month)/\($0.day)" } ?? finished
+            }
+            refreshAll()
+            pickCurrent()
+            if mine == nil {
+                StorageProblem.report("Your new workouts weren’t added", "Your old log is back from iCloud. What you logged on this \(Device.name) is in Earlier versions.")
+            }
+            return true
+        } catch {
+            saveError = Problem(title: "The iCloud copy wasn’t put back", advice: "The log on this \(Device.name) hasn’t changed.")
+            return false
+        }
+    }
+
     /// The log file in Documents, for comparing modification dates with the iCloud copy.
     var logURL: URL? { logStore?.url(for: logFileName) }
 

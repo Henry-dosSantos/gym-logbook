@@ -30,6 +30,8 @@ public enum CloudStep: Equatable, Sendable {
     case restoreSetup
     /// The log came back without them. They may still be on their way, so nothing is written over them.
     case wait
+    /// This phone sees iCloud's log for the first time and has workouts of its own already: add them to that log.
+    case combine
     /// Another phone wrote a newer backup: keep it as an earlier version, then back this phone up.
     case keepOther
 }
@@ -41,11 +43,22 @@ public enum CloudStep: Equatable, Sendable {
 ///     to the log ends the wait, so a backup from before plans were in it never keeps this phone from being backed up.
 ///   - emptiedHere: what is in iCloud is this phone's own last copy, and its only workouts were deleted here since. Put
 ///     back, they would be in the log again after every look at another app.
+///   - first: this phone sees what iCloud holds for the first time, and it is no copy of its own.
 ///   - cloudHasSetup: the plans, goals and settings in iCloud can be read.
 public func cloudStep(local: String, cloud: String?, cloudIsNewer: Bool, restoredWithoutSetup: Bool,
-                      emptiedHere: Bool = false, cloudHasSetup: Bool) -> CloudStep {
+                      emptiedHere: Bool = false, first: Bool = false, cloudHasSetup: Bool) -> CloudStep {
     guard let cloud, !cloud.isEmpty else { return restoredWithoutSetup && !local.isEmpty ? .wait : .backUp }
     if local.isEmpty { return emptiedHere ? .backUp : .restore }
     if restoredWithoutSetup, cloud == local { return cloudHasSetup ? .restoreSetup : .wait }
+    if first, cloud != local { return .combine }
     return cloud != local && cloudIsNewer ? .keepOther : .backUp
+}
+
+/// Whether iCloud has answered, so that no log in its folder means there is none. On a new phone the folder is empty until
+/// iCloud has listed it, and Apple's search can finish with nothing before that. So a small file of this phone's has to
+/// have been uploaded too, which takes a connection to the account, and the list gets ten seconds more after it. The
+/// search is known not to finish on some devices: a minute after the upload it is no longer waited for.
+public func cloudAnswered(searched: Bool, sinceUpload: TimeInterval?) -> Bool {
+    guard let sinceUpload else { return false }
+    return sinceUpload >= (searched ? 10 : 60)
 }
