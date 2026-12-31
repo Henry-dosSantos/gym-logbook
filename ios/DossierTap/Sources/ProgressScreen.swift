@@ -2854,7 +2854,12 @@ private struct TrendExplorer: View {
                         }
                         .allowsHitTesting(!alone)
                     }
-                    // Nothing in this period, but there is before it.
+                    .reservesHorizontalDrag()
+                    .coachMark(.plot)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
+                    // Nothing in this period, but there is before it. Outside the chart's one element, so VoiceOver reaches the button.
                     .overlay {
                         ZStack {
                             if visible.isEmpty, !series.isEmpty {
@@ -2865,11 +2870,6 @@ private struct TrendExplorer: View {
                         }
                         .animation(reduceMotion ? nil : Theme.snappy, value: visible.isEmpty)
                     }
-                    .reservesHorizontalDrag()
-                    .coachMark(.plot)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (written.map { ". Note: \($0)" } ?? ""))
-                    .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
                 ViewThatFits(in: .horizontal) {
