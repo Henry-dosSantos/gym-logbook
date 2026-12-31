@@ -244,7 +244,7 @@ private struct Settle: Transition {
     }
 }
 
-/// Each shows a third half way: later, the screen went dark between them, and earlier they were read through each other.
+/// Half way each shows only faintly: with more of both, the one was read through the other.
 private struct SettleStep: ViewModifier, Animatable {
     var place: CGFloat
     var animatableData: CGFloat {
@@ -256,7 +256,7 @@ private struct SettleStep: ViewModifier, Animatable {
         content
             // From the top: a long list grown from its middle would slide by its first rows.
             .scaleEffect(0.97 + 0.03 * place, anchor: .top)
-            .opacity(shown(place, from: 0.2))
+            .opacity(shown(place, from: 0.35))
     }
 }
 
