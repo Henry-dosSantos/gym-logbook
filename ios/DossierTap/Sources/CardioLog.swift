@@ -714,15 +714,19 @@ struct CardioForm: View {
         case .speed: (paceMode ? "Pace" : "Speed") + " (\(label(field)))"
         default: label(field)
         }
+        // Minutes up to a day.
+        let most: Double = field == .minutes ? 1440 : field == .distance ? 999 : 99
+        let slowest = field == .pace ? 600 : 3600
         return TypeValueCard(title: title, start: empty ? "" : valueText(field), mark: paces ? .colon : .point,
-                             keptAs: numberName(field)) { raw in
+                             keptAs: numberName(field), usable: { raw in
+            if paces { return CardioEntry.typedPace(raw, most: slowest) != nil }
+            return Double(raw).map { $0 <= most && ($0 > 0 || field == .distance) } ?? false
+        }) { raw in
             if paces {
-                if let seconds = CardioEntry.typedPace(raw, most: field == .pace ? 600 : 3600) {
+                if let seconds = CardioEntry.typedPace(raw, most: slowest) {
                     withAnimation(Theme.quick) { set(field, Double(seconds)) }
                 }
             } else if let n = Double(raw), n.isFinite, n > 0 || (n == 0 && field == .distance) {
-                // Minutes up to a day.
-                let most: Double = field == .minutes ? 1440 : field == .distance ? 999 : 99
                 withAnimation(Theme.quick) {
                     // No further than last time's mark needs, so a slip typed over again leaves the slider as it was.
                     reach[field] = max(before(field) ?? 0, min(n, most))
@@ -812,17 +816,19 @@ struct TypeValueCard: View {
     let title: String
     /// Minutes have a point, a pace its colon.
     let mark: NumberEntry.Key
+    let usable: (String) -> Bool
     let save: (String) -> Void
     let cancel: () -> Void
     /// What the number is, for one still being typed to come back after iOS closed the app.
     private let keptAs: String
     @State private var entry: NumberEntry
 
-    init(title: String, start: String, mark: NumberEntry.Key, keptAs: String, save: @escaping (String) -> Void,
-         cancel: @escaping () -> Void) {
+    init(title: String, start: String, mark: NumberEntry.Key, keptAs: String, usable: @escaping (String) -> Bool,
+         save: @escaping (String) -> Void, cancel: @escaping () -> Void) {
         self.keptAs = keptAs
         self.title = title
         self.mark = mark
+        self.usable = usable
         self.save = save
         self.cancel = cancel
         let kept = Unsaved.value(.number, as: KeptNumber.self)
@@ -838,7 +844,7 @@ struct TypeValueCard: View {
                 .contentShape(Theme.squircleSmall)
                 .onTapGesture { entry.select() }
         } pad: {
-            NumberPad(entry: $entry, mark: mark, confirm: .init(title: "Done", action: { save(entry.text) }))
+            NumberPad(entry: $entry, mark: mark, confirm: .init(title: "Done", ok: NumberField.takes(entry, usable), action: { save(entry.text) }))
         }
         .keepsUnsaved(.number, entry.text == entry.start ? nil : KeptNumber(about: keptAs, text: entry.text))
     }

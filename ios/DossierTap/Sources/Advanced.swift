@@ -141,13 +141,13 @@ struct RepRangeList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let names = model.allNames.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
+        let names = model.allNames.filter { nameHolds($0, search) }
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("Reach the top of the range to move the suggested weight up.")
                 .font(.subheadline)
             HStack {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                TextField("Search exercises", text: $search).autocorrectionDisabled()
+                TextField("Search exercises", text: $search).searchTyping()
                 if !search.isEmpty {
                     ClearButton(text: $search)
                 }

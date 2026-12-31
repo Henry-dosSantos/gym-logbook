@@ -91,7 +91,7 @@ struct ExercisePicker: View {
     private enum Tab { case yours, catalog }
 
     private var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
-    private func matches(_ name: String) -> Bool { query.isEmpty || name.lowercased().contains(query) }
+    private func matches(_ name: String) -> Bool { nameHolds(name, query) }
 
     /// Hidden exercises stay out of the lists until a search names them.
     private func listed(_ name: String) -> Bool {
@@ -444,6 +444,7 @@ struct ExercisePicker: View {
             // out again for every frame.
             .padding(.trailing, adds ? addWidth + 8 : 0)
             .frame(minHeight: Theme.actionHeight)
+            .tapsInto($searching)
             .background { FieldTile(glide: addGlide, room: addWidth + 8) }
 
             // Only out once there is a name to add, so it never shows greyed out.
@@ -524,11 +525,13 @@ struct ExercisePicker: View {
 
     /// The first row of the list on screen for the typed text.
     private var topMatch: String? {
-        if inline { return inlineMatches().first }
+        // Holding the words as typed comes before holding them in another order.
+        func top(_ names: [String]) -> String? { names.first { $0.lowercased().contains(query) } ?? names.first }
+        if inline { return top(inlineMatches()) }
         let mine = suggested + atApartment + rest + (query.isEmpty ? [] : cardio)
         switch tab {
-        case .yours: return mine.first ?? catalog.first
-        case .catalog: return catalog.first ?? mine.first
+        case .yours: return top(mine) ?? top(catalog)
+        case .catalog: return top(catalog) ?? top(mine)
         }
     }
 

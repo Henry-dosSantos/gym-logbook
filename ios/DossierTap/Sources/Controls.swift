@@ -462,6 +462,7 @@ struct EffortDial: View {
 /// and it takes no more room than its icon. The field animates `text.isEmpty`.
 struct ClearButton: View {
     @Binding var text: String
+    var label = "Clear search"
 
     var body: some View {
         Button { text = "" } label: {
@@ -471,8 +472,49 @@ struct ClearButton: View {
         }
         .buttonStyle(.press)
         .padding(.horizontal, -12)
-        .accessibilityLabel("Clear search")
+        .accessibilityLabel(label)
         .transition(Theme.grow())
+    }
+}
+
+// MARK: - Typed words
+
+extension View {
+    /// A name: each word with a capital, never "corrected" (RDL, BJJ), and Done on the keyboard.
+    func namesTyping() -> some View {
+        textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done)
+    }
+
+    /// The search field of a list. Return says Search and puts the keyboard away.
+    func searchTyping() -> some View {
+        textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search).tapsAnywhere()
+    }
+
+    /// Right on a `TextField` with no focus of its own: a tap above or under the words counts too. The system's field is only
+    /// as tall as its line.
+    func tapsAnywhere(height: CGFloat = Theme.tap) -> some View { modifier(TapsAnywhere(height: height)) }
+
+    /// On the tile around a field: a tap beside the words starts typing.
+    func tapsInto(_ focused: FocusState<Bool>.Binding) -> some View {
+        background { Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }.accessibilityHidden(true) }
+    }
+
+    /// A note, which the log keeps on one line: Return is Done, not a new line that is gone once the note is saved.
+    func noteTyping(_ text: Binding<String>, done: @escaping () -> Void) -> some View {
+        submitLabel(.done).onChange(of: text.wrappedValue) { old, new in
+            guard let typed = noteTyped(from: old, to: new) else { return }
+            text.wrappedValue = typed.text
+            if typed.done { done() }
+        }
+    }
+}
+
+private struct TapsAnywhere: ViewModifier {
+    let height: CGFloat
+    @FocusState private var typing: Bool
+
+    func body(content: Content) -> some View {
+        content.focused($typing).frame(minHeight: height).tapsInto($typing)
     }
 }
 

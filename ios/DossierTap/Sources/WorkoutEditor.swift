@@ -322,9 +322,8 @@ struct WorkoutEditor: View {
             if renaming {
                 TextField("Workout name", text: $nameDraft)
                     .font(.largeTitle.bold()).fontDesign(.rounded)
-                    .textInputAutocapitalization(.words)
+                    .namesTyping()
                     .focused($nameFocused)
-                    .submitLabel(.done)
                     .onSubmit { commitName(nameDraft) }
                 let others = model.choices.map(\.name).filter { normalizeDay($0).key != normalizeDay(nameDraft).key }
                 if !others.isEmpty {

@@ -99,8 +99,14 @@ public func searchHits(_ query: String, in text: String) -> [Range<String.Index>
     }
 }
 
+/// Every word of `typed` is in `name`, in any order, whatever the capitals, accents and hyphens ("pulldown lat" finds "Lat
+/// Pulldown"). Nothing typed: every name. One rule for every search of exercises.
+public func nameHolds(_ name: String, _ typed: String) -> Bool {
+    searchWords(typed).allSatisfy { range(of: $0, in: name) != nil }
+}
+
 private func searchWords(_ query: String) -> [String] {
-    query.split(whereSeparator: \.isWhitespace).map(String.init)
+    query.split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map(String.init)
 }
 
 private func range(of word: String, in text: String, from: String.Index? = nil) -> Range<String.Index>? {
