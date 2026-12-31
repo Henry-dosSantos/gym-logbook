@@ -38,7 +38,9 @@ struct LogPages: View {
         ScrollView {
             // Lazy: a log can hold more than a thousand workouts.
             LazyVStack(alignment: .leading, spacing: 0) {
-                if items.isEmpty { Text("Nothing logged yet.").font(.body) }
+                if items.isEmpty {
+                    NothingHere(symbol: "book.closed", title: "No workouts yet", words: "Everything you log is kept here, workout by workout.")
+                }
                 ForEach(items) { item in
                     switch item {
                     case let .month(index): heading(index)

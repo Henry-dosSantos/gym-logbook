@@ -226,12 +226,7 @@ struct RootView: View {
         }
         .overlay(alignment: .top) {
             if model.saveBlocked == nil, let error = model.saveError ?? model.storageNote {
-                Text(error)
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    // Not interactive: it is a message, not a control.
-                    .glassEffect(.regular, in: Capsule())
+                ProblemNote(problem: error) { model.dismissProblem() }
                     .padding(.top, 8)
                     // Past the status bar too.
                     .transition(Theme.transition(.move(edge: .top).combined(with: .offset(y: -80))))
@@ -272,11 +267,11 @@ struct RootView: View {
         .animation(Theme.spring, value: model.logProblem)
         // The save error is a message VoiceOver users would otherwise never hear.
         .onChange(of: model.saveError) { _, error in
-            if let error { AccessibilityNotification.Announcement(error).post() }
+            if let error { AccessibilityNotification.Announcement(error.spoken).post() }
         }
         .animation(Theme.spring, value: model.storageNote)
         .onChange(of: model.storageNote) { _, note in
-            if let note { AccessibilityNotification.Announcement(note).post() }
+            if let note { AccessibilityNotification.Announcement(note.spoken).post() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dossierStorageProblem)) { _ in
             // The sample has no files: a message is about the user's own, and waits for their screens.

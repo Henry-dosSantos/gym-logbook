@@ -468,11 +468,9 @@ struct FeedbackList: View {
     var body: some View {
         Group {
             if library.reports.isEmpty {
-                Text("Nothing saved yet. Write one with Send feedback\(model.prefs.shakeToReport ? ", or shake the phone on any screen" : "").")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(20)
+                NothingHere(symbol: "envelope", title: "No reports yet",
+                            words: "Write one with Send feedback\(model.prefs.shakeToReport ? ", or shake your \(Device.name) on any screen" : "").")
+                    .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.group) {

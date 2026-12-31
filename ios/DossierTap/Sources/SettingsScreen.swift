@@ -148,7 +148,7 @@ struct SettingsScreen: View {
         if beginner { beginnerCard }
         if matches("send feedback shake reports idea bug problem privacy policy support help contact") { feedbackCard }
         if !(beginner || matches("apple watch layout buttons wrist") || schedule || places || progression || graph || advanced || matches("training rep ranges reps progression every exercise") || live || timer || warmups || appearance || units || ordering || log || backups || healthMatch || matches("how dossier works tutorial tour walkthrough setup again") || matches("send feedback shake reports idea bug problem privacy policy support help contact")) {
-            Text("No matching settings").foregroundStyle(Theme.mid)
+            NothingHere.search(search, words: "Try a simpler word, like timer or units.")
         }
     }
 
@@ -1608,7 +1608,7 @@ private struct CloudCopyList: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let copies {
                     if copies.isEmpty {
-                        Text("The first copy is saved the next time the log changes.").font(.body)
+                        NothingHere(symbol: "icloud", title: "No copies yet", words: "The first one is saved the next time your log changes.")
                     }
                     ForEach(Array(copies.enumerated()), id: \.element.id) { i, copy in
                         if i > 0 { Divider() }
@@ -1700,8 +1700,8 @@ private struct SnapshotList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if snapshots.isEmpty {
-                    Text("The first copy is saved the first time the log changes on a new day.")
-                        .font(.body)
+                    NothingHere(symbol: "clock.arrow.circlepath", title: "No earlier versions yet",
+                                words: "The first one is saved when your log changes on a new day.")
                 }
                 ForEach(Array(snapshots.enumerated()), id: \.element.url) { i, snapshot in
                     if i > 0 { Divider() }
