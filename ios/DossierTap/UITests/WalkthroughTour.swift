@@ -450,7 +450,7 @@ final class WalkthroughTour: XCTestCase {
     }
 
     private var chart: XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' workouts, '")).firstMatch
     }
 
     /// A day with a workout that isn't the one already open.

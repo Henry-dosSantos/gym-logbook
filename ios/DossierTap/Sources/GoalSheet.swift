@@ -442,7 +442,7 @@ struct GoalSheet: View {
                 withAnimation(Theme.snappy) { confirmRemove = true }
             }
         } label: {
-            Text(confirmRemove ? "Tap again to remove" : "Remove goal").rolls(confirmRemove, alignment: .center)
+            Text(confirmRemove ? "Tap again to delete" : "Delete goal").rolls(confirmRemove, alignment: .center)
                 .animation(Theme.snappy, value: confirmRemove)
         }
         .buttonStyle(.glassSquircle).felt()

@@ -1428,7 +1428,7 @@ final class AppModel: ObservableObject {
 
         var text: String {
             switch self {
-            case let .picked(weight): return "You picked \(weight)"
+            case let .picked(weight): return "You chose \(weight)"
             case let .raised(change, why): return "\(change): \(why)"
             }
         }
@@ -1436,7 +1436,7 @@ final class AppModel: ObservableObject {
         /// Where the whole of it has no room.
         var short: String {
             switch self {
-            case let .picked(weight): return "Picked \(weight)"
+            case let .picked(weight): return "Chosen: \(weight)"
             case let .raised(change, _): return change
             }
         }

@@ -227,7 +227,7 @@ extension LaunchTour {
         guard days.count > 0 else { return broken("no logged day", "thumb editor") }
         tapMarked("history day", days.element(boundBy: days.count - 1))
         guard open("edit workout", ["Edit workout"], scroll: true) else { return }
-        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '"))
+        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete workout'"))
         guard removes.count > 1 else { return broken("nothing to swipe in Edit workout", "thumb editor") }
         let height = app.frame.height, name = String(removes.element(boundBy: 0).label.dropFirst(7))
         func title(_ i: Int) -> CGPoint? {
@@ -418,7 +418,7 @@ extension LaunchTour {
     private func thumbsOnChart() {
         tab("progress")
         guard open("exercise chart", ["Bench", "Squats", "RDLs"], scroll: true) else { return }
-        let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' sessions, '")).firstMatch
+        let chart = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' workouts, '")).firstMatch
         let period = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time shown'")).firstMatch
         guard chart.waitForExistence(timeout: 5), period.waitForExistence(timeout: 3) else {
             dump("exercise chart")

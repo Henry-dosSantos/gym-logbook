@@ -140,7 +140,7 @@ Sharing a note: in Notes, share a note such as "Push, Bench 185x5, 185x4" and pi
 workout it read, and the app adds it the next time it opens.
 
 Shake to report (Settings > Feedback, on by default): shaking the phone opens a report with a picture of the
-current screen. Nothing is sent unless the user taps Submit and then sends the email.
+current screen. Nothing is sent unless the user taps Send and then sends the email.
 
 Where a law requires it, the app asks for the Declared Age Range at launch. The app works the same at every age and
 does not keep the answer.

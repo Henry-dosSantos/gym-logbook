@@ -92,7 +92,7 @@ struct SummarySheet: View {
         .spansFold(typeSize < .xxLarge)
         .cardCover(item: $remove) { ref in
             ClosesCard { dismiss in
-                ConfirmCard(title: "Delete \(ref.name)?", message: "Remove its sets, warm-ups and notes from this workout?",
+                ConfirmCard(title: "Delete \(ref.name)?", message: "Its sets, warm-ups and notes will be deleted from this workout.",
                             confirmTitle: "Delete", confirm: {
                     dismiss {
                         guard model.currentEntry == ref.entry else { return }
@@ -132,7 +132,7 @@ struct SummarySheet: View {
             guard recap?.left?.added == on else { return }
             model.carry(left, on)
         }
-        AccessibilityNotification.Announcement(on ? "Added to \(left.dayName)" : "Taken off \(left.dayName)").post()
+        AccessibilityNotification.Announcement(on ? "Added to \(left.dayName)" : "Removed from \(left.dayName)").post()
     }
 
     /// The card says it at once and the log follows: saved first, the whole log was worked out again before anything
@@ -252,7 +252,7 @@ private struct Recap {
             set.pair = bests.contains { model.key($0.name) == item.key && $0.set.pair }
             let value = Format.set(model.scale(for: item.name).set(set), units: model.unit(item.name))
             if let index = highlights.firstIndex(where: { model.key($0.name) == item.key && $0.value == value }) {
-                highlights[index].title = "New best & goal met"
+                highlights[index].title = "Personal best, goal reached"
             } else {
                 highlights.append(Award(title: "Goal reached", name: item.name, value: value, icon: "target"))
             }
@@ -769,7 +769,7 @@ private struct SummaryContent: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.press)
-            .accessibilityLabel(left.added ? "Take off \(left.dayName)" : "Add to \(left.dayName)")
+            .accessibilityLabel(left.added ? "Remove from \(left.dayName)" : "Add to \(left.dayName)")
             .accessibilityIdentifier("summary.carry")
         }
         .padding(.horizontal, density.inset)

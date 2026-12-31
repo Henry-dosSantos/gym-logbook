@@ -580,7 +580,7 @@ extension LaunchTour {
             }
             step("morph edit set added", ["Add set"])
             shot("edit set added")
-            let minus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch
+            let minus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete workout'")).firstMatch
             if minus.exists, minus.isHittable {
                 tapMarked("morph edit remove armed", minus)
                 step("morph edit exercise removed", ["Confirm delete"])
@@ -705,8 +705,8 @@ extension LaunchTour {
                 if find(["No sets of"], wait: 1) == nil { log("NOT FOUND No sets of N reps yet"); dump("goal no set reaches") }
             }
             if step("goal card again", ["Goal:", "Edit the goal"]) {
-                step("morph goal remove armed", ["Remove goal"], scroll: true)
-                step("close goal removed", ["Tap again to remove"])
+                step("morph goal remove armed", ["Delete goal"], scroll: true)
+                step("close goal removed", ["Tap again to delete"])
                 recover("goal")
             }
         }
@@ -826,7 +826,7 @@ extension LaunchTour {
         again("morph row actions open again")
         if step("combine card", ["Combine"]) {
             shot("combine card")
-            step("morph ungrouped", ["Ungroup"])
+            step("morph ungrouped", ["Separate"])
             let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'curl' OR label CONTAINS[c] 'press' OR label CONTAINS[c] 'row'"))
             if let r = (0..<min(rows.count, 20)).map({ rows.element(boundBy: $0) }).last(where: { $0.isHittable }) {
                 tapMarked("morph combine picked", r)
