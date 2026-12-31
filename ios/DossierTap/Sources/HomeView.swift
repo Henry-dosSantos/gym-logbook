@@ -3396,9 +3396,11 @@ struct SetPill: View {
     var small = false
     /// The words can change while the pill stays (Edit workout): the new ones take their place.
     var changes = false
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var needsShape
 
     private var words: some View {
-        Text(text)
+        // Orange alone says little to some eyes: the sets' own star with it (Settings, Differentiate Without Color).
+        (best && needsShape ? Text("\(Image(systemName: "star.fill")) \(text)") : Text(text))
             .font((roomy ? Font.body : small ? .footnote : .subheadline).weight(.medium).monospacedDigit())
             .foregroundStyle(best ? Theme.finished : dim ? Theme.mid : Theme.text)
             // Only a set with drops can be longer than the row.

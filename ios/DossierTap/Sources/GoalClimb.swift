@@ -78,7 +78,7 @@ struct GoalClimb: View {
 
     @ViewBuilder private var marks: some View {
         if let now {
-            Text("Now \(now)").foregroundStyle(Theme.mid).fixedSize().transition(Theme.grow(.leading))
+            Text("Now \(now)").foregroundStyle(Theme.mid).fixedSize().accessibilityLabel("Now \(now.replacingOccurrences(of: "\u{00D7}", with: "for"))").transition(Theme.grow(.leading))
             Spacer(minLength: 0)
         }
         Text("\(goal) by \(day)")
@@ -86,6 +86,7 @@ struct GoalClimb: View {
             .contentTransition(.digits(goal))
             .animation(Theme.quick, value: goal + day)
             .fixedSize()
+            .accessibilityLabel("\(goal.replacingOccurrences(of: "\u{00D7}", with: "for")) by \(day)")
     }
 }
 

@@ -81,6 +81,16 @@ private struct SwitchStyle: ButtonStyle {
                             .frame(width: down && !Theme.reduceMotion ? 44 : 37)
                             .padding(2)
                     }
+                    // Settings > Accessibility > On/Off Labels, which a switch of our own has to draw itself.
+                    .overlay(alignment: isOn ? .leading : .trailing) {
+                        if UIAccessibility.isOnOffSwitchLabelsEnabled {
+                            Group {
+                                if isOn { Capsule().fill(Theme.onText).frame(width: 2) } else { Circle().strokeBorder(Theme.text, lineWidth: 2) }
+                            }
+                            .frame(width: 10, height: 10)
+                            .padding(.horizontal, 7)
+                        }
+                    }
                     .animation(.spring(duration: 0.24, bounce: 0), value: down)
                     .contentShape(Rectangle().inset(by: -8))
                     .gesture(SidewaysScrub(changed: { _, across in if enabled { slid(across) } }, ended: { _ in ended() },
@@ -510,7 +520,7 @@ struct RollingDigits: ViewModifier {
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .foregroundStyle(Theme.text.opacity(text.isEmpty ? 0.35 : 1))
+                    .foregroundStyle(text.isEmpty ? Theme.outline : Theme.text)
                     .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Theme.text.opacity(selected && !text.isEmpty ? 0.2 : 0))

@@ -2680,7 +2680,10 @@ final class AppModel: ObservableObject {
             }
             return saved
         }
-        return logWarmup(draft, for: current, seconds: prefs.warmupSeconds)
+        let set = draft
+        guard logWarmup(set, for: current, seconds: prefs.warmupSeconds) else { return false }
+        sayLogged(current, set, as: "Warm-up")
+        return true
     }
 
     /// The exercise on screen is an assisted one: its weight is help, so less of it is progress.
@@ -3334,6 +3337,7 @@ final class AppModel: ObservableObject {
     func undoCardio(named name: String) {
         guard let entry = currentEntry, let index = todayCardio.lastIndex(where: { key($0.name) == key(name) }) else { return }
         applyRemoval(DossierCore.deleteCardio(text, entry: entry, bout: index))
+        Spoken.say("\(name) undone.")
     }
 
     // MARK: Walks, runs and rides from the Apple Watch (HealthSync.recorded)
@@ -3381,6 +3385,7 @@ final class AppModel: ObservableObject {
         }
         saveTask?.cancel()
         saveNow()
+        if !isSample { Spoken.say("\(entry.name) logged, \(entry.summary).") }
     }
 
     // MARK: Heart rate of a class (HealthSync.fillClasses)
@@ -3497,6 +3502,7 @@ final class AppModel: ObservableObject {
         lastSetAt = now
         draft = fill(current)
         moveOn(from: current, in: group)
+        if let set = today.exercises.first(where: { $0.key == key(current) })?.sets.last { sayLogged(current, set) }
     }
 
     /// After a set or a drop of `current`, done with `group`: the next exercise of a superset, and the rest.
@@ -3676,6 +3682,7 @@ final class AppModel: ObservableObject {
         guard let current, let entry = todayIndex, !currentSets.isEmpty else { return endDrop() }
         let revised = addDrop(text, entry: entry, current, currentSets.count - 1, draft, settings)
         guard revised != text else { return }
+        let drop = draft
         apply(revised)
         endDrop()
         dropTakenBack = nil
@@ -3683,6 +3690,7 @@ final class AppModel: ObservableObject {
         noteLogged(current, warmup: false)
         lastSetAt = now
         moveOn(from: current, in: superset(of: current))
+        sayLogged(current, drop, as: "Drop")
     }
 
     /// Adds the drop Drop set would offer to set `index` of `name` in any workout, to be fixed there.
@@ -4033,6 +4041,7 @@ final class AppModel: ObservableObject {
             dropTakenBack = (key(current), index, place, drop)
             touch(current)
             skipRest()
+            Spoken.say("Drop undone.")
             return
         }
         let removedRPE = currentExercise?.rpe(currentSets.count - 1)
@@ -4044,6 +4053,7 @@ final class AppModel: ObservableObject {
         suggested = nil
         skipRest()
         if currentSets.isEmpty { lastSetAt = nil }
+        Spoken.say("Set \(currentSets.count + 1) undone.")
     }
 
     /// Undo for Siri when `lastLogged` can't say which set it was: always a set or its last drop, never only a drop that isn't

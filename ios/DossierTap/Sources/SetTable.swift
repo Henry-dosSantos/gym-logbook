@@ -405,7 +405,7 @@ struct SetRows: View {
                     .fixedSize()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35), lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(Theme.outline, lineWidth: 1))
                     .padding(.leading, 8)
                     .transition(Theme.grow(.leading))
             }

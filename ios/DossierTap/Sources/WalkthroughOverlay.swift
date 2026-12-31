@@ -416,7 +416,7 @@ private struct CoachCard: View {
                         .padding(6)
                         .overlay {
                             RoundedRectangle(cornerRadius: 29, style: .continuous)
-                                .strokeBorder(Theme.text.opacity(0.3), lineWidth: 2)
+                                .strokeBorder(Theme.line(0.3, strong: 0.7), lineWidth: 2)
                         }
                         .accessibilityHidden(true)
                     Spacer(minLength: 0)

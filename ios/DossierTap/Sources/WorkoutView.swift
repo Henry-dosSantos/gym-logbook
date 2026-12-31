@@ -270,6 +270,7 @@ struct WorkoutView: View {
                             .wordReach()
                     }
                     .accessibilityLabel("Workout options")
+                    .accessibilityValue(titleText)
                     .accessibilityHint("Opens the list of changes for this workout")
                     placeMenu
                 }
@@ -1087,6 +1088,7 @@ struct WorkoutView: View {
         .buttonStyle(.press)
         .glassEffect(.regular.interactive(), in: Circle())
         .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+        .largeWhenHeld(model.note == nil ? "Add note" : "Edit note", model.note == nil ? "square.and.pencil" : "pencil.line")
         // Until then Log set is the one solid button on the page.
         let ready = model.nothingLeftToLog
         Button {
@@ -1103,6 +1105,7 @@ struct WorkoutView: View {
         .animation(reduceMotion ? nil : Theme.snappy, value: ready)
         .coachMark(.finish, radius: 22)
         .accessibilityLabel("Finish workout")
+        .largeWhenHeld("Finish workout", "flag.checkered")
     }
 
     /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day. One
@@ -1143,6 +1146,8 @@ struct WorkoutView: View {
         .accessibilityLabel(resting ? "Rest timer" : over != nil ? "Rest over" : date.formatted(date: .complete, time: .omitted))
         .accessibilityValue(resting ? "\(RestFormat.spoken(model.restRemaining)) left" : "")
         .accessibilityHint(resting ? "Opens the timer" : "")
+        .largeWhenHeld(resting ? "\(RestFormat.clock(model.restRemaining)) left" : over != nil ? "Rest over" : date.formatted(date: .abbreviated, time: .omitted),
+                       resting || over != nil ? "timer" : "calendar")
         .accessibilityRemoveTraits(resting ? [] : .isButton)
     }
 
@@ -1283,7 +1288,9 @@ struct WorkoutView: View {
             }
             .buttonStyle(FluidButtonStyle(haptic: false, word: true))
             .accessibilityLabel("Workout options")
+            .accessibilityValue(titleText)
             .accessibilityHint("Opens the list of changes for this workout")
+            .largeWhenHeld(titleText, "dumbbell")
             // The place icon steps aside for the calculator and chart; back at the top it returns.
             if !barHoldsTools {
                 placeMenu.transition(Theme.grow())
@@ -2429,7 +2436,7 @@ struct WorkoutView: View {
     /// Undo stays for a few seconds, then the title is back, and the suggestion if it waited.
     private func offerUndo(_ deleted: DeletedWarmup, seconds: Double) {
         AccessibilityNotification.Announcement("\(deleted.message). Undo is available.").post()
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Spoken.stays(seconds)) {
             if deletedWarmup?.id == deleted.id { withAnimation(Theme.spring) { deletedWarmup = nil } }
         }
     }
@@ -4922,9 +4929,10 @@ struct UndoBar: View {
         // The time starts again once the finger is off it.
         .task(id: Wait(id: id, held: held)) {
             guard !held, !leaving else { return }
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(Spoken.stays(seconds)))
             if !Task.isCancelled { dismiss(id) }
         }
+        .onChange(of: id, initial: true) { _, _ in Spoken.say("\(text). Undo is available.") }
         // The next one, before this has left: it stands in its place.
         .onChange(of: id) { _, _ in
             leaving = false

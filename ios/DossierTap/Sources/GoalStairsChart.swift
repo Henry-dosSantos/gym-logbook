@@ -27,6 +27,8 @@ struct GoalStairsChart: View {
         // The likely days stand over the goal's line, in room of their own.
         .frame(height: min(height, 200) * ((stairs?.steps.isEmpty == false ? 1 : 0.45) + (stairs?.likely == nil ? 0 : 0.15)))
         .animation(reduceMotion ? nil : Theme.spring, value: stairs)
+        // Larger than this the likely days found no room on it and were left out.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         // The words around it say it all.
         .accessibilityHidden(true)
     }
@@ -85,9 +87,9 @@ struct GoalStairsDrawing {
             level.move(to: CGPoint(x: left, y: y))
             level.addLine(to: CGPoint(x: size.width, y: y))
             if index == 0 {
-                context.stroke(level, with: .color(Theme.ink.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
+                context.stroke(level, with: .color(Theme.line(0.45, strong: 0.8)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
             } else {
-                context.stroke(level, with: .color(Theme.ink.opacity(0.1)), lineWidth: 1)
+                context.stroke(level, with: .color(Theme.line(0.1, strong: 0.35)), lineWidth: 1)
             }
             if y - lowest >= tall * 0.95 {
                 context.draw(side.text, at: CGPoint(x: wide, y: y), anchor: .trailing)
@@ -107,7 +109,7 @@ struct GoalStairsDrawing {
         }
         // Level with the goal, the goal's own line leads there.
         if stairs.now?.y != 1 {
-            context.stroke(path(stairs.ahead), with: .color(Theme.ink.opacity(0.55)),
+            context.stroke(path(stairs.ahead), with: .color(Theme.line(0.55, strong: 0.9)),
                            style: StrokeStyle(lineWidth: Self.line, lineCap: .round, lineJoin: .round, dash: [0.5, 6]))
         }
         context.stroke(path(climbed), with: .color(Theme.ink), style: StrokeStyle(lineWidth: Self.line, lineCap: .round, lineJoin: .round))
@@ -118,7 +120,7 @@ struct GoalStairsDrawing {
             let from = plot.minX + plot.width * stairs.across(likely.lowerBound), to = plot.minX + plot.width * stairs.across(likely.upperBound)
             let thick: CGFloat = 9, middle = (from + to) / 2, long = max(thick, to - from)
             let bar = CGRect(x: min(middle - long / 2, size.width - long), y: plot.minY - thick / 2, width: long, height: thick)
-            context.fill(Path(roundedRect: bar, cornerRadius: thick / 2), with: .color(Theme.ink.opacity(0.26)))
+            context.fill(Path(roundedRect: bar, cornerRadius: thick / 2), with: .color(Theme.line(0.26, strong: 0.55)))
             taken.append(bar)
             let text = words(Self.words(likely), bright: true), room = measure(text)
             if room.width <= size.width {

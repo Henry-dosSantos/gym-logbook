@@ -41,6 +41,7 @@ parts = [declaration(*p) for p in [
     ("RestTimer.swift", "struct RestAlert:"),
     ("SiriIntents.swift", "extension AppModel {"),
     ("RestTimer.swift", "extension AppModel {"),
+    ("Accessibility.swift", "extension AppModel {"),
     ("Live/WatchLink.swift", "private extension Optional where Wrapped == Weight {"),
     ("Live/WatchLink.swift", "extension AppModel {"),
 ]]

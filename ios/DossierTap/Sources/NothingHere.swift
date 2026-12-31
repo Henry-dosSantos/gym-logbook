@@ -71,7 +71,7 @@ struct FirstPointPlot: View {
                 var rule = Path()
                 rule.move(to: CGPoint(x: 0, y: size.height * part))
                 rule.addLine(to: CGPoint(x: size.width, y: size.height * part))
-                context.stroke(rule, with: .color(Theme.text.opacity(0.12)), lineWidth: 1)
+                context.stroke(rule, with: .color(Theme.line(0.12, strong: 0.4)), lineWidth: 1)
             }
             var way = Path()
             way.move(to: start)

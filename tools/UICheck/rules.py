@@ -67,6 +67,8 @@ RULES = [
      r"foregroundStyle\([^)]*(Theme\.(accent|warmup|timer)|LivePalette\.timer)\b", {}),
     ("white words on the bright orange can't be read in Light: give what stands on it Theme.onAccent",
      r"\bfill: Theme\.(accent|warmup|timer)\b(?!.*ink: Theme\.onAccent)", {}),
+    ("a thin line in a pale color gets stronger under Increase Contrast: Theme.edge, .outline or .line(_:strong:)",
+     r"\bstroke(Border)?\(.*Theme\.(text|ink|mid)\.opacity\(0\.[0-6]", {"Theme.swift": 2}),  # ContrastEdge, which asks itself
     ("one action, one icon (Icons.swift): timer for any rest, stopwatch for what is counted by time, line.3.horizontal.decrease "
      "to filter, chart.line.uptrend.xyaxis for progress, forward.end and backward.end to skip",
      r'"(hourglass|clock|slider\.horizontal\.3|chart\.xyaxis\.line|forward|(forward|backward)\.fill|flag\.fill)"', {}),
