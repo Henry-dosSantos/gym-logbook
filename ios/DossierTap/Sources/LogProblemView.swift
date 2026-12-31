@@ -17,17 +17,20 @@ struct LogProblemView: View {
     private var message: String {
         switch problem {
         case .damaged:
-            return "Your log file is safe and hasn’t been changed. You can keep it as a copy and carry on with everything that can still be read."
+            return "Your workouts are safe: the file hasn’t been changed. Keep it as a copy, and carry on with everything that can still be read."
         case .unreadable:
             return confirming
                 ? "Your log file will be kept, unchanged, in the Files app under On My \(Device.name), Dossier, as “Dossier log set aside”. The app will start with an empty log."
-                : "Your log file is still on this \(Device.name) and hasn’t been changed. Nothing is saved until it opens, so it can’t be overwritten."
+                : "Your workouts are safe: the file is still on this \(Device.name), unchanged. Nothing is written until it opens. If trying again doesn’t help, restart your \(Device.name)."
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             Spacer()
+            Image(systemName: "exclamationmark.triangle")
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityHidden(true)
             Text(title)
                 .font(.largeTitle.weight(.bold))
                 .fontDesign(.rounded)

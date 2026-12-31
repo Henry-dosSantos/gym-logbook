@@ -584,19 +584,27 @@ struct ExercisePicker: View {
             section("Cardio", bouts, owned: false)
         }
         if instead.isEmpty && suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
-            if newName == nil {
-                Text(query.isEmpty ? "No exercises yet. Type a name above and tap Add."
-                                   : "None of yours match. Tap Add to make it.")
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .slidesOver(gap: Theme.section)
-            }
+            nothing(query.isEmpty ? "No exercises yet" : "None of yours match", other: .catalog, catalog.count)
+                .slidesOver(gap: Theme.section)
         } else {
             insteadSection
             section("Up next", suggested)
             section(atPlace, atApartment)
             section("All exercises", rest)
             if query.isEmpty { section("Cardio", bouts, owned: false) }
+        }
+    }
+
+    /// Neither list is the whole of it: what the other one has is a tap away, and any name can be added as it is.
+    private func nothing(_ title: String, other: Tab, _ found: Int) -> some View {
+        let there = other == .catalog ? "The catalog" : "Your list"
+        return NothingHere(symbol: "dumbbell", title: title,
+                           words: query.isEmpty ? "Choose one from the catalog, or type a name and tap Add."
+                               : found > 0 ? "\(there) has \(found)." : canAddTypedName ? "Tap Add to make it your own." : nil) {
+            if found > 0 {
+                Button(other == .catalog ? "Show catalog" : "Show yours") { withAnimation(Theme.snappy) { tab = other } }
+                    .buttonStyle(.glassCapsule)
+            }
         }
     }
 
@@ -655,9 +663,7 @@ struct ExercisePicker: View {
         let cardio = self.cardio
         VStack(alignment: .leading, spacing: 8) {
             if catalog.isEmpty && cardio.isEmpty {
-                Text("Nothing in the catalog matches.")
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                nothing("Not in the catalog", other: .yours, (suggested + atApartment + rest).count)
                     .slidesOver(gap: 8)
             }
             if !cardio.isEmpty {

@@ -285,16 +285,19 @@ struct ProgressScreen: View {
     /// ("pull wide" finds "Wide weighted pull ups"); names that start with the search come first.
     private func filtered(_ items: [ExerciseProgress]) -> [ExerciseProgress] {
         guard hasFilters || !query.isEmpty else { return items }
-        let words = normName(query).split(separator: " ").map(String.init)
-        let kept = items.filter { item in
-            let name = normName(item.name)
-            return words.allSatisfy { name.contains($0) }
-                && filters.matches(item, layout)
-        }
+        let words = searched
+        let kept = items.filter { named($0, words) && filters.matches($0, layout) }
         guard let first = words.first else { return kept }
         return kept.stableSorted { a, b in
             normName(a.name).hasPrefix(first) && !normName(b.name).hasPrefix(first)
         }
+    }
+
+    private var searched: [String] { normName(query).split(separator: " ").map(String.init) }
+
+    private func named(_ item: ExerciseProgress, _ words: [String]) -> Bool {
+        let name = normName(item.name)
+        return words.allSatisfy { name.contains($0) }
     }
 
     private func sections(_ items: [ExerciseProgress]) -> [ProgressSection] {
@@ -314,16 +317,22 @@ struct ProgressScreen: View {
 
     /// Nothing logged yet: the outline of a chart to come and one way forward, Start a workout.
     private var emptyProgress: some View {
-        VStack(alignment: .leading, spacing: Theme.section) {
+        let classes = !model.classGroups.isEmpty
+        return VStack(alignment: .leading, spacing: Theme.section) {
             VStack(alignment: .leading, spacing: Theme.group) {
                 SampleChartOutline()
-                    .stroke(Theme.text, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round,
-                                                           dash: [8, 8]))
+                    .stroke(Theme.mid, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [1, 7]))
                     .frame(height: 140)
                     .accessibilityHidden(true)
-                Text("Each exercise gets a chart like this once you log it.")
-                    .font(.body.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(classes ? "No exercises yet" : "No workouts yet")
+                        .font(.title3.weight(.semibold)).fontDesign(.rounded)
+                    Text(classes ? "Charts are for exercises. Your classes are in the list above."
+                                 : "Log a workout, and each exercise gets its own chart here.")
+                        .font(.subheadline).foregroundStyle(Theme.mid)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,7 +340,7 @@ struct ProgressScreen: View {
             Button {
                 model.route.startWorkout()
             } label: {
-                Text("Start a workout")
+                Text(model.sessionActive ? "Go to your workout" : "Start a workout")
             }
             .buttonStyle(.primary).felt()
         }
@@ -817,17 +826,28 @@ struct ProgressScreen: View {
     /// The search's results, or that there are none, in one tile that closes and opens as the rows do.
     private func matches(_ items: [ExerciseProgress]) -> some View {
         VStack(spacing: 0) {
-            if items.isEmpty {
-                Text("No exercises match")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.inset).padding(.vertical, 16)
-                    .slidesOver(fill: Theme.tile)
-            }
+            if items.isEmpty { nothingFound.slidesOver(fill: Theme.tile) }
             exerciseRows(items, searched: true)
         }
         .background(Theme.tile)
         .clipShape(Theme.squircle)
+    }
+
+    /// Filters left on are easy to forget while searching: they are named when it is they that hide what was searched for.
+    @ViewBuilder private var nothingFound: some View {
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if hasFilters {
+            let hidden = model.progressExercises.filter { named($0, searched) }.count
+            NothingHere(symbol: "line.3.horizontal.decrease",
+                        title: typed.isEmpty ? "No exercises match these filters" : NothingHere<EmptyView>.noResults(typed),
+                        words: typed.isEmpty ? nil : hidden == 0 ? "Check the spelling, or try part of the name."
+                            : "Without the filters there \(hidden == 1 ? "is 1 match" : "are \(hidden) matches").") {
+                Button("Clear filters") { withAnimation(motion) { filters = [] } }
+                    .buttonStyle(.glassCapsule).felt()
+            }
+        } else {
+            NothingHere.search(typed)
+        }
     }
 
     /// `group`: the one they are listed under. `searched`: the rows a search narrows as it is typed.
@@ -1111,13 +1131,7 @@ private struct ProgressOrganizer: View {
     /// One tile of rows, divided like GroupSheet's list.
     private func tile<Row: View>(_ items: [ExerciseProgress], @ViewBuilder row: @escaping (ExerciseProgress) -> Row) -> some View {
         LazyVStack(spacing: 0) {
-            if items.isEmpty {
-                Text("No exercises match")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.inset).padding(.vertical, 16)
-                    .slidesOver(fill: Theme.tile)
-            }
+            if items.isEmpty { NothingHere.search(query).slidesOver(fill: Theme.tile) }
             ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                 VStack(spacing: 0) {
                     if i > 0 { Divider().padding(.horizontal, Theme.inset) }
@@ -2325,13 +2339,8 @@ struct ExerciseDetail: View {
         // Worked out once, not once per card.
         let focused = focusedEntry
         let sessions = shownRecent
-        if sessions.isEmpty, !recent.isEmpty {
-            Text("No workouts in this period")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.mid)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.inset)
-        } else {
+        // None in the period: the chart over it says so, and has the way out.
+        if !sessions.isEmpty {
             VStack(alignment: .leading, spacing: Theme.group) {
                 // By every workout, not the ones in the period: another period doesn't move the cards.
                 if recent.contains(where: { model.recordIndex(entry: $0.entryIndex, key) != nil }) { orangeNote }
@@ -2696,6 +2705,8 @@ private struct TrendExplorer: View {
         let steady = series.filter { !easy.contains($0.date) }
         // A second to spare: the day zoomed around can sit right on an edge, and rounding must not drop it.
         let visible = series.filter { $0.date >= start - 1 && (zoom == nil || $0.date <= end + 1) }
+        // Done once, and nothing to aim for yet: the first point and where the next one goes, in place of a chart of one day.
+        let alone = series.count == 1 && goal == nil && zoom == nil && visible.count == 1
         let nearest: (Double) -> ProgressPoint? = { fraction in
             let date = start.addingTimeInterval(fraction * duration)
             return visible.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
@@ -2716,8 +2727,8 @@ private struct TrendExplorer: View {
         let focusDate = inspection != nil || held != nil ? shown?.date : nil
         let readout: String = onGoal ? goalText : shown.map(reading)
             ?? unmetReps.map { "No sets of \($0) reps yet" } ?? "No sets in this period"
-        let dateText = zoom != nil ? fullDate(start) : wholeLog ? fullDate(start) : formatted(start)
-        let endText = Calendar.log.isDate(end, inSameDayAs: now) ? "Today" : zoom != nil ? fullDate(end) : formatted(target ?? end)
+        let dateText = alone ? fullDate(series[0].date) : zoom != nil ? fullDate(start) : wholeLog ? fullDate(start) : formatted(start)
+        let endText = alone ? "Next time" : Calendar.log.isDate(end, inSameDayAs: now) ? "Today" : zoom != nil ? fullDate(end) : formatted(target ?? end)
         // Under a finger, the usual range: its dotted edges on the chart, and the word for a day over it. None for one under
         // it: the edges show that, and nobody needs to be told.
         let usual = inspection == nil ? [] : usualRanges(series, easier: easier)
@@ -2737,7 +2748,7 @@ private struct TrendExplorer: View {
         let span: String? = first.flatMap { first in
             let last = last ?? now
             let oneDay = Calendar.log.isDate(first, inSameDayAs: last) && !Calendar.log.isDate(last, inSameDayAs: now)
-            return oneDay ? nil : spanText(from: first, to: last)
+            return oneDay || alone ? nil : spanText(from: first, to: last)
         }
         let regular = layout == .regular
         return VStack(alignment: .leading, spacing: regular ? 14 : 8) {
@@ -2831,6 +2842,8 @@ private struct TrendExplorer: View {
                                              usual: duration <= Self.usualSpan ? usual : []))
                         .id(line)
                         .transition(Theme.change)
+                        .opacity(alone ? 0 : 1)
+                    if alone { FirstPointPlot().transition(Theme.change) }
                 }
                     .frame(minHeight: regular ? height - 28 : 120, maxHeight: regular ? height - 28 : .infinity)
                     .transaction { if handZooms { $0.animation = nil } }
@@ -2839,11 +2852,23 @@ private struct TrendExplorer: View {
                             chartGestures(width: geo.size.width, window: start...max(start, end), bounds: whole, inPeriod: inPeriod, newest: steady.last?.date,
                                           nearest: nearest, isGoal: isGoal)
                         }
+                        .allowsHitTesting(!alone)
+                    }
+                    // Nothing in this period, but there is before it.
+                    .overlay {
+                        ZStack {
+                            if visible.isEmpty, !series.isEmpty {
+                                Button("Show all") { withAnimation(reduceMotion ? nil : Theme.snappy) { pick(.all) } }
+                                    .buttonStyle(.glassCapsule)
+                                    .transition(Theme.grow())
+                            }
+                        }
+                        .animation(reduceMotion ? nil : Theme.snappy, value: visible.isEmpty)
                     }
                     .reservesHorizontalDrag()
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText) to \(endText)" + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (written.map { ". Note: \($0)" } ?? ""))
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
@@ -3314,11 +3339,15 @@ private struct TrendExplorer: View {
     /// `line`: the points that are no easier days. What changed is counted from one of those to another.
     private func subtitle(_ points: [ProgressPoint], line: [ProgressPoint], shown: ProgressPoint?) -> String {
         guard let shown, let first = line.first ?? points.first else {
-            return unmetReps.map { "Your goal counts sets of \($0) reps or more" } ?? "Choose a longer period"
+            return unmetReps.map { "Your goal counts sets of \($0) reps or more" }
+                ?? series.last.map { "Last done \(fullDate($0.date))" } ?? "Choose a longer period"
         }
         // While dragging along the line: the session's day and where it was.
         if inspection != nil { return "\(shown.date.dayAndYear) · \(shown.atEstimate ? Format.set(shown.best, units: units) : shown.place.title)" }
-        if points.count == 1 { return "\(shown.date.dayAndYear) · Log another workout to see a trend" }
+        if points.count == 1, zoom == nil {
+            // The day of the only one there is stands under the chart.
+            return series.count == 1 ? "One more workout starts your line" : "\(shown.date.dayAndYear) · The only one in this period"
+        }
         if zoom != nil { return "\(points.count) \(points.count == 1 ? "workout" : "workouts") in view" }
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase

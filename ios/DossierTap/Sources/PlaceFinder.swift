@@ -58,7 +58,7 @@ import UIKit
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try url.setResourceValues(values)
-        } catch { StorageProblem.saveFailed("where your places are", error) }
+        } catch { StorageProblem.saveFailed("the spots of your places", error) }
     }
 
     // MARK: Settings
@@ -226,7 +226,7 @@ struct PlaceSwitchCard: View {
                 if finder.isOn, finder.isDenied {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider()
-                        PermissionNote("Dossier may not see where you are. Allow Location while using the app in the iPhone\u{2019}s Settings.")
+                        PermissionNote("Dossier may not see where you are. Allow Location while using the app in iPhone Settings.")
                     }
                     .transition(Theme.unfold)
                 }

@@ -247,11 +247,9 @@ WORDS = [
     (r"(?<!other )\b[Pp]hone\b|iPhone(\u2019|\\u\{2019\})s Settings|the Settings app", "say iPhone (Device.name) and iPhone Settings"),
     (r"\b[Pp]ick(s|ed|ing)?\b(?!\.)", "say choose"),
 ]
-# Messages about a problem, in the hands of "Improve empty and problem screens" (2026-12-31): take each out once it is changed.
-LATER = r"Please try again|Could not save|Dossier may not |\"Precise Location is off|\"Nothing saved yet"
 for path in sorted(root.rglob("*.swift")):
     for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if l.lstrip().startswith("//") or re.search(LATER, l) or re.search(r"matches\(|Identifier\(|\bid: \"|\.id\(|scrollTo\(|return \"\w+\"$", l):
+        if l.lstrip().startswith("//") or re.search(r"matches\(|Identifier\(|\bid: \"|\.id\(|scrollTo\(|return \"\w+\"$", l):
             continue
         for said in re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"\s//.*", "", l)):
             shown = re.sub(r"\\\([^()]*(?:\([^()]*\)[^()]*)*\)", "\\\\()", said)

@@ -207,14 +207,11 @@ struct HistorySearch: View {
     @ViewBuilder
     private func list(_ found: HistoryMatches) -> some View {
         if found.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing found").font(.headline)
-                Text("Try part of an exercise, a workout or a word from a note.")
-                    .font(.subheadline).foregroundStyle(Theme.mid)
+            if model.history.isEmpty {
+                NothingHere(symbol: "calendar", title: "No workouts yet", words: "Once you log one, you can search for it here.")
+            } else {
+                NothingHere.search(state.query, words: "Try part of an exercise, a workout or a word from a note.")
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 4)
-            .accessibilityElement(children: .combine)
         } else {
             // The notes are far down when a letter matches a hundred exercises: the first few, then the rest on a tap.
             let few = 5

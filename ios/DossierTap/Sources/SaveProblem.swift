@@ -14,10 +14,10 @@ struct SaveProblemCard: View {
 
     private var advice: String {
         switch (model.saveBlocked, tried) {
-        case (.other, false): return "Keep Dossier open. It keeps trying to save."
-        case (.other, true): return "Still not saved. Share a copy to be safe."
-        case (_, false): return "Keep Dossier open. It saves once there is room."
-        case (_, true): return "Still full. Delete something large, like a video."
+        case (.other, false): return "Everything you logged is still here. Keep Dossier open while it tries again."
+        case (.other, true): return "Still not saved. Share a copy to be safe, and keep Dossier open."
+        case (_, false): return "Everything you logged is still here. Keep Dossier open and delete something large, like a video. It saves by itself."
+        case (_, true): return "Still full. Share a copy to be safe, then delete something large, like a video."
         }
     }
 
@@ -47,6 +47,37 @@ struct SaveProblemCard: View {
             }
         }
         .foregroundStyle(Theme.text)
+    }
+}
+
+/// A short message over the top of any page: what went wrong, and under it what to do. A tap puts it away.
+struct ProblemNote: View {
+    let problem: Problem
+    let close: () -> Void
+
+    var body: some View {
+        Button(action: close) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(problem.title).fontWeight(.semibold)
+                    if !problem.advice.isEmpty { Text(problem.advice).foregroundStyle(Theme.mid) }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Theme.squircleSmall)
+            .glassEffect(.regular, in: Theme.squircleSmall)
+        }
+        .buttonStyle(.press)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .frame(maxWidth: 480)
+        .padding(.horizontal, Theme.margin)
+        .accessibilityHint("Closes this message")
     }
 }
 

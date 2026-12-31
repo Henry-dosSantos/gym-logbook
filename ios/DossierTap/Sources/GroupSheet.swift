@@ -130,11 +130,15 @@ struct GroupSheet: View {
         let list = candidates
         VStack(spacing: 0) {
             if list.isEmpty {
-                Text("No other exercises match")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.inset).padding(.vertical, 16)
-                    .slidesOver(fill: Theme.tile)
+                Group {
+                    if query.isEmpty {
+                        NothingHere(symbol: "arrow.triangle.merge", title: "No other exercises yet",
+                                    words: "Log another one, and you can combine it here.")
+                    } else {
+                        NothingHere.search(query)
+                    }
+                }
+                .slidesOver(fill: Theme.tile)
             }
             ForEach(Array(list.enumerated()), id: \.element.key) { i, ex in
                 VStack(spacing: 0) {
