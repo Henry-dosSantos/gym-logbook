@@ -69,7 +69,7 @@ import UIKit
 
     /// Something is typed on a card that stands over the workout.
     static var isOverWorkout: Bool {
-        has(.card) || has(prompt("Rename day")) || has(prompt("Add another workout today")) || has(prompt("Edit name"))
+        has(.card) || has(prompt("Rename workout")) || has(prompt("Add another workout today")) || value(prompt("Rename exercise"), as: KeptName.self)?.about != nil  // not the exercise list's own
             || value(.set, as: KeptSet.self)?.spot.host == .workout || value(.cardio, as: KeptCardio.self)?.host == .workout
     }
 

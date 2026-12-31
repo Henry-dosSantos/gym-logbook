@@ -226,6 +226,33 @@ for path in sorted(root.rglob("*.swift")):
         if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b(?!\.\w)[^"\\]*"', l):
             found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
 
+# One word for one thing in what the app says (Apple's HIG, Writing: "Build language patterns"; Henry, 2026-12-31).
+WORDS = [
+    (r"\bRemove goal|[Tt]ap again to remove|[Tt]ake off \\\(|[Tt]aken off|[Tt]ake \\\(.*\) out of", "Delete is for what is gone for good, Remove for "
+     "what only leaves a list or a plan"),
+    (r"^Yes, ", "the button that confirms says what it does: Delete, not Yes"),
+    (r"^Edit name$|^Rename day$", "a name is changed with Rename, a workout is a workout"),
+    (r"^Ungroup$", "Separate undoes Combine; groups are the muscle groups"),
+    (r"(?<!\.)\bsessions?\b(?!-)|\bbout\b(?![-.])", "say workout"),
+    (r"personal record", "say personal best"),
+    (r"WARM UP|[Ww]orking sets?\b", "warm-up has its hyphen, and the other sets are regular sets"),
+    (r"^Submit$|tap Submit", "say Send"),
+    (r"^Put this .* back\?", "the question uses its button's word: Restore"),
+    (r"[Cc]ould not|[Cc]annot|[Pp]lease ", "say Couldn\u2019t or can\u2019t, and Try again without please"),
+    (r"(?<!other )\b[Pp]hone\b|iPhone(\u2019|\\u\{2019\})s Settings|the Settings app", "say iPhone (Device.name) and iPhone Settings"),
+    (r"\b[Pp]ick(s|ed|ing)?\b(?!\.)", "say choose"),
+]
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if l.lstrip().startswith("//") or re.search(r"matches\(|Identifier\(|\bid: \"|\.id\(|scrollTo\(|return \"\w+\"$", l):
+            continue
+        for said in re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"\s//.*", "", l)):
+            shown = re.sub(r"\\\([^()]*(?:\([^()]*\)[^()]*)*\)", "\\\\()", said)
+            for wrong, why in WORDS:
+                # What is shown has a capital or a space in it; the rest are names in the code and marks in the log.
+                if re.search(r"[A-Z ]", shown.strip()) and re.search(wrong, shown):
+                    found.append(f"{path.name}:{i}: \"{shown}\": {why}")
+
 # The app opens from its own look: the asset is black for every iPhone (a Dark app never opens from white), a shade off
 # for a Light one, and LaunchPicture paints what iOS keeps of it.
 asset = json.loads((root.parent / "Resources/Assets.xcassets/LaunchBackground.colorset/Contents.json").read_text(encoding="utf-8"))

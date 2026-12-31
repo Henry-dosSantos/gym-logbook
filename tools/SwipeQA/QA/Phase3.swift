@@ -35,7 +35,7 @@ final class Phase3: XCTestCase {
         XCTAssertTrue(warm.exists)
         XCTAssertFalse(a.buttons["Log set"].exists)
         XCTAssertEqual(warm.frame.midY, frame.midY, accuracy: 4, "the button moved")
-        XCTAssertTrue(a.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'WARM UP'")).firstMatch.exists)
+        XCTAssertTrue(a.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'WARM\u{2011}UP'")).firstMatch.exists)
         snap("warmup-mode")
         warm.tap(); sleep(1)
         XCTAssertEqual(warmups.count, 1)

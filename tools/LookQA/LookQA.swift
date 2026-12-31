@@ -765,7 +765,7 @@ final class LookQA: XCTestCase {
                 let note = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'What went wrong' OR placeholderValue BEGINSWITH 'What happened'")).firstMatch
                 (note.exists ? note : app.textViews.firstMatch).tap(); sleep(1); shot("report-typing")
                 enter("Could the rest timer count up after it reaches zero?"); sleep(1); shot("report-typed")
-                move("submit"); if tap(["Submit"]) { shot("report-send"); _ = tap(["Cancel"]) }
+                move("submit"); if tap(["Send"]) { shot("report-send"); _ = tap(["Cancel"]) }
                 move("report-close"); _ = tap(["Close"]); shot("report-closed")
             }
             if tap(["Feedback reports"]) { shot("reports"); back() }

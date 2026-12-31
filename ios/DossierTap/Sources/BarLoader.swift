@@ -217,7 +217,7 @@ struct BarLoader: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(Theme.quick, value: words)
         .accessibilityLabel("\(Self.short(bar)) \(plateUnit) bar")
-        .accessibilityHint("Picks another bar for this exercise")
+        .accessibilityHint("Chooses another bar for this exercise")
         .accessibilityIdentifier("bar.pick")
     }
 

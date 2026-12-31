@@ -57,7 +57,7 @@ struct PlacesList: View {
             SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
                 .padding(.horizontal, Theme.inset)
                 .padding(.top, 8)
-            SettingBlurb("Pick a place with the button beside the workout’s name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
+            SettingBlurb("Choose a place with the button beside the workout’s name. One you choose yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
                 .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.spring, value: finder.trouble)
@@ -354,7 +354,7 @@ private struct RenamePlaceCard: View {
     var body: some View {
         let count = workoutCount(model.doc, at: place)
         PromptCard(title: "Rename \(place.title)",
-                   message: taken.map { "You already have \($0). Pick another name." }
+                   message: taken.map { "You already have \($0). Choose another name." }
                        ?? (count == 0 ? nil : count == 1 ? "The workout you did there gets the new name."
                            : "The \(count) workouts you did there get the new name."),
                    placeholder: "Name", text: $text, actionTitle: "Rename",

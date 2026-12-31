@@ -370,7 +370,7 @@ final class LaunchTour: XCTestCase {
             if open("Settings \(page)", [page], scroll: true) {
                 if page == "Schedule" {
                     // A card that comes and goes on a tap: the page must make room for it, never cut.
-                    if open("morph add training", ["Add training session"], scroll: true) {
+                    if open("morph add training", ["Add activity"], scroll: true) {
                         open("morph remove training", ["Remove activity"], scroll: true, required: false)
                     }
                 }
@@ -604,11 +604,11 @@ final class LaunchTour: XCTestCase {
 
     /// In Edit workout: swipe a row left to show its delete, swipe it back, hold it for the trash, then cancel.
     func editorGestures() {
-        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '"))
+        let removes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete workout'"))
         guard removes.count > 0 else { broken("Edit workout shows no exercise to swipe", "editor gestures"); return }
         let minus = removes.element(boundBy: 0)
         let label = minus.label
-        let exercise = String(label.dropFirst("Remove ".count))
+        let exercise = String(label.dropFirst("Delete ".count))
         let f = minus.frame
         guard minus.isHittable, f.midY > 80, f.midY < app.frame.height - 80 else {
             broken("the first Edit workout row is out of reach", "editor gestures"); return
@@ -672,7 +672,7 @@ final class LaunchTour: XCTestCase {
             opened += 1
             pause(settle)
             alive("open delete exercise card")
-            asked = find(["Yes, delete"], wait: 2)
+            asked = find(["Delete"], wait: 2)
             if asked == nil {
                 log("no delete question (hold \(attempt))")
                 closeCard("delete exercise card")

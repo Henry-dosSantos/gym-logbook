@@ -161,7 +161,7 @@ private struct ProgressCards: ViewModifier {
             }
             .cardCover(item: $up.resetGroup) { reset in
                 ConfirmCard(title: "Reset \(reset.id)?", message: "Restore default muscle groups."
-                                + (reset.id == "all groups" && !model.prefs.organization.custom.isEmpty ? " The groups you made are removed." : "")
+                                + (reset.id == "all groups" && !model.prefs.organization.custom.isEmpty ? " The groups you made are deleted." : "")
                                 + " Your pins and workout log stay intact.",
                             confirmTitle: "Reset", confirm: {
                     withAnimation(motion) { model.organizeProgress { $0.reset(reset.id == "all groups" ? nil : reset.id, in: all) } }
@@ -641,7 +641,7 @@ struct ProgressScreen: View {
                                 }
                                 Spacer(minLength: 0)
                                 if item.spark.count < 2 {
-                                    Text("\(item.sessions) \(item.sessions == 1 ? "session" : "sessions")")
+                                    Text("\(item.sessions) \(item.sessions == 1 ? "workout" : "workouts")")
                                         .font(.caption)
                                 } else {
                                     Sparkline(values: item.spark.map { Double?($0) }).equatable().frame(height: 36)
@@ -2465,7 +2465,7 @@ private struct OneRMChartDescriptor: AXChartDescriptorRepresentable {
             times[day, default: 0] += 1
             return times[day] == 1 ? day : "\(day), \(times[day] ?? 1)"
         }
-        let x = AXCategoricalDataAxisDescriptor(title: "Session", categoryOrder: days)
+        let x = AXCategoricalDataAxisDescriptor(title: "Workout", categoryOrder: days)
         let y = AXNumericDataAxisDescriptor(title: "\(points.contains(where: \.atEstimate) ? "Estimated max" : "Best set") (\(units.isEmpty ? "reps" : units))", range: lo...hi, gridlinePositions: []) {
             if let full, $0 >= full.base { return "Max" }
             return "\(jsNumber(abs($0.rounded()))) \(units.isEmpty ? "reps" : units)"
@@ -2868,7 +2868,7 @@ private struct TrendExplorer: View {
                     .reservesHorizontalDrag()
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "session" : "sessions"), \(dateText)" + (alone ? "" : " to \(endText)") + (written.map { ". Note: \($0)" } ?? ""))
+                    .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (written.map { ". Note: \($0)" } ?? ""))
                     .accessibilityChartDescriptor(OneRMChartDescriptor(name: name, units: units, points: visible, easier: easy, full: full, read: reading))
                 // One line when it fits; at large text sizes the span drops to its own line under the dates, so it
                 // never shows "2 months, 1…".
@@ -3348,7 +3348,7 @@ private struct TrendExplorer: View {
             // The day of the only one there is stands under the chart.
             return series.count == 1 ? "One more workout starts your line" : "\(shown.date.dayAndYear) · The only one in this period"
         }
-        if zoom != nil { return "\(points.count) \(points.count == 1 ? "session" : "sessions") in view" }
+        if zoom != nil { return "\(points.count) \(points.count == 1 ? "workout" : "workouts") in view" }
         let current = scale?.stops.contains { $0.period == period } == false ? .all : period
         let tail = current == .all ? "since \(first.date.dayAndYear)" : current.phrase
         switch (first.isMax, shown.isMax) {

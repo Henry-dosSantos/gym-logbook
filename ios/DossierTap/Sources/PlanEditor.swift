@@ -1038,7 +1038,7 @@ struct PlanEditor: View {
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
                     noun: banded ? "band" : "weight", spoken: weight.spoken,
-                    tapHint: banded ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
+                    tapHint: banded ? "Choose the band’s color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
                     platesAction: loadsPlates(row.name) && !pair && !banded ? { type(pick, weight: true) } : nil,
