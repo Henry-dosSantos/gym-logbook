@@ -270,6 +270,7 @@ struct ShakeReportSheet: View {
                     .focused($noteFocused)
                     .accessibilityIdentifier("report.note")
                     .padding(12)
+                    .tapsInto($noteFocused)
                     .background(Theme.tile, in: Theme.squircleSmall)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)

@@ -322,8 +322,7 @@ private struct PlaceIconCard: View {
             Image(systemName: "magnifyingglass").font(.body.weight(.semibold))
             TextField("Search icons", text: $search)
                 .font(.body.weight(.semibold))
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+                .searchTyping()
             if !search.isEmpty {
                 ClearButton(text: $search)
             }

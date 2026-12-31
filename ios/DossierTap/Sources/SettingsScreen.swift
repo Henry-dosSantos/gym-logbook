@@ -77,6 +77,7 @@ struct SettingsScreen: View {
         }
         .animation(Theme.snappy, value: search.isEmpty)
         .padding(.horizontal, SearchFold.inset).frame(minHeight: SearchFold.size)
+        .tapsInto($searchFocused)
         .foldingSearch()
     }
 
@@ -725,8 +726,8 @@ extension SettingsScreen {
                 set: { model.setSportName($0) }
             ), prompt: Text("Sport, e.g. BJJ"))
             .font(.body.weight(.semibold))
-            .textInputAutocapitalization(.words)
-            .frame(minHeight: Theme.tap)
+            .namesTyping()
+            .tapsAnywhere()
 
             choiceTitle("Days")
             // Seven glass circles in a row: one container, so they render as one layer.
@@ -763,8 +764,8 @@ extension SettingsScreen {
             })
             SettingsCard(title: "Other training", explain: "Another activity, with its own days.") {
                 TextField("Activity, e.g. Swimming", text: binding.name)
-                    .textInputAutocapitalization(.words)
-                    .frame(minHeight: Theme.tap)
+                    .namesTyping()
+                    .tapsAnywhere()
                 HStack(spacing: 6) {
                     ForEach(0..<7, id: \.self) { i in
                         let day = (i + Calendar.log.firstWeekday - 1) % 7 + 1
@@ -1845,6 +1846,7 @@ struct WarmupDuration: View {
             }), selection: $selection, prompt: Text(verbatim: " "))
             // Not the number pad: "1:15" needs the colon. No suggestions: their bar covered the buttons beside the field.
             .keyboardType(.numbersAndPunctuation)
+            .submitLabel(.done)
             .autocorrectionDisabled()
             .multilineTextAlignment(.center)
             .font(.headline.monospacedDigit()).fontDesign(.rounded)

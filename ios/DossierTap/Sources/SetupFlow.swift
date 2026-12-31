@@ -1,10 +1,10 @@
 import DossierCore
 import SwiftUI
 
-/// First launch: four short pages, each with the suggested choice already picked and Continue in the same place at the
-/// bottom, so someone in a hurry can tap Continue straight through to their first workout. Every choice is applied as
-/// it is made (the look changes live) and every one can be changed later in Settings. The rest timer, RPE and 1RM and
-/// the week's colors are not asked about: they start on what is suggested, and the last page says so.
+/// First launch: three short pages, each with the suggested choice already picked and the main button in the same place
+/// at the bottom, so someone in a hurry can tap straight through. Only what Dossier can't guess is asked: a log to bring,
+/// how they train, and whether the unit is right. The look, the rest timer, RPE, 1RM and the week's colors start on what
+/// is suggested and are in Settings.
 struct SetupFlow: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var cloud = CloudSync.shared
@@ -12,7 +12,7 @@ struct SetupFlow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Step: Int, CaseIterable {
-        case welcome, split, basics, tour
+        case welcome, split, ready
     }
 
     enum HistoryChoice: Hashable { case ai, file, fresh }
@@ -34,8 +34,6 @@ struct SetupFlow: View {
     @State private var suggestedWithLog: Bool?
     @State private var classes: Set<CardioActivity> = []
     @State private var training = Training.split(.pushPullLegs)
-    @State private var appearance = "dark"
-    @State private var tour = true
     /// Opened again from Settings: every page starts on what is set now, so Continue all the way changes nothing.
     @State private var rerun = false
 
@@ -107,7 +105,7 @@ struct SetupFlow: View {
         .safeAreaInset(edge: .bottom) {
             // Always here, always the same size: tapping it again and again walks the whole setup.
             Button(action: next) {
-                Text(step == .tour ? "Start" : "Continue").rolls(step == .tour, alignment: .center)
+                Text(goOn).rolls(goOn, alignment: .center)
             }
                 .buttonStyle(.primary)
                 .frame(maxWidth: columnWidth)
@@ -166,9 +164,9 @@ struct SetupFlow: View {
                     Text("Log a workout in a few taps.")
                         .font(.title3.weight(.semibold))
                     let arriving = cloud.arriving && !hasLog
-                    let line = arriving ? "Your workouts are coming from iCloud. You can go on, they show up by themselves."
+                    let line = arriving ? "Your workouts are coming from iCloud. Keep going: they show up by themselves."
                         : hasLog ? "Your workouts are here already. You can still bring in more."
-                        : "Trained before? Bring your workouts in, and the next one comes planned and filled in."
+                        : "Trained before? Bring your workouts with you."
                     HStack(spacing: 12) {
                         if arriving { ProgressView().transition(Theme.grow(.leading)) }
                         Text(line)
@@ -186,13 +184,13 @@ struct SetupFlow: View {
                     SetupOption(.file, "Import a file", symbol: "doc",
                                 detail: "From Strong, Hevy, Excel or a Dossier backup."),
                     SetupOption(.fresh, hasLog ? "Keep what’s here" : "Start fresh", symbol: "plus",
-                                detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "No history yet. Dossier learns as you go."),
+                                detail: hasLog ? "Your log already has \(model.doc.entries.count.formatted()) workouts." : "Dossier learns as you go."),
                 ], suggested: .fresh, selection: $history)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .split:
             SetupPage(paired: paired, title: "How do you train?",
-                      line: "The order your workouts come in. Dossier plans the next one from it.") {
+                      line: "Dossier plans your next workout from this.") {
                 Text("Do you take classes?")
                     .font(.headline)
                 classTiles
@@ -209,45 +207,28 @@ struct SetupFlow: View {
                         .padding(.top, 4)
                         .transition(Theme.unfold)
                 }
-                Text("Your own list of days is in Settings, under Schedule.")
+                Text("Make your own list any time in Settings, under Schedule.")
                     .font(.subheadline)
                     .padding(.top, 4)
             }
-        case .basics:
-            SetupPage(paired: paired, title: "Units and look", line: "Both can be changed any time.") {
-                Text(unitUnknown ? "Which unit are your imported weights in?" : "Weights")
+        case .ready:
+            SetupPage(paired: paired, title: "You’re set", line: "You can change anything later in Settings.") {
+                Text(unitUnknown ? "Which unit are your imported weights in?" : "Your weights are in")
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                 unitTiles
-                Text("Look")
-                    .font(.headline)
-                    .padding(.top, Theme.group)
-                SetupChoices(options: [
-                    SetupOption("dark", "Dark", symbol: "moon.fill"),
-                    SetupOption("light", "Light", symbol: "sun.max.fill"),
-                    SetupOption("system", "Match my \(Device.name)", symbol: "circle.lefthalf.filled"),
-                ], suggested: "dark", selection: Binding(get: { appearance }, set: { new in
-                    AppearanceFade.run(to: new) {
-                        appearance = new
-                        model.setAppearance(new)
-                    }
-                }))
-            }
-        case .tour:
-            SetupPage(paired: paired, title: "You’re set", line: training == .classes ? "One more choice, then you’re ready for class."
-                          : "One more choice, then straight to your first workout.") {
-                SetupChoices(options: [
-                    SetupOption(true, "Start the tutorial", symbol: "hand.tap",
-                                detail: "A short practice workout, about a minute. It runs on sample workouts, not your own, and nothing you do in it is saved to your log."),
-                    SetupOption(false, "Skip the tutorial", symbol: "forward.end",
-                                detail: "It’s in Settings any time, under Help and tips."),
-                ], suggested: true, selection: $tour)
-                Text(startsWith)
-                    .font(.subheadline.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.tile, in: Theme.squircle)
+                if offersTutorial {
+                    Text("Try it first?")
+                        .font(.headline)
+                        .padding(.top, Theme.group)
+                    Text("The tutorial is one practice workout, about a minute. It runs on samples and never touches your log.")
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // In the page, so the button under it never moves.
+                    Button("Skip the tutorial") { finish(tour: false) }
+                        .buttonStyle(GlassCapsuleStyle(height: 48, fullWidth: true))
+                        .padding(.top, 4)
+                }
             }
         }
     }
@@ -323,17 +304,10 @@ struct SetupFlow: View {
         .accessibilityHint(suggested ? "Suggested" : "")
     }
 
-    /// What setup didn't ask about, as it is set now.
-    private var startsWith: String {
-        let prefs = model.prefs
-        let rest = prefs.restTimer
-            ? "Rest is \(prefs.restSeconds / 60):\(String(format: "%02d", prefs.restSeconds % 60)) between sets, \(ExerciseRest.mainExtra) seconds more for main lifts."
-            : "The rest timer is off."
-        let extras = prefs.showRPE == prefs.showOneRM
-            ? "RPE and 1RM are \(prefs.showRPE ? "on" : "off")."
-            : prefs.showRPE ? "RPE is on and 1RM is off." : "RPE is off and 1RM is on."
-        return "\(rest) \(extras) Both are in Settings."
-    }
+    /// Whoever has been through the tutorial (setup run again, or settings back from iCloud) isn't offered it again.
+    private var offersTutorial: Bool { !model.prefs.tutorialSeen }
+
+    private var goOn: String { step != .ready ? "Continue" : offersTutorial ? "Start the tutorial" : "Done" }
 
     private var suggestedUnits: String {
         if hasLog && !unitUnknown { return model.prefs.units }
@@ -390,9 +364,7 @@ struct SetupFlow: View {
         units = rerun && !unitUnknown ? model.prefs.units : suggestedUnits
         classes = model.classesTaken
         training = !rerun ? .split(suggestedSplit) : model.mostlyClasses && !classes.isEmpty ? .classes : .split(model.prefs.split)
-        appearance = model.prefs.appearance
         history = .fresh
-        tour = !model.prefs.tutorialSeen
     }
 
     // MARK: Moving
@@ -412,25 +384,26 @@ struct SetupFlow: View {
             case .split(let split): model.setSplit(split)
             case .classes: model.setMostlyClasses(classes)
             }
-            go(to: .basics)
-        case .basics:
-            if unitUnknown {
-                // Kept for Back: the unit can still be corrected without converting anything.
-                importUnitUnknown = true
-                model.useImportedUnit(units)
-            } else {
-                model.setUnits(units)
-            }
-            go(to: .tour)
-        case .tour:
-            Haptics.success()
-            // A new user's week starts colored; run again, or with settings that came back, it stays as it is.
-            if !rerun { model.setWeekColors(true) }
-            // Its page here said what the first card says.
-            Walkthrough.shared.invited = tour
-            LaunchGate.hold()
-            AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
+            go(to: .ready)
+        case .ready: finish(tour: offersTutorial)
         }
+    }
+
+    private func finish(tour: Bool) {
+        if unitUnknown {
+            // The page keeps its question while it slides off.
+            importUnitUnknown = true
+            model.useImportedUnit(units)
+        } else {
+            model.setUnits(units)
+        }
+        Haptics.success()
+        // A new user's week starts colored; run again, or with settings that came back, it stays as it is.
+        if !rerun { model.setWeekColors(true) }
+        // This page said what the tutorial's first card says.
+        Walkthrough.shared.invited = tour
+        LaunchGate.hold()
+        AppearanceFade.toNewScreen { model.finishSetup(tour: tour) } then: { LaunchGate.open() }
     }
 
     private func back() {

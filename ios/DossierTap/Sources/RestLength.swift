@@ -66,7 +66,7 @@ struct RestLengthList: View {
 
     var body: some View {
         let names = model.allNames.filter {
-            cardioSpec($0) == nil && (search.isEmpty || $0.localizedCaseInsensitiveContains(search))
+            cardioSpec($0) == nil && nameHolds($0, search)
         }
         VStack(alignment: .leading, spacing: Theme.group) {
             Text("Main lifts start at \(RestFormat.clock(model.prefs.restSeconds + ExerciseRest.mainExtra)), smaller lifts at \(RestFormat.clock(model.prefs.restSeconds)).")
@@ -74,7 +74,7 @@ struct RestLengthList: View {
                 .monospacedDigit()
             HStack {
                 Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                TextField("Search exercises", text: $search).autocorrectionDisabled()
+                TextField("Search exercises", text: $search).searchTyping()
                 if !search.isEmpty {
                     ClearButton(text: $search)
                 }

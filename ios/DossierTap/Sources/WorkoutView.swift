@@ -862,7 +862,8 @@ struct WorkoutView: View {
             WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
                 .environmentObject(model)
         case .picker:
-            ExercisePicker(willShow: { pickedBehindCard = !columns }).environmentObject(model)
+            ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: { deleteOrAsk($0, sets: model.currentSets.count) })
+                .environmentObject(model)
         case .edit(let edit):
             SetEditSheet(index: edit.index, original: model.displaySet(edit.set), allowsBodyweight: model.bodyweightOK, displayUnit: model.liftUnit,
                          allowsMax: model.current.map(offersMax) ?? true,
@@ -1650,6 +1651,11 @@ struct WorkoutView: View {
         } else {
             withAnimation(reduceMotion ? nil : Theme.spring) { model.renameWithUndo(name, to: new, merged: false) }
         }
+    }
+
+    /// Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
+    private func deleteOrAsk(_ name: String, sets: Int) {
+        if model.hasLogged(name) { cover = .deleteExercise(ExerciseRef(name: name, sets: sets)) } else { deleteExercise(name) }
     }
 
     private func deleteExercise(_ name: String) {
@@ -2617,14 +2623,7 @@ struct WorkoutView: View {
         noteCard
         if listed {
             WorkoutList(onNote: { cover = .writeNote(.exercise($0, $1)) },
-                        onDelete: { name, sets in
-                            // Nothing logged is lost: it goes at once, with Undo. Sets or warm-ups are asked about.
-                            if model.hasLogged(name) {
-                                cover = .deleteExercise(ExerciseRef(name: name, sets: sets))
-                            } else {
-                                deleteExercise(name)
-                            }
-                        },
+                        onDelete: { deleteOrAsk($0, sets: $1) },
                         onRename: { cover = .editName($0) },
                         onSwitch: { cover = .switchExercise($0) },
                         onRest: { cover = .restLength($0) },
@@ -3039,7 +3038,6 @@ struct ValueTile: View {
         .buttonStyle(GlassSquircleStyle(height: (loggingHeight ?? 500) < 490 ? 48 : 58, radius: Theme.radiusInLarge, haptic: nil))
         // Tap: one step. Hold: repeat, faster the longer it's held (no haptic: the value already ticks).
         .holdToRepeat(haptic: false, action)
-        .coachMark(noun == "weight" && symbol == "plus" ? .plus : nil, radius: Theme.radiusInLarge)
         .accessibilityLabel(noun == "band" ? (symbol == "plus" ? "Thicker band" : "Thinner band")
                             : "\(symbol == "plus" ? "Increase" : "Decrease") \(noun)")
     }
@@ -3148,7 +3146,8 @@ struct WeightEntrySheet: View {
             NumberPad(entry: entry, max: showsMax ? NumberPad.MaxKey(selected: model.draft.weight == .max) {
                 withAnimation(Theme.quick) { model.setMax() }
                 dismiss()
-            } : nil, plates: loading, confirm: .init(title: logAfter ? "Log set" : "Done", action: save))
+            } : nil, plates: loading, confirm: .init(title: logAfter ? "Log set" : "Done",
+                ok: NumberField.takes(weight: entry.wrappedValue, bodyweight: model.bodyweightOK), action: save))
         }
         .onAppear {
             guard edited == nil, case let .weight(lift, _, text)? = Unsaved.value(.card, as: KeptCard.self),
@@ -3357,7 +3356,8 @@ struct RepsEntrySheet: View {
                 .transition(Theme.unfold)
             }
         } pad: {
-            NumberPad(entry: entry, mark: measure?.mark, confirm: .init(title: "Done", action: save))
+            NumberPad(entry: entry, mark: measure?.mark,
+                      confirm: .init(title: "Done", ok: NumberField.takes(count: entry.wrappedValue, measure), action: save))
         }
         .onAppear {
             guard edited == nil, case let .reps(lift, timed, text)? = Unsaved.value(.card, as: KeptCard.self),
@@ -3667,9 +3667,10 @@ struct SetEditSheet: View {
                     .font(.body)
                     .lineLimit(1...3)
                     .focused($noting)
-                    .submitLabel(.done)
+                    .noteTyping($noteText) { noting = false }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
+                    .tapsInto($noting)
                     .background(Theme.tile, in: Theme.squircleSmall)
             }
             if onDrop != nil {
@@ -3697,7 +3698,7 @@ struct SetEditSheet: View {
         } pad: {
             // Kept as it was while it goes away.
             NumberPad(entry: field == .reps ? reps : weight, mark: field == .reps ? measured?.mark : .point,
-                      plates: field == .reps ? nil : loading, confirm: .init(title: "Done", action: save))
+                      plates: field == .reps ? nil : loading, confirm: .init(title: "Done", ok: weightOK && repsOK, action: save))
         }
         .cardCover(isPresented: $confirmingDelete) {
             ConfirmCard(title: "Delete \(kind.lowercased()) \((drop ?? index) + 1)?",
@@ -3724,7 +3725,13 @@ struct SetEditSheet: View {
         .onChange(of: bar.building || bar.typing) { _, now in if now { showPad(.weight) } }
     }
 
+    private var weightOK: Bool { withBand || NumberField.takes(weight: weight.wrappedValue, bodyweight: allowsBodyweight) }
+    private var repsOK: Bool { NumberField.takes(count: reps.wrappedValue, measured) }
+
     private func showPad(_ next: Field?) {
+        // Left with a number that can't be used, a box goes back to the one it had, in sight.
+        if next != .weight, !weightOK { weightEdited = nil }
+        if next != .reps, !repsOK { repsEdited = nil }
         if next == nil { bar.typeWeight() } else { noting = false }
         withAnimation(CardMotion.pad) { field = next }
     }
@@ -3863,16 +3870,14 @@ struct NoteSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: {
-            dismiss { [text] in
-                if let onSave { onSave(text) } else { withAnimation(Theme.spring) { model.saveNote(text) } }
-            }
-        }) {
+        SheetCard(title: "Note", onCancel: { dismiss() }, onConfirm: save) {
             TextField("Note for this workout", text: $text, axis: .vertical)
                 .font(.body)
                 .lineLimit(4...8)
                 .focused($focused)
+                .noteTyping($text, done: save)
                 .padding(16)
+                .tapsInto($focused)
                 .background(Theme.tile, in: Theme.squircle)
         }
         .onAppear {
@@ -3882,6 +3887,12 @@ struct NoteSheet: View {
         .modifier(KeepsCard(isOn: onSave == nil, kept: text == saved ? nil : .note(text)))
         .opensKeypad($focused)
         .ridesKeyboard()
+    }
+
+    private func save() {
+        dismiss { [text] in
+            if let onSave { onSave(text) } else { withAnimation(Theme.spring) { model.saveNote(text) } }
+        }
     }
 }
 
@@ -3918,7 +3929,9 @@ struct TextNoteSheet: View {
                 // The weights under it need their room above the keyboard.
                 .lineLimit(nextTime == nil ? 3...8 : 2...5)
                 .focused($focused)
+                .noteTyping($text, done: save)
                 .padding(16)
+                .tapsInto($focused)
                 .background(Theme.tile, in: Theme.squircle)
             if let nextTime { weights(nextTime) }
         } pad: {
@@ -4030,9 +4043,7 @@ private struct NotDoneCard: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        SheetCard(title: "Couldn\u{2019}t do it", onCancel: { dismiss() }, onConfirm: {
-            dismiss { [text] in onSave(text) }
-        }) {
+        SheetCard(title: "Couldn\u{2019}t do it", onCancel: { dismiss() }, onConfirm: save) {
             Text(properName(name))
                 .font(.title3.bold())
                 .fontDesign(.rounded)
@@ -4042,7 +4053,9 @@ private struct NotDoneCard: View {
                 .font(.body)
                 .lineLimit(2...5)
                 .focused($focused)
+                .noteTyping($text, done: save)
                 .padding(16)
+                .tapsInto($focused)
                 .background(Theme.tile, in: Theme.squircle)
             PillFlow(spacing: 8) {
                 ForEach(NotDone.reasons, id: \.self) { reason in
@@ -4061,6 +4074,8 @@ private struct NotDoneCard: View {
         .opensKeypad($focused)
         .ridesKeyboard()
     }
+
+    private func save() { dismiss { [text] in onSave(text) } }
 }
 
 /// "Delete Bench?": the app's own question, not a system alert. Cancel, the grabber and a tap outside leave

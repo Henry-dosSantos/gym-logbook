@@ -27,10 +27,9 @@ struct GroupSheet: View {
             let shared = Set(normName(other).split(separator: " ").map(String.init)).intersection(words).count
             return shared * 2 + (bodyPart(other) == part ? 1 : 0)
         }
-        let search = normName(query).split(separator: " ").map(String.init)
         return exerciseList(model.doc, model.settings.aliases)
             .filter { $0.key != own }
-            .filter { ex in search.allSatisfy { normName(ex.name).contains($0) } }
+            .filter { nameHolds($0.name, query) }
             .map { ($0, score($0.name)) }
             .stableSorted { $0.1 > $1.1 }
             .map { $0.0 }
@@ -114,8 +113,7 @@ struct GroupSheet: View {
             Image(systemName: "magnifyingglass").font(.body.weight(.semibold))
             TextField("Search exercises", text: $query)
                 .font(.body.weight(.semibold))
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+                .searchTyping()
             if !query.isEmpty {
                 ClearButton(text: $query)
             }

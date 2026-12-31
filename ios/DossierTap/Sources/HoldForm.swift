@@ -111,7 +111,8 @@ struct HoldForm: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.background)
         .cardCover(isPresented: $typing) {
-            TypeValueCard(title: "Time", start: time.face.value, mark: .colon, keptAs: "\(name).time") { raw in
+            TypeValueCard(title: "Time", start: time.face.value, mark: .colon, keptAs: "\(name).time",
+                          usable: { SetMeasure.typedSeconds($0) != nil }) { raw in
                 if let n = SetMeasure.typedSeconds(raw) { withAnimation(Theme.quick) { seconds = n } }
                 typing = false
             } cancel: { typing = false }

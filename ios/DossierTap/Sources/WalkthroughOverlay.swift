@@ -380,7 +380,7 @@ private struct CoachCard: View {
             switch card {
             case .welcome:
                 words("This is a tutorial",
-                      "Do a short practice workout, right in the app. It takes about a minute, and then you choose what else to see.\n\nThe workouts in the tutorial are samples, not yours. Nothing you do here touches your own log.")
+                      "One practice workout, about a minute. It runs on samples and never touches your log.")
                 if tour.asksClasses {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Do you take classes too?").font(.headline)
@@ -394,9 +394,9 @@ private struct CoachCard: View {
                 }
             case .topics:
                 if tour.finished.isEmpty {
-                    words("Tutorial", "Choose what to see. It runs on sample workouts, so your own log stays as it is.")
+                    words("Tutorial", "Choose what to see. It runs on samples and never touches your log.")
                 } else if tour.finished == [.basics] {
-                    words("That’s a workout", "You’re ready for your own. Want to see more first? Each takes under a minute.")
+                    words("That’s a workout", "You’re ready for your own. Want to see more first?")
                 } else if tour.finished.isSuperset(of: tour.topics) {
                     words("That’s all of it", "You’ve seen everything here. Time for your own workout.")
                 } else {
@@ -427,10 +427,10 @@ private struct CoachCard: View {
                     .accessibilityAddTraits(.isHeader)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 14) {
-                    outside("applewatch", "Apple Watch", "Log sets and see your rest on your wrist. Not there yet? Add Dossier in the Watch app on this iPhone.")
-                    outside("lock.fill", "Lock Screen", "Shows your rest and the next set. Log set can be one of its corner buttons too.")
-                    outside("square.grid.2x2.fill", "Widgets", "Today’s workout on your Home Screen. Hold an empty spot, tap Edit, then Add Widget.")
-                    outside("mic.fill", "Siri", "\u{201C}Log my set in Dossier.\u{201D} It says back what it logged.")
+                    outside("applewatch", "Apple Watch", "Log sets and see your rest on your wrist. Add Dossier in the Watch app on this iPhone.")
+                    outside("lock.fill", "Lock Screen", "Your rest and the next set, without unlocking.")
+                    outside("square.grid.2x2.fill", "Widgets", "Today’s workout on your Home Screen.")
+                    outside("mic.fill", "Siri", "Say \u{201C}Log my set in Dossier.\u{201D}")
                 }
             case .done:
                 HStack {

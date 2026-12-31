@@ -90,6 +90,17 @@ public func reorderDestination(mids: [Double], from: Int, current: Int, center: 
     return next
 }
 
+/// Where Move up or Move down takes `id`: past a whole superset beside it, never into the middle of one, and one that is in
+/// a superset only within it. For taking it out of the list and putting it in there. Nil: it can't go that way.
+public func shiftedPlace<ID: Equatable>(of id: ID, in ids: [ID], groups: [[ID]], up: Bool) -> Int? {
+    guard let at = ids.firstIndex(of: id) else { return nil }
+    let next = up ? at - 1 : at + 1
+    guard ids.indices.contains(next) else { return nil }
+    if let own = groups.first(where: { $0.count > 1 && $0.contains(id) }) { return own.contains(ids[next]) ? next : nil }
+    let beside = (groups.first { $0.contains(ids[next]) } ?? []).compactMap { ids.firstIndex(of: $0) }
+    return (up ? beside.min() : beside.max()) ?? next
+}
+
 /// The tab order: Workout sits right after Today and exists only while a session is underway.
 public func tabOrder(sessionActive: Bool) -> [String] {
     sessionActive ? ["today", "workout", "history", "progress", "settings"] : ["today", "history", "progress", "settings"]

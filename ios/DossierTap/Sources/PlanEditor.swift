@@ -315,6 +315,9 @@ struct PlanEditor: View {
     @State private var typing: Typing?
     @State private var rangeFor: RangeEdit?
     @State private var swipeOpen: UUID?
+    /// The exercise whose dots were tapped.
+    @State private var optionsFor: PlanRow?
+    @State private var menuSources = MenuSources()
     /// The number of the list a finger holds.
     @State private var sliding: PlanNumber?
 
@@ -443,6 +446,7 @@ struct PlanEditor: View {
         .cardCover(item: $typing, pageStays: true) { typing in
             if typing.weight, showsBand(typing.pick) { bandCard(typing) } else { numberCard(typing) }
         }
+        .optionsMenu(item: $optionsFor, sources: menuSources) { options($0) }
     }
 
     // MARK: Header
@@ -842,6 +846,28 @@ struct PlanEditor: View {
         .zIndex(lifted == row.id ? 2 : 0)
     }
 
+    /// What dragging and swiping an exercise do, behind its dots.
+    private func options(_ row: PlanRow) -> OptionsMenu {
+        let rows = draft.rows, group = draft.supersets.first { $0.contains(row.id) }
+        var options: [MenuOption] = []
+        if let at = rows.firstIndex(where: { $0.id == row.id }) {
+            if group != nil {
+                options.append(MenuOption(title: "Remove from superset", systemImage: "minus.circle") { leave(row.id) })
+            } else if at + 1 < rows.count {
+                let below = rows[at + 1]
+                options.append(MenuOption(title: "Superset with \(properName(below.name))", systemImage: "link") {
+                    joinBelow(row.id, below.id)
+                })
+            }
+            if place(row.id, up: true) != nil { options.append(MenuOption(title: "Move up", systemImage: "arrow.up") { shift(row.id, by: -1) }) }
+            if place(row.id, up: false) != nil {
+                options.append(MenuOption(title: "Move down", systemImage: "arrow.down") { shift(row.id, by: 1) })
+            }
+        }
+        options.append(MenuOption(title: "Remove exercise", systemImage: "minus.circle", destructive: true) { remove(row.id) })
+        return OptionsMenu(title: properName(row.name), options: options)
+    }
+
     private func card(_ row: PlanRow, _ ids: [UUID]) -> some View {
         let open = pick?.row == row.id
         let name = properName(row.name)
@@ -865,7 +891,9 @@ struct PlanEditor: View {
                         .opacity(cardio ? 0 : 1)
                         .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 6)
+                .padding(.leading, 6)
+                // Beside the dots, which stand over the card's corner.
+                .padding(.trailing, 38)
                 // Only felt by a name on two or three lines, which stood against the card's edge.
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -880,9 +908,17 @@ struct PlanEditor: View {
             .accessibilityAction(named: "Move up") { shift(row.id, by: -1) }
             .accessibilityAction(named: "Move down") { shift(row.id, by: 1) }
             .accessibilityAction(named: "Superset with the one below") {
-                if let i = ids.firstIndex(of: row.id), i + 1 < ids.count { join(row.id, onto: ids[i + 1]) }
+                if let i = ids.firstIndex(of: row.id), i + 1 < ids.count { joinBelow(row.id, ids[i + 1]) }
             }
             .accessibilityAction(named: "Remove exercise") { remove(row.id) }
+            .overlay(alignment: .topTrailing) {
+                DotsButton(label: "Options for \(name)") {
+                    swipeOpen = nil
+                    optionsFor = row
+                }
+                .menuSource(row.id, in: menuSources)
+                .padding(.trailing, -6)
+            }
             VStack(spacing: 6) {
                 ForEach(Array(row.sets.enumerated()), id: \.element.id) { index, set in
                     setRow(row, index, set).transition(Theme.unfold)
@@ -1522,10 +1558,40 @@ struct PlanEditor: View {
         }
     }
 
+    /// A superset of an exercise and the one under it, in the order they stand. One that is in a superset already takes
+    /// this one in at its end.
+    private func joinBelow(_ id: UUID, _ below: UUID) {
+        change(nil, glide) { draft in
+            if let i = draft.supersets.firstIndex(where: { $0.contains(below) }) {
+                draft.supersets[i].append(id)
+                // After the last of them: `tidy` puts them where their first one is.
+                if let from = draft.rows.firstIndex(where: { $0.id == id }),
+                   let last = draft.rows.lastIndex(where: { draft.supersets[i].contains($0.id) && $0.id != id }) {
+                    draft.rows.insert(draft.rows.remove(at: from), at: last)
+                }
+            } else {
+                draft.supersets.append([id, below])
+            }
+            draft.tidy()
+        }
+    }
+
+    /// Out of its superset, right after it: from the middle of three, the other two close up.
+    private func leave(_ id: UUID) {
+        change(nil, glide) { draft in
+            draft.supersets = draft.supersets.map { $0.filter { $0 != id } }
+            draft.tidy()
+        }
+    }
+
+    private func place(_ id: UUID, up: Bool) -> Int? {
+        shiftedPlace(of: id, in: draft.rows.map(\.id), groups: draft.supersets, up: up)
+    }
+
     private func shift(_ id: UUID, by step: Int) {
         change(nil, glide) { draft in
-            guard let i = draft.rows.firstIndex(where: { $0.id == id }), draft.rows.indices.contains(i + step) else { return }
-            draft.rows.swapAt(i, i + step)
+            guard let i = draft.rows.firstIndex(where: { $0.id == id }), let place = place(id, up: step < 0) else { return }
+            draft.rows.insert(draft.rows.remove(at: i), at: place)
             draft.tidy()
         }
     }
@@ -1700,12 +1766,16 @@ struct PlanEditor: View {
             CardBar(title: "Workout", close: { close() })
             HStack {
                 TextField("Custom workout name", text: $customDay)
-                    .textInputAutocapitalization(.words)
-                    .padding(.horizontal, 14).frame(minHeight: 48)
-                    .background(Theme.tile, in: Theme.squircleSmall)
-                    .submitLabel(.done)
+                    .namesTyping()
                     .onSubmit { nameDay(close) }
+                    .tapsAnywhere(height: 48)
+                    .padding(.horizontal, 14)
+                    .background(Theme.tile, in: Theme.squircleSmall)
+                let empty = model.typedDay(customDay).isEmpty
                 Button("Done") { nameDay(close) }.buttonStyle(.glassCapsule).felt()
+                    .disabled(empty)
+                    .opacity(empty ? 0.4 : 1)
+                    .animation(Theme.quick, value: empty)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -2033,6 +2103,11 @@ private struct PlanNumberCard: View {
 
     private var showsMax: Bool { weight && (set.weight == .max || offersMax(name)) }
 
+    private var usable: Bool {
+        weight ? NumberField.takes(weight: entry.wrappedValue, bodyweight: allowsBodyweight)
+            : NumberField.takes(count: entry.wrappedValue, set.measure)
+    }
+
     /// The weight as typed so far, for the bar loader; what the set had until a key is pressed.
     private var typed: Double? {
         let text = entry.wrappedValue.text
@@ -2113,7 +2188,7 @@ private struct PlanNumberCard: View {
         } pad: {
             NumberPad(entry: entry, mark: weight ? .point : set.measure?.mark,
                       max: showsMax ? NumberPad.MaxKey(selected: set.weight == .max) { save(.weight(.max)); dismiss() } : nil,
-                      plates: loading, confirm: .init(title: "Done", action: confirm))
+                      plates: loading, confirm: .init(title: "Done", ok: usable, action: confirm))
         }
         .onAppear { if opened == nil { opened = start } }
         .onChange(of: edited) { put() }

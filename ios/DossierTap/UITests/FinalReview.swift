@@ -775,11 +775,10 @@ extension LaunchTour {
             if step("beginner tips open", ["Lifting basics"]) { shot("beginner tips"); step("close beginner tips", ["Close"]) }
             if step("morph setup again", ["Set up again"]) {
                 shot("setup welcome")
-                for i in 1...3 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
+                for i in 1...2 { step("setup page \(i)", ["Continue"]); shot("setup \(i)") }
                 step("setup back", ["Back"])
                 step("setup page again", ["Continue"])
-                step("morph setup skip tour", ["Skip the tutorial"])
-                step("morph setup finished", ["Start"])
+                step("morph setup finished", ["Done", "Skip the tutorial"])
                 pause(1)
                 shot("after setup")
             }

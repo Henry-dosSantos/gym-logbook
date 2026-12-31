@@ -536,6 +536,29 @@ extension View {
 
 // MARK: - Options beside the thing they belong to
 
+/// The dots on something that can also be held, swiped or dragged: the way to the same things that is in sight. Quiet, as
+/// it stands on every row. A finger that held or carried the row, and lifts here, did not tap it.
+struct DotsButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            guard !HoldGate.justHeld else { return }
+            action()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.mid)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(label)
+    }
+}
+
 /// One row of an options menu. The current choice carries a checkmark, a destructive action is red.
 struct MenuOption: Identifiable {
     let title: String

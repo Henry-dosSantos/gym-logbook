@@ -312,9 +312,9 @@ struct DayEditor: View {
             TextField("Push, Legs, Upper A…", text: $dayName)
                 .font(.title3.weight(.semibold))
                 .fontDesign(.rounded)
-                .textInputAutocapitalization(.words)
+                .namesTyping()
+                .tapsAnywhere(height: 52)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 52)
                 .background(Theme.tile, in: Theme.squircleSmall)
             let types = dayTypes
             if !types.isEmpty {

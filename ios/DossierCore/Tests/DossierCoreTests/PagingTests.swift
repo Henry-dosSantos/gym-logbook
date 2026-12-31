@@ -101,6 +101,28 @@ final class PagingTests: XCTestCase {
         XCTAssertEqual(reorderDestination(mids: mids, from: 9, current: 1, center: 0), 1)
     }
 
+    /// A and D alone, B and C a superset.
+    func testMoveUpAndDownGoPastAWholeSupersetAndStayInsideTheirOwn() {
+        let ids = ["A", "B", "C", "D"], groups = [["B", "C"]]
+        func moved(_ id: String, up: Bool) -> [String]? {
+            shiftedPlace(of: id, in: ids, groups: groups, up: up).map { place in
+                var out = ids.filter { $0 != id }
+                out.insert(id, at: place)
+                return out
+            }
+        }
+        XCTAssertEqual(moved("A", up: false), ["B", "C", "A", "D"])
+        XCTAssertEqual(moved("D", up: true), ["A", "D", "B", "C"])
+        XCTAssertEqual(moved("B", up: false), ["A", "C", "B", "D"])
+        XCTAssertEqual(moved("C", up: true), ["A", "C", "B", "D"])
+        XCTAssertNil(moved("B", up: true))
+        XCTAssertNil(moved("C", up: false))
+        XCTAssertNil(moved("A", up: true))
+        XCTAssertNil(moved("D", up: false))
+        XCTAssertNil(moved("E", up: true))
+        XCTAssertEqual(shiftedPlace(of: "A", in: ["A", "B"], groups: [], up: false), 1)
+    }
+
     func testWorkoutTabSitsAfterTodayOnlyDuringASession() {
         XCTAssertEqual(tabOrder(sessionActive: false), ["today", "history", "progress", "settings"])
         XCTAssertEqual(tabOrder(sessionActive: true), ["today", "workout", "history", "progress", "settings"])
