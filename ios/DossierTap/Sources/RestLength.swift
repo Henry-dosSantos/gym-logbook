@@ -73,7 +73,7 @@ struct RestLengthList: View {
                 .font(.subheadline)
                 .monospacedDigit()
             HStack {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
                     ClearButton(text: $search)
@@ -85,8 +85,14 @@ struct RestLengthList: View {
             }
             .clipped()
             if names.isEmpty {
-                Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
-                    .slidesOver(gap: Theme.group)
+                Group {
+                    if search.isEmpty {
+                        NothingHere(symbol: "dumbbell", title: "No exercises yet", words: "Log one and it shows up here.")
+                    } else {
+                        NothingHere.search(search)
+                    }
+                }
+                .slidesOver(gap: Theme.group)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search)

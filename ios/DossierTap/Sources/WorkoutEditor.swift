@@ -96,9 +96,9 @@ struct WorkoutEditor: View {
                 VStack(alignment: .leading, spacing: Theme.group) {
                     header
                     ForEach(workout?.exercises ?? [], id: \.key) { exercise in
-                        // Swipe left to remove, or use the minus; the card keeps its own buttons.
+                        // Swipe left to delete, or use the minus; the card keeps its own buttons.
                         SwipeToDelete(id: "ex-\(exercise.key)", open: $swipeOpen,
-                                      deleteLabel: "Remove \(properName(exercise.name))", onTap: nil, onDelete: {
+                                      deleteLabel: "Delete \(properName(exercise.name))", onTap: nil, onDelete: {
                             armed = nil
                             withAnimation(animation) { model.removeExercise(entry: at.entry, exercise.name) }
                         }) {
@@ -113,7 +113,7 @@ struct WorkoutEditor: View {
                     ForEach(numbered(bouts, by: { "\($0)" })) { row in
                         let index = row.index
                         let bout = row.value
-                        SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Remove \(bout.name)",
+                        SwipeToDelete(id: "bout-\(index)", open: $swipeOpen, deleteLabel: "Delete \(bout.name)",
                                       onTap: nil, onDelete: {
                             armed = nil
                             withAnimation(animation) { model.removeCardio(entry: at.entry, bout: index) }
@@ -167,9 +167,9 @@ struct WorkoutEditor: View {
             .cardCover(item: $trashAsk) { ask in
                 ClosesCard { dismiss in
                     ConfirmCard(title: "Delete \(properName(ask.name))?",
-                                message: ask.bout != nil ? "This bout comes out of this workout."
-                                    : ask.sets == 1 ? "Its set comes out of this workout."
-                                    : "Its \(ask.sets) sets come out of this workout.",
+                                message: ask.bout != nil ? "It will be deleted from this workout."
+                                    : ask.sets == 1 ? "Its set will be deleted from this workout."
+                                    : "Its \(ask.sets) sets will be deleted from this workout.",
                                 confirmTitle: "Delete", confirm: {
                         armed = nil
                         dismiss {
@@ -544,7 +544,7 @@ struct WorkoutEditor: View {
                         .transition(Theme.grow(.trailing))
                         .accessibilityHidden(true)
                 }
-                removeButton(id, label: "Remove \(properName(exercise.name))") {
+                removeButton(id, label: "Delete \(properName(exercise.name))") {
                     model.removeExercise(entry: at.entry, exercise.name)
                 }
             }
@@ -578,7 +578,7 @@ struct WorkoutEditor: View {
                 Text(bout.summary).font(.subheadline).monospacedDigit()
             }
             Spacer(minLength: 8)
-            removeButton("bout-\(index)", label: "Remove \(bout.name)") {
+            removeButton("bout-\(index)", label: "Delete \(bout.name)") {
                 model.removeCardio(entry: at.entry, bout: index)
             }
         }
@@ -690,7 +690,7 @@ struct ChoicePill<Icon: View>: View {
             HStack(spacing: 7) {
                 icon
                 Text(text).monospacedDigit().rolls(text)
-                Image(systemName: "chevron.down").font(.caption.bold()).rotationEffect(.degrees(open ? 180 : 0))
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
             }
         }
         .buttonStyle(ChoiceStyle(on: open, opens: true))

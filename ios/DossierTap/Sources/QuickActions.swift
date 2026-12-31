@@ -41,8 +41,8 @@ enum QuickActions {
         }
         let plan = model.plan(for: day)
         if isActivityDay(day.name), plan.isEmpty {
-            return classActivity(day.name) != nil ? item("start", "Log \(day.name)", nil, "figure.core.training")
-                : item("start", "Start workout", nil, symbol)
+            return classActivity(day.name).map { item("start", "Log \(day.name)", nil, CardioSymbol.symbol($0.title)) }
+                ?? item("start", "Start workout", nil, symbol)
         }
         let names = shortList(plan.map { properName($0.name) })
         return item("start", "Start \(day.name)", names.isEmpty ? nil : names, symbol)

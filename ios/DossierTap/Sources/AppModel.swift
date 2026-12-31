@@ -242,6 +242,8 @@ struct Prefs: Codable, Equatable {
     var watchLayout = WatchLayout.one
     /// The summary card that opens after Finish. On by default; off, Finish lands straight on Today.
     var showSummary = true
+    /// The quiet sound as the summary's check lands (`FinishSound`). Silent mode silences it whatever this says.
+    var finishSound = true
     /// The Cooldown button after a workout or a class (Summary, Today, the class card). Off unless turned on.
     var cooldownButton = false
     /// The lb/kg switch on Progress (list and charts). Nil: each exercise in its own unit, as on the logging screen.
@@ -341,6 +343,7 @@ struct Prefs: Codable, Equatable {
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
         watchLayout = try c.decodeIfPresent(String.self, forKey: .watchLayout) ?? WatchLayout.one
         showSummary = try c.decodeIfPresent(Bool.self, forKey: .showSummary) ?? true
+        finishSound = try c.decodeIfPresent(Bool.self, forKey: .finishSound) ?? true
         cooldownButton = try c.decodeIfPresent(Bool.self, forKey: .cooldownButton) ?? false
         progressUnit = try c.decodeIfPresent(String.self, forKey: .progressUnit).flatMap { ["lb", "kg"].contains($0) ? $0 : nil }
     }
@@ -349,7 +352,7 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, effortDate, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, progressUnit
+        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, finishSound, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, goalLikely, dayMerges, hiddenDays, dayList, classes, renamedActivities
@@ -367,7 +370,7 @@ struct Prefs: Codable, Equatable {
             case .dayMerges, .hiddenDays, .dayList, .classes, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
             case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate, .goalLikely: return true
             case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
-            case .showSummary, .cooldownButton, .shakeToReport, .beginnerTips: return true
+            case .showSummary, .finishSound, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
             case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
             // Setup itself is each phone's own.
@@ -434,7 +437,7 @@ final class AppModel: ObservableObject {
     @Observable final class RangeSteps { var count = 0 }
     let rangeSteps = RangeSteps()
     @Published private(set) var prefs: Prefs
-    @Published private(set) var saveError: String?
+    @Published private(set) var saveError: Problem?
     /// The class whose card is open on Today (Start on "Solid Core", "Pilates"). Set by `begin`.
     @Published var classToLog: ClassToLog?
     /// Set when the log file is there but did not load. While it is set nothing is written to the log, so the
@@ -1428,7 +1431,7 @@ final class AppModel: ObservableObject {
 
         var text: String {
             switch self {
-            case let .picked(weight): return "You picked \(weight)"
+            case let .picked(weight): return "You chose \(weight)"
             case let .raised(change, why): return "\(change): \(why)"
             }
         }
@@ -1436,7 +1439,7 @@ final class AppModel: ObservableObject {
         /// Where the whole of it has no room.
         var short: String {
             switch self {
-            case let .picked(weight): return "Picked \(weight)"
+            case let .picked(weight): return "Chosen: \(weight)"
             case let .raised(change, _): return change
             }
         }
@@ -2473,6 +2476,7 @@ final class AppModel: ObservableObject {
     func setFinishedLayout(_ value: String) { setPrefs { $0.finishedLayout = value } }
     func setWatchLayout(_ value: String) { setPrefs { $0.watchLayout = value } }
     func setShowSummary(_ on: Bool) { setPrefs { $0.showSummary = on } }
+    func setFinishSound(_ on: Bool) { setPrefs { $0.finishSound = on } }
     func setCooldownButton(_ on: Bool) { setPrefs { $0.cooldownButton = on } }
 
     // Warm-ups: their own "Name (warm-up)-" line. Left out of volume, bests, and progress.
@@ -3361,7 +3365,7 @@ final class AppModel: ObservableObject {
         let standalone = !today.started || (isActivityDay(today.day) && today.exercises.isEmpty)
         let revised = DossierCore.logCardio(text, entry, timestamp, finished: doc.finished)
         guard revised != text else {
-            saveError = "Couldn’t log this activity. Please try again."
+            saveError = Problem(title: "This activity wasn’t logged", advice: "Check its numbers, then try again.")
             return
         }
         apply(revised, save: false)
@@ -3416,7 +3420,7 @@ final class AppModel: ObservableObject {
         let revised = DossierCore.logHold(text, name, sets, settings, now, place: place,
                                           superset: today.started ? superset(of: name) : [], finished: doc.finished)
         guard revised != text else {
-            saveError = "Couldn’t log this exercise. Please try again."
+            saveError = Problem(title: "This exercise wasn’t logged", advice: "Check its numbers, then try again.")
             return
         }
         editedDrafts[key(name)] = nil
@@ -3462,7 +3466,7 @@ final class AppModel: ObservableObject {
         if sessionActive { logCardio(entry); return }
         let revised = DossierCore.logClass(text, entry, day: name, now, finished: doc.finished)
         guard revised != text else {
-            saveError = "Couldn’t log this class. Please try again."
+            saveError = Problem(title: "This class wasn’t logged", advice: "Check its time, then try again.")
             return
         }
         apply(revised, save: false)
@@ -3588,7 +3592,7 @@ final class AppModel: ObservableObject {
         guard !dropMode, let base = dropBase, let entry = todayIndex else { return }
         // A line only typing could have made ("3x8") has no place for it.
         guard addDrop(text, entry: entry, base.name, base.index, base.set, settings) != text else {
-            saveError = "This set was typed in a way a drop set can’t be added to. Edit the set, then try again."
+            saveError = Problem(title: "No drop set can be added here", advice: "This set was typed in another way. Edit the set, then try again.")
             return
         }
         var held = DropHeld(sets: base.index + 1)
@@ -3686,7 +3690,7 @@ final class AppModel: ObservableObject {
         drop.weight = scale.input(drop.weight, original: (sets[index].drops.last ?? sets[index]).weight)
         let revised = DossierCore.addDrop(text, entry: entry, name, index, drop, settings)
         guard revised != text else {
-            saveError = "This set was typed in a way a drop set can’t be added to. Edit the set, then try again."
+            saveError = Problem(title: "No drop set can be added here", advice: "This set was typed in another way. Edit the set, then try again.")
             return
         }
         apply(revised)
@@ -4163,7 +4167,7 @@ final class AppModel: ObservableObject {
         // Known already. The log was saved before the id was, so there is nothing left to do.
         if watchLedger.has(tap.id) { return .saved }
         guard let data = tap.ticket, let ticket = try? JSONDecoder().decode(WatchTicket.self, from: data) else {
-            StorageProblem.report("A set from your Apple Watch couldn’t be read, so it isn’t in your log.")
+            StorageProblem.report("A set from your Watch wasn’t logged", "It couldn’t be read. Log it here instead.")
             remember(tap)
             return .skipped
         }
@@ -4180,11 +4184,11 @@ final class AppModel: ObservableObject {
                 // A fresh tap sees at once, on the wrist, that the phone was further along.
                 if now.timeIntervalSince(tap.at) > 30 {
                     let what = "\(ticket.drop != nil ? "The drop of set" : ticket.warmup ? "Warm-up" : "Set") \(tap.number) of \(ticket.exercise)"
-                    StorageProblem.report("\(what) from your Apple Watch was already in your log, so it wasn’t added again.")
+                    StorageProblem.report("\(what) was already logged", "It came from your Watch too, and wasn’t added again.")
                 }
             case .unusable:
                 receipt = .skipped
-                StorageProblem.report("A set of \(ticket.exercise) from your Apple Watch couldn’t be written to your log.")
+                StorageProblem.report("A set of \(ticket.exercise) wasn’t logged", "It came from your Watch. Log it here instead.")
             }
         }
         saveTask?.cancel()
@@ -5139,7 +5143,7 @@ final class AppModel: ObservableObject {
     }
 
     /// A storage message for the banner (see StorageProblem). It clears itself; a failed log save stays until fixed.
-    @Published private(set) var storageNote: String?
+    @Published private(set) var storageNote: Problem?
     private var storageNoteTask: Task<Void, Never>?
 
     func showStorageProblems() {
@@ -5153,6 +5157,14 @@ final class AppModel: ObservableObject {
             self?.storageNote = nil
             self?.showStorageProblems()
         }
+    }
+
+    /// The message was tapped away. The next one, if any, comes up.
+    func dismissProblem() {
+        saveError = nil
+        storageNoteTask?.cancel()
+        storageNote = nil
+        showStorageProblems()
     }
 
     /// Makes `others` the same exercise as `primary` without rewriting the log: they become one alias group, so
@@ -5287,7 +5299,7 @@ final class AppModel: ObservableObject {
     /// Puts a backup's plans, goals and settings in place of these. What it lacks stays as it is.
     private func putBack(_ data: Data) {
         guard let saved = SetupBackup(data: data) else {
-            StorageProblem.report("The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
+            StorageProblem.report("Only the log was put back", "The plans, goals and settings in this backup couldn’t be read, so yours were kept.")
             return
         }
         let restored = prefs.restoring(saved.prefs)
@@ -5397,7 +5409,7 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             restoredUnitUnknown = false
-            saveError = "Sync paused. Couldn’t safely replace this log."
+            saveError = Problem(title: "The iCloud copy wasn’t put back", advice: "The log on this \(Device.name) hasn’t changed.")
             return false
         }
     }
@@ -5514,7 +5526,7 @@ final class AppModel: ObservableObject {
         let before = persistedText, now = self.now
         let day = Calendar.log.dateComponents([.year, .month, .day], from: now)
         guard !before.isEmpty, day != copiedDay else { return }
-        guard let backups else { return StorageProblem.report(Self.noCopyToday) }
+        guard let backups else { return StorageProblem.report(Self.noCopyToday, "Your log itself is saved. Dossier tries again the next time it changes.") }
         copiedDay = day
         let setup = setupMaker()
         // Handed over before the log it is a copy of is written over.
@@ -5523,12 +5535,12 @@ final class AppModel: ObservableObject {
         } done: { [weak self] error in
             guard error != nil else { return }
             self?.copiedDay = nil
-            StorageProblem.report(Self.noCopyToday)
+            StorageProblem.report(Self.noCopyToday, "Your log itself is saved. Dossier tries again the next time it changes.")
         }
     }
     /// The day whose copy is made, so it is looked for once and not at every change.
     private var copiedDay: DateComponents?
-    private static let noCopyToday = "Today’s backup copy of the log couldn’t be written."
+    private static let noCopyToday = "Today’s backup copy wasn’t made"
 
     func apply(_ new: String, save: Bool = true) {
         // Nothing changes while the log on disk has not loaded: a change here could not be saved.
@@ -5873,7 +5885,7 @@ final class AppModel: ObservableObject {
             guard let backups else { throw CocoaError(.fileWriteUnknown) }
             try backups.snapshotBefore("files", other, now)
             Task { @MainActor in
-                StorageProblem.report("Your log was also changed in the Files app. That version is in Settings, under Earlier versions.")
+                StorageProblem.report("Your log was also changed in Files", "That version is in Settings, under Earlier versions.")
             }
         }
     }
@@ -5882,7 +5894,7 @@ final class AppModel: ObservableObject {
     private nonisolated static let tellAside: @Sendable (URL) -> Void = { url in
         let name = url.deletingPathExtension().lastPathComponent
         Task { @MainActor in
-            StorageProblem.report("Your log was changed in the Files app and part of it can’t be read. That file is now “\(name)” in Files.")
+            StorageProblem.report("Your log was changed in Files", "Part of it can’t be read there. That file is now “\(name)”, and the log here is unharmed.")
         }
     }
 

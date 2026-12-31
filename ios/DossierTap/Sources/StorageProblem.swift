@@ -6,16 +6,25 @@ extension Notification.Name {
     static let dossierStorageProblem = Notification.Name("dossierStorageProblem")
 }
 
+/// What went wrong, in one line, and what to do about it or what became of what was logged.
+struct Problem: Hashable {
+    let title: String
+    var advice = ""
+
+    var spoken: String { advice.isEmpty ? title : "\(title). \(advice)" }
+}
+
 /// Where a failed save or an unreadable settings file is reported, instead of being dropped by a `try?`.
 /// The stores are created before any view exists (and before `AppModel.shared` is safe to touch), so messages wait
 /// here until the root view shows them in the same banner as a failed log save.
 @MainActor
 enum StorageProblem {
-    private static var waiting: [String] = []
+    private static var waiting: [Problem] = []
     /// The messages already handed to the banner, so a save that fails on every tap says so once.
-    private static var shown: Set<String> = []
+    private static var shown: Set<Problem> = []
 
-    static func report(_ message: String) {
+    static func report(_ title: String, _ advice: String = "") {
+        let message = Problem(title: title, advice: advice)
         guard !shown.contains(message), !waiting.contains(message) else { return }
         waiting.append(message)
         NotificationCenter.default.post(name: .dossierStorageProblem, object: nil)
@@ -23,13 +32,19 @@ enum StorageProblem {
 
     /// A file that was there but did not decode: defaults are in use and the old file was set aside.
     static func unreadable(_ what: String, kept: Bool) {
-        report(kept
-            ? "\(what) couldn’t be read, so defaults are in use. The old file was kept."
-            : "\(what) couldn’t be read, so defaults are in use.")
+        report("\(what) couldn’t be read", "Dossier starts over with these." + (kept ? " The old file was kept." : ""))
     }
 
+    /// `what`: the name of its file, or in words.
     static func saveFailed(_ what: String, _ error: Error) {
-        report("Could not save \(what): " + (isFull(error) ? "\(Device.name) storage is full." : error.localizedDescription))
+        report(notSaved(what), isFull(error) ? "\(Device.name) storage is full. Delete something large, like a video, then make the change again."
+                                            : "Make the change again. If this keeps coming up, restart your \(Device.name).")
+    }
+
+    private static func notSaved(_ what: String) -> String {
+        let names = ["settings": "Your exercise settings", "prefs": "Your settings", "goals": "Your goals", "plans": "Your plan",
+                     "watch-sets": "The list of sets from your Watch"]
+        return "\(names[what] ?? what.prefix(1).uppercased() + what.dropFirst()) couldn’t be saved"
     }
 
     /// No room left on the phone, however the system words it.
@@ -41,7 +56,7 @@ enum StorageProblem {
     }
 
     /// The next message to show, oldest first.
-    static func next() -> String? {
+    static func next() -> Problem? {
         guard !waiting.isEmpty else { return nil }
         let message = waiting.removeFirst()
         shown.insert(message)
@@ -50,8 +65,9 @@ enum StorageProblem {
 
     /// A save of this kind worked again, so a later failure is worth reporting again.
     static func recovered(_ what: String) {
-        shown = shown.filter { !$0.hasPrefix("Could not save \(what):") }
-        waiting.removeAll { $0.hasPrefix("Could not save \(what):") }
+        let title = notSaved(what)
+        shown = shown.filter { $0.title != title }
+        waiting.removeAll { $0.title == title }
     }
 }
 

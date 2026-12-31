@@ -43,8 +43,8 @@ struct PhoneOffNote: View {
     private var isOff: Bool { about == .notifications ? phone.notificationsOff : phone.activitiesOff }
     private var text: String {
         about == .notifications
-            ? "Dossier may not send notifications. Allow them in the iPhone\u{2019}s Settings."
-            : "Dossier may not show Live Activities. Allow them in the iPhone\u{2019}s Settings."
+            ? "Dossier may not send notifications. Allow them in iPhone Settings."
+            : "Dossier may not show Live Activities. Allow them in iPhone Settings."
     }
 
     var body: some View {

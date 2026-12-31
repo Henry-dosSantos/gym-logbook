@@ -1017,7 +1017,7 @@ struct CardioCard: View {
             }
             .buttonStyle(.press)
             .sensoryFeedback(.impact(weight: .medium), trigger: isAdded)
-            .accessibilityLabel(isAdded ? "Take \(entry.name) out of the log" : "Add \(entry.name) to the log")
+            .accessibilityLabel(isAdded ? "Remove \(entry.name) from the log" : "Add \(entry.name) to the log")
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)

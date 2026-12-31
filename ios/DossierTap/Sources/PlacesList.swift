@@ -57,7 +57,7 @@ struct PlacesList: View {
             SettingBlurb("Hold a place to rename it, change its icon, remove it or change anything else about it.")
                 .padding(.horizontal, Theme.inset)
                 .padding(.top, 8)
-            SettingBlurb("Pick a place with the button beside the workout’s name. One you pick yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
+            SettingBlurb("Choose a place with the button beside the workout’s name. One you choose yourself stays for the day. Barbell and dumbbell sets near the same weight count everywhere, the rest stay separate. Removing a place keeps its workouts as they are.")
                 .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.spring, value: finder.trouble)
@@ -187,7 +187,7 @@ struct PlacesList: View {
         if asked == place, let trouble = finder.trouble, trouble != .denied {
             VStack(alignment: .leading, spacing: 8) {
                 Text(trouble == .rough
-                     ? "Precise Location is off for Dossier, and the rough one covers miles. Turn it on in the iPhone\u{2019}s Settings."
+                     ? "Precise Location is off for Dossier, and the rough one covers miles. Turn it on in iPhone Settings."
                      : "The iPhone couldn\u{2019}t say where you are. Try again, outside or near a window.")
                     .font(.footnote.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -278,10 +278,7 @@ private struct PlaceIconCard: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if icons.isEmpty {
-                        Text("No icons match. Try a simpler word, like pool or tree.")
-                            .font(.body.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        NothingHere.search(search, words: "Try a simpler word, like pool or tree.")
                             .transition(Theme.unfold)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 48, maximum: 72), spacing: 8)], spacing: 12) {
@@ -357,7 +354,7 @@ private struct RenamePlaceCard: View {
     var body: some View {
         let count = workoutCount(model.doc, at: place)
         PromptCard(title: "Rename \(place.title)",
-                   message: taken.map { "You already have \($0). Pick another name." }
+                   message: taken.map { "You already have \($0). Choose another name." }
                        ?? (count == 0 ? nil : count == 1 ? "The workout you did there gets the new name."
                            : "The \(count) workouts you did there get the new name."),
                    placeholder: "Name", text: $text, actionTitle: "Rename",

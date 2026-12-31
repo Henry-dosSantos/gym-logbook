@@ -145,7 +145,7 @@ struct EditPills: View {
                         onTap(i, false)
                     }
                     .accessibilityLabel("Set \(i + 1), \(Format.set(row.value.plain, units: units))"
-                                        + (i == best ? ", personal record" : "")
+                                        + (i == best ? ", personal best" : "")
                                         + (rpe(i).map { ", RPE " + RPE.label($0) } ?? ""))
                     .accessibilityHint("Edit this set")
                     // Right behind their set, in gray, each to change or delete by itself.
@@ -251,7 +251,7 @@ struct SetRows: View {
     var onDrop: ((Int, Int) -> Void)? = nil
     /// During a workout: the row of the last set logged is drawn lighter than the others.
     var highlightCurrent = false
-    /// The set that set a personal record in this session (see recordStars); nil for none. Planned sets pass nil.
+    /// The set that set a personal best in this session (see recordStars); nil for none. Planned sets pass nil.
     var recordIndex: Int? = nil
     /// The RPE on each set (same order as `sets`), shown after its reps; empty for none. Pass it only with RPE on.
     var rpes: [Double?] = []
@@ -340,10 +340,10 @@ struct SetRows: View {
         .accessibilityLabel(spoken(i, set, best: best))
     }
 
-    /// "Set 1, 290 lb for 4 reps, personal record, RPE 8, estimated 1RM 318, note: paused".
+    /// "Set 1, 290 lb for 4 reps, personal best, RPE 8, estimated 1RM 318, note: paused".
     private func spoken(_ i: Int, _ set: SetInput, best: Int?) -> String {
         var parts = ["Set \(i + 1)", Format.set(set.plain, units: units)]
-        if best == i { parts.append("personal record") }
+        if best == i { parts.append("personal best") }
         if let gain = gain(i) { parts.append(gain.spoken) }
         if let rpe = rpe(i) { parts.append("RPE " + RPE.label(rpe)) }
         if showsOneRM, let oneRM = AdvancedFormat.oneRM(set) { parts.append("estimated " + oneRM) }

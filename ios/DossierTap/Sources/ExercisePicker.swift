@@ -239,7 +239,7 @@ struct ExercisePicker: View {
                             .slidesOver(gap: Theme.section)
                     }
                     if let didYouMean {
-                        row(didYouMean, icon: "sparkles", prefix: "Did you mean ")
+                        row(didYouMean, icon: "magnifyingglass", prefix: "Did you mean ")
                             .padding(.horizontal, Theme.margin)
                             .slidesOver(gap: Theme.section)
                     }
@@ -293,7 +293,7 @@ struct ExercisePicker: View {
         .cardCover(item: Binding<PickerName?>(get: { renamingFrom.map(PickerName.init) },
                                               set: { if $0 == nil { renamingFrom = nil } })) { _ in
             PromptCard(title: "Rename exercise", message: "Every set logged under this name moves with it.",
-                       placeholder: "Name", text: $renameText, actionTitle: "Save",
+                       placeholder: "Name", text: $renameText, actionTitle: "Rename",
                        suggestions: renameText.isEmpty ? [] : (yourNames + exerciseCatalog).filter {
                            model.key($0) != model.key(renamingFrom ?? "")
                        }, action: {
@@ -345,7 +345,7 @@ struct ExercisePicker: View {
                         Button { tick(name) } label: {
                             HStack(spacing: 8) {
                                 Text(name).fixedSize()
-                                Image(systemName: "xmark").font(.footnote.weight(.bold))
+                                Image(systemName: "xmark").font(.footnote.weight(.semibold))
                             }
                             .font(.subheadline.weight(.semibold)).fontDesign(.rounded)
                             .foregroundStyle(Theme.text)
@@ -584,19 +584,27 @@ struct ExercisePicker: View {
             section("Cardio", bouts, owned: false)
         }
         if instead.isEmpty && suggested.isEmpty && atApartment.isEmpty && rest.isEmpty && bouts.isEmpty {
-            if newName == nil {
-                Text(query.isEmpty ? "No exercises yet. Type a name above and tap Add."
-                                   : "None of yours match. Tap Add to make it.")
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .slidesOver(gap: Theme.section)
-            }
+            nothing(query.isEmpty ? "No exercises yet" : "None of yours match", other: .catalog, catalog.count)
+                .slidesOver(gap: Theme.section)
         } else {
             insteadSection
             section("Up next", suggested)
             section(atPlace, atApartment)
             section("All exercises", rest)
             if query.isEmpty { section("Cardio", bouts, owned: false) }
+        }
+    }
+
+    /// Neither list is the whole of it: what the other one has is a tap away, and any name can be added as it is.
+    private func nothing(_ title: String, other: Tab, _ found: Int) -> some View {
+        let there = other == .catalog ? "The catalog" : "Your list"
+        return NothingHere(symbol: "dumbbell", title: title,
+                           words: query.isEmpty ? "Choose one from the catalog, or type a name and tap Add."
+                               : found > 0 ? "\(there) has \(found)." : canAddTypedName ? "Tap Add to make it your own." : nil) {
+            if found > 0 {
+                Button(other == .catalog ? "Show catalog" : "Show yours") { withAnimation(Theme.snappy) { tab = other } }
+                    .buttonStyle(.glassCapsule)
+            }
         }
     }
 
@@ -655,9 +663,7 @@ struct ExercisePicker: View {
         let cardio = self.cardio
         VStack(alignment: .leading, spacing: 8) {
             if catalog.isEmpty && cardio.isEmpty {
-                Text("Nothing in the catalog matches.")
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                nothing("Not in the catalog", other: .yours, (suggested + atApartment + rest).count)
                     .slidesOver(gap: 8)
             }
             if !cardio.isEmpty {
@@ -696,7 +702,7 @@ struct ExercisePicker: View {
                         Text("\(group.names.count)").font(.subheadline).foregroundStyle(Theme.mid)
                     }
                     Image(systemName: "chevron.down")
-                        .font(.footnote.bold()).foregroundStyle(Theme.mid)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mid)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .foregroundStyle(Theme.text)
@@ -819,7 +825,7 @@ struct ExercisePicker: View {
         })
         if cardioSpec(name) == nil {
             let timed = model.usesTime(name)
-            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "timer") {
+            options.append(.init(title: timed ? "Count reps" : "Count time", systemImage: timed ? "number" : "stopwatch") {
                 withAnimation(Theme.spring) { model.setUsesTime(name, !timed) }
             })
         }

@@ -860,7 +860,7 @@ struct PlanEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
-                        .font(.subheadline.weight(.bold))
+                        .font(.footnote.weight(.semibold))
                         .rotationEffect(.degrees(open ? 180 : 0))
                         .opacity(cardio ? 0 : 1)
                         .accessibilityHidden(true)
@@ -1038,7 +1038,7 @@ struct PlanEditor: View {
                     minus: { step(pick, weight: true, up: false) },
                     plus: { step(pick, weight: true, up: true) },
                     noun: banded ? "band" : "weight", spoken: weight.spoken,
-                    tapHint: banded ? "Pick the band’s color and thickness" : "Type the weight, or change its unit",
+                    tapHint: banded ? "Choose the band’s color and thickness" : "Type the weight, or change its unit",
                     dragBegin: { hold(pick, weight: true) },
                     dragApply: { slide(pick, weight: true, steps: $0) },
                     platesAction: loadsPlates(row.name) && !pair && !banded ? { type(pick, weight: true) } : nil,
@@ -1721,7 +1721,7 @@ struct PlanEditor: View {
                                 Text(name).font(.headline)
                                 Spacer()
                                 if normalizeDay(draft.dayName).key == normalizeDay(name).key {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: "checkmark").font(.body.weight(.semibold))
                                 }
                             }
                             .frame(minHeight: 48).contentShape(Rectangle())

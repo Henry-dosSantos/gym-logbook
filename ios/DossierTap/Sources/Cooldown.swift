@@ -327,12 +327,13 @@ private struct CooldownRoutine: View {
             HStack(spacing: 10) {
                 // Like a music player: back restarts the move once it is a few seconds in (and always on the first
                 // move, where it used to sit greyed out and do nothing), otherwise it goes to the move before.
-                Button { rewind(index) } label: { Label("Back", systemImage: "backward.fill").labelStyle(.iconOnly) }
+                Button { rewind(index) } label: { Label("Back", systemImage: "backward.end.fill").labelStyle(.iconOnly) }
                     .accessibilityLabel(restarts(index) ? "Restart move" : "Previous move")
                 Button { withAnimation(reduceMotion ? nil : Theme.snappy) { paused.toggle() } } label: {
                     Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                Button { jump(index + 1) } label: { Label("Skip", systemImage: "forward.fill").labelStyle(.iconOnly) }
+                Button { jump(index + 1) } label: { Label("Skip", systemImage: "forward.end.fill").labelStyle(.iconOnly) }
                     .accessibilityLabel("Next move")
             }
             .buttonStyle(.glassSquircle)

@@ -67,6 +67,11 @@ RULES = [
      r"foregroundStyle\([^)]*(Theme\.(accent|warmup|timer)|LivePalette\.timer)\b", {}),
     ("white words on the bright orange can't be read in Light: give what stands on it Theme.onAccent",
      r"\bfill: Theme\.(accent|warmup|timer)\b(?!.*ink: Theme\.onAccent)", {}),
+    ("one action, one icon (Icons.swift): timer for any rest, stopwatch for what is counted by time, line.3.horizontal.decrease "
+     "to filter, chart.line.uptrend.xyaxis for progress, forward.end and backward.end to skip",
+     r'"(hourglass|clock|slider\.horizontal\.3|chart\.xyaxis\.line|forward|(forward|backward)\.fill|flag\.fill)"', {}),
+    ("the pencil changes a plan or a workout; square.and.pencil writes a note (Henry, 2026-12-21; Icons.swift)",
+     r'"Edit[^"]*", (systemImage: )?"square\.and\.pencil"', {}),
     ("the app opens straight on its first screen: no logo or animation (Henry, 2026-12-27)", r"\b(IntroView|showIntro)\b", {}),
     ("a place or effort picked in a menu changes the page once the menu is back in its button (MenuPick.pick, "
      "MenuMotion.swift): done at the tap, working out the page again holds the menu still",
@@ -226,6 +231,33 @@ for path in sorted(root.rglob("*.swift")):
         if "matches(" not in l and not l.lstrip().startswith("//") and re.search(r'"[^"]*\b[Tt]our\b(?!\.\w)[^"\\]*"', l):
             found.append(f"{path.name}:{i}: say \"tutorial\", not \"tour\"")
 
+# One word for one thing in what the app says (Apple's HIG, Writing: "Build language patterns"; Henry, 2026-12-31).
+WORDS = [
+    (r"\bRemove goal|[Tt]ap again to remove|[Tt]ake off \\\(|[Tt]aken off|[Tt]ake \\\(.*\) out of", "Delete is for what is gone for good, Remove for "
+     "what only leaves a list or a plan"),
+    (r"^Yes, ", "the button that confirms says what it does: Delete, not Yes"),
+    (r"^Edit name$|^Rename day$", "a name is changed with Rename, a workout is a workout"),
+    (r"^Ungroup$", "Separate undoes Combine; groups are the muscle groups"),
+    (r"(?<!\.)\bsessions?\b(?!-)|\bbout\b(?![-.])", "say workout"),
+    (r"personal record", "say personal best"),
+    (r"WARM UP|[Ww]orking sets?\b", "warm-up has its hyphen, and the other sets are regular sets"),
+    (r"^Submit$|tap Submit", "say Send"),
+    (r"^Put this .* back\?", "the question uses its button's word: Restore"),
+    (r"[Cc]ould not|[Cc]annot|[Pp]lease ", "say Couldn\u2019t or can\u2019t, and Try again without please"),
+    (r"(?<!other )\b[Pp]hone\b|iPhone(\u2019|\\u\{2019\})s Settings|the Settings app", "say iPhone (Device.name) and iPhone Settings"),
+    (r"\b[Pp]ick(s|ed|ing)?\b(?!\.)", "say choose"),
+]
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if l.lstrip().startswith("//") or re.search(r"matches\(|Identifier\(|\bid: \"|\.id\(|scrollTo\(|return \"\w+\"$", l):
+            continue
+        for said in re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"\s//.*", "", l)):
+            shown = re.sub(r"\\\([^()]*(?:\([^()]*\)[^()]*)*\)", "\\\\()", said)
+            for wrong, why in WORDS:
+                # What is shown has a capital or a space in it; the rest are names in the code and marks in the log.
+                if re.search(r"[A-Z ]", shown.strip()) and re.search(wrong, shown):
+                    found.append(f"{path.name}:{i}: \"{shown}\": {why}")
+
 # The app opens from its own look: the asset is black for every iPhone (a Dark app never opens from white), a shade off
 # for a Light one, and LaunchPicture paints what iOS keeps of it.
 asset = json.loads((root.parent / "Resources/Assets.xcassets/LaunchBackground.colorset/Contents.json").read_text(encoding="utf-8"))
@@ -290,6 +322,9 @@ for name in ("NameSwipe.swift", "WeekSwipe.swift", "LiftSwipe.swift"):
 for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(encoding="utf-8").splitlines(), 1):
     if re.search(r"\.asymmetric\(|\.scale\(scale: 0?\.[0-4]", l):
         found.append(f"WatchRoot.swift:{i}: come and go as `rolls` and `grow` there do")
+    # Pages and the words beside the clock pushed each other away like slides (Henry, 2026-12-30).
+    if re.search(r"\.offset\(.*\? 0 : -?\d{2,}\)|\.transition\(\.(offset|slide|push)", l):
+        found.append(f"WatchRoot.swift:{i}: fades where it stands (`Pages`, `stands`, `rolls`), it does not slide away")
 
 for f in found:
     print("UI RULE " + f)

@@ -200,7 +200,7 @@ struct BarLoader: View {
         } label: {
             HStack(spacing: 5) {
                 Text(words).monospacedDigit().rolls(words, alignment: .center)
-                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(picking ? 180 : 0))
                     .accessibilityHidden(true)
             }
@@ -217,7 +217,7 @@ struct BarLoader: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(Theme.quick, value: words)
         .accessibilityLabel("\(Self.short(bar)) \(plateUnit) bar")
-        .accessibilityHint("Picks another bar for this exercise")
+        .accessibilityHint("Chooses another bar for this exercise")
         .accessibilityIdentifier("bar.pick")
     }
 

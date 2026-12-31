@@ -146,7 +146,7 @@ struct RepRangeList: View {
             Text("Reach the top of the range to move the suggested weight up.")
                 .font(.subheadline)
             HStack {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "magnifyingglass").fontWeight(.semibold)
                 TextField("Search exercises", text: $search).autocorrectionDisabled()
                 if !search.isEmpty {
                     ClearButton(text: $search)
@@ -191,8 +191,14 @@ struct RepRangeList: View {
             }
             .clipped()
             if names.isEmpty {
-                Text(search.isEmpty ? "Log an exercise and it shows up here." : "No matching exercises")
-                    .slidesOver(gap: Theme.group)
+                Group {
+                    if search.isEmpty {
+                        NothingHere(symbol: "dumbbell", title: "No exercises yet", words: "Log one and it shows up here.")
+                    } else {
+                        NothingHere.search(search)
+                    }
+                }
+                .slidesOver(gap: Theme.group)
             }
         }
         .animation(reduceMotion ? nil : Theme.snappy, value: search)
@@ -369,7 +375,12 @@ struct OneRMCalculator: View {
                 let i = choices.firstIndex(of: picked) ?? 0
                 withAnimation(reduceMotion ? nil : Theme.quick) { picked = choices[(i + 1) % choices.count] }
             } label: {
-                Label(formulaTitle, systemImage: "arrow.triangle.2.circlepath")
+                Label {
+                    Text(formulaTitle)
+                } icon: {
+                    // Once round for each formula it steps to.
+                    Image(systemName: "arrow.triangle.2.circlepath").symbolEffect(.rotate, value: reduceMotion ? nil : picked)
+                }
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)

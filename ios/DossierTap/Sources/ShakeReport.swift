@@ -302,7 +302,7 @@ struct ShakeReportSheet: View {
                             .textSelection(.enabled)
 
                         Label {
-                            Text("Your data is private. This report stays on your \(Device.name) until you tap Submit. Nothing is sent by itself: you choose where it goes.")
+                            Text("Your data is private. This report stays on your \(Device.name) until you tap Send. Nothing is sent by itself: you choose where it goes.")
                         } icon: {
                             Image(systemName: "lock.fill")
                         }
@@ -327,7 +327,7 @@ struct ShakeReportSheet: View {
                 }
                 .softEdges()
                 if draft.image != nil {
-                    Button("Submit") { submit() }
+                    Button("Send") { submit() }
                         .buttonStyle(.primary)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
@@ -351,7 +351,7 @@ struct ShakeReportSheet: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { submit() } label: {
                             // Not to be tapped yet, iOS 27 takes the button's white away: black words on it could not be read.
-                            Text("Submit").fontWeight(.bold).foregroundStyle(nothingToSend ? Theme.mid : Theme.onText)
+                            Text("Send").fontWeight(.bold).foregroundStyle(nothingToSend ? Theme.mid : Theme.onText)
                         }
                         .buttonStyle(.glassProminent)
                         .tint(Theme.text)
@@ -468,11 +468,9 @@ struct FeedbackList: View {
     var body: some View {
         Group {
             if library.reports.isEmpty {
-                Text("Nothing saved yet. Write one with Send feedback\(model.prefs.shakeToReport ? ", or shake the phone on any screen" : "").")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.mid)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(20)
+                NothingHere(symbol: "envelope", title: "No reports yet",
+                            words: "Write one with Send feedback\(model.prefs.shakeToReport ? ", or shake your \(Device.name) on any screen" : "").")
+                    .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.group) {

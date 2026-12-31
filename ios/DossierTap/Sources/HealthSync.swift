@@ -98,7 +98,7 @@ final class HealthSync: ObservableObject {
         do {
             try await store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
         } catch {
-            lastError = "Couldn’t ask for Health access."
+            lastError = "Health didn’t answer. Turn this off and on to ask again."
         }
         UserDefaults.standard.set(true, forKey: Self.enabledKey)
         refreshStatus()
@@ -140,7 +140,7 @@ final class HealthSync: ObservableObject {
             do {
                 try await store.requestAuthorization(toShare: [], read: Self.cardioTypes)
             } catch {
-                lastError = "Couldn’t ask for Health access."
+                lastError = "Health didn’t answer. Turn this on again to ask once more."
                 return
             }
             lastError = nil
@@ -201,7 +201,7 @@ final class HealthSync: ObservableObject {
             do {
                 try await store.requestAuthorization(toShare: [], read: Self.classTypes)
             } catch {
-                lastError = "Couldn’t ask for Health access."
+                lastError = "Health didn’t answer. Turn this on again to ask once more."
                 return
             }
             lastError = nil
@@ -339,7 +339,7 @@ final class HealthSync: ObservableObject {
             lastError = nil
         } catch {
             builder.discardWorkout()
-            lastError = "Last workout wasn’t saved to Health."
+            lastError = "Your last workout wasn’t saved to Health. It is still in your log."
         }
     }
 

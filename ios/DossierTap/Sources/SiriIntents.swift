@@ -32,7 +32,7 @@ extension AppModel {
     /// Logs the set on screen, as the Watch does, and says so: "RDLs, 405 for 4. Logged. Rest is 1:30."
     func logForSiri() -> String {
         if let refusal = siriRefusal { return refusal }
-        guard let name = current else { return "Pick an exercise in Dossier first." }
+        guard let name = current else { return "Choose an exercise in Dossier first." }
         guard cardioSpec(name) == nil else { return "\(properName(name)) is cardio. Log it in Dossier." }
         guard !needsWeight else { return "\(properName(name)) has no weight yet. Set it in Dossier first." }
         guard logRemotely(advancing: true) else { return "That set wasn’t logged. Open Dossier to log it." }

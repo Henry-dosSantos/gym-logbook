@@ -34,7 +34,7 @@ struct ShareCard: View {
                     nothing(note.text)
                 }
                 if failed {
-                    Text("This could not be handed to Dossier. Copy the note, then in Dossier open Settings, Your log, Import.")
+                    Text("This couldn’t be handed to Dossier. Copy the note, then in Dossier open Settings, Your log, Import.")
                         .font(.body.weight(.semibold))
                 }
             }

@@ -182,6 +182,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.henrydossantos.dossier.tap # must equal the iPhone app's id
+        # A tap on the Live Activity in the Smart Stack opens this app, not a page about the iPhone's. Empty means all.
+        WKSupportsLiveActivityLaunchAttributeTypes: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.henrydossantos.dossier.tap.watchkitapp # must start with the app's id

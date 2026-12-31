@@ -7,7 +7,7 @@ import UIKit
 // own speed, as the workout's name and the week do on Today (NameSwipe.swift, WeekSwipe.swift). Past the first and the
 // last exercise it gives a little and goes back.
 
-/// The exercise's name as it is written: "WARM UP - " in its colour goes before it.
+/// The exercise's name as it is written: "WARM-UP - " in its colour goes before it.
 struct LiftName: Equatable {
     var name: String
     var prefix = ""

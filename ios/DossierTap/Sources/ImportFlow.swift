@@ -73,7 +73,7 @@ struct ImportFlow: View {
     /// The keyboard is on its way out and the page turns next.
     @State private var leaving = false
     /// Why the chosen file gave nothing to import, when it is a file Dossier can't read (an old .xls).
-    @State private var emptyReason: String?
+    @State private var emptyReason: (title: String, words: String)?
     @State private var way = PageWay()
     @Environment(\.horizontalSizeClass) private var hSize
 
@@ -434,10 +434,13 @@ struct ImportFlow: View {
                     aiStep(3, "It lists anything that looks wrong and what it would change. Reply \u{201C}Approve all\u{201D}, or tell it what to change.")
                     aiStep(4, "Copy the log it sends back and paste it here.")
                 }
-                Button(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                Button {
                     UIPasteboard.general.string = aiImportPrompt
                     withAnimation(Theme.quick) { copied = true }
                     Haptics.success()
+                } label: {
+                    Label(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.glassSquircle)
                 .padding(.top, 4)
@@ -478,16 +481,10 @@ struct ImportFlow: View {
     }
 
     private var empty: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            Text(emptyReason ?? "No workouts found in that.")
-                .font(.title3.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(fromAI
-                 ? "Check that you pasted the log the chatbot sent back after you approved its changes, not its list of suggestions."
-                 : "Try Import with AI instead: it reads logs in any layout.")
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        NothingHere(symbol: "doc.text.magnifyingglass", title: emptyReason?.title ?? "No workouts found",
+                    words: emptyReason?.words ?? (fromAI
+                        ? "Paste the log the chatbot sent back after you approved its changes, not its list of suggestions."
+                        : "Try Import with AI instead. It reads logs in any layout."))
     }
 
     // MARK: Actions
@@ -687,22 +684,22 @@ struct ImportFlow: View {
         if looksLikeZip(data) {
             switch readXlsx(data) {
             case let .csv(text)?, let .log(text)?: show(text)
-            case nil: showUnreadable("Dossier can’t read that file. Save it from Excel as .xlsx or CSV, then import that.")
+            case nil: showUnreadable("This file can’t be read", "Open it in Excel or Numbers, save it as .xlsx or CSV, then import that. Or try Import with AI.")
             }
             return
         }
         // The old Excel format (.xls).
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) {
-            showUnreadable("That’s an older Excel file (.xls). In Excel, save it as .xlsx or CSV, then import that.")
+            showUnreadable("This is an older Excel file (.xls)", "In Excel, save it as .xlsx or CSV, then import that.")
             return
         }
         show(cleanImportedText(data) ?? "")
     }
 
-    private func showUnreadable(_ reason: String) {
+    private func showUnreadable(_ title: String, _ words: String) {
         resetReview()
         withAnimation(Theme.spring) {
-            emptyReason = reason
+            emptyReason = (title, words)
             stage = .empty
         }
     }

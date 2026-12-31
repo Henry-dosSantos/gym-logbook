@@ -230,7 +230,7 @@ struct SetupFlow: View {
                 SetupChoices(options: [
                     SetupOption(true, "Start the tutorial", symbol: "hand.tap",
                                 detail: "A short practice workout, about a minute. It runs on sample workouts, not your own, and nothing you do in it is saved to your log."),
-                    SetupOption(false, "Skip the tutorial", symbol: "forward",
+                    SetupOption(false, "Skip the tutorial", symbol: "forward.end",
                                 detail: "It’s in Settings any time, under Help and tips."),
                 ], suggested: true, selection: $tour)
                 Text(startsWith)
@@ -369,7 +369,7 @@ struct SetupFlow: View {
         }
         if !hasLog {
             out.append(SetupOption(.auto, "Not sure yet", symbol: "questionmark",
-                                   detail: "Pick a workout each day. Dossier learns your order as you go."))
+                                   detail: "Choose a workout each day. Dossier learns your order as you go."))
         }
         return out
     }
