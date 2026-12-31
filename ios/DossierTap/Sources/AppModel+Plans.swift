@@ -33,6 +33,18 @@ extension AppModel {
         pickRun = (day, before, plans.plans)
     }
 
+    /// The plans as they were before `day` was cleared.
+    func putBackPlans(_ before: [DayDate: PlannedWorkout], on day: DayDate) {
+        let planned = plans.plan(on: todayDate)?.effort
+        do { try plans.replace(before) } catch { StorageProblem.saveFailed("plans", error) }
+        if day == todayDate {
+            restOverride = nil
+            selectDay(nil)
+        }
+        followPlannedEffort(before: planned)
+        refreshAll()
+    }
+
     /// Picks today's workout by its key on Today (nil for Rest). The list keeps its order while names are swiped
     /// through.
     func pickToday(_ key: String?) {

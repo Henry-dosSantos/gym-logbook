@@ -17,6 +17,7 @@ import Foundation
 // Check classes: what Today offers after setup's question about classes.
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
+// Check clearing: Clear day and its Undo, on an old day, a coming one and today.
 // Check supersets: the rest after a superset round.
 // Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
 // Check damaged SEED COUNT: logs nobody could have written, opened, shown, added to and taken in.
@@ -112,6 +113,7 @@ MainActor.assumeIsolated {
     case "hearts": hearts()
     case "drops": drops()
     case "backAndForth": backAndForth()
+    case "clearing": clearing()
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
