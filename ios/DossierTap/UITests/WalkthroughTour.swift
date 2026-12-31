@@ -323,18 +323,15 @@ final class WalkthroughTour: XCTestCase {
         shot("list after \(name)")
     }
 
-    /// Off the list, past the last card, and back in the user's own app.
+    /// Off the list, and back in the user's own app.
     private func leaveFromTopics() {
         mark("walk ready")
         tap(app.buttons["coach.ready"])
-        guard card("coach.done") else { return fail("no last card") }
-        shot("done")
-        mark("walk done")
-        tap(app.buttons["coach.done"])
         pause(2.2)
         shot("back in the app")
         gone()
-        XCTAssertTrue(app.buttons["tab.today"].isSelected, "the walkthrough did not end on Today")
+        XCTAssertTrue(app.buttons["tab.today"].isSelected || app.buttons["tab.settings"].isSelected,
+                      "the walkthrough did not end where it was opened")
     }
 
     private func begin() {
@@ -407,7 +404,7 @@ final class WalkthroughTour: XCTestCase {
 
     /// Nothing of the walkthrough is left on screen.
     private func gone() {
-        for id in ["coach.start", "coach.ready", "coach.skip", "coach.next", "coach.done"] {
+        for id in ["coach.start", "coach.ready", "coach.skip", "coach.next"] {
             XCTAssertFalse(app.buttons[id].exists, "\(id) is still there after the walkthrough")
         }
         XCTAssertTrue(app.buttons["tab.today"].exists, "no tab bar after the walkthrough")

@@ -839,12 +839,7 @@ enum AppearanceFade {
     @MainActor static func run(to appearance: String, _ change: () -> Void) {
         guard let window = ScreenPicture.window else { return change() }
         let old = look(of: window)
-        let new: UIUserInterfaceStyle
-        switch appearance {
-        case "light": new = .light
-        case "system": new = window.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified
-        default: new = .dark
-        }
+        let new = style(appearance, in: window)
         // Auto to Dark on a dark phone: only the choice changes, in its own animation. Under a picture that waited for a
         // look that never came, nothing moved for 0.2 s after the tap.
         guard new != old, let picture = ScreenPicture.take() else { return change() }
@@ -857,6 +852,28 @@ enum AppearanceFade {
         still.disablesAnimations = true
         withTransaction(still) { change() }
         afterLook(old, in: window) { giveWay(picture, toLight: new == .light) }
+    }
+
+    /// The same for the walkthrough's window, which has a look of its own.
+    @MainActor static func run(to appearance: String, over window: UIWindow) {
+        let new = style(appearance, in: window)
+        guard new != look(of: window) else { return }
+        guard let picture = window.snapshotView(afterScreenUpdates: false) else {
+            window.overrideUserInterfaceStyle = new
+            return
+        }
+        picture.isUserInteractionEnabled = false
+        window.addSubview(picture)
+        window.overrideUserInterfaceStyle = new
+        CalmFrame.run { giveWay(picture, toLight: new == .light) }
+    }
+
+    @MainActor private static func style(_ appearance: String, in window: UIWindow) -> UIUserInterfaceStyle {
+        switch appearance {
+        case "light": return .light
+        case "system": return window.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified
+        default: return .dark
+        }
     }
 
     /// Apple's own fade, measured from a recording of iOS Settings: over 0.52 s, the light look's share of the screen is

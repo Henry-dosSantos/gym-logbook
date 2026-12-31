@@ -341,8 +341,8 @@ private extension Walkthrough.Topic {
     }
 }
 
-/// The first card, the list of topics, the one about the Apple Watch and the rest outside the app, and the last one: the
-/// app's own short card, on the bottom edge.
+/// The first card, the list of topics, and the one about the Apple Watch and the rest outside the app: the app's own short
+/// card, on the bottom edge.
 private struct CoachCard: View {
     let card: Walkthrough.Card
     let insets: UIEdgeInsets
@@ -404,7 +404,13 @@ private struct CoachCard: View {
                 }
                 topicList
                 if tour.firstTime {
-                    Text("They stay in Settings, under Help and tips.")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Dark or light?").font(.headline)
+                        ChoiceBar(options: [("Dark", "dark"), ("Light", "light"), ("Auto", "system")],
+                                  selection: Binding(get: { tour.look }, set: { tour.setLook($0) }))
+                            .environment(\.choicesFade, true)
+                    }
+                    Text("Both are in Settings any time.")
                         .font(.footnote)
                         .foregroundStyle(Theme.mid)
                         .fixedSize(horizontal: false, vertical: true)
@@ -432,23 +438,6 @@ private struct CoachCard: View {
                     outside("square.grid.2x2.fill", "Widgets", "Today’s workout on your Home Screen.")
                     outside("mic.fill", "Siri", "Say \u{201C}Log my set in Dossier.\u{201D}")
                 }
-            case .done:
-                HStack {
-                    Spacer(minLength: 0)
-                    Image(systemName: "iphone.radiowaves.left.and.right")
-                        .font(.system(size: 52, weight: .semibold))
-                        .foregroundStyle(Theme.accentInk)
-                        // It shakes, like the phone should.
-                        .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 1.2)), isActive: tour.cardUp && !reduceMotion)
-                        .accessibilityHidden(true)
-                    Spacer(minLength: 0)
-                }
-                words("I need your feedback",
-                      "Don’t like something? Need another button or a new feature? Does an animation look terrible? Whatever it is, \(tour.shakeIsOff ? "turn on Shake to report in Settings, under Feedback, then " : "")shake your \(Device.name) right on that screen and tell me.\n\nThe report shows me the screen and what you were doing. You see all of it before you send it.")
-                Text("Your own log is just as you left it. To do this tutorial again, open Settings, then Help and tips.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -460,7 +449,6 @@ private struct CoachCard: View {
         case .topics:
             action(tour.firstTime ? "I’m ready to train" : tour.finished.isEmpty ? "Close" : "Done", id: "coach.ready", skip: false) { tour.closeCard() }
         case .beyond: action("Got it", id: "coach.beyond.next", skip: false) { tour.closeCard() }
-        case .done: action("Start logging", id: "coach.done", skip: false) { tour.closeCard() }
         }
     }
 

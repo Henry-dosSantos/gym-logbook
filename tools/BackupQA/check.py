@@ -38,7 +38,7 @@ def day(offset):
 
 
 # What each phone keeps to itself, or works out again: not compared.
-OWN = {"onboarded", "setupDone", "tutorialSeen", "seenDayHint", "beginnerTipsSeen", "workoutOrder", "workoutOrderDate",
+OWN = {"onboarded", "setupDone", "feedbackDue", "tutorialSeen", "seenDayHint", "beginnerTipsSeen", "workoutOrder", "workoutOrderDate",
        "completedKeys", "pinnedKeys", "supersets", "supersetDate", "removedKeys", "removedDate", "keptList",
        "keptSupersets", "keptDate", "lastActivity", "activityDate", "sessionStart", "sessionStartDate", "selectedLift",
        "lightPromptDismissed", "apartmentDate", "placeChoice"}

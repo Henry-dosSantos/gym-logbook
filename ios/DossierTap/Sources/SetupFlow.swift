@@ -399,7 +399,10 @@ struct SetupFlow: View {
         }
         Haptics.success()
         // A new user's week starts colored; run again, or with settings that came back, it stays as it is.
-        if !rerun { model.setWeekColors(true) }
+        if !rerun {
+            model.setWeekColors(true)
+            model.setFeedbackDue(true)
+        }
         // This page said what the tutorial's first card says.
         Walkthrough.shared.invited = tour
         LaunchGate.hold()

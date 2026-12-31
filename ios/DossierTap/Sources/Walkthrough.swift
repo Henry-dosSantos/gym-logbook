@@ -91,8 +91,8 @@ extension View {
 @Observable final class Walkthrough {
     static let shared = Walkthrough()
 
-    /// The big cards: at the start, the list of topics, what there is outside the app, and the end, which asks for feedback.
-    enum Card: Equatable { case welcome, topics, beyond, done }
+    /// The big cards: at the start, the list of topics, and what there is outside the app.
+    enum Card: Equatable { case welcome, topics, beyond }
 
     private enum Phase {
         /// Nothing highlighted: a card is up, or it is closing down.
@@ -163,8 +163,19 @@ extension View {
     /// How much of the topic is done.
     var progress: Double { steps.isEmpty ? 0 : Double(index) / Double(steps.count) }
 
-    /// The user turned Shake to report off: the last card says where to turn it on.
-    var shakeIsOff: Bool { own?.prefs.shakeToReport == false }
+    /// The app's look ("dark", "light" or "system"), offered to someone new under the list of topics.
+    private(set) var look = "dark"
+
+    /// The user's own app, the sample over it and the walkthrough's window all take it on.
+    func setLook(_ new: String) {
+        guard isRunning, let own else { return }
+        look = new
+        if let window { AppearanceFade.run(to: new, over: window) }
+        AppearanceFade.run(to: new) {
+            own.setAppearance(new)
+            sample?.setAppearance(new)
+        }
+    }
 
     // Its own workings.
 
@@ -185,8 +196,6 @@ extension View {
     @ObservationIgnored private var before = Before()
     @ObservationIgnored private(set) var signals: Set<CoachSignal> = []
     @ObservationIgnored private var ending = false
-    /// Runs once the walkthrough is off the screen.
-    @ObservationIgnored private var whenClosed: (@MainActor () -> Void)?
     /// Frames until the card laid out below the edge comes up.
     @ObservationIgnored private var rising = 0
     @ObservationIgnored private var late = 0
@@ -225,6 +234,7 @@ extension View {
         own = model
         self.main = main
         classes = model.classesTaken
+        look = model.prefs.appearance
         firstTime = !model.prefs.tutorialSeen
         asksClasses = model.prefs.classes == nil
         finished = []
@@ -304,7 +314,7 @@ extension View {
         raise(.topics)
     }
 
-    /// The main button of a card. The last one comes up over the user's own app, so closing it only has to slide it away.
+    /// The main button of a card.
     func closeCard() {
         guard isRunning, !ending, cardUp else { return }
         switch card {
@@ -312,15 +322,6 @@ extension View {
             lower(for: .topics) {
                 self.index += 1
                 self.enter()
-            }
-        case .topics where sample != nil:
-            lower(for: .done) {
-                self.own?.finishTutorial()
-                self.goBack(to: .today)
-                self.after(0.5) {
-                    self.since = self.now
-                    self.raise(.done)
-                }
             }
         default: end()
         }
@@ -459,10 +460,9 @@ extension View {
     }
 
     /// The app shows the user's own log again.
-    private func goBack(to tab: AppTab? = nil) {
+    private func goBack() {
         guard let sample else { return }
         sample.skipRest()
-        if let tab { own?.route.tab = tab }
         // The clock may have passed midnight in here.
         own?.wakeIfDayChanged()
         swap(to: nil)
@@ -482,18 +482,6 @@ extension View {
         steps = []
         ending = false
         isRunning = false
-        let next = whenClosed
-        whenClosed = nil
-        next?()
-    }
-
-    /// The last card asks for a shake, so one made right there opens the report, once the card is out of its way.
-    /// Anywhere else in the walkthrough the report would open unseen, under the walkthrough's window, so none does.
-    func makeWay(_ open: @escaping @MainActor () -> Void) {
-        guard isRunning else { open(); return }
-        guard card == .done, cardUp, !ending else { return }
-        whenClosed = open
-        end()
     }
 
     /// Something the user did, told by the screen it happened on.

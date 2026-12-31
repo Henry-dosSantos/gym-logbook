@@ -126,6 +126,8 @@ struct RootView: View {
     /// A closed iPhone Duo: the tabs stand beside the page, so nothing floats over its bottom edge.
     @State private var tabsBeside = false
     @State private var showSaveProblem = false
+    /// "I need your feedback" is up.
+    @State private var asksFeedback = false
 
     init(launching: Bool) { _launching = State(initialValue: launching) }
 
@@ -197,8 +199,6 @@ struct RootView: View {
             basicsReady = false
             guard basicsAreDue else { return }
             await LaunchGate.opened()
-            // After a report opened by a shake on the walkthrough's last card.
-            while shakeDraft != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { basicsReady = true }
         }
@@ -208,6 +208,7 @@ struct RootView: View {
         ), tall: true) {
             BeginnerTipsView(doneTitle: "Start lifting", onDone: { model.finishBeginnerIntro() })
         }
+        .modifier(AsksFeedback(due: feedbackIsDue, up: $asksFeedback))
         .cardCover(isPresented: $showSummary, tall: true, backdropOpacity: colorScheme == .dark ? 1 : 0.12,
                    // The summary covers the workout's picture now, and closing the summary shows Today. By a clock
                    // from the tap, a slow phone took the picture away first and showed Today before the summary.
@@ -294,7 +295,16 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dossierShake)) { note in
             guard model.prefs.shakeToReport, shakeDraft == nil, let image = note.object as? UIImage else { return }
             let draft = ShakeDraft(image: image, context: ShakeContext.describe(model: model, route: route), when: Date())
-            Walkthrough.shared.makeWay { shakeDraft = draft }
+            // Under the walkthrough's window the report would open unseen.
+            guard !Walkthrough.shared.isRunning else { return }
+            guard asksFeedback else { shakeDraft = draft; return }
+            // That card asks for a shake, so one made right there opens the report, once the card is out of its way.
+            asksFeedback = false
+            Task {
+                repeat { try? await Task.sleep(for: .milliseconds(100)) } while AsksFeedback.cardIsUp
+                shakeDraft = draft
+                model.setFeedbackDue(false)
+            }
         }
         .cardCover(item: $shakeDraft, tall: true) { draft in
             ShakeReportSheet(draft: draft)
@@ -337,6 +347,12 @@ struct RootView: View {
 
     private var basicsAreDue: Bool {
         model.showBeginnerIntro && !Walkthrough.shared.isRunning && !launching && model.logProblem == nil
+    }
+
+    private var feedbackIsDue: Bool {
+        model.prefs.feedbackDue && model.workoutFinished && route.tab == .today && !showSummary && !launching
+            && !model.isSample && !Walkthrough.shared.isRunning && !basicsAreDue && shakeDraft == nil
+            && model.logProblem == nil && model.saveBlocked == nil
     }
 
     private var tourIsDue: Bool { model.showTutorial && !model.isSample && !launching && !model.hasUnreadFiles }

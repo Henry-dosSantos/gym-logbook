@@ -178,6 +178,8 @@ struct Prefs: Codable, Equatable {
     /// The first-run walkthrough has been finished or skipped. Missing in older files, so people who set up before the
     /// walkthrough existed see it once too.
     var tutorialSeen = false
+    /// Set up for the first time, and not yet asked for feedback: that waits for the first workout to be done.
+    var feedbackDue = false
     /// Ordered exercise keys for the current workout.
     var workoutOrder: [String] = []
     var workoutOrderDate: String = ""
@@ -312,6 +314,7 @@ struct Prefs: Codable, Equatable {
         hiddenExercises = try c.decodeIfPresent([String].self, forKey: .hiddenExercises) ?? []
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
         tutorialSeen = try c.decodeIfPresent(Bool.self, forKey: .tutorialSeen) ?? false
+        feedbackDue = try c.decodeIfPresent(Bool.self, forKey: .feedbackDue) ?? false
         workoutOrder = try c.decodeIfPresent([String].self, forKey: .workoutOrder) ?? []
         workoutOrderDate = try c.decodeIfPresent(String.self, forKey: .workoutOrderDate) ?? ""
         warmupSeconds = try c.decodeIfPresent(Int.self, forKey: .warmupSeconds) ?? WarmupRest.initial
@@ -355,7 +358,7 @@ struct Prefs: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, effortDate, apartmentDate, apartmentUnavailable
-        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen
+        case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen, feedbackDue
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
         case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, finishSound, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
@@ -379,7 +382,7 @@ struct Prefs: Codable, Equatable {
             // Seen once is seen: `restoring` never takes these back to unseen.
             case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
             // Setup itself is each phone's own.
-            case .onboarded, .setupDone: return false
+            case .onboarded, .setupDone, .feedbackDue: return false
             // The workout or the day under way.
             case .effortDate, .apartmentDate, .placeChoice, .workoutOrder, .workoutOrderDate, .completedKeys, .pinnedKeys: return false
             case .selectedLift, .supersets, .supersetDate, .removedKeys, .removedDate, .swaps, .swapDate, .added, .addedDate, .keptList, .keptSupersets, .keptDate: return false
@@ -2967,6 +2970,9 @@ final class AppModel: ObservableObject {
     var showTutorial: Bool { prefs.setupDone && !prefs.tutorialSeen && !inWorkout }
 
     func finishTutorial() { setPrefs { $0.tutorialSeen = true } }
+
+    /// Someone new: "I need your feedback" comes up after their first workout, once.
+    func setFeedbackDue(_ due: Bool) { setPrefs { $0.feedbackDue = due } }
 
     // MARK: Rest timer
 
