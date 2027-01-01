@@ -10,6 +10,8 @@ struct HistoryScreen: View {
     @State private var year = 0
     @State private var month = 0
     @State private var selected: DayDate?
+    /// The day under a finger that slides over the month, before the page under it follows.
+    @State private var finger = DayUnderFinger()
     /// The month on screen as a page of the calendar: a later one comes in from the right, an earlier one
     /// from the left.
     @State private var page = 0
@@ -90,7 +92,10 @@ struct HistoryScreen: View {
                 start(today)
                 openRequestedDay()
             }
-            .onChange(of: monthIndex) { _, _ in refreshSuggestions() }
+            .onChange(of: monthIndex) { _, _ in
+                finger.lifted()
+                refreshSuggestions()
+            }
             .onChange(of: route.historyDay) { _, _ in openRequestedDay() }
             .onChange(of: model.text) { _, _ in refreshSuggestions() }
             .onChange(of: model.prefs.split) { _, _ in refreshSuggestions() }
@@ -534,7 +539,7 @@ struct HistoryScreen: View {
 
     // MARK: Grid
 
-    private enum Mark { case empty, done, coming, rest }
+    private typealias Mark = DayCell.Mark
 
     private func mark(_ d: DayDate, _ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> Mark {
         if byDate[d] != nil { return .done }
@@ -553,6 +558,9 @@ struct HistoryScreen: View {
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
         let ordered = Array(symbols[(calendar.firstWeekday - 1)...] + symbols[..<(calendar.firstWeekday - 1)])
         let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+
+        // Once for the month, not for each of its days.
+        let colors = model.dayColorsShown
 
         let cells: [DayDate?] = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
 
@@ -580,14 +588,17 @@ struct HistoryScreen: View {
                 let stride = (proxy.size.width + 4) / 7
                 // The height itself is still on its way when a month has more or fewer weeks than the last.
                 let rowHeight = dayHeight
+                let show = { (date: DayDate) -> Void in
+                    guard selected != date else { return }
+                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                }
                 let pick = { (point: CGPoint) in
                     guard stride > 0, rowHeight > 0 else { return }
                     let x = min(6, max(0, Int((point.x + 2) / stride)))
                     let y = max(0, Int(point.y / rowHeight))
                     let i = 7 * y + x
-                    guard cells.indices.contains(i), let date = cells[i], selected != date else { return }
-                    // The details turn while the ring glides, instead of snapping on every day crossed.
-                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+                    guard cells.indices.contains(i), let date = cells[i] else { return }
+                    finger.over(date, rests: show)
                 }
                 // The ring goes with its month. It glides only from day to day within one.
                 ZStack(alignment: .topLeading) {
@@ -595,8 +606,10 @@ struct HistoryScreen: View {
                         ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
                             Group {
                                 if let d = cell.day {
-                                    cellView(d, mark: mark(d, byDate, today: today), isToday: d == today,
-                                             isSelected: d == selected, workouts: byDate[d] ?? [], dayHeight: dayHeight)
+                                    dayCell(d, mark: mark(d, byDate, today: today), isToday: d == today,
+                                            workouts: byDate[d] ?? [], colors: colors, dayHeight: dayHeight)
+                                        .equatable()
+                                        .accessibilityAddTraits(d == selected ? .isSelected : [])
                                 } else {
                                     Color.clear.frame(height: dayHeight)
                                 }
@@ -608,20 +621,14 @@ struct HistoryScreen: View {
                     // A finger that moves right away scrolls the page. Held still for a moment, it slides over the days
                     // instead. The days used to take every drag: with the page at rest, a scroll that began on the
                     // calendar did nothing.
-                    .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in }))
-                    if let selected, let i = cells.firstIndex(of: selected) {
-                        Circle().strokeBorder(Theme.text, lineWidth: 2.5)
-                            .frame(width: min(stride - 1, min(cellSize, 36) + 7),
-                                   height: min(rowHeight, min(cellSize, 36) + 7))
-                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2,
-                                      y: (CGFloat(i / 7) + 0.5) * rowHeight)
-                            .animation(reduceMotion ? nil : Self.ring, value: i)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in
+                        if let day = finger.lifted() { show(day) }
+                    }))
+                    DayRing(finger: finger, selected: selected, cells: cells, stride: stride, rowHeight: rowHeight,
+                            size: min(cellSize, 36) + 7)
                     // Over the ring, which goes around today when it is the day picked.
                     if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
-                        let color = model.dayColorsShown?.color(done.dayName ?? "") ?? .plainDay
+                        let color = colors?.color(done.dayName ?? "") ?? .plainDay
                         // Off the number, inside the row, and inside the calendar's edge on a Saturday on a small iPhone.
                         let edge = min(cellSize, 36) / 2
                         DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
@@ -635,7 +642,7 @@ struct HistoryScreen: View {
             }
             .frame(height: CGFloat(rows) * dayHeight)
             .holdsPages(way, margin: 10)
-            .sensoryFeedback(.selection, trigger: selected)
+            .modifier(DayFelt(finger: finger, selected: selected))
             .overlay(alignment: .bottomTrailing) { todayInGrid(away && spot == .bottomTrailing, dayHeight) }
             .overlay(alignment: .topLeading) { todayInGrid(away && spot == .topLeading, dayHeight) }
             .reservesHorizontalDrag()
@@ -666,62 +673,25 @@ struct HistoryScreen: View {
             .buttonStyle(GlassCapsuleStyle(height: Theme.tap))
     }
 
-    private func cellView(_ d: DayDate, mark: Mark, isToday: Bool, isSelected: Bool,
-                          workouts: [WorkoutDay], dayHeight: CGFloat) -> some View {
+    private func dayCell(_ d: DayDate, mark: Mark, isToday: Bool, workouts: [WorkoutDay], colors: DayColors?,
+                         dayHeight: CGFloat) -> DayCell {
         let name = mark == .done ? workouts.last?.dayName : mark == .coming ? comingName(d) : nil
-        let color = model.dayColorsShown?.color(name ?? "")
-        let fill = color ?? .plainDay
-        let size = min(cellSize, 36)
-        let line = color?.readable(on: Theme.tile) ?? Theme.mid
-        // Today with a workout wears its color as a ring, and its own circle draws in to make room.
-        let ringed = isToday && (mark == .done || mark == .coming)
-        return Button {
+        return DayCell(day: d, mark: mark, isToday: isToday, color: colors?.color(name ?? ""),
+                       says: dayLabel(d, mark: mark, isToday: isToday, workouts: workouts),
+                       number: screen.wide ? wideDayNumber : dayNumber, size: min(cellSize, 36), height: dayHeight) {
             withAnimation(Theme.snappy) { selected = d }
-        } label: {
-            Text("\(d.day)")
-                // Smaller inside the ring by its font, so the two digits keep the gap that goes with their size.
-                .font(.system(size: (screen.wide ? wideDayNumber : dayNumber) * (ringed ? 0.91 : 1),
-                              weight: isToday ? .bold : .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
-                .frame(maxWidth: ringed ? size - 11 : size)
-                .frame(height: size)
-                .background {
-                    // Today stays today; its check once logged is drawn over the ring (`grid`).
-                    if isToday {
-                        ZStack {
-                            if ringed {
-                                Circle().strokeBorder(mark == .done ? fill : line, lineWidth: 3.5)
-                                    .transition(Theme.grow())
-                            }
-                            Circle().fill(Theme.text).padding(ringed ? 4.5 : 0)
-                        }
-                        .frame(width: size, height: size)
-                    } else if mark == .done || mark == .coming {
-                        // A little smaller than the ring, which stays clear around it.
-                        DayMark(shape: Circle(), done: mark == .done, fill: fill,
-                                line: line, behind: Theme.tile)
-                            .frame(width: size - 2, height: size - 2)
-                            .transition(Theme.grow())
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: dayHeight)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.press)
-        .accessibilityLabel(dayLabel(d, mark: mark, isToday: isToday, workouts: workouts))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// A coming day's workout: the one saved for it, else the next in order.
-    private func comingName(_ d: DayDate) -> String? { model.savedPlan(on: d)?.dayName ?? suggestions[d] }
+    /// A coming day's workout: the one saved for it, else the next in order. Only its name: `savedPlan` works out every
+    /// set of it.
+    private func comingName(_ d: DayDate) -> String? { plans.plan(on: d)?.dayName ?? suggestions[d] }
 
     private func restWord(_ d: DayDate) -> String { plans.plan(on: d)?.isAway == true ? "Away" : "Rest day" }
 
+    /// What VoiceOver says after the date.
     private func dayLabel(_ d: DayDate, mark: Mark, isToday: Bool, workouts: [WorkoutDay]) -> String {
-        var parts = [d.date(calendar).formatted(.dateTime.month(.wide).day())]
+        var parts: [String] = []
         if isToday { parts.append("Today") }
         switch mark {
         case .done:
@@ -1238,6 +1208,136 @@ private struct DeletedWorkoutBar: View {
 private struct LoggedDay: Identifiable {
     let id: String
     let workout: WorkoutDay
+}
+
+/// The day under a finger that slides over the month. Read only by the ring, so that a day crossed moves the ring and
+/// nothing else. The page under the month follows once the finger rests on a day or lifts: laid out anew for every day
+/// crossed, with the pages of the days before it still on their way out, it held the ring up.
+@MainActor @Observable private final class DayUnderFinger {
+    private(set) var day: DayDate?
+    @ObservationIgnored private var wait: Task<Void, Never>?
+
+    /// How long a finger stays on a day before the page shows it. Shorter than the eye calls waiting, longer than a
+    /// finger on its way takes across a day.
+    private static let rest = Duration.milliseconds(120)
+
+    func over(_ date: DayDate, rests: @escaping (DayDate) -> Void) {
+        guard day != date else { return }
+        day = date
+        wait?.cancel()
+        wait = Task { @MainActor in
+            try? await Task.sleep(for: Self.rest)
+            guard !Task.isCancelled else { return }
+            rests(date)
+        }
+    }
+
+    /// The day it was on.
+    @discardableResult func lifted() -> DayDate? {
+        wait?.cancel()
+        wait = nil
+        defer { if day != nil { day = nil } }
+        return day
+    }
+}
+
+/// The ring around the day picked. It glides from day to day within a month, and goes with its month.
+private struct DayRing: View {
+    let finger: DayUnderFinger
+    let selected: DayDate?
+    let cells: [DayDate?]
+    let stride: CGFloat
+    let rowHeight: CGFloat
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let day = finger.day ?? selected, let i = cells.firstIndex(of: day) {
+            Circle().strokeBorder(Theme.text, lineWidth: 2.5)
+                .frame(width: min(stride - 1, size), height: min(rowHeight, size))
+                .position(x: (CGFloat(i % 7) + 0.5) * stride - 2, y: (CGFloat(i / 7) + 0.5) * rowHeight)
+                .animation(reduceMotion ? nil : HistoryScreen.ring, value: i)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A tick for every day crossed or picked.
+private struct DayFelt: ViewModifier {
+    let finger: DayUnderFinger
+    let selected: DayDate?
+
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(.selection, trigger: finger.day ?? selected)
+    }
+}
+
+/// A day in the month. Drawn again only when it looks different, not for every other day picked.
+private struct DayCell: View, Equatable {
+    enum Mark { case empty, done, coming, rest }
+
+    let day: DayDate
+    let mark: Mark
+    let isToday: Bool
+    /// Its workout's color; nil with the Plain setting.
+    let color: Color?
+    /// For VoiceOver, after the date.
+    let says: String
+    /// How large its number is.
+    let number: CGFloat
+    /// Its circle, and its row.
+    let size: CGFloat
+    let height: CGFloat
+    /// Left out of `==`: it does the same for the same day.
+    let pick: () -> Void
+
+    nonisolated static func == (a: DayCell, b: DayCell) -> Bool {
+        a.day == b.day && a.mark == b.mark && a.isToday == b.isToday && a.color == b.color && a.says == b.says
+            && a.number == b.number && a.size == b.size && a.height == b.height
+    }
+
+    var body: some View {
+        let fill = color ?? .plainDay
+        let line = color?.readable(on: Theme.tile) ?? Theme.mid
+        // Today with a workout wears its color as a ring, and its own circle draws in to make room.
+        let ringed = isToday && (mark == .done || mark == .coming)
+        let date = day.date(.log).formatted(.dateTime.month(.wide).day())
+        Button(action: pick) {
+            Text("\(day.day)")
+                // Smaller inside the ring by its font, so the two digits keep the gap that goes with their size.
+                .font(.system(size: number * (ringed ? 0.91 : 1), weight: isToday ? .bold : .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(isToday ? Theme.onText : mark == .done ? fill.inkOnTop : Theme.text)
+                .frame(maxWidth: ringed ? size - 11 : size)
+                .frame(height: size)
+                .background {
+                    // Today stays today; its check once logged is drawn over the ring (`grid`).
+                    if isToday {
+                        ZStack {
+                            if ringed {
+                                Circle().strokeBorder(mark == .done ? fill : line, lineWidth: 3.5)
+                                    .transition(Theme.grow())
+                            }
+                            Circle().fill(Theme.text).padding(ringed ? 4.5 : 0)
+                        }
+                        .frame(width: size, height: size)
+                    } else if mark == .done || mark == .coming {
+                        // A little smaller than the ring, which stays clear around it.
+                        DayMark(shape: Circle(), done: mark == .done, fill: fill,
+                                line: line, behind: Theme.tile)
+                            .frame(width: size - 2, height: size - 2)
+                            .transition(Theme.grow())
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(says.isEmpty ? date : "\(date), \(says)")
+    }
 }
 
 /// One place in the month: a day, or an empty place before the 1st.

@@ -359,6 +359,18 @@ for path in sorted(root.rglob("*.swift")):
                 r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
             found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
 
+# A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
+# slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
+history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
+pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n                \}\n", history, re.S)
+if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick[1]):
+    found.append("HistoryScreen.swift: a day crossed by a finger only moves the ring (finger.over), it does not set `selected`")
+if "dayColorsShown?." in history:
+    found.append("HistoryScreen.swift: read dayColorsShown once for the month, not for each day")
+name = re.search(r"func comingName\(.*", history)
+if not name or "savedPlan" in name[0]:
+    found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")
