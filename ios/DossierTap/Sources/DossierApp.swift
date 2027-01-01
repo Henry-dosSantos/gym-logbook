@@ -1962,9 +1962,9 @@ private final class FrameWait: NSObject {
         pictures.forEach { $0.view.removeFromSuperview() }
     }
 
-    /// The next slide moves its pictures on from here.
+    /// The next slide takes those of its pictures it still needs.
     func handOver() {
-        page?.layer.removeAnimation(forKey: Self.key)
+        land()
         pictures = []
     }
 
