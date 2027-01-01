@@ -528,10 +528,12 @@ private struct WeekTiles: View {
     @PageModel private var model: AppModel
 
     var body: some View {
+        // Once for the week, not for each of its days.
+        let colors = model.dayColorsShown
         HStack(spacing: WeekTiles.gap(big)) {
             ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
                 Button { tap(index) } label: {
-                    WeekCell(day: day, todayName: today, tight: tight, colors: model.dayColorsShown, big: big,
+                    WeekCell(day: day, todayName: today, tight: tight, colors: colors, big: big,
                              headroom: headroom)
                 }
                 .buttonStyle(.press)
