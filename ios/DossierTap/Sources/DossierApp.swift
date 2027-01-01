@@ -778,11 +778,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     /// A tapped tab's slide. It plays outside UIKit's tab transition: UIKit ignores every touch until a
     /// non-interactive transition completes, so taps made during the old 0.3 s slide never reached the bar.
     private var tapSlide: TapSlide?
-    /// When a tab was last tapped. Tapped again this soon, the next page is simply there (see `slide`).
-    private var lastTap: CFTimeInterval = -1
-    private static let quickTap: CFTimeInterval = 0.5
-    /// When the page on screen was last changed by a tap.
-    private var selectedAt: CFTimeInterval = -1
+    /// When a tab last slid in, and its page was laid out.
+    private var joinedAt: CFTimeInterval = -1
     /// Glides the pages the rest of the way after a slide was landed early (see `carry`).
     private var catchUp: UIViewPropertyAnimator?
     /// The window's own width class, last seen (see `updateTabTraits`).
@@ -1182,17 +1179,6 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         carry(before)
     }
 
-    /// Every page stands where it belongs, now: nothing slides or glides on.
-    private func standStill() {
-        tapSlide?.land()
-        tapSlide = nil
-        catchUp?.stopAnimation(true)
-        catchUp = nil
-        if let container = selectedViewController?.viewIfLoaded?.superview, container.bounds.origin.x != 0 {
-            container.bounds.origin.x = 0
-        }
-    }
-
     /// Lands a released swipe's slide now (a new swipe or tap is starting), without the page jumping.
     private func landRunningSlide() {
         guard let slide = runningSlide else { return }
@@ -1261,11 +1247,11 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     }
 
     /// Shows `target` at once (no UIKit transition, so touches keep working), then slides it in from its side over
-    /// a picture of the page it replaces. `going`: what the tap changes, run once the slide is under way.
-    /// `atOnce`: no slide. Tabs tapped one after another each had to wait for theirs, with what was left of the one
-    /// before added to it, so the pages came at the slide's pace and not at the finger's (Henry, build 45).
-    private func slide(to target: UIViewController, tapped: Bool = false, atOnce: Bool = false, going: () -> Void = {}) {
-        if atOnce { standStill() } else { landTapSlide() }
+    /// a picture of the page it replaces. A tap during the slide takes it over (`join`). `going`: what the tap changes,
+    /// run once the slide is under way.
+    private func slide(to target: UIViewController, tapped: Bool = false, going: () -> Void = {}) {
+        if tapped, let running = tapSlide, join(running, to: target, going: going) { return }
+        landTapSlide()
         let list = viewControllers ?? []
         guard let current = selectedViewController, current !== target, view.window != nil,
               let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
@@ -1274,33 +1260,120 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             select(target)
             return
         }
-        let begun = target === workoutPage && !atOnce ? ahead : nil
+        let begun = target === workoutPage ? ahead : nil
         if begun == nil { dropLead() }
         ahead = nil
-        let now = CACurrentMediaTime()
-        let picture = atOnce ? nil : begun?.picture ?? old.snapshotView(afterScreenUpdates: false)
+        let picture = begun?.picture ?? old.snapshotView(afterScreenUpdates: false)
         let oldFrame = old.convert(old.bounds, to: view)
-        let lead = begun ?? (tapped ? self.lead(to: target, over: picture, at: oldFrame, forward: to > from) : nil)
-        // A page that came a moment ago may not have been drawn yet: its picture would be empty. It keeps the last one.
-        if let current = current as? SteadySides, current !== leftEarly, now - selectedAt > 0.05 {
-            current.look = look(of: current)
-        }
+        let lead = begun ?? (tapped ? picture.flatMap { self.lead(to: target, over: $0, at: oldFrame, forward: to > from) } : nil)
+        if let current = current as? SteadySides, current !== leftEarly { current.look = look(of: current) }
         leftEarly = nil
         going()
-        // Before the page comes in, so Today slides in without the workout. Its item leaves the bar once all stands.
-        if tapped, current === workoutPage, !workoutLeaving, endUntouched?() == true {
-            workoutLeaving = true
-            removeWhenStill()
-        }
+        if tapped { endIfUntouched(leaving: current) }
         // iOS 26 fades to a page selected in code, over half a second, and puts it in place only after this: there was
         // nothing to slide yet, and the fade was all that showed. (iOS 27 does neither.)
         select(target)
         view.layoutIfNeeded()
-        if tapped { selectedAt = CACurrentMediaTime() }
         // The page itself takes over from its picture, in the same place at the same speed.
         defer { lead?.holder.removeFromSuperview() }
         guard let picture else { return }
-        glide(target, over: picture, at: oldFrame, forward: to > from, since: lead?.start)
+        glide(target, from: current, over: picture, at: oldFrame, forward: to > from, since: lead?.start)
+    }
+
+    /// Before the page comes in, so Today slides in without the workout. Its item leaves the bar once all stands.
+    private func endIfUntouched(leaving current: UIViewController) {
+        guard current === workoutPage, !workoutLeaving, endUntouched?() == true else { return }
+        workoutLeaving = true
+        removeWhenStill()
+    }
+
+    /// A tab tapped while the last one still slides in. The pages on screen stay side by side as on one strip, which
+    /// turns to the new page from where it is and at the speed it has. Landed first and glided out under the next
+    /// slide, the pages came at the slides' own pace and not at the finger's (Henry, build 45). No page is ever just
+    /// there: one that is on screen already is gone back to, any other comes in beside what shows.
+    private func join(_ running: TapSlide, to target: UIViewController, going: () -> Void) -> Bool {
+        let list = viewControllers ?? []
+        guard catchUp == nil, ahead == nil, let current = selectedViewController, current !== target, view.window != nil,
+              let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
+              let old = current.viewIfLoaded, old.window != nil, running.page === old else { return false }
+        let now = CACurrentMediaTime()
+        let frame = old.convert(old.bounds, to: view), width = frame.width
+        var place = running.course.at(now)
+        func shows(_ slot: Int) -> Bool { abs(place.x + CGFloat(slot) * width) < width - 0.5 }
+
+        // A page that came a moment ago may not have been drawn yet: a picture of it would be empty.
+        let drawn = now - joinedAt > 0.05
+        let last = current as? SteadySides
+        if drawn, let last { last.look = look(of: last) ?? last.look }
+        let picture = (drawn ? old.snapshotView(afterScreenUpdates: false) : nil) ?? last?.look?.view
+            ?? old.snapshotView(afterScreenUpdates: false)
+
+        var strip = running.pictures.filter { shows($0.slot) }
+        let again = strip.first { $0.owner === target }
+        // What stands in for the new page until it is laid out. Without it the last slide simply runs on until then.
+        let standIn = again?.view ?? lookThatFits(target, frame.size)?.view
+        // Not on screen yet, it isn't missed. Laying out the new page takes long enough for it to come.
+        if let picture, shows(0) || standIn == nil || strip.isEmpty {
+            strip.append(TapSlide.Picture(view: picture, slot: 0, owner: current))
+        }
+        let slots = strip.map(\.slot)
+        let slot = again?.slot ?? (to > from ? (slots.max() ?? 0) + 1 : (slots.min() ?? 0) - 1)
+        strip.removeAll { $0.owner === target }
+        for index in strip.indices { strip[index].slot -= slot }
+
+        func course(since start: CFTimeInterval) -> TapSlide.Course {
+            TapSlide.Course(from: place.x + CGFloat(slot) * width, speed: place.speed, start: start, pace: TapSlide.quickPace)
+        }
+        var way = course(since: now)
+        var holder: UIView?
+        if let standIn, let above = coverUnderBar() {
+            running.handOver()
+            for part in strip {
+                part.view.frame = frame
+                above.addSubview(part.view)
+                TapSlide.move(part.view, along: way, beside: CGFloat(part.slot) * width)
+            }
+            standIn.frame = frame
+            above.addSubview(standIn)
+            TapSlide.move(standIn, along: way)
+            CATransaction.flush()
+            holder = above
+        }
+        going()
+        endIfUntouched(leaving: current)
+        select(target)
+        view.layoutIfNeeded()
+        joinedAt = CACurrentMediaTime()
+        if holder == nil {
+            // The last slide ran on meanwhile.
+            place = running.course.at(joinedAt)
+            way = course(since: joinedAt)
+            running.handOver()
+        }
+        tapSlide = nil
+        defer { holder?.removeFromSuperview() }
+        guard let page = target.viewIfLoaded, let container = page.superview else { return true }
+        for part in strip {
+            part.view.frame = container.convert(frame, from: view)
+            part.view.isUserInteractionEnabled = false
+            container.insertSubview(part.view, belowSubview: page)
+            TapSlide.move(part.view, along: way, beside: CGFloat(part.slot) * width)
+        }
+        TapSlide.move(page, along: way)
+        run(TapSlide(page: page, pictures: strip, course: way))
+        return true
+    }
+
+    /// Holds a slide until it has landed.
+    private func run(_ slide: TapSlide) {
+        tapSlide = slide
+        let left = max(0, slide.course.start + slide.course.duration - CACurrentMediaTime())
+        DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in
+            // Taken over by a later tap, its page may be sliding again.
+            guard let self, self.tapSlide === slide else { return }
+            slide.land()
+            self.tapSlide = nil
+        }
     }
 
     /// A button on Today opens the workout with `change`, which takes up to a quarter of a second with the page it opens
@@ -1465,20 +1538,39 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         return view.subviews.allSatisfy(atTop)
     }
 
-    /// The same for a tapped tab. Nil without a picture that will do. No `picture` of the page that leaves: nothing slides.
-    private func lead(to target: UIViewController, over picture: UIView?, at frame: CGRect, forward: Bool) -> Lead? {
+    /// The same for a tapped tab. Nil without a picture that will do.
+    private func lead(to target: UIViewController, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard let look = lookThatFits(target, frame.size) else { return nil }
+        return lead(with: look, over: picture, at: frame, forward: forward)
+    }
+
+    private func lookThatFits(_ target: UIViewController, _ size: CGSize) -> PageLook? {
         guard let page = target as? SteadySides, let look = page.look else { return nil }
         // Today turns into another page when a workout starts or ends: only as it still is. So does the workout.
         let fits = page === workoutPage
-            ? look.fits(frame.size, view.traitCollection, workout: workoutNow?())
-            : look.fits(frame.size, view.traitCollection, exactly: tab(of: target) == .today ? page : nil)
-        return fits ? lead(with: look, over: picture, at: frame, forward: forward) : nil
+            ? look.fits(size, view.traitCollection, workout: workoutNow?())
+            : look.fits(size, view.traitCollection, exactly: tab(of: target) == .today ? page : nil)
+        return fits ? look : nil
     }
 
     /// Both pages move off as pictures, under the bar, and are on screen before the new page is laid out: what moves is
     /// drawn outside the app, which can then be busy.
-    private func lead(with look: PageLook, over picture: UIView?, at frame: CGRect, forward: Bool) -> Lead? {
-        guard catchUp == nil else { return nil }
+    private func lead(with look: PageLook, over picture: UIView, at frame: CGRect, forward: Bool) -> Lead? {
+        guard catchUp == nil, let holder = coverUnderBar() else { return nil }
+        picture.frame = frame
+        holder.addSubview(picture)
+        let shift = (forward ? 1 : -1) * frame.width
+        look.view.frame = frame
+        holder.addSubview(look.view)
+        let start = CACurrentMediaTime()
+        TapSlide.move(picture, from: 0, to: -shift, since: start)
+        TapSlide.move(look.view, from: shift, to: 0, since: start)
+        CATransaction.flush()
+        return Lead(holder: holder, picture: picture, start: start)
+    }
+
+    /// Over the pages and under the tab bar, for pictures that move.
+    private func coverUnderBar() -> UIView? {
         var bar: UIView = tabBar
         while let next = bar.superview, next !== view { bar = next }
         guard bar.superview === view else { return nil }
@@ -1487,22 +1579,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         holder.accessibilityElementsHidden = true
         holder.backgroundColor = view.backgroundColor
         view.insertSubview(holder, belowSubview: bar)
-        look.view.frame = frame
-        let start = CACurrentMediaTime()
-        guard let picture else {
-            TapSlide.stop(look.view)
-            holder.addSubview(look.view)
-            CATransaction.flush()
-            return Lead(holder: holder, picture: look.view, start: start)
-        }
-        picture.frame = frame
-        holder.addSubview(picture)
-        let shift = (forward ? 1 : -1) * frame.width
-        holder.addSubview(look.view)
-        TapSlide.move(picture, from: 0, to: -shift, since: start)
-        TapSlide.move(look.view, from: shift, to: 0, since: start)
-        CATransaction.flush()
-        return Lead(holder: holder, picture: picture, start: start)
+        return holder
     }
 
     private func select(_ page: UIViewController) {
@@ -1527,8 +1604,8 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
 
     /// Slides `target`, already the selected page, in from its side over `picture`, the page it replaced. `since`: when
     /// the pictures of both began to move (`lead`).
-    private func glide(_ target: UIViewController, over picture: UIView, at oldFrame: CGRect, forward: Bool,
-                       since: CFTimeInterval?) {
+    private func glide(_ target: UIViewController, from left: UIViewController, over picture: UIView, at oldFrame: CGRect,
+                       forward: Bool, since: CFTimeInterval?) {
         guard let page = target.viewIfLoaded, let container = page.superview else { return }
         picture.frame = container.convert(oldFrame, from: view)
         picture.isUserInteractionEnabled = false
@@ -1537,12 +1614,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         let shift = CGFloat(forward ? 1 : -1) * container.bounds.width
         TapSlide.move(page, from: shift, to: 0, since: start)
         TapSlide.move(picture, from: 0, to: -shift, since: start)
-        let slide = TapSlide(page: page, picture: picture)
-        tapSlide = slide
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, start + TapSlide.duration - CACurrentMediaTime())) { [weak self] in
-            slide.land()
-            if self?.tapSlide === slide { self?.tapSlide = nil }
-        }
+        joinedAt = CACurrentMediaTime()
+        run(TapSlide(page: page, pictures: [TapSlide.Picture(view: picture, slot: forward ? -1 : 1, owner: left)],
+                     course: TapSlide.Course(from: shift, speed: 0, start: start, pace: TapSlide.pace)))
     }
 
     func tabBarController(_ controller: UITabBarController, shouldSelect page: UIViewController) -> Bool {
@@ -1570,10 +1644,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
         // Before the other page slides in: it shows the plan as it is now.
         route.leavePlan(on: route.tab)
         // Switch here rather than letting UIKit run a transition that would swallow the next taps.
-        let now = CACurrentMediaTime()
-        let quick = now - lastTap < Self.quickTap
-        lastTap = now
-        slide(to: page, tapped: true, atOnce: quick) { route.tab = tab }
+        slide(to: page, tapped: true) { route.tab = tab }
         return false
     }
 
@@ -1852,31 +1923,79 @@ private final class FrameWait: NSObject {
 
 /// A tapped tab's slide. Every part of it runs on one spring from one moment, so a page can join it half way.
 @MainActor private final class TapSlide {
-    private(set) weak var page: UIView?
-    private let picture: UIView
+    /// A page that leaves. `slot`: how many pages beside the one that comes, left of it below zero.
+    struct Picture {
+        let view: UIView
+        var slot: Int
+        weak var owner: UIViewController?
+    }
 
-    init(page: UIView, picture: UIView) {
+    /// Where the page that comes is at any moment: a critically damped spring, which ends at 0.
+    struct Course {
+        let from: CGFloat
+        /// Points a second as it starts.
+        let speed: CGFloat
+        let start: CFTimeInterval
+        let pace: Double
+        var duration: TimeInterval { 9.75 / pace }
+
+        func at(_ time: CFTimeInterval) -> (x: CGFloat, speed: CGFloat) {
+            let t = max(0, time - start), push = Double(speed) + pace * Double(from), fade = exp(-pace * t)
+            let x = (Double(from) + push * t) * fade
+            return (CGFloat(x), CGFloat(push * fade - pace * x))
+        }
+    }
+
+    private(set) weak var page: UIView?
+    private(set) var pictures: [Picture]
+    let course: Course
+
+    init(page: UIView, pictures: [Picture], course: Course) {
         self.page = page
-        self.picture = picture
+        self.pictures = pictures
+        self.course = course
     }
 
     /// Where it was heading, at once.
     func land() {
         page?.layer.removeAnimation(forKey: Self.key)
-        picture.removeFromSuperview()
+        pictures.forEach { $0.view.removeFromSuperview() }
     }
 
-    /// A picture used again stands still, whatever slide it was last in.
-    static func stop(_ view: UIView) { view.layer.removeAnimation(forKey: key) }
+    /// The next slide moves its pictures on from here.
+    func handOver() {
+        page?.layer.removeAnimation(forKey: Self.key)
+        pictures = []
+    }
 
     private static let key = "tab"
     /// Until the spring is within half a point.
     static var duration: TimeInterval { Slide.duration * 1.25 }
+    static var pace: Double { 7.8 / Slide.duration }
+    /// Tabs tapped one after another.
+    static var quickPace: Double { pace * 1.35 }
+
+    /// Along `course`, `beside` points from it. Drawn from its own numbers: a spring that starts at a speed of its own,
+    /// the same one for every page on the strip.
+    static func move(_ view: UIView, along course: Course, beside: CGFloat = 0) {
+        let path = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        let steps = max(2, Int((course.duration * 120).rounded(.up)))
+        path.values = (0...steps).map { step -> CGFloat in
+            guard step < steps else { return beside }
+            return course.at(course.start + course.duration * Double(step) / Double(steps)).x + beside
+        }
+        path.calculationMode = .linear
+        path.duration = course.duration
+        path.beginTime = view.layer.convertTime(course.start, from: nil)
+        path.fillMode = .both
+        path.isRemovedOnCompletion = false
+        path.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        view.layer.add(path, forKey: key)
+    }
 
     /// Critically damped, at the pace a released swipe lands with. The view itself already stands at the end.
     static func move(_ view: UIView, from: CGFloat, to: CGFloat, since start: CFTimeInterval) {
         let spring = CASpringAnimation(keyPath: "transform.translation.x")
-        let pace = 7.8 / Slide.duration
         spring.mass = 1
         spring.stiffness = pace * pace
         spring.damping = 2 * pace
