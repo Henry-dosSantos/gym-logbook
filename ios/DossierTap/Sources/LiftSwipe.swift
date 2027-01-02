@@ -78,8 +78,8 @@ struct LiftName: Equatable {
     }
 }
 
-/// The names on their line. As wide and as high as the one showing, and on the way between two of them as far between
-/// their sizes, so what stands under a name of two lines moves with the finger too.
+/// The names on their line. As high as the one showing, and on the way between two of them as far between their heights,
+/// so what stands under a name of two lines moves with the finger too. As wide as the wider one (see `LiftLine`).
 /// `room`: from its leading edge to the buttons at the end of the line, where a name on its way is cut off.
 struct LiftNames<Label: View>: View {
     let slide: LiftSlide
@@ -158,7 +158,9 @@ private struct LiftLine: Layout {
         }
         let first = size(Int(low)), second = size(Int(low) + 1)
         guard let from = first ?? second, let to = second ?? first else { return .zero }
-        return CGSize(width: from.width + (to.width - from.width) * part, height: from.height + (to.height - from.height) * part)
+        // The line is laid out again in the width it says here. Anything less than the wider name needs broke that name
+        // over two lines on its way, across the count under it ("Leg / Extensions" beside "Calf Raises").
+        return CGSize(width: max(from.width, to.width), height: from.height + (to.height - from.height) * part)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
