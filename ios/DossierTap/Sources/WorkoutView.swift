@@ -144,6 +144,8 @@ struct WorkoutView: View {
     @State private var leavingCards = LeavingCards()
     /// The exercise just switched for another, for Undo.
     @State private var switchedExercise: SwitchedExercise?
+    /// The whole workout just switched for another, for Undo.
+    @State private var switchedWorkout: SwitchedWorkout?
     /// The exercise whose sets were just logged in one go, for Undo.
     @State private var loggedAll: LoggedAll?
     /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
@@ -201,10 +203,11 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownWorkoutSwitch?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSetDelete?.id)
         // One Undo at a time: the latest.
         .onChange(of: model.supersetUndo?.id) { _, new in
-            if new != nil { deletedExercise = nil; switchedExercise = nil; loggedAll = nil; deletedSet = nil }
+            if new != nil { deletedExercise = nil; switchedExercise = nil; switchedWorkout = nil; loggedAll = nil; deletedSet = nil }
         }
     }
 
@@ -861,7 +864,7 @@ struct WorkoutView: View {
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit, overWorkout: true)
                 .environmentObject(model)
         case .options:
-            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
+            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName, switchTo: switchWorkout)
                 .environmentObject(model)
         case .picker:
             ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: deleteExercise)
@@ -1660,6 +1663,21 @@ struct WorkoutView: View {
 
     private var shownSwitch: SwitchedExercise? { switchedExercise.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
 
+    private var shownWorkoutSwitch: SwitchedWorkout? { switchedWorkout.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
+
+    private func switchWorkout(to name: String) {
+        // A place just picked belongs to the workout before the switch too: Undo comes after it.
+        placePick.finish()
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            guard let switched = model.switchWorkout(to: name) else { return }
+            deletedExercise = nil
+            deletedSet = nil
+            switchedExercise = nil
+            loggedAll = nil
+            switchedWorkout = switched
+        }
+    }
+
     /// Edit name: renames, or asks first when the new name is another exercise you have (the two would become one).
     private func editName(_ name: String, to typed: String) {
         let new = properName(cleanExerciseName(typed))
@@ -1726,6 +1744,17 @@ struct WorkoutView: View {
                     }
                 } dismiss: { id in
                     if switchedExercise?.id == id { switchedExercise = nil }
+                }
+                .transition(Theme.grow(.bottom))
+            } else if let switched = shownWorkoutSwitch {
+                UndoBar(text: "Switched to \(switched.to)", icon: "arrow.left.arrow.right",
+                        label: "Undo, back to the workout before", id: switched.id, seconds: 10, margin: screen.margin) {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoSwitch(switched)
+                        switchedWorkout = nil
+                    }
+                } dismiss: { id in
+                    if switchedWorkout?.id == id { switchedWorkout = nil }
                 }
                 .transition(Theme.grow(.bottom))
             } else if let logged = shownLogAll {
@@ -4739,19 +4768,28 @@ private struct PlaceChoices: View {
     }
 }
 
-/// What the workout title opens: a short card with what belongs to this workout alone. Effort as a glass choice bar,
-/// the rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
+/// What the workout title opens: a short card with what belongs to this workout alone. The workouts it can be
+/// instead, one tap each (Henry, 2027-01-02: no button and no screen of its own for that), effort as a glass choice bar, the
+/// rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
 /// beside the title.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
     @Binding var newDay: String
     @Binding var sessionName: String
+    let switchTo: (String) -> Void
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
+
+            // The first that fits: every workout at once, or else a list that scrolls.
+            ViewThatFits(in: .vertical) {
+                workouts
+                ScrollView { workouts }.scrollBounceBehavior(.basedOnSize)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Effort").font(.subheadline.weight(.semibold))
@@ -4795,6 +4833,21 @@ private struct WorkoutOptionsSheet: View {
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity)
         .cardSurface()
+    }
+
+    /// The workouts today's can be instead, one tap each, as in History.
+    private var workouts: some View {
+        let now = model.today.day.flatMap { normalizeDay($0).key }
+        return PillFlow(spacing: 8) {
+            ForEach(model.switchNames, id: \.self) { name in
+                let on = normalizeDay(name).key == now
+                Button(name) { if on { cover = nil } else { dismiss { switchTo(name) } } }
+                    .buttonStyle(ChoiceStyle(on: on))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityHint(on ? "" : "Switches this workout. What you logged stays.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// An icon over its name on a big glass squircle.

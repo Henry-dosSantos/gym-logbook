@@ -4815,6 +4815,133 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Another workout in place of today's
+
+    /// The workouts today's can be switched to. A class is logged after it happens, on a card of its own.
+    var switchNames: [String] { workoutNames.filter { classActivity($0) == nil || hasPlannedExercises($0) } }
+
+    /// Makes the workout under way `name`, with that workout's own exercises, in the way History picks one for a day: a
+    /// plan made for its next time comes along. Everything logged stays in today's workout, in its order, before what the
+    /// other one brings. What was added, deleted or switched by hand belonged to the workout before. Nil: nothing to switch.
+    func switchWorkout(to name: String) -> SwitchedWorkout? {
+        guard logProblem == nil, sessionActive, let entry = todayIndex, let newKey = normalizeDay(name).key,
+              newKey != todayKey else { return nil }
+        rememberDraft()
+        let before = text, kept = keptWorkout, session = sessionID
+        let on = current, tiles = tilesAside ? tilesNow : nil
+        // Those with a set, a warm-up or a bout, as they stand in the list. One marked "couldn't do it" is in the log too.
+        let bouts = Set(todayCardio.map { key($0.name) })
+        let logged = workoutSteps.filter { hasLogged($0.name) || bouts.contains(key($0.name)) }.map { key($0.name) }
+        let missed = notDoneToday
+        let removed = removedToday.filter { missed[$0] != nil }
+        // Never done: the log has no list for it, so the one Today would show goes with it (see `start`).
+        let new = lastSessionSummary(doc, settings, dayKey: newKey, now) == nil && starterNames(name) == nil
+        let shown = new ? predictedItems(name).map(\.name) : []
+        planForSwitch(to: name, entry: entry)
+        supersetUndo = nil
+        setPrefs {
+            ($0.keptList, $0.keptSupersets, $0.keptDate) = (shown, [], session)
+            ($0.added, $0.addedDate) = ([], session)
+            ($0.swaps, $0.swapDate) = ([:], session)
+            ($0.removedKeys, $0.removedDate) = (removed, session)
+            // The log has the supersets of what was done; the others are the new workout's.
+            ($0.supersets, $0.supersetDate) = ([], "")
+        }
+        if opening?.newSession == true {
+            (stagedOrder, stagedPins) = ([], [])
+        } else {
+            setPrefs {
+                ($0.workoutOrder, $0.workoutOrderDate) = (logged, session)
+                $0.pinnedKeys = $0.pinnedKeys.filter { logged.contains(key($0)) }
+            }
+        }
+        cachedSteps = nil
+        // Off the screen first: the list keeps what is on it.
+        current = nil
+        changeHeader(setDay(text, name, now))
+        cachedSteps = nil
+        writeSupersets()
+        let listed = Set((todayPlan?.exercises.map(\.name) ?? todayList).map(key))
+        if let on, listed.contains(key(on)), logged.contains(key(on)), !isDone(on), !bouts.contains(key(on)) {
+            // Half done, and part of the new one too.
+            select(on)
+            if let tiles { putBack(tiles) }
+        } else if isCardioDay(name), listed.isEmpty {
+            select(todayCardio.last?.name ?? cardioCatalog[0])
+        } else if let first = workoutSteps.first(where: { step in
+            let k = key(step.name)
+            return listed.contains(k) && !logged.contains(k) && notDoneToday[k] == nil
+        }) {
+            select(first.name)
+        } else if let on, logged.contains(key(on)) {
+            select(on)
+        } else {
+            pickCurrent()
+        }
+        objectWillChange.send()
+        return SwitchedWorkout(to: name, before: before, after: text, kept: kept, keptAfter: keptWorkout)
+    }
+
+    /// Undo still puts `switched` back exactly: the log, the list and the plans are as the switch left them.
+    func canUndoSwitch(_ switched: SwitchedWorkout) -> Bool {
+        let now = keptWorkout, then = switched.keptAfter
+        return text == switched.after && now.added == then.added && now.list.removed == then.list.removed
+            && now.list.swaps == then.list.swaps && now.plans == then.plans && now.start == then.start
+            && now.finished == then.finished
+    }
+
+    func undoSwitch(_ switched: SwitchedWorkout) {
+        guard canUndoSwitch(switched) else { return }
+        let kept = switched.kept, session = sessionID
+        supersetUndo = nil
+        current = nil
+        changeHeader(switched.before)
+        if plans.plans != kept.plans {
+            do { try plans.replace(kept.plans) } catch { StorageProblem.saveFailed("plans", error) }
+            startEffort()
+        }
+        setPrefs {
+            kept.list.restore(&$0)
+            ($0.added, $0.addedDate) = (kept.added, session)
+            ($0.keptList, $0.keptSupersets, $0.keptDate) = (kept.keptList, kept.keptSupersets, kept.keptDate)
+        }
+        (stagedOrder, stagedPins) = (kept.list.stagedOrder, kept.list.stagedPins)
+        todaySelection(kept.selected)
+        cachedSteps = nil
+        refreshAll()
+        if let on = kept.current { select(on) } else { pickCurrent() }
+        objectWillChange.send()
+    }
+
+    private var keptWorkout: SwitchedWorkout.Kept {
+        .init(list: SessionList(prefs, stagedOrder: stagedOrder, stagedPins: stagedPins), added: addedToday,
+              keptList: prefs.keptList, keptSupersets: prefs.keptSupersets, keptDate: prefs.keptDate, plans: plans.plans,
+              current: current, selected: (opening ?? undoOrigin?.original)?.selected, start: sessionStartedAt,
+              finished: prefs.finished)
+    }
+
+    /// Picks `name` for today as it would have been picked before Start. Left with nothing logged, Today has it then.
+    private func planForSwitch(to name: String, entry: Int) {
+        // Yesterday's until 4 am, or a second workout: the day's plan was for another.
+        guard sessionDate == todayDate, todayEntry(doc, now)?.session == 1 else { return }
+        let without = opening?.newSession == true ? opening!.doc : parseDoc(DossierCore.deleteWorkout(text, entry: entry))
+        let effort = plans.plan(on: todayDate)?.effort
+        let next = pickingWorkout(name, on: todayDate, plans.plans, schedule, without, settings, now, split: rotationDays)
+        do { try plans.replace(next) } catch { StorageProblem.saveFailed("plans", error) }
+        if plans.plan(on: todayDate)?.effort != effort { startEffort() }
+        pickLead = nil
+        todaySelection(nil)
+    }
+
+    /// The name Today goes back to when this workout is left with nothing logged.
+    private func todaySelection(_ key: String?) {
+        func picking(_ old: Opening) -> Opening {
+            Opening(text: old.text, doc: old.doc, selected: key, current: old.current, newSession: old.newSession)
+        }
+        if let old = opening { opening = picking(old) }
+        if let old = undoOrigin?.original { undoOrigin?.original = picking(old) }
+    }
+
     /// What this session lists without a plan.
     var todayList: [String] {
         workoutList(doc, settings, day: today.day, now, place: place, unavailable: unavailable,
@@ -6086,6 +6213,26 @@ struct SwitchedExercise: Identifiable {
     let swaps: [String: String]
     /// The exercises added by hand, from before it.
     let added: [String]
+}
+
+/// Today's workout just switched for another, kept for a few seconds so Undo can go back.
+struct SwitchedWorkout: Identifiable {
+    /// What a switch changes beside the log.
+    struct Kept {
+        let list: SessionList
+        let added, keptList: [String]
+        let keptSupersets: [[String]]
+        let keptDate: String
+        let plans: [DayDate: PlannedWorkout]
+        /// The exercise on screen, and the workout Today had picked.
+        let current, selected: String?
+        let start: Date?
+        let finished: String?
+    }
+    let id = UUID()
+    let to: String
+    let before, after: String
+    let kept, keptAfter: Kept
 }
 
 /// The sets of one exercise logged in one go, kept for a few seconds so Undo can take them back.
