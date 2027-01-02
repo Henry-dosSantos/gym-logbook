@@ -10,26 +10,24 @@ permissions:
   contents: read
 jobs:
   bar:
-    runs-on: xcode-27
-    timeout-minutes: 40
+    runs-on: macos-26
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      # Both compiles at once. The bar itself runs after them, alone, so a busy Mac does not skew its frames.
-      - name: Compile the app and the bar check
-        run: |
+      - run: |
           python3 tools/BarCheck/build.py 0051262 > /tmp/main.swift
-          ( swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck > /tmp/bar.log 2>&1; echo $? > /tmp/bar.code ) &
-          ( command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-            cd ios/DossierTap && xcodegen generate && xcodebuild -scheme DossierTap -configuration Debug \
-              -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build ) > /tmp/app.log 2>&1 && app=0 || app=1
-          wait
-          echo "BAR CHECK COMPILE $(cat /tmp/bar.code)"; grep -E "error" -A4 /tmp/bar.log | head -80 || true
-          echo "APP COMPILE $app"; tail -3 /tmp/app.log
-          if [ $app != 0 ]; then grep -E "error:" /tmp/app.log | sort -u | head -50; fi
-          [ $app = 0 ] && [ "$(cat /tmp/bar.code)" = 0 ]
-      - name: Run the bar on the Mac
-        if: ${{ !cancelled() }}
-        run: |
+          swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck > /tmp/bar.log 2>&1 || { grep -E "error" -A4 /tmp/bar.log | head -80; exit 1; }
           perl -e 'alarm 180; exec @ARGV' /tmp/barcheck
           cd /tmp/bar && for f in *.png; do echo "IMG $f"; base64 -i $f -b 200; echo "END"; done
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios/DossierTap && xcodegen generate
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > b.log 2>&1 || { grep -E "error:" b.log | sort -u | head -50; tail -30 b.log; exit 1; }
+          tail -3 b.log
