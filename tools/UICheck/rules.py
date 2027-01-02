@@ -317,9 +317,13 @@ for path in sorted(root.rglob("*.swift")):
         if ".fluid)" in only[1] or ".felt()" in only[1] or "felt: true" in only[1]:
             found.append(f"{path.name}:{text[:only.start(1)].count(chr(10)) + 1}: only opens or closes something, so it is not felt")
 # What a finger lets go of goes on at the finger's speed: `.letGo(left:speed:)`, `RowPull.settle` or a spring that is given it.
-for name in ("NameSwipe.swift", "WeekSwipe.swift", "LiftSwipe.swift"):
+for name in ("NameSwipe.swift", "LiftSwipe.swift"):
     if not re.search(r"\.letGo\(left:|initialVelocity:", (root / name).read_text(encoding="utf-8")):
         found.append(f"{name}: let go, it carries on at the finger's speed (.letGo)")
+# The week on Today is Apple's own paged scroll view: moved by the app, a quick second swipe ran after the first (Henry, 2027-01-02).
+week = (root / "WeekSwipe.swift").read_text(encoding="utf-8")
+if ".scrollTargetBehavior(.viewAligned" not in week or "SidewaysDrag" in week:
+    found.append("WeekSwipe.swift: the weeks lie in Apple's paged scroll view, no finger is followed by hand")
 # The Watch has twins of these moves: the same both ways there too, and nothing from a point.
 for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(encoding="utf-8").splitlines(), 1):
     if re.search(r"\.asymmetric\(|\.scale\(scale: 0?\.[0-4]", l):

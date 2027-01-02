@@ -212,12 +212,14 @@ private struct PeekContent: View {
             }
         }
         if let old, old !== card {
-            UIView.animate(withDuration: reduced ? 0.16 : 0.12, delay: 0, options: Self.options) {
+            UIView.animate(withDuration: reduced ? 0.16 : 0.18, delay: 0, options: Self.options) {
                 old.view.alpha = 0
                 old.view.transform = reduced ? .identity : CGAffineTransform(translationX: -direction * 10, y: 0)
             }
         }
-        UIView.animate(withDuration: reduced ? 0.18 : 0.205, delay: reduced ? 0 : 0.03, options: Self.options) {
+        // At once, and quickest at the start: after the old words had gone, the card was nearly empty for a moment, which
+        // looked like a skipped step at every day (Henry, 2027-01-02: "switching days in today screen is also stuttery").
+        UIView.animate(withDuration: reduced ? 0.18 : 0.24, delay: 0, options: [Self.options, .curveEaseOut]) {
             card.view.transform = .identity
             card.view.alpha = 1
         }

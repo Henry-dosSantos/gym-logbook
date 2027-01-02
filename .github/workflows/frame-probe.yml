@@ -1,26 +1,16 @@
 name: Frame probe
 on: {push: {branches: [claude/project-thread-vcui3z]}}
-concurrency: {group: frame-probe, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   probe:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          command -v xcodegen || brew install xcodegen
-          python3 tools/FrameProbe/cut.py
-          cd ios/DossierTap && xcodegen generate
-          xcodebuild -scheme DossierTap -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1
-          grep -E "error:|BUILD" /tmp/b.log | sort -u | head -80; tail -5 /tmp/b.log
-          grep -q "BUILD SUCCEEDED" /tmp/b.log || exit 1
-          app=$(find /tmp/dd/Build/Products -maxdepth 2 -name Dossier.app | head -1); echo "$app"
-          mkdir -p "/tmp/home/Documents" "/tmp/home/Library/Application Support/Dossier"
-          python3 ../../tools/LaunchTour/make-log.py "/tmp/home/Documents/Dossier log.txt"
-          echo '{"onboarded":true,"setupDone":true,"tutorialSeen":true,"beginnerTipsSeen":true,"weekColors":true,"finishedLayout":"line","appearance":"dark"}' > "/tmp/home/Library/Application Support/Dossier/prefs.json"
-          sw_vers; sysctl -n machdep.cpu.brand_string
-          codesign -s - --force --deep "$app"
-          HOME=/tmp/home CFFIXED_USER_HOME=/tmp/home PROBE=1 perl -e 'alarm 240; exec @ARGV' "$app/Contents/MacOS/Dossier" > /tmp/probe.log 2>/tmp/probe.err; echo "exit $?"
-          cat /tmp/probe.log; grep -v "^$" /tmp/probe.err | cut -c1-200 | head -30
-          ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1 | xargs -I{} head -c 6000 {}
+        with: {fetch-depth: 0}
+      - run: command -v xcodegen || brew install xcodegen
+      - name: after
+        run: bash tools/FrameProbe/run.sh after "$PWD"
+      - name: before
+        if: always() && hashFiles('tools/FrameProbe/before') != ''
+        run: git worktree add /tmp/old "$(cat tools/FrameProbe/before)" && bash tools/FrameProbe/run.sh before /tmp/old

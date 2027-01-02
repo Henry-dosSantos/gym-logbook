@@ -74,7 +74,12 @@ import os
 
     private func lifted(_ event: UIEvent) {
         let down = event.touches(for: self)?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
-        if !down { state = .failed }
+        guard !down else { return }
+        // Asked for anew, as by a tap: given up while the finger was down, what it let go of ran at 60 to its end.
+        late = 0
+        last = 0
+        FullRatePace.shared.set(true)
+        state = .failed
     }
 
     override func reset() {

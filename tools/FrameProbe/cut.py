@@ -1,5 +1,7 @@
 """Temporary: makes project.yml build the app alone for the Mac itself (Catalyst), for measuring frames without a simulator."""
-import re, pathlib
+import os, re, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+os.chdir(sys.argv[1])
 p = pathlib.Path("ios/DossierTap/project.yml"); t = p.read_text()
 for n in ("DossierTapLive", "DossierShare", "DossierWatch"):
     t = re.sub(rf"^      - target: {n}.*\n", "", t, flags=re.M)
@@ -8,7 +10,7 @@ t = t.replace('TARGETED_DEVICE_FAMILY: "1" # 1.0', 'TARGETED_DEVICE_FAMILY: "1,2
 p.write_text(t)
 import shutil
 S = pathlib.Path("ios/DossierTap/Sources")
-for f in ("Touch.m", "Probe.swift"): shutil.copy(f"tools/FrameProbe/{f}", S / f)
+for f in ("Touch.m", "Probe.swift"): shutil.copy(here / f, S / f)
 def patch(name, old, new, need=True):
     t = (S / name).read_text()
     if old not in t:

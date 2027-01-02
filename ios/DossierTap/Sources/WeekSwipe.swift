@@ -1,155 +1,143 @@
 import DossierCore
 import SwiftUI
-import UIKit
 
-// A sideways swipe on Today's week brings in the next one or the one before (Henry's pick 15, 2026-12-25). The tiles go
-// with the finger and the other week comes in behind them; above them a line then says which week it is, with a way
-// back. Only this week is ever laid out until a finger is on its way across.
+// A sideways swipe on Today's week brings in the next one or the one before (Henry's pick 15, 2026-12-25). The weeks lie
+// in Apple's own paged scroll view: a finger that lands while one still glides catches it where it is and goes on from
+// there, and the glide is no work for the page. Moved by the app itself, each quick swipe first had to run after the one
+// before it (Henry, 2027-01-02: "it is laggy when i swipe quickly").
 
-/// Which week stands on Today, and where the weeks are while one gives way to the next. Weeks count from this one: 1 is
-/// the next, -1 the last.
+/// Which week stands on Today. Weeks count from this one: 1 is the next, -1 the last.
 @MainActor @Observable final class WeekSlide {
-    /// The place showing: its week, but for `Stand`.
-    private(set) var page = 0
-    /// The places with tiles in them: one at rest, the two that share the strip on the way.
-    private(set) var drawn = [0]
-    /// Between two whole numbers while a finger or a glide is on its way. Read only by `SlidOver`, so that nothing is
-    /// drawn again as it changes.
-    fileprivate var place: CGFloat = 0
+    /// The place in the middle of the strip: its week, but for `stand`. It changes halfway from one to the next, and
+    /// changed by the app it takes the strip along.
+    fileprivate var place = 0
+    /// The week the words over the tiles are of.
+    private(set) var week = 0
     /// On the way back to this week from further off, that week stands right beside it.
     private var stand: Stand?
     private struct Stand: Equatable { let place, week: Int }
-    /// From one week to the next, in points.
-    @ObservationIgnored fileprivate var span: CGFloat = 360
-    /// The weeks there are to see.
-    @ObservationIgnored fileprivate var range = 0...0
-    /// Counts movements, so the end of an earlier one can't cut into a later one.
     @ObservationIgnored private var turn = 0
 
     /// Half a year ahead.
     static let ahead = 26
-    private static let curve = Animation.timingCurve(0.2, 0.75, 0.25, 1, duration: 0.3)
 
-    /// The week showing.
-    var week: Int { week(at: page) }
-
-    func week(at place: Int) -> Int {
+    fileprivate func week(at place: Int) -> Int {
         if let stand, stand.place == place { return stand.week }
         return place
     }
 
-    private func draw(_ places: ClosedRange<Int>) {
-        let next = Set(drawn).union(places).filter(range.contains).sorted()
-        if next != drawn { drawn = next }
+    /// The strip has another week in its middle.
+    fileprivate func passed(_ now: Int) {
+        guard place != now else { return }
+        place = now
+        // By itself: the words come in over the tiles, which the finger has.
+        withAnimation(Theme.motion(.smooth(duration: 0.3), instant: true)) { week = week(at: now) }
     }
 
-    fileprivate func follow(_ dx: CGFloat) {
+    /// A finger on the strip: what a tap on "This week" set off is over.
+    fileprivate func taken() {
         turn += 1
         if stand != nil { stand = nil }
-        var to = CGFloat(page) - min(1, max(-1, dx / max(1, span)))
-        // Past the first or the last week it gives a little and no more.
-        let low = CGFloat(range.lowerBound), high = CGFloat(range.upperBound)
-        if to < low { to = low + rubber((to - low) * span, room: 90) / span }
-        if to > high { to = high + rubber((to - high) * span, room: 90) / span }
-        draw(Int(to.rounded(.down))...Int(to.rounded(.up)))
-        place = to
     }
 
-    /// `way`: 1 to the next week, -1 to the one before, 0 back to where it was. `speed`: the finger's, points a second to
-    /// the right.
-    fileprivate func settle(_ way: Int, speed: CGFloat = 0) {
-        if way == 0, drawn.count == 1, place == CGFloat(page) { return }
-        let next = min(range.upperBound, max(range.lowerBound, page + way))
-        glide(to: next, by: .letGo(left: CGFloat(next) - place, speed: -speed / max(1, span)))
-    }
-
-    private func glide(to next: Int, by curve: Animation? = nil) {
+    private func jump(to place: Int, as stand: Stand? = nil) {
         turn += 1
-        let this = turn
-        draw(min(page, next)...max(page, next))
-        withAnimation(curve ?? Self.curve) {
-            page = next
-            place = CGFloat(next)
-        } completion: {
-            guard self.turn == this else { return }
-            if self.stand != nil { self.stand = nil }
-            if self.drawn != [next] { self.drawn = [next] }
+        var now = Transaction(animation: nil)
+        now.disablesAnimations = true
+        withTransaction(now) {
+            self.stand = stand
+            self.place = place
+            week = week(at: place)
         }
-    }
-
-    /// Without a slide, under Reduce Motion.
-    fileprivate func step(_ way: Int) { jump(to: min(range.upperBound, max(range.lowerBound, page + way))) }
-
-    private func jump(to week: Int) {
-        turn += 1
-        stand = nil
-        page = week
-        place = CGFloat(week)
-        drawn = [week]
     }
 
     /// "This week": the week showing leaves by the side it came from, however far off it is.
     fileprivate func goHome() {
-        guard page != 0 else { return }
+        guard place != 0 else { return }
         guard !Theme.reduceMotion else { return jump(to: 0) }
-        let far = Stand(place: page > 0 ? 1 : -1, week: week)
-        jump(to: far.place)
-        stand = far
+        let side = place > 0 ? 1 : -1
+        if side != place { jump(to: side, as: Stand(place: side, week: week)) }
+        turn += 1
         let this = turn
         // Once that is drawn, which looks as it did before: the glide begins from beside this week, not from far off.
-        CalmFrame.run { if self.turn == this { self.glide(to: 0) } }
+        CalmFrame.run {
+            guard self.turn == this else { return }
+            withAnimation(.smooth(duration: 0.35)) {
+                self.place = 0
+                self.week = 0
+            } completion: {
+                if self.turn == this, self.stand != nil { self.stand = nil }
+            }
+        }
     }
 
     /// Out of sight, or a new day: this week again.
-    func reset() { if page != 0 || drawn != [0] { jump(to: 0) } }
+    func reset() { if place != 0 { jump(to: 0) } }
 }
 
 /// The weeks on their strip. `tiles` draws one of them.
 struct WeekPages<Tiles: View>: View {
     let slide: WeekSlide
+    /// The weeks there are to see.
+    let weeks: ClosedRange<Int>
+    /// How far the tiles go on under the page's edge as they leave.
+    let edge: CGFloat
     @ViewBuilder let tiles: (Int) -> Tiles
 
-    /// Clear space between two weeks.
-    private static var gap: CGFloat { 14 }
+    /// Room over the tiles for today's check, which stands out over its corner.
+    private static var over: CGFloat { 8 }
 
     var body: some View {
-        let moving = slide.drawn.count > 1
-        ZStack(alignment: .topLeading) {
-            ForEach(slide.drawn, id: \.self) { place in
-                tiles(slide.week(at: place))
-                    .modifier(Stands(slide: slide, at: place))
-                    .accessibilityHidden(place != slide.page)
-                    .transition(.identity)
+        ScrollView(.horizontal) {
+            // Only the weeks in sight are laid out. At rest the next one begins where the page ends.
+            LazyHStack(spacing: max(14, edge)) {
+                ForEach(weeks, id: \.self) { place in
+                    WeekPage(slide: slide, place: place, tiles: tiles)
+                        .containerRelativeFrame(.horizontal)
+                }
             }
+            .scrollTargetLayout()
+            .padding(.vertical, Self.over)
         }
-        .modifier(SlidOver(slide: slide))
-        .mask {
-            // At rest nothing is cut: today's check stands out over its corner.
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(moving ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 14)
-                Rectangle()
-                LinearGradient(colors: [.black, .black.opacity(moving ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 14)
-            }
-            .padding(.horizontal, -8)
-            .padding(.vertical, -20)
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slide.span = $0 + Self.gap }
+        .contentMargins(.horizontal, edge, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: Binding { slide.place } set: { if let place = $0 { slide.passed(place) } }, anchor: .center)
+        .onScrollPhaseChange { _, phase in if phase == .interacting { slide.taken() } }
+        .padding(.horizontal, -edge)
+        .padding(.vertical, -Self.over)
+        .background { WeekRoom() }
+        .accessibilityElement(children: .contain)
     }
 }
 
-/// A week in its place on the strip.
-private struct Stands: ViewModifier {
+/// Alone in reading which week stands in for another.
+private struct WeekPage<Tiles: View>: View {
     let slide: WeekSlide
-    let at: Int
-    func body(content: Content) -> some View { content.offset(x: CGFloat(at) * slide.span) }
+    let place: Int
+    let tiles: (Int) -> Tiles
+    var body: some View { tiles(slide.week(at: place)) }
 }
 
-/// The whole strip where the finger or the glide has it.
-private struct SlidOver: ViewModifier {
+/// The words over a week that isn't this one. Alone in reading which week shows, with `changed`: the tiles are not drawn
+/// again for it in the middle of a swipe.
+struct WeekWords: View {
     let slide: WeekSlide
-    func body(content: Content) -> some View { content.offset(x: -slide.place * slide.span) }
+    let days: (Int) -> [WeekDay]
+    let today: DayDate
+    let changed: () -> Void
+
+    var body: some View {
+        let week = slide.week
+        VStack(spacing: 0) {
+            if week != 0 {
+                WeekBar(slide: slide, days: days(week), today: today)
+                    .padding(.bottom, 10)
+                    .transition(Theme.unfold)
+            }
+        }
+        .onChange(of: week) { _, _ in changed() }
+    }
 }
 
 /// "January 3 to 9", and the way back.
@@ -193,78 +181,11 @@ struct WeekBar: View {
     }
 }
 
-extension View {
-    /// A sideways swipe anywhere on this turns the week. `began` says which weeks there are, as a finger sets off.
-    func swipesWeeks(_ slide: WeekSlide, began: @escaping () -> ClosedRange<Int>) -> some View {
-        contentShape(Rectangle())
-            .gesture(WeekSwipe(slide: slide, began: began))
-            .background { WeekRoom() }
-            .accessibilityElement(children: .contain)
-            .accessibilityScrollAction { edge in
-                guard edge == .leading || edge == .trailing else { return }
-                slide.range = began()
-                slide.step(edge == .trailing ? 1 : -1)
-            }
-    }
-}
-
 /// Keeps the tabs from being paged here. Not while a day is open: a sideways swipe over that still changes tabs.
 private struct WeekRoom: View {
     @Environment(DayPeek.self) private var peek
     var body: some View {
         if peek.week == nil { Color.clear.reservesHorizontalDrag() }
-    }
-}
-
-/// The same touch as the workout's name takes (`NameSwipe`): a tap on a day stays a tap, an upright drag scrolls.
-private struct WeekSwipe: UIGestureRecognizerRepresentable {
-    let slide: WeekSlide
-    let began: () -> ClosedRange<Int>
-
-    private static let reach: CGFloat = 10
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysDrag.ScrollWaits { SidewaysDrag.ScrollWaits() }
-
-    func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
-        let drag = SidewaysDrag()
-        drag.reach = Self.reach
-        drag.slack = 8
-        drag.ratio = 1.4
-        drag.overTaps = true
-        drag.delegate = context.coordinator
-        return drag
-    }
-
-    /// From rest where the swipe is recognized, and under the finger a little later.
-    private static func follow(_ dx: CGFloat) -> CGFloat {
-        guard abs(dx) < 2 * reach else { return dx }
-        return (dx < 0 ? -1 : 1) * max(0, abs(dx) - reach) * 2
-    }
-
-    func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
-        let dx = drag.travel.dx
-        switch drag.state {
-        case .began, .changed:
-            if drag.state == .began {
-                context.coordinator.began = Date()
-                slide.range = began()
-            }
-            guard !Theme.reduceMotion else { return }
-            // Over the first moments it glides to the finger, also from the middle of the last swipe's way.
-            let left = 1 - Date().timeIntervalSince(context.coordinator.began) / 0.2
-            withAnimation(left > 0 ? .interactiveSpring(response: 0.01 + 0.12 * left, dampingFraction: 1) : nil) {
-                slide.follow(Self.follow(dx))
-            }
-        case .ended:
-            let speed = drag.speed
-            // A flick counts however short it is. One back to where it came from takes the swipe back.
-            let goes = speed * dx < 0 && abs(speed) > 150 ? false : abs(dx) > 60 || abs(speed) > 250
-            let way = goes ? (dx < 0 ? 1 : -1) : 0
-            if Theme.reduceMotion { slide.step(way) } else { slide.settle(way, speed: speed) }
-        case .cancelled, .failed:
-            slide.settle(0)
-        default: break
-        }
     }
 }
 

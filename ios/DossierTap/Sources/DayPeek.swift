@@ -56,7 +56,7 @@ import SwiftUI
     }
 
     /// Something changed that a card may show. All of them are looked at again once nobody touches the screen, one at a
-    /// time: laying one out takes longer than a frame.
+    /// time: laying one out takes longer than a frame. Also with a day open: those not ready yet were laid out at the tap.
     func getReady() {
         due = []
         look(in: 0.4) { peek in
@@ -85,7 +85,7 @@ import SwiftUI
             MainActor.assumeIsolated {
                 // Out of sight: Today says so when it is back.
                 guard let self, self.stage?.window != nil, self.upcoming?() != nil else { return }
-                let calm = LaunchGate.isCalm && self.week == nil
+                let calm = LaunchGate.isCalm
                     && ProcessInfo.processInfo.systemUptime - FullRate.lastTouch > 0.6
                 if calm { work(self) } else { self.look(in: 0.4, work) }
             }
@@ -132,6 +132,7 @@ import SwiftUI
         stage.show(card, in: area, fraction: (CGFloat(index) + 0.5) / CGFloat(current.days.count),
                    direction: direction)
         AccessibilityNotification.ScreenChanged().post()
+        getReady()
     }
 
     func close() {
@@ -337,6 +338,8 @@ struct WeekStrip: View {
     @PageModel private var model: AppModel
     @Environment(AppRoute.self) private var route
     @Environment(DayPeek.self) private var peek
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @State private var place = Place()
     @State private var slide = WeekSlide()
 
@@ -353,13 +356,8 @@ struct WeekStrip: View {
     }
 
     var body: some View {
-        let shown = self.shown
         VStack(alignment: .leading, spacing: 0) {
-            if slide.week != 0 {
-                WeekBar(slide: slide, days: shown, today: model.todayDate)
-                    .padding(.bottom, 10)
-                    .transition(Theme.unfold)
-            }
+            WeekWords(slide: slide, days: days(of:), today: model.todayDate) { getReady() }
             perch
             tiles
         }
@@ -367,7 +365,7 @@ struct WeekStrip: View {
             place.top = top
         }
         .onAppear { getReady() }
-        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big,
+        .onChange(of: Shown(days: days, today: today, plan: plan, tight: tight, big: big,
                         headroom: headroom)) { _, _ in getReady() }
         .onReceive(model.objectWillChange) { _ in peek.getReady() }
         .onChange(of: route.tab) { _, tab in
@@ -381,19 +379,22 @@ struct WeekStrip: View {
         .onChange(of: model.todayDate) { _, _ in slide.reset() }
     }
 
-    /// The days of the week showing.
-    private var shown: [WeekDay] { slide.week == 0 ? days : model.weekStrip(slide.week) }
+    private func days(of week: Int) -> [WeekDay] { week == 0 ? days : model.weekStrip(week) }
+
+    /// The days of the week showing. Not read while the strip is drawn: it would be drawn again at every week swiped past.
+    private var shown: [WeekDay] { days(of: slide.week) }
 
     private var tiles: some View {
-        WeekPages(slide: slide) { page in
-            WeekTiles(days: page == 0 ? days : model.weekStrip(page), today: today, tight: tight, big: big, headroom: headroom,
+        let screen = ScreenSize(horizontal: hSize, vertical: vSize)
+        // To the edge of the screen on a phone; beside another column only as far as that one lets it (`paneInset`).
+        return WeekPages(slide: slide, weeks: model.weeksToShow, edge: screen.columns ? 8 : screen.margin) { page in
+            WeekTiles(days: days(of: page), today: today, tight: tight, big: big, headroom: headroom,
                       rising: nil) { index in
                 let shown = self.shown
                 guard shown.indices.contains(index), place.frame.width > 0 else { return }
                 peek.tap(index, in: week, model)
             }
         }
-        .swipesWeeks(slide) { model.weeksToShow }
         .onGeometryChange(for: Spot.self) { geo in
             let frame = geo.frame(in: .named(DayPeek.space))
             return Spot(frame: frame, floor: geo.bounds(of: .scrollView).map { frame.minY + $0.maxY })
@@ -610,7 +611,8 @@ struct PeekPage: View {
     var body: some View {
         Group {
             if day.rows.isEmpty && day.text == nil {
-                header.frame(maxHeight: .infinity)
+                // A rest day's words stand where a workout's name does (Henry, 2027-01-02), not halfway down the card.
+                header.frame(maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
