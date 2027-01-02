@@ -83,7 +83,7 @@ extension LaunchTour {
         title.tap(); pause(1.4)
         if let row = exact("Swimming") {
             sideways("name row", row, by: -150)
-            step("morph name removed", ["Remove Swimming"])
+            step("morph name removed", ["Delete Swimming"])
             shot("name removed")
             step("morph name removed undo", ["Undo"])
         } else { log("NOT FOUND Swimming"); dump("names swimming") }

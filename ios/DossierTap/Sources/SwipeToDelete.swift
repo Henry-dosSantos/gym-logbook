@@ -172,6 +172,9 @@ struct SidewaysScrub: UIGestureRecognizerRepresentable {
 struct RowSwipe: UIGestureRecognizerRepresentable {
     var enabled = true
     var allowsRightward: Bool
+    /// For a short list of names, where nothing is deleted by the swipe itself: it starts sooner, and from a thumb's
+    /// slanted way too.
+    var easy = false
     let changed: (CGFloat) -> Void
     /// Translation and velocity at release, or nil when the system cancelled the swipe.
     let ended: (CGFloat, CGFloat) -> Void
@@ -182,6 +185,11 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
     /// too: held to a straighter line than this it did nothing, and the row took it as a tap.
     func makeUIGestureRecognizer(context: Context) -> SidewaysDrag {
         let drag = SidewaysDrag()
+        if easy {
+            drag.reach = 16
+            drag.slack = 6
+            drag.ratio = 1.6
+        }
         drag.overTaps = true
         drag.isEnabled = enabled
         drag.allowsRightward = allowsRightward
@@ -194,13 +202,13 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
         drag.allowsRightward = allowsRightward
     }
 
-    /// How far a row moves for a finger that has gone `dx` sideways. The swipe is only recognized 30 pt in, and the
-    /// row used to jump those 30 pt in one frame. It starts from rest instead, goes twice as fast as the finger for
-    /// the next 30 pt, and from there it is under the finger.
-    static func follow(_ dx: CGFloat) -> CGFloat {
+    /// How far a row moves for a finger that has gone `dx` sideways. The swipe is only recognized `reach` (30 pt)
+    /// in, and the row used to jump those 30 pt in one frame. It starts from rest instead, goes twice as fast as the
+    /// finger for the next 30 pt, and from there it is under the finger.
+    static func follow(_ dx: CGFloat, reach: CGFloat = 30) -> CGFloat {
         let far = abs(dx)
-        guard far < 60 else { return dx }
-        return (dx < 0 ? -1 : 1) * max(0, far - 30) * 2
+        guard far < 2 * reach else { return dx }
+        return (dx < 0 ? -1 : 1) * max(0, far - reach) * 2
     }
 
     func handleUIGestureRecognizerAction(_ drag: SidewaysDrag, context: Context) {
@@ -213,7 +221,7 @@ struct RowSwipe: UIGestureRecognizerRepresentable {
             let left = 1 - Date().timeIntervalSince(context.coordinator.began) / 0.25
             withAnimation(left > 0 && !UIAccessibility.isReduceMotionEnabled
                           ? .interactiveSpring(response: 0.01 + 0.14 * left, dampingFraction: 1) : nil) {
-                changed(Self.follow(dx))
+                changed(Self.follow(dx, reach: drag.reach))
             }
         case .ended: ended(dx, drag.speed)
         case .cancelled, .failed: ended(0, 0)
@@ -367,15 +375,18 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
 struct NameSwipeAction {
     let label: String
     let symbol: String
+    var deletes = false
     let perform: () -> Void
 }
 
-/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Remove). Tap one to do it; swipe
+/// Swipe left to reveal a few actions (the workout name list's Rename, Merge and Delete). Tap one to do it; swipe
 /// back or tap another row to close. The row's own button keeps working. One row open at a time (`open`).
 struct NameSwipeRow<ID: Hashable, Content: View>: View {
     let id: ID
     @Binding var open: ID?
     let actions: [NameSwipeAction]
+    /// The swipe has taken the finger.
+    var began: () -> Void = {}
     @ViewBuilder let content: () -> Content
 
     @State private var offset: CGFloat = 0
@@ -392,14 +403,14 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                 HStack(spacing: 0) {
                     ForEach(actions.indices, id: \.self) { i in
                         let action = actions[i]
-                        // Black-and-white glass circles, the app's own control look (no system tints).
+                        // Glass circles, the app's own control look: black and white, and red for Delete.
                         Button {
                             close()
                             action.perform()
                         } label: {
                             Image(systemName: action.symbol)
                         }
-                        .buttonStyle(GlassCircleStyle())
+                        .buttonStyle(GlassCircleStyle(deletes: action.deletes))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityLabel(action.label)
                     }
@@ -416,7 +427,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
                 .offset(x: offset)
         }
         .clipped()
-        .gesture(RowSwipe(allowsRightward: open == id || offset < 0, changed: track, ended: release))
+        .gesture(RowSwipe(allowsRightward: open == id || offset < 0, easy: true, changed: track, ended: release))
         .reservesHorizontalDrag()
         .onChange(of: open) { _, now in
             if now != id, offset != 0, dragBase == nil { withAnimation(RowPull.settle()) { offset = 0 } }
@@ -431,6 +442,7 @@ struct NameSwipeRow<ID: Hashable, Content: View>: View {
 
     private func track(_ dx: CGFloat) {
         guard !actions.isEmpty else { return }
+        if dragBase == nil { began() }
         if open != nil, open != id { open = nil }
         if !swiped { swiped = true }
         let base = dragBase ?? (offset <= -reveal + 1 ? -reveal : 0)

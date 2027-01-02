@@ -569,6 +569,8 @@ struct GlassCapsuleStyle: ButtonStyle {
 /// A round glass button for an icon.
 struct GlassCircleStyle: ButtonStyle {
     var size: CGFloat = Theme.tap
+    /// Red, for a Delete.
+    var deletes = false
     var haptic: SensoryFeedback? = .impact(weight: .light)
 
     func makeBody(configuration: Configuration) -> some View {
@@ -576,10 +578,10 @@ struct GlassCircleStyle: ButtonStyle {
             .font(.body.weight(.semibold))
             // The circle keeps its size, so its icon stops growing where it still fits.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(deletes ? .white : Theme.text)
             .frame(width: size, height: size)
             .touchable(Circle(), short: Theme.tap - size)
-            .glassEffect(.regular, in: Circle())
+            .glassEffect(deletes ? .regular.tint(.red) : .regular, in: Circle())
             .glassEffectTransition(.identity)
             .modifier(ContrastEdge(shape: Circle()))
             .modifier(GlassPress(isPressed: configuration.isPressed))

@@ -7,7 +7,7 @@ import SwiftUI
 //   write a note, or a message to us                       square.and.pencil; a note already written: note.text
 //   add                                                    plus
 //   delete for good                                        trash; trash.fill on red
-//   take off a list, nothing deleted                       minus, minus.circle
+//   take off a list, nothing deleted                       minus, minus.circle (a swiped name on Today: trash.fill on red)
 //   put back what was just done                            arrow.uturn.backward
 //   back to how it was set at first                        arrow.counterclockwise
 //   the same workout again                                 repeat

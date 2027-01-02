@@ -64,6 +64,9 @@ run backAndForth "$work/1.txt" backAndForth
 echo "== Clear day and its Undo"
 run clearing "$work/1.txt" clearing
 
+echo "== A workout deleted from Today's name list"
+run removing "$work/1.txt" removing
+
 echo "== Today's workout switched for another"
 run switching "$work/1.txt" switching
 

@@ -125,7 +125,7 @@ struct DayListCard: View {
         HStack(spacing: 4) {
             Button {
                 withAnimation(Theme.spring) {
-                    model.changeDayList { if row.listed { $0.remove(row.name) } else { $0.add(row.name) } }
+                    if row.listed { _ = model.removeDay(row.name) } else { model.changeDayList { $0.add(row.name) } }
                 }
             } label: {
                 Image(systemName: row.listed ? "minus" : "plus").contentTransition(.symbolEffect(.replace))
