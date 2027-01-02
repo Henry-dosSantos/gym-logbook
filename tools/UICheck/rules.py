@@ -370,6 +370,8 @@ for part in ("barTools(", "barLeading(", "barRest(", "barDate(", "barTitle("):
         found.append(f"WorkoutView.swift, {part}...): widths, gaps and sizes come from `open` and `tools`, not from barCompact or barHoldsTools")
 if "BarMorph(" not in body("WorkoutView.swift", "private var morphBar", "\n    }\n"):
     found.append("WorkoutView.swift: the top bar's row is drawn by `BarMorph`")
+if "onScrollGeometryChange(for: BarZone.self)" not in workout:
+    found.append("WorkoutView.swift: the top bar folds and opens at two different heights (`BarZone`), or it turns round and round between them")
 # A TimelineView keeps the size it had at its last second: what stands around it takes its room from something else.
 if ".overlay {\n                    TimelineView" not in (root / "RestTimer.swift").read_text(encoding="utf-8"):
     found.append("RestTimer.swift: RestOverText's running time lies over a sample of it (+0:00), which has the room")

@@ -523,8 +523,12 @@ struct WorkoutView: View {
             guard under != bar.covers else { return }
             withAnimation(Theme.fade) { bar.covers = under }
         }
-        // Past the logging area, the top bar goes compact; back at the top it returns.
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
+        // Past the logging area, the top bar goes compact; back at the top it returns. Between the two it stays as it is:
+        // with one line for both, a page that came to rest there (the rep range opening moves it that far) turned the bar
+        // round and round.
+        .onScrollGeometryChange(for: BarZone.self) { BarZone($0.contentOffset.y + $0.contentInsets.top) } action: { _, zone in
+            guard zone != .between else { return }
+            let down = zone == .down
             guard down != bar.down else { return }
             withAnimation(barMotion) {
                 bar.down = down
@@ -1047,13 +1051,15 @@ struct WorkoutView: View {
     /// glass came in: for a third of a second the orange stood in a pill half as wide again, and the chart lay over Note.
     private var morphBar: some View {
         let facts = BarFacts(name: nameFit, overWords: roomForOverWords, shortDate: shortDate)
+        // Worked out once, not in each frame: Finish looks through the whole workout for what is left.
+        let buttons = barButtons
         return BarMorph(open: barCompact ? 0 : 1, tools: barHoldsTools ? 1 : 0) { open, tools in
             GlassEffectContainer(spacing: 8) {
                 BarRow(open: open, tools: BarToolsSize.size(tools)) {
                     barLeading(facts, open: open, tools: tools)
                     barTitle(facts.name, open: open, tools: tools)
                     barTools(tools)
-                    if !buttonsOnSide { barButtons }
+                    if !buttonsOnSide { buttons }
                 }
             }
         }
@@ -1208,9 +1214,11 @@ struct WorkoutView: View {
                     Text(words.dropLast(day.count + 1) + "\u{00A0}").fixedSize()
                 }
                 .clipped()
+                .opacity(barSeen(open))
                 Text(day)
                 DrawsOut(share: 1 - open, from: .leading) { ordinalMark(model.sessionDate.day).fixedSize() }
                     .clipped()
+                    .opacity(barSeen(1 - open))
             } else {
                 // The day comes first here ("31 Dec"): one closes as the other opens, side by side.
                 DrawsOut(share: open, from: .leading) { Text(words).fixedSize() }
@@ -4170,6 +4178,12 @@ private struct PlaceButton: View {
         .accessibilityLabel("Place, \(shown.title)")
         .accessibilityHint("Shows the places to choose from for this whole workout")
     }
+}
+
+/// Where the page is, for the top bar: open at the top, compact further down, and in between as it was.
+private enum BarZone: Equatable {
+    case top, between, down
+    init(_ y: CGFloat) { self = y > 64 ? .down : y < 36 ? .top : .between }
 }
 
 /// Where the workout page is scrolled to, for its top bar. A class of its own: in the page's state, each change worked out
