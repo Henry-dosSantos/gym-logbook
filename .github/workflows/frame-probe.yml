@@ -3,7 +3,7 @@ on: {push: {branches: [claude/project-thread-vcui3z]}}
 permissions: {contents: read}
 jobs:
   probe:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

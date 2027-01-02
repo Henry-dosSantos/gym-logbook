@@ -30,3 +30,15 @@ patch("PeekStage.swift", "            controller.view.layoutIfNeeded()", "      
 patch("HistoryScreen.swift", "            .modifier(DayFelt(finger: finger, selected: selected))", "            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Probe.month = $0 }\n            .modifier(DayFelt(finger: finger, selected: selected))")
 patch("HistoryScreen.swift", "            dayList(day, workouts: byDate[day] ?? [], today: today).id(day)", "            Probe.time(\"day built\") { dayList(day, workouts: byDate[day] ?? [], today: today).id(day) }", False)
 patch("HistoryScreen.swift", "        let days = model.history\n        let byDate", "        let _ = Probe.note(\"page drawn\", 1)\n        let days = model.history\n        let byDate")
+shutil.copy(here / "Shim.swift", S / "Shim.swift")
+for f in S.rglob("*.swift"):
+    t = f.read_text(); n = t.replace("\nimport WatchConnectivity\n", "\n#if canImport(WatchConnectivity)\nimport WatchConnectivity\n#endif\n")
+    if n != t: f.write_text(n)
+t = (S / "Fold.swift").read_text()
+t = re.sub(r"        if #available\(iOS 27.1, \*\) \{\n            guard.*?\n        \}\n", "", t, flags=re.S)
+t = re.sub(r"        if #available\(iOS 27.1, \*\) \{\n.*?\} else \{\n            self\n        \}\n", "        self\n", t, flags=re.S)
+t = t[:t.index("@available(iOS 27.1, *)")]
+(S / "Fold.swift").write_text(t)
+t = (S / "HealthSync.swift").read_text()
+a = t.index("        guard #available(iOS 27, *) else { return [] }\n"); b = t.index("    private func save(_ workout: FinishedWorkout)")
+(S / "HealthSync.swift").write_text(t[:a] + "        return []\n    }\n\n" + t[b:])
