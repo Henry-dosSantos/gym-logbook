@@ -1,0 +1,16 @@
+name: Frame probe
+on: {push: {branches: [claude/project-thread-vcui3z]}}
+concurrency: {group: frame-probe, cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v xcodegen || brew install xcodegen
+          python3 tools/FrameProbe/cut.py
+          cd ios/DossierTap && xcodegen generate
+          xcodebuild -scheme DossierTap -configuration Release -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath /tmp/dd ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1
+          grep -E "error:|BUILD" /tmp/b.log | sort -u | head -80; tail -5 /tmp/b.log
