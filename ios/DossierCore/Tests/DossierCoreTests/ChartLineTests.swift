@@ -415,10 +415,10 @@ final class ChartLineTests: XCTestCase {
     func testTheChartFitsWhatIsOnIt() {
         let loads = [100.0, 200, 150, 160, 90], places = [-1.0, -0.5, 0.2, 0.8, 1.6], none = Array(repeating: false, count: 5)
         let reach = chartReach(loads, at: places, easier: none)
-        // The sessions, and the line where it leaves through a side: not the sessions it comes from.
-        let enters = chartLine(at: 0, from: (-0.5, 200), to: (0.2, 150)), leaves = chartLine(at: 1, from: (0.8, 160), to: (1.6, 90))
-        XCTAssertEqual(reach.high, enters, accuracy: 0.001); XCTAssertEqual(reach.low, leaves, accuracy: 0.001)
-        XCTAssertLessThan(enters, 200); XCTAssertGreaterThan(leaves, 90)
+        // The sessions, and the line from the left side on, level with the one before. Not the one before that, nor the next.
+        XCTAssertEqual(reach.high, 200); XCTAssertEqual(reach.low, 150)
+        // A little of the chart lies left of its left side.
+        XCTAssertEqual(chartReach(loads, at: [-1, -0.02, 0.2, 0.8, 1.6], easier: none, beside: 0.03).low, 100)
         // The goal, as far as its line has come out.
         let goal = chartReach([100, 110], at: [0.2, 0.6], easier: [false, false], goal: (150, 0.5))
         XCTAssertEqual(goal.low, 100); XCTAssertEqual(goal.high, 130)
@@ -426,9 +426,14 @@ final class ChartLineTests: XCTestCase {
         XCTAssertEqual(chartReach([100, 110], at: [-3, -2], easier: [false, false], goal: (150, 1)).high, 150)
         XCTAssertEqual(chartReach([100, 110], at: [2, 3], easier: [false, false]).low, 100)
         XCTAssertEqual(chartReach([], at: [], easier: []).high, 0)
-        // Between two sessions far apart: only the line there, not the one before it.
+        // Between two sessions far apart: level with the one before.
         let gap = chartReach([100, 200, 300], at: [-4, 5, 9], easier: [false, false, false])
-        XCTAssertGreaterThan(gap.low, 110); XCTAssertLessThan(gap.high, 190)
+        XCTAssertEqual(gap.low, 100); XCTAssertEqual(gap.high, 100)
+        // A step on the way to the goal makes its room as it comes in.
+        func step(_ place: Double) -> Double {
+            chartReach([100, 110], at: [0.2, 0.6], easier: [false, false], goal: (150, 0.1), stairs: [(130, place)]).high
+        }
+        XCTAssertEqual(step(1.1), 114); XCTAssertEqual(step(0.97), 120, accuracy: 0.001); XCTAssertEqual(step(0.8), 130)
     }
 
     /// A light day and an easier one leave through the left side as the chart zooms: the reach follows a little at a time.
@@ -451,7 +456,9 @@ final class ChartLineTests: XCTestCase {
                 XCTAssertLessThanOrEqual(reach.low, loads[i] + 1e-9); XCTAssertGreaterThanOrEqual(reach.high, loads[i] - 1e-9)
             }
             if let last {
-                XCTAssertLessThan(abs(reach.low - last.low), 0.6); XCTAssertLessThan(abs(reach.high - last.high), 0.6)
+                // The line comes in level with the workout before the chart. As the next one leaves, that one gives up the
+                // little it has lost by standing further off: under 1 lb here, of workouts up to 60 lb apart.
+                XCTAssertLessThan(abs(reach.low - last.low), 0.8); XCTAssertLessThan(abs(reach.high - last.high), 0.8)
             }
             last = reach
             start += 0.5

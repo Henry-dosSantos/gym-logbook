@@ -59,3 +59,8 @@ public func usualRanges(_ points: [ProgressPoint], easier: [Bool]) -> [UsualRang
     }
     return out
 }
+
+/// How strongly the usual range's edges are drawn with that many days on the chart: in full for a year and a goal nine months
+/// ahead, gone by two years, where the line goes up and down so often that they only run through it. Between the two by
+/// degrees, as the chart zooms.
+public func usualStrength(days: Double) -> Double { max(0, min(1, (720 - days) / 80)) }

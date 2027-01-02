@@ -191,10 +191,7 @@ private struct StripLine: View, Equatable {
             guard let first = points.first, let last = points.last else { return }
             var path = Path()
             path.move(to: first)
-            for (a, b) in zip(points, points.dropFirst()) {
-                let dx = (b.x - a.x) * 0.25
-                path.addCurve(to: b, control1: CGPoint(x: a.x + dx, y: a.y), control2: CGPoint(x: b.x - dx, y: b.y))
-            }
+            for point in points.dropFirst() { path.step(to: point) }
             var area = path
             area.addLine(to: CGPoint(x: last.x, y: size.height))
             area.addLine(to: CGPoint(x: first.x, y: size.height))
@@ -206,7 +203,7 @@ private struct StripLine: View, Equatable {
                 let spot = place(goal)
                 var rule = Path()
                 rule.move(to: last)
-                rule.addLine(to: spot)
+                rule.step(to: spot)
                 context.stroke(rule, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 context.fill(Path(ellipseIn: CGRect(x: spot.x - 5, y: spot.y - 2.5, width: 5, height: 5)), with: .color(Theme.accent))
             }
