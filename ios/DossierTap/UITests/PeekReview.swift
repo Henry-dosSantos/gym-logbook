@@ -8,11 +8,16 @@ extension LaunchTour {
         tab("today")
         pause(1)
         guard let week = weekOnToday() else { return }
+        let detail = app.descendants(matching: .any).matching(identifier: "today.week.detail").firstMatch
+        let initial = week.map(\.screenPoint)
         shot("before")
         for (n, day) in week.enumerated() {
             mark("morph day \(n + 1) opens"); day.tap(); pause(1.5)
+            XCTAssertTrue(detail.exists, "Weekday \(n + 1) should show one workout in the home card")
+            checkWeekPositions(initial, selected: n)
             shot("day \(n + 1) open")
             mark("morph day \(n + 1) closes"); day.tap(); pause(1.3)
+            XCTAssertFalse(detail.exists, "Tapping the same day should restore Today")
         }
         alive("every day")
         shot("closed again")
@@ -28,18 +33,21 @@ extension LaunchTour {
         mark("drag five days in a row")
         for n in [0, 3, 6, 2, 5] { week[n].tap() }
         pause(1.6)
+        XCTAssertTrue(detail.exists)
+        checkWeekPositions(initial, selected: 5)
         shot("after five days in a row")
         mark("drag closed while opening"); week[5].tap(); week[1].tap(); week[1].tap(); pause(1.4)
+        XCTAssertFalse(detail.exists, "An interrupted close must leave no old card")
         shot("closed while opening")
-        // A thumb's swipe over the open box: it scrolls, or nothing happens. It never closes it or changes the tab.
+        // A thumb's swipe over the open card: it scrolls, or nothing happens. It never closes it or changes the tab.
         mark("morph open to scroll"); week[1].tap(); pause(1.4)
         let y = week[1].screenPoint.y
         let low = point(app.frame.width * 0.62, y - 75), high = point(app.frame.width * 0.74, y - 235)
-        mark("scroll in the box")
+        mark("scroll in the card")
         low.press(forDuration: 0.03, thenDragTo: high, withVelocity: 700, thenHoldForDuration: 0); pause(1.2)
         shot("scrolled in the box")
         high.press(forDuration: 0.03, thenDragTo: low, withVelocity: 700, thenHoldForDuration: 0); pause(1)
-        // The box itself: that day in History.
+        // The card itself: that day in History.
         mark("morph through to History"); point(app.frame.width * 0.4, y - 90).tap(); pause(2)
         alive("through to History")
         shot("the day in History")
@@ -48,10 +56,25 @@ extension LaunchTour {
         peekInWorkout()
     }
 
+    private var weekdayButtons: XCUIElementQuery {
+        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        return app.buttons.matching(NSPredicate(format: names.map { "label BEGINSWITH '\($0), '" }.joined(separator: " OR ")))
+    }
+
+    private func checkWeekPositions(_ initial: [CGPoint], selected: Int) {
+        let buttons = weekdayButtons.allElementsBoundByIndex.filter { $0.frame.width > 20 }
+            .sorted { $0.frame.minX < $1.frame.minX }
+        XCTAssertEqual(buttons.count, initial.count)
+        for (i, button) in buttons.prefix(initial.count).enumerated() {
+            XCTAssertEqual(button.frame.midX, initial[i].x, accuracy: 1)
+            XCTAssertEqual(button.frame.midY, initial[i].y, accuracy: 1)
+            XCTAssertEqual(button.isSelected, i == selected)
+        }
+    }
+
     /// The seven days, left to right, scrolled clear of the button pinned under the page and the tabs.
     private func weekOnToday() -> [XCUICoordinate]? {
-        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-        let days = app.buttons.matching(NSPredicate(format: names.map { "label BEGINSWITH '\($0), '" }.joined(separator: " OR ")))
+        let days = weekdayButtons
         guard days.firstMatch.waitForExistence(timeout: 4) else { broken("no week on Today", "week"); dump("week"); return nil }
         var frames = weekFrames(days)
         for _ in 0..<5 {

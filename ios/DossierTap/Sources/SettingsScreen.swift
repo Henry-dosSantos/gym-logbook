@@ -1441,21 +1441,22 @@ private struct ExportRow: View {
     var body: some View {
         // Never the file of a log that has changed since.
         let ready = made == source ? url : nil
+        let onScreen = model.route.tab == .settings
         ZStack {
             if let ready {
-                ShareLink(item: ready) { label }.buttonStyle(.row)
+                ShareLink(item: ready) { label() }.buttonStyle(.row)
             } else if failed {
-                Button { tries += 1 } label: { label }.buttonStyle(.row)
+                Button { tries += 1 } label: { label() }.buttonStyle(.row)
             } else {
-                HStack(spacing: 8) { label; Waiting() }
+                label(preparing: onScreen)
             }
         }
-        .task(id: Job(source: source, onScreen: model.route.tab == .settings, tries: tries)) { await make() }
+        .task(id: Job(source: source, onScreen: onScreen, tries: tries)) { await make() }
     }
 
-    private var label: some View {
-        kind == .sheet ? SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
-            : SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
+    private func label(preparing: Bool = false) -> some View {
+        SettingsRowLabel(title: kind == .sheet ? "Export as spreadsheet" : "Export for AI",
+                         systemImage: kind == .sheet ? "tablecells" : "sparkles", preparing: preparing)
     }
 
     private func make() async {

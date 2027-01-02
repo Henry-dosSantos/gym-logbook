@@ -870,12 +870,19 @@ struct SettingSwitch: View {
 struct SettingsRowLabel: View {
     let title: String
     let systemImage: String
+    var preparing = false
 
     var body: some View {
         HStack(spacing: Theme.group) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.medium))
-                .frame(width: 28)
+            Group {
+                if preparing {
+                    Waiting(symbol: systemImage)
+                } else {
+                    Image(systemName: systemImage)
+                }
+            }
+            .font(.body.weight(.medium))
+            .frame(width: 28)
             Text(title)
                 .font(.body.weight(.medium))
                 .multilineTextAlignment(.leading)
