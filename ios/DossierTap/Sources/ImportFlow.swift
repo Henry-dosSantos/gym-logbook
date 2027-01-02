@@ -122,6 +122,17 @@ struct ImportFlow: View {
         .holdsPages(way)
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { actions }
+        .overlay {
+            if isOpening {
+                // Keep the light at the edges while the page slides in. Fade out
+                // before the sheet's grabber and the phone's rounded corners.
+                FileEdgeGlow()
+                    .mask(LinearGradient(colors: [.clear, .white, .white, .white, .clear],
+                                         startPoint: .top, endPoint: .bottom))
+                    .ignoresSafeArea(.container)
+                    .allowsHitTesting(false)
+            }
+        }
         .animation(Theme.spring, value: stage)
         .animation(Theme.spring, value: aiText.isEmpty)
         .animation(Theme.quick, value: editingLine == nil)

@@ -1441,16 +1441,27 @@ private struct ExportRow: View {
     var body: some View {
         // Never the file of a log that has changed since.
         let ready = made == source ? url : nil
+        let onScreen = model.route.tab == .settings
         ZStack {
             if let ready {
                 ShareLink(item: ready) { label }.buttonStyle(.row)
             } else if failed {
                 Button { tries += 1 } label: { label }.buttonStyle(.row)
-            } else {
+            } else if onScreen {
                 HStack(spacing: 8) { label; Waiting() }
+            } else {
+                label
             }
         }
-        .task(id: Job(source: source, onScreen: model.route.tab == .settings, tries: tries)) { await make() }
+        .overlayPreferenceValue(WaitVisible.self) { waiting in
+            if waiting {
+                // Reach the edge of this SettingsCard, leaving its explanation below untouched.
+                FileEdgeGlow(compact: true)
+                    .padding(.horizontal, -Theme.inset)
+                    .padding(.vertical, -4)
+            }
+        }
+        .task(id: Job(source: source, onScreen: onScreen, tries: tries)) { await make() }
     }
 
     private var label: some View {
