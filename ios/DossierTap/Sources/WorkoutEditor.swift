@@ -740,7 +740,7 @@ private struct WeekChoice: View {
     let pick: (DayDate) -> Void
     /// The first day of the week on screen.
     @State private var start: DayDate
-    @State private var way = PageWay()
+    @State private var weeks: PageTurner<DayDate>
 
     private static let calendar = Calendar.log
 
@@ -753,6 +753,7 @@ private struct WeekChoice: View {
         self.logged = logged
         self.pick = pick
         _start = State(initialValue: Self.weekStart(day))
+        _weeks = State(initialValue: PageTurner(Self.weekStart(day)))
     }
 
     private static func weekStart(_ day: DayDate) -> DayDate {
@@ -774,12 +775,8 @@ private struct WeekChoice: View {
             .buttonStyle(.press)
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.text)
-            ZStack {
-                week
-                    .id(start)
-                    .transition(Theme.transition(.turn(way)))
-            }
-            .holdsPages(way, margin: 10)
+            StripPages(strip: weeks, shown: start, margin: 10) { week(from: $0) }
+                .onChange(of: start) { _, start in weeks.slide(to: start) }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -794,7 +791,7 @@ private struct WeekChoice: View {
         }
     }
 
-    private var week: some View {
+    private func week(from start: DayDate) -> some View {
         HStack(spacing: 4) {
             ForEach(0..<7, id: \.self) { i in dayButton(start.adding(days: i, Self.calendar)) }
         }
@@ -838,7 +835,6 @@ private struct WeekChoice: View {
     }
 
     private func show(_ first: DayDate) {
-        way.forward = first > start
         withAnimation(Theme.motion(Theme.snappy)) { start = first }
     }
 
