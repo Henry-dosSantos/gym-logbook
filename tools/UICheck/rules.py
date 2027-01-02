@@ -359,18 +359,6 @@ for path in sorted(root.rglob("*.swift")):
                 r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
             found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
 
-# A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
-# slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
-history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
-pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n                \}\n", history, re.S)
-if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick[1]):
-    found.append("HistoryScreen.swift: a day crossed by a finger only moves the ring (finger.over), it does not set `selected`")
-if "dayColorsShown?." in history:
-    found.append("HistoryScreen.swift: read dayColorsShown once for the month, not for each day")
-name = re.search(r"func comingName\(.*", history)
-if not name or "savedPlan" in name[0]:
-    found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
-
 # The workout's top bar goes compact in the middle of a flick. All of its row follows one number (`BarMorph`): something put
 # in, taken out or animated by itself stopped the row halfway (Henry, 2027-01-01: the "Rest over" pill broke on a scroll).
 workout = (root / "WorkoutView.swift").read_text(encoding="utf-8")
@@ -385,6 +373,18 @@ if "BarMorph(" not in body("WorkoutView.swift", "private var morphBar", "\n    }
 # A TimelineView keeps the size it had at its last second: what stands around it takes its room from something else.
 if ".overlay {\n                    TimelineView" not in (root / "RestTimer.swift").read_text(encoding="utf-8"):
     found.append("RestTimer.swift: RestOverText's running time lies over a sample of it (+0:00), which has the room")
+
+# A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
+# slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
+history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
+pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n                \}\n", history, re.S)
+if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick[1]):
+    found.append("HistoryScreen.swift: a day crossed by a finger only moves the ring (finger.over), it does not set `selected`")
+if "dayColorsShown?." in history:
+    found.append("HistoryScreen.swift: read dayColorsShown once for the month, not for each day")
+name = re.search(r"func comingName\(.*", history)
+if not name or "savedPlan" in name[0]:
+    found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
 
 for f in found:
     print("UI RULE " + f)
