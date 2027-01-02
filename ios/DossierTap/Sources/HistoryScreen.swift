@@ -874,7 +874,7 @@ struct HistoryScreen: View {
         let workout = saved ?? name.flatMap { rest ? nil : model.suggestedPlan($0, on: day) }
         return VStack(alignment: .leading, spacing: 0) {
             if let name {
-                dayCard(rows: workout?.exercises.isEmpty == false && !rest) {
+                dayCard(rows: (workout?.exercises.isEmpty == false || workout?.note != nil) && !rest) {
                     // The name switches the workout; the exercises below and Edit plan open the editor.
                     HStack(alignment: .lastTextBaseline, spacing: 8) {
                         Button {
@@ -923,6 +923,15 @@ struct HistoryScreen: View {
                                 .buttonStyle(.row)
                                 .transition(Theme.unfold)
                                 .accessibilityHint("Edit \(properName(exercise.name)) in the plan")
+                            }
+                            // Last, as on a day that is done.
+                            if let note = workout.note {
+                                Button { route.historyPlan = PlanTarget(date: day) } label: {
+                                    exerciseRow(PeekDay.Row(id: 0, name: "Note", texts: [note]), done: false)
+                                }
+                                .buttonStyle(.row)
+                                .transition(Theme.unfold)
+                                .accessibilityHint("Edit the plan")
                             }
                         }
                         .id(name)

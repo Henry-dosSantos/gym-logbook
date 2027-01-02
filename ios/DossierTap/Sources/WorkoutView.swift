@@ -304,10 +304,10 @@ struct WorkoutView: View {
         ToolbarItem(placement: .topBarTrailing) {
             // Icon only, so a long day title keeps its room.
             Button { cover = .note } label: {
-                Label { Text("Note") } icon: { NoteIcon(written: model.note != nil) }
+                Label { Text("Note") } icon: { NoteIcon(written: model.shownNote != nil) }
                     .labelStyle(.iconOnly)
             }
-            .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
+            .accessibilityLabel(model.shownNote == nil ? "Add note" : "Edit note")
         }
         // Its own glass, apart from Note, so the two never read as one control.
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -336,24 +336,27 @@ struct WorkoutView: View {
     /// The same with the RPE row on: one row more, so a long name gives up more and stays off a third line.
     private var crowded: Bool { snug && model.prefs.rpeOn && !model.warmupMode }
 
-    /// Where last time's note stands: under the name. A short phone has no point to spare above Log set, so there a
+    /// Where the plan's note and last time's stand: under the name. A short phone has no point to spare above Log set, so there a
     /// very short one shares the line with "Set 2 of 3 · Exercise 2 of 5", and a longer one opens from a word on it.
     private enum NoteSpot { case underName, onCount, folded, underLog }
 
     private var noteSpot: NoteSpot {
         guard lowPage, !columns else { return .underName }
+        // The count's line holds a cardio's last numbers.
+        if model.current.flatMap(cardioSpec) != nil { return .underName }
         guard showsCount else { return .underLog }
         // The weight picked last time has the line; the note opens from its icon, and one opened there stays open once
         // the first set is logged.
         if model.weightReason?.isPicked == true || noteOpen != nil && noteOpen == model.current { return .folded }
-        let short = (model.current.flatMap(model.lastNote)?.count ?? 0) <= 14
+        let notes = model.current.map(model.liftNotes) ?? []
+        let short = notes.count <= 1 && (notes.first?.text.count ?? 0) <= 14
         return short && typeSize <= .large ? .onCount : .folded
     }
 
     /// Why the first set opens at the weight it does. On a short phone last time's note comes before a raise.
     private var shownReason: AppModel.WeightReason? {
         guard let reason = model.weightReason, !model.warmupMode, let name = model.current else { return nil }
-        return lowPage && !columns && !reason.isPicked && model.lastNote(name) != nil ? nil : reason
+        return lowPage && !columns && !reason.isPicked && !model.liftNotes(name).isEmpty ? nil : reason
     }
 
     private func reasonLine(_ text: String, _ symbol: String) -> some View {
@@ -379,7 +382,7 @@ struct WorkoutView: View {
                 .foregroundStyle(Theme.accentInk)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(reason.text)
-                if noteSpot == .folded, model.lastNote(name) != nil { noteToggle(name, wordless: true) }
+                if noteSpot == .folded, !model.liftNotes(name).isEmpty { noteToggle(name, wordless: true) }
             }
             .id("reason-\(reason.isPicked)-" + name)
             .transition(Theme.transition(.push(way)))
@@ -391,12 +394,12 @@ struct WorkoutView: View {
                             .foregroundStyle(Theme.mid).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
-                } else if let note = model.lastNote(name) {
+                } else if let note = model.liftNotes(name).first {
                     let mark = Text(Image(systemName: "note.text")).foregroundStyle(Theme.finished)
                     if noteSpot == .onCount {
-                        Text("\(mark) \(note)")
+                        Text("\(mark) \(note.text)")
                             .lineLimit(1).minimumScaleFactor(0.75)
-                            .accessibilityLabel("Note from last time: \(note)")
+                            .accessibilityLabel(note.spoken)
                     } else {
                         noteToggle(name, wordless: typeSize > .xLarge)
                     }
@@ -429,22 +432,27 @@ struct WorkoutView: View {
         .buttonStyle(.press)
         .padding(-12)
         // Without the icon's own name in front.
-        .accessibilityLabel("Last time’s note")
+        .accessibilityLabel(model.planNote(name) == nil ? "Last time’s note" : "Your plan’s note")
         .accessibilityHint(open ? "Closes it" : "Opens it")
     }
 
-    /// What was written on this exercise the last time it was done.
+    /// What the plan says on this exercise, and what was written on it the last time it was done.
     @ViewBuilder
     private var lastNote: some View {
-        if let name = model.current, cardioSpec(name) == nil, let note = model.lastNote(name) {
-            let mark = Text("\(Image(systemName: "note.text")) Last time").fontWeight(.semibold).foregroundStyle(Theme.finished)
-            Text("\(mark)  \(note)")
-                .font(.subheadline)
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Note from last time: \(note)")
+        if let name = model.current, case let notes = model.liftNotes(name), !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(notes, id: \.planned) { note in
+                    let mark = Text("\(Image(systemName: "note.text")) \(note.planned ? "Plan" : "Last time")")
+                        .fontWeight(.semibold).foregroundStyle(Theme.finished)
+                    Text("\(mark)  \(note.text)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(note.spoken)
+                }
+            }
                 .id("note-" + name)
                 .transition(noteSpot == .folded ? Theme.unfold : Theme.transition(.push(way)))
         }
@@ -714,7 +722,7 @@ struct WorkoutView: View {
 
     @ViewBuilder
     private var noteCard: some View {
-        if let note = model.note {
+        if let note = model.shownNote {
             Button {
                 cover = .note
             } label: {
@@ -1086,7 +1094,7 @@ struct WorkoutView: View {
     /// Note and Finish, each in its own glass.
     @ViewBuilder private var barButtons: some View {
         Button { cover = .note } label: {
-            NoteIcon(written: model.note != nil)
+            NoteIcon(written: model.shownNote != nil)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .frame(width: 44, height: 44)
@@ -1094,8 +1102,8 @@ struct WorkoutView: View {
         }
         .buttonStyle(.press)
         .glassEffect(.regular.interactive(), in: Circle())
-        .accessibilityLabel(model.note == nil ? "Add note" : "Edit note")
-        .largeWhenHeld(model.note == nil ? "Add note" : "Edit note", model.note == nil ? "square.and.pencil" : "pencil.line")
+        .accessibilityLabel(model.shownNote == nil ? "Add note" : "Edit note")
+        .largeWhenHeld(model.shownNote == nil ? "Add note" : "Edit note", model.shownNote == nil ? "square.and.pencil" : "pencil.line")
         // Until then Log set is the one solid button on the page.
         let ready = model.nothingLeftToLog
         Button {
@@ -2166,7 +2174,8 @@ struct WorkoutView: View {
                         .accessibilityLabel(exercise?.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
                     }
                 } }
-                if let note = exercise?.note {
+                // The plan's own stands under the exercise's name already.
+                if let note = exercise?.note, !sameNote(note, model.planNote(name)) {
                     Button {
                         cover = .writeNote(.exercise(name, note))
                     } label: {
@@ -2635,7 +2644,7 @@ struct WorkoutView: View {
     @ViewBuilder
     private var doneToday: some View {
         let listed = model.workoutSteps.count > 1
-        if listed || model.note != nil {
+        if listed || model.shownNote != nil {
             Text("Workout").font(.title3.bold()).padding(.top, 8)
                 .transition(Theme.unfold)
         }
@@ -3877,12 +3886,16 @@ struct SetEditSheet: View {
 
 // MARK: - Note
 
+private extension AppModel.LiftNote {
+    var spoken: String { (planned ? "Note from your plan: " : "Note from last time: ") + text }
+}
+
 /// One note for the workout, kept in the log as a "Note: ..." line.
 struct NoteSheet: View {
     /// What to do with the words once the card is gone, in place of saving them here.
     var onSave: ((String) -> Void)?
     @EnvironmentObject private var model: AppModel
-    private var saved: String { model.waitingNote ?? model.note ?? "" }
+    private var saved: String { model.waitingNote ?? model.shownNote ?? "" }
     @CloseCard private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool

@@ -547,8 +547,11 @@ struct HomeView: View {
         if let saved = model.plans.plan(on: model.todayDate), normalizeDay(saved.dayName).key == choice?.key {
             plan.carried = saved.carried
             plan.effort = saved.effort
+            plan.note = saved.note
             for i in plan.exercises.indices {
-                plan.exercises[i].aim(at: saved.exercise(plan.exercises[i].name, model.settings.aliases)?.targets ?? [])
+                let own = saved.exercise(plan.exercises[i].name, model.settings.aliases)
+                plan.exercises[i].aim(at: own?.targets ?? [])
+                plan.exercises[i].note = own?.note
             }
         }
         return plan
@@ -1099,6 +1102,10 @@ struct HomeView: View {
             // Another workout's exercises take over from the last one's, under a line that runs across. So do the words of a
             // workout without any: unfolding above the list, they lay over the exercises on their way out.
             SharedStack {
+                if let note = plan.note, !plan.isRest {
+                    PlanNoteLine(text: note).padding(.bottom, gives ? 8 : 12)
+                        .transition(Theme.unfold)
+                }
                 if exercises.isEmpty && !plan.isRest {
                     Text(isClassDay(plan.dayName) ? ClassHeartWords.plan
                          : isCardioDay(plan.dayName) ? "Choose the activity and duration when you train." : "Add exercises in Edit plan.")
@@ -1145,6 +1152,7 @@ struct HomeView: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                             .padding(.top, 3)
                                     }
+                                    if let note = exercise.note { PlanNoteLine(text: note).padding(.top, 4) }
                                     if !exercise.sets.isEmpty {
                                         if gives { Give(4, 7) }
                                         PlanSets(name: exercise.name, sets: exercise.sets, rpes: rpes, byRow: byRow, roomy: big)
@@ -1154,7 +1162,7 @@ struct HomeView: View {
                                     // The Completed card's spacing: a numbered line ends in 6 pt of its own.
                                     if gives { Give(byRow ? 6 : 10, byRow && !exercise.sets.isEmpty ? 8 : 15) }
                                 }
-                                .id([AnyHashable(exercise.sets), AnyHashable(rpes), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
+                                .id([AnyHashable(exercise.sets), AnyHashable(exercise.note), AnyHashable(rpes), AnyHashable(byRow), AnyHashable(model.unit(exercise.name))])
                                 .transition(Theme.change)
                             }
                             .foregroundStyle(Theme.text)

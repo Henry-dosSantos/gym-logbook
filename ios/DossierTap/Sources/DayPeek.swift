@@ -337,7 +337,8 @@ struct PeekDay: Equatable {
     @MainActor private mutating func read(_ workout: PlannedWorkout, _ model: AppModel) {
         title = workout.dayName.isEmpty ? "Workout" : workout.dayName
         rows = workout.exercises.enumerated().map { Row(planned: $1, id: $0, model) }
-        if rows.isEmpty {
+        if let note = workout.note { rows.append(Row(id: rows.count, name: "Note", texts: [note])) }
+        if workout.exercises.isEmpty {
             text = isClassDay(workout.dayName) ? ClassHeartWords.plan
                 : isCardioDay(workout.dayName) ? "Choose the activity and duration when you train." : "No exercises yet."
         }
@@ -396,6 +397,7 @@ extension PeekDay.Row {
         }
         count = exercise.sets.isEmpty ? (cardioSpec(exercise.name) == nil ? "No sets yet" : "Cardio")
             : Format.setCount(exercise.sets.count) + (Self.weighed(exercise.sets) ? " · \(unit)" : "")
+        if let note = exercise.note { texts = [note] }
     }
 
     /// A weight in it that needs its unit said.
