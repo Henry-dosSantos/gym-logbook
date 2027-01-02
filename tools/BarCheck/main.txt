@@ -1,3 +1,5 @@
+@MainActor var dark = 0
+@MainActor var round_ = 0
 @MainActor func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 /// Runs the bar down and back up in a window, and looks at every frame where its parts stand.
 @MainActor func run<B: View>(_ tag: String, _ state: String, _ width: CGFloat, title: String, _ make: (Model, Place) -> B) -> Int {
@@ -28,9 +30,18 @@
             if i % 3 == 0 || !faults.isEmpty {
                 print(tag, state, title, Int(width), down ? "down" : "up", i, String(format: "orange %.0f-%.0f pill %.0f-%.0f name %.0f-%.0f tools %.0f-%.0f note %.0f-%.0f", orange.0, orange.1, pill.0, pill.1, name.0, name.1, tools.0, tools.1, note.0, note.1), faults)
             }
-            if state == "over", width == 402, title == "Legs", i % 3 == 0, i < 30, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            if state == "over", let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/bar/\(tag)-\(down ? "a" : "b")-\(String(format: "%02d", i)).png"))
+                // The brightest point of the pill: its words. Dark, they can't be read.
+                var bright: CGFloat = 0
+                let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+                for px in stride(from: Int((pill.0 + 6) * scale), to: Int((pill.1 - 6) * scale), by: 1) {
+                    for py in stride(from: Int(14 * scale), to: Int(44 * scale), by: 1) {
+                        if let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB) { bright = max(bright, c.redComponent) }
+                    }
+                }
+                if bright < 0.6 { dark += 1; print("DARK", tag, title, round_, down ? "down" : "up", i, bright) }
+                if round_ == 0, i % 2 == 0, i < 24 { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/bar/\(title)-\(tag)-\(down ? "a" : "b")-\(String(format: "%02d", i)).png")) }
             }
         }
         wait(0.4)
@@ -43,10 +54,14 @@
         NSApplication.shared.setActivationPolicy(.regular)
         try? FileManager.default.createDirectory(atPath: "/tmp/bar", withIntermediateDirectories: true)
         var old = 0, new = 0
-        for (width, title) in [(402, "Legs"), (375, "Legs"), (440, "Push"), (402, "Shoulders and Arms")] as [(CGFloat, String)] {
-            for state in ["over", "ring", "date"] {
-                old += run("OLD", state, width, title: title) { Old.Bar(model: $0, bar: $1) }
-                new += run("NEW", state, width, title: title) { New.Bar(model: $0, bar: $1) }
+        for r in 0..<4 {
+            round_ = r
+            for (width, title) in [(402, "Legs"), (440, "Push")] as [(CGFloat, String)] {
+                dark = 0
+                old += run("OLD", "over", width, title: title) { Old.Bar(model: $0, bar: $1) }
+                print("DARK FRAMES old", title, r, dark); dark = 0
+                new += run("NEW", "over", width, title: title) { New.Bar(model: $0, bar: $1) }
+                print("DARK FRAMES new", title, r, dark)
             }
         }
         print("FRAMES WITH A FAULT old \(old) new \(new)")
