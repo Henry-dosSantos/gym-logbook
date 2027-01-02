@@ -9,7 +9,7 @@
     let window = NSWindow(contentRect: NSRect(x: 50, y: 300, width: width, height: 90), styleMask: [.borderless], backing: .buffered, defer: false)
     window.contentView = host
     window.orderFrontRegardless()
-    wait(0.8)
+    wait(0.5)
     var bad = 0
     for down in [true, false] {
         withAnimation(.smooth(duration: 0.28)) { place.down = down }
@@ -33,7 +33,7 @@
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/bar/\(tag)-\(down ? "a" : "b")-\(String(format: "%02d", i)).png"))
             }
         }
-        wait(0.5)
+        wait(0.4)
     }
     window.orderOut(nil)
     return bad
