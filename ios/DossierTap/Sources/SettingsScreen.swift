@@ -125,7 +125,8 @@ struct SettingsScreen: View {
         if matches("apple watch layout buttons wrist") { watchCard }
         if timer { restCard }
         if progression { progressionCard }
-        if matches("training rep ranges reps progression every exercise") { repRangesCard }
+        // Progression's own card already leads there.
+        if !progression && matches("training rep ranges reps progression every exercise") { repRangesCard }
         if graph { graphCard }
         if likely { likelyCard }
         if advanced { advancedCard }
@@ -339,7 +340,7 @@ extension SettingsScreen {
             destination("Apple Watch", "applewatch", blurb: "How the logging buttons are laid out on your wrist.",
                         value: model.prefs.watchLayout == WatchLayout.both ? "Both at once" : "One at a time") { watchCard }
             rowDivider()
-            destination("Apple Health", "heart", blurb: "Saves your workouts to Health, and reads walks and your heart rate in classes from your Watch.", value: healthOn || healthReads || healthClasses ? "On" : "Off") { healthCard }
+            destination("Apple Health", "heart", blurb: "Saves your workouts, and reads cardio and class heart rate from your Watch.", value: healthOn || healthReads || healthClasses ? "On" : "Off") { healthCard }
         }
         SettingsGroup(title: "Data and help") {
             destination("Your log", "doc.text", blurb: "Import, export or read your whole log.") { logExportCard }
@@ -565,7 +566,7 @@ extension SettingsScreen {
         let increment = model.scale.shown(rule.increment)
         let units = model.prefs.units
         SettingsSection(title: "Progression") {
-            SettingsCard(explain: "The top of the range, unless an exercise has its own. Dossier suggests one more rep each time until you get there.") {
+            SettingsCard(explain: "The top of the range, unless an exercise has its own. Dossier suggests one more rep each time until you get there.", rows: true) {
                 SettledValue(value: defaultRepRange(model.settings).upperBound,
                              save: { reps in withAnimation(Theme.quick) { model.setTopReps(reps) } }) { top in
                     StepperRow(title: "Reps to move up",
@@ -574,6 +575,9 @@ extension SettingsScreen {
                                decrease: { top.wrappedValue -= 1 }, increase: { top.wrappedValue += 1 })
                         .animation(Theme.quick, value: top.wrappedValue)
                 }
+                .padding(.vertical, 12)
+                Divider()
+                destination("Rep ranges", "arrow.up.and.down.text.horizontal", blurb: "Give any exercise its own range.", scrollBar: true) { RepRangeList() }
             }
             // The same step as the workout's − and +: 5 lb or 2.5 kg.
             SettingsCard(explain: "How much heavier the next weight is. After two workouts in a row at the top of the range, add this and aim for one rep under the top.") {
@@ -1354,7 +1358,7 @@ extension SettingsScreen {
     fileprivate var healthCard: some View {
         SettingsSection(title: "Apple Health") {
             VStack(alignment: .leading, spacing: 8) {
-                SettingToggle("Save workouts to Health", "Saves a copy of each workout when you tap Finish, so it is listed with your other workouts there. The copy has the kind of workout, its name, the start and end time and the number of sets. Your exercises, weights and reps stay in Dossier. Workouts from before you turned it on are not added.", isOn: Binding(
+                SettingToggle("Save workouts to Health", "Tap Finish and Health gets the workout’s type, name, start and end time, and number of sets. Exercises, weights and reps stay in Dossier. Earlier workouts aren’t added.", isOn: Binding(
                     get: { healthOn && health.status != .unavailable },
                     set: { on in Task { await health.setEnabled(on) } }
                 ))
@@ -1375,7 +1379,7 @@ extension SettingsScreen {
                 .padding(.horizontal, Theme.inset)
             }
             VStack(alignment: .leading, spacing: 8) {
-                SettingToggle("Cardio from Apple Watch", "Walks, runs and other cardio your Watch recorded in the last week are offered on the Cardio card: the kind, the time and the distance, nothing else. Nothing is logged until you tap Add.", isOn: Binding(
+                SettingToggle("Cardio from Apple Watch", "Offers the last week’s walks, runs and other cardio on the Cardio card. Reads only type, time and distance. Nothing is logged until you tap Add.", isOn: Binding(
                     get: { healthReads && health.status != .unavailable },
                     set: { on in Task { await health.setReads(on) } }
                 ))
@@ -1387,7 +1391,7 @@ extension SettingsScreen {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                SettingToggle("Heart rate in classes", "Shows your average and highest heart rate and your time in each zone after a class. Start a workout on your Watch before class, or there is too little to read. It is saved with the class. The zones are the ones your Watch uses. They need iOS 27 and your date of birth in the Health app.", isOn: Binding(
+                SettingToggle("Heart rate in classes", "Saves your average and highest heart rate and time in each Watch zone with the class. Start a workout on your Watch before class, or there’s too little to read. Zones need iOS 27 and your date of birth in Health.", isOn: Binding(
                     get: { healthClasses && health.status != .unavailable },
                     set: { on in Task { await health.setReadsClasses(on) } }
                 ))
@@ -1399,7 +1403,7 @@ extension SettingsScreen {
                 }
             }
             // True as written: `HealthSync`, and `logForICloud` for the backup. Change it with what is done there.
-            PrivacyNote("Dossier has no servers and no accounts, so nothing here is sent to us or anyone else unless you email a problem report yourself, and you see all of it first. Walks, runs and rides from your Watch are only offered to you, and saved in your log if you tap Add. Your heart rate is saved with the class it was read for. Both are kept on this \(Device.name), and Dossier\u{2019}s iCloud backup leaves them out. The rest of your log is backed up to your own iCloud when iCloud Drive is on, and you can restore it any time in Settings, under Backups.")
+            PrivacyNote("Dossier has no servers or accounts. Nothing is sent to us or anyone else unless you email a problem report, and you see all of it first. Watch cardio and heart rate stay on this \(Device.name), out of Dossier’s iCloud backup. The rest of your log is backed up to your own iCloud when iCloud Drive is on. Restore it any time in Settings, under Backups.")
                 .padding(.horizontal, Theme.inset)
         }
         .animation(Theme.snappy, value: health.status)

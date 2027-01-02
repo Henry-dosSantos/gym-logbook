@@ -12,6 +12,7 @@ struct DossierApp: App {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         // The recap always shows set details now; the old layout choice is gone.
         UserDefaults.standard.removeObject(forKey: "home.recapLayout")
+        OneRMCalculator.startOnAuto()
     }
     @StateObject private var model = AppModel.shared
     private let route = AppRoute.shared
@@ -61,7 +62,10 @@ struct DossierApp: App {
         .onChange(of: model.prefs.appearance) { _, look in LaunchPicture.follow(look, phoneIsLight: Self.phoneIsLight) }
         .onChange(of: scenePhase) { old, phase in
             // Behind the system's picture of the app, so it opens on Today and never turns to it in view.
-            if old == .background { model.showForgotten() }
+            if old == .background {
+                model.showForgotten()
+                OneRMCalculator.startOnAuto()
+            }
             // Write the log out as soon as the app leaves the foreground; pick up a new day on return.
             Disk.waits = phase != .active
             if phase != .active {
