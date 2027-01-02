@@ -1541,7 +1541,8 @@ struct WorkoutView: View {
                         }, changed: { _ in }, ended: { _ in }))
                         .scaleEffect(trashShown ? 0.97 : 1, anchor: .leading)
                         .gesture(liftSwipe(now))
-                        .reservesHorizontalDrag()
+                        // With nothing to go to on either side, a swipe here changes tabs too.
+                        .reservesHorizontalDrag(model.workoutName(forward: true) != nil || model.workoutName(forward: false) != nil)
                         // Takes back the band's room in the layout: the name wraps where it did, and the buttons
                         // beside it (drawn above) keep their taps.
                         .padding(.trailing, -Self.nameSwipeReach)

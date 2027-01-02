@@ -74,6 +74,9 @@ struct HoldToDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresenta
             return true
         }
 
+        /// A page under the finger has it: a slow swipe would otherwise take hold of something on the page too.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { !PageGesture.tracking }
+
         func lock(_ hold: UIGestureRecognizer) {
             PageGesture.hold()
             HoldGate.began()

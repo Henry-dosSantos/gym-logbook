@@ -2973,7 +2973,7 @@ private struct TrendExplorer: View {
                         }
                         .allowsHitTesting(!alone)
                     }
-                    .reservesHorizontalDrag()
+                    .reservesHorizontalDrag(!alone)
                     .coachMark(.plot)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(name), \(visible.count) \(visible.count == 1 ? "workout" : "workouts"), \(dateText)" + (alone ? "" : " to \(endText)") + (span.map { ", \($0)" } ?? "") + (written.map { ". Note: \($0)" } ?? ""))

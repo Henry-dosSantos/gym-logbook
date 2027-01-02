@@ -258,7 +258,7 @@ enum RowPull {
 
 /// Swipe left to reveal a red Delete, then tap it to delete. A swipe alone never deletes: the row stops a little
 /// past the button however far it is pulled (a full swipe used to delete, which a slanted scroll could do by
-/// accident). Tap the row to act on it, tap it while Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its sideways
+/// accident). Tap the row to act on it, tap it while Delete shows to close. One row open at a time (`open` is shared by the list). The row reserves its leftward
 /// drags from the tab pager, so revealing Delete never changes tabs; vertical drags still scroll.
 struct SwipeToDelete<ID: Hashable, Content: View>: View {
     let id: ID
@@ -315,7 +315,9 @@ struct SwipeToDelete<ID: Hashable, Content: View>: View {
         .clipped()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
         .gesture(RowSwipe(allowsRightward: isOpen || offset < 0, changed: track, ended: release))
-        .reservesHorizontalDrag()
+        // Closed it goes only left: a swipe to the right changes tabs.
+        .reservesLeftwardDrag()
+        .reservesHorizontalDrag(isOpen)
         .onChange(of: open) { _, now in
             if now != id, offset != 0, dragBase == nil, !removing { withAnimation(RowPull.settle()) { offset = 0 } }
         }

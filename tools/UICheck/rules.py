@@ -414,6 +414,18 @@ for path in sorted(root.rglob("*.swift")):
         if re.search(r"CGSize\(width: [^,]*\.width \+ \([^,]*\.width - [^,]*\.width\) \*", l):
             found.append(f"{path.name}:{i + 1}: words in a width on its way from one to another wrap: report the wider one (LiftLine)")
 
+# A quick sideways swipe changes tabs wherever it starts, unless something there moves sideways itself (Henry, 2027-01-02: no
+# swipe that began on History's calendar changed tabs). What is only held and slid over uses `holdsBeforePaging`.
+MOVES = (r"SidewaysScrub|RowSwipe\(|swipesNames\(|liftSwipe\(|StripTouch\(|WeekSwipe|chartGestures\(|ScrollView\(\.horizontal"
+         r"|A swipe across the card|if peek\.week|NoteDeleteSwipe")
+for path in sorted(root.rglob("*.swift")):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, l in enumerate(lines):
+        if ".reservesHorizontalDrag(" in l and not re.search(MOVES, "\n".join(lines[max(0, i - 50):i + 1])):
+            found.append(f"{path.name}:{i + 1}: nothing here moves sideways, so a swipe must change tabs (holdsBeforePaging for a hold)")
+if "reservesHorizontalDrag" in body("HistoryScreen.swift", "StripPages(strip: months", ".coachMark(.days)"):
+    found.append("HistoryScreen.swift: a quick swipe on the month changes tabs (holdsBeforePaging)")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

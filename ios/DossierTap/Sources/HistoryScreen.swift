@@ -19,6 +19,8 @@ struct HistoryScreen: View {
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
+    /// More years than fit beside each other.
+    @State private var yearsScroll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: DayDate.self)
     @State private var editing: PastEdit?
@@ -460,7 +462,11 @@ struct HistoryScreen: View {
                     .padding(.horizontal, 4)
                 }
                 .scrollIndicators(.hidden)
-                .reservesHorizontalDrag()
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width > $0.containerSize.width + 1 } action: { _, on in
+                    yearsScroll = on
+                }
+                .reservesHorizontalDrag(yearsScroll)
                 .onAppear { reader.scrollTo(jumpYear, anchor: .center) }
                 .onChange(of: jumpYear) { _, y in
                     withAnimation(reduceMotion ? nil : Theme.snappy) { reader.scrollTo(y, anchor: .center) }
@@ -581,7 +587,8 @@ struct HistoryScreen: View {
             .modifier(DayFelt(finger: finger, selected: selected))
             .overlay(alignment: .bottomTrailing) { todayInGrid(away && spot == .bottomTrailing, dayHeight) }
             .overlay(alignment: .topLeading) { todayInGrid(away && spot == .topLeading, dayHeight) }
-            .reservesHorizontalDrag()
+            // A quick swipe changes tabs here as anywhere. Only a finger that rests first slides over the days.
+            .holdsBeforePaging()
             if away, spot == nil {
                 HStack {
                     Spacer()

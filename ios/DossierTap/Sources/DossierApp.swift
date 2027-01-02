@@ -401,8 +401,15 @@ struct RootView: View {
 /// Resolve bounds at touch-down. Moving a page never publishes geometry changes.
 private final class DragRegion: UIView {
     static let regions = NSHashTable<DragRegion>.weakObjects()
-    /// Only drags toward the left are kept from the pager (a row that swipes left); rightward ones still page.
-    var leftwardOnly = false
+    enum Keeps {
+        /// Every sideways drag.
+        case all
+        /// Only drags toward the left (a row that swipes left); rightward ones still page.
+        case leftward
+        /// None, but a finger resting here first takes hold of something: the pager waits until the hold is off.
+        case holds
+    }
+    var keeps = Keeps.all
     /// A region in a hidden or transparent ancestor (a view on its way out) must not reserve touches.
     var isHiddenOnScreen: Bool {
         var view: UIView? = self
@@ -420,10 +427,10 @@ private final class DragRegion: UIView {
 }
 
 private struct ReservedDrag: UIViewRepresentable {
-    var leftwardOnly = false
+    var keeps = DragRegion.Keeps.all
     func makeUIView(context: Context) -> DragRegion {
         let view = DragRegion()
-        view.leftwardOnly = leftwardOnly
+        view.keeps = keeps
         view.isUserInteractionEnabled = false
         return view
     }
@@ -431,10 +438,15 @@ private struct ReservedDrag: UIViewRepresentable {
 }
 
 extension View {
-    func reservesHorizontalDrag() -> some View { background { ReservedDrag() } }
+    /// Keeps every sideways drag from the tab pager: only for what moves sideways itself, and only while it can.
+    func reservesHorizontalDrag(_ on: Bool = true) -> some View {
+        background { if on { ReservedDrag() } }
+    }
+    /// For what is held and then slid over: a hold may drift a little, and a finger that sets off at once changes tabs.
+    func holdsBeforePaging() -> some View { background { ReservedDrag(keeps: .holds) } }
     /// Keeps leftward drags from the tab pager; a drag to the right still changes tabs.
     func reservesLeftwardDrag(_ on: Bool = true) -> some View {
-        background { if on { ReservedDrag(leftwardOnly: true) } }
+        background { if on { ReservedDrag(keeps: .leftward) } }
     }
 }
 
@@ -705,6 +717,8 @@ private struct PhonePages<Today: View, Workout: View>: UIViewControllerRepresent
 /// Keep tracking in window coordinates while the page moves beneath the finger.
 private final class PageDrag: UIPanGestureRecognizer {
     private(set) var origin = CGPoint.zero
+    /// The finger landed on something to hold (`holdsBeforePaging`): 10 pt, by when its hold is off.
+    var waits = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         if numberOfTouches == 0, let touch = touches.first {
@@ -723,7 +737,7 @@ private final class PageDrag: UIPanGestureRecognizer {
         // Nothing but sideways: take it at once. Anything else gets until 10 pt (where a scroll view would start
         // anyway) to show which way it is going: a thumb about to scroll often drifts a few points across first, and
         // a quick flick often starts on a slant.
-        if dx > dy * 3 { state = .began }
+        if dx > dy * 3, !waits { state = .began }
         else if max(dx, dy) >= 10 { state = dx > dy * PageDrag.slant ? .began : .failed }
     }
 
@@ -1760,8 +1774,9 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
             $0.window === view.window && $0.isDescendant(of: view) && !$0.isHiddenOnScreen
                 && $0.bounds.contains(touch.location(in: $0))
         }
-        if under.contains(where: { !$0.leftwardOnly }) { return false }
-        leftReserved = !under.isEmpty
+        if under.contains(where: { $0.keeps == .all }) { return false }
+        leftReserved = under.contains { $0.keeps == .leftward }
+        (gestureRecognizer as? PageDrag)?.waits = under.contains { $0.keeps == .holds }
         return true
     }
 
