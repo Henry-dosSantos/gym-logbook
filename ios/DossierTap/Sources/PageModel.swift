@@ -25,6 +25,9 @@ import SwiftUI
         }
     }
 
+    /// Has yet to be drawn with what changed.
+    var isBehind: Bool { behind }
+
     /// Differs once the page would look different.
     var mark: Int { behind ? news + 1 : news }
 
