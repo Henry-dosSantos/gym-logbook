@@ -52,8 +52,6 @@ struct HomeView: View {
     @State private var showSaveProblem = false
     /// An iPhone SE, or an iPhone Duo closed (as `tight`, without what stands over the page).
     @State private var shortPage = false
-    @State private var headlineVisible = false
-    @State private var perchVisible = false
 
     private var screen: ScreenSize { ScreenSize(horizontal: hSize, vertical: vSize) }
 
@@ -152,8 +150,7 @@ struct HomeView: View {
                 .transition(Theme.settle)
             } else {
                 Group {
-                    if model.idleRestDay { illustratedRest(paired: pad, tight: tight) }
-                    else if pad { preparationPad(stacked: stacked) }
+                    if pad { preparationPad(stacked: stacked) }
                     else if regular && !typeSize.isAccessibilitySize { preparationUpright }
                     else if screen.columns && !regular { preparationColumns }
                     else { preparation(tight: tight) }
@@ -356,169 +353,17 @@ struct HomeView: View {
             .background { MenuBackdrop(state: menus, close: closeControls) }
             // Its lists open over what is around it.
             .zIndex(1)
+            if resting && model.tripToday == nil { restPhrase.transition(Theme.unfold) }
         }
         .zIndex(1)
     }
 
-    // MARK: Illustrated Today
-
-    private var canMove: Bool {
-        route.tab == .today && route.todayPlan == nil && peek.open == nil && menus.open == nil
-            && !showCardio && !trainAnyway && !naming && !editingList && renaming == nil
-            && !namingSession && !showSaveProblem && !showCooldown && model.classToLog == nil
-    }
-
-    /// Reserve both panes (or the whole phone column) on the first layout pass.
-    /// Only the scrolling region gives up height to long phrases or plan names.
-    @ViewBuilder private func illustratedRest(paired: Bool, tight: Bool) -> some View {
-        let (_, choice, plan, week) = preparationState()
-        let scene = RestDayRotation.scene(on: model.todayDate)
-        if paired {
-            PairedPanes {
-                GeometryReader { area in
-                    ScrollView {
-                        restHeadline(scene, width: area.size.width, height: area.size.height)
-                            .frame(minHeight: area.size.height)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
-                }
-                .paneInset()
-            } secondary: {
-                restColumn(plan, choice, week, scene, tight: tight, showHeading: false)
-                    .paneInset()
-            }
-            .padding(.horizontal, 10)
-        } else {
-            restColumn(plan, choice, week, scene, tight: tight, showHeading: true)
-                .frame(maxWidth: 560)
-                .padding(.horizontal, screen.margin)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func restColumn(_ plan: PlannedWorkout, _ choice: DayChoice?, _ week: [WeekDay],
-                            _ scene: RestScene, tight: Bool, showHeading: Bool) -> some View {
-        VStack(spacing: Theme.near) {
-            GeometryReader { area in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if showHeading {
-                            if scene.style != .week { Spacer(minLength: 0) }
-                            restHeadline(scene, width: area.size.width,
-                                         height: area.size.height - (tight ? scene.style == .week ? 140 : 132 : 150))
-                                .zIndex(1)
-                            trainingNote
-                        }
-                        // The dog on the week reaches above the next workout's button.
-                        Spacer(minLength: scene.style == .week ? area.size.width * 0.18 : 8)
-                        WeekStrip(days: week, today: restDayName, tight: tight, big: false, plan: nil,
-                                  perch: AnyView(upcoming(plan, week, scene, area.size.width)),
-                                  // The dog's paws and tail hang over the tiles' upper edge: they stay off the letters.
-                                  headroom: scene.style == .week ? 7 : 0)
-                        if typeSize.isAccessibilitySize {
-                            preparationTiles(plan, resting: true).padding(.top, Theme.block)
-                        }
-                    }
-                    .frame(width: area.size.width)
-                    .frame(minHeight: area.size.height)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicators(.hidden)
-                .returnToTop(on: .today)
-                .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
-            }
-            // With the 8 between the buttons, the week stands 16 above them.
-            .padding(.bottom, Theme.block - Theme.near)
-            if !typeSize.isAccessibilitySize {
-                preparationTiles(plan, resting: true, height: tight ? Theme.secondHeight : 56)
-            }
-            preparationPrimary(plan, resting: true, choice: choice)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listFloor.button = $0 }
-                .onDisappear { listFloor.button = .infinity }
-        }
-        .padding(.bottom, Theme.block)
-    }
-
-    private func restHeadline(_ scene: RestScene, width: CGFloat, height: CGFloat) -> some View {
-        let phrase = RestDayPhrases.phrase(for: model.todayDate)
-        let beside = scene.style == .steps && phrase.count <= 15 && typeSize <= .large && width >= 320
-        let room = height - (beside ? 0 : 45) - (scene.style == .week ? width * 0.18 : 0)
-        let scale = min(width / 360, max(0.56, room / scene.height))
-        let inline = beside && scale >= 0.88
-        let title = RestIllustration(scene: scene, active: canMove && headlineVisible,
-                                     part: scene.style == .week ? .title : .whole)
-        return VStack(alignment: scene.style == .lettering ? .center : .leading, spacing: 12) {
-            Color.clear
-                .overlay { title.allowsHitTesting(false) }
-                .frame(width: 360 * scale, height: scene.height * scale)
-                .overlay(alignment: .bottomLeading) {
-                    if inline {
-                        Text(phrase).font(.subheadline.weight(.semibold))
-                            .frame(width: 115 * scale, height: 78 * scale, alignment: .leading)
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { toggle(.name) }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(inline ? "Rest day, \(phrase)" : "Rest day")
-                .accessibilityValue(scene.accessibilityDescription)
-                .accessibilityHint("Change workout")
-                .accessibilityAddTraits([.isButton, .isHeader])
-                .accessibilityAction { toggle(.name) }
-                .background { MenuBackdrop(state: menus, close: closeControls) }
-                .overlay(alignment: .topLeading) {
-                    GeometryReader { geo in
-                        let drop = min(74, geo.size.height / 2)
-                        StateMenu(state: menus, key: .name, onClosed: nameMenuClosed) {
-                            nameMenu(nil, from: CGRect(x: 0, y: -drop / 2, width: geo.size.width, height: 0),
-                                     room: listFloor.y(inCard: trainAnyway) - geo.frame(in: .global).minY - drop - 8)
-                        }
-                        .fixedSize()
-                        .offset(y: drop)
-                    }
-                }
-                .onScrollVisibilityChange(threshold: 0.01) { headlineVisible = $0 }
-                .zIndex(1)
-            if !inline {
-                Text(phrase).font(.title3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity)
-        .weekdayCard()
-    }
-
-    private func upcoming(_ plan: PlannedWorkout, _ week: [WeekDay], _ scene: RestScene, _ width: CGFloat) -> some View {
-        let ledge = scene.style == .week
-        let name = plan.isRest ? "Rest day" : plan.dayName.isEmpty ? "No plan yet" : plan.dayName
-        let k = max(1, width) / 360
-        let saturday = week.firstIndex { $0.date.weekday() == 7 } ?? 6
-        // Ends where the dog begins, wherever Saturday puts it.
-        let beside = min(width * 0.5, (scene.body.x + RestScene.shift(saturday: saturday, gap: 4 / k)) * k - 8)
-        return Button { editPlan(plan) } label: {
-            Text("\(upcomingLabel(plan.date)) · \(name)")
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(ledge ? Theme.tile : Color.clear, in: Theme.squircleSmall)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .frame(width: ledge ? beside : width)
-        .frame(maxWidth: .infinity, alignment: ledge ? .leading : .center)
-        .padding(.bottom, 6)
-        .overlay {
-            if ledge {
-                RestIllustration(scene: scene, active: canMove && perchVisible, part: .pet, saturday: saturday)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .onScrollVisibilityChange(threshold: 0.01) { perchVisible = $0 }
-        .zIndex(1)
+    /// The line under Rest day, the same one all day.
+    private var restPhrase: some View {
+        Text(RestDayPhrases.phrase(for: model.todayDate))
+            .font(.body)
+            .foregroundStyle(Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Before a workout
