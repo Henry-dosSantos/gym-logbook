@@ -1444,29 +1444,19 @@ private struct ExportRow: View {
         let onScreen = model.route.tab == .settings
         ZStack {
             if let ready {
-                ShareLink(item: ready) { label }.buttonStyle(.row)
+                ShareLink(item: ready) { label() }.buttonStyle(.row)
             } else if failed {
-                Button { tries += 1 } label: { label }.buttonStyle(.row)
-            } else if onScreen {
-                HStack(spacing: 8) { label; Waiting() }
+                Button { tries += 1 } label: { label() }.buttonStyle(.row)
             } else {
-                label
-            }
-        }
-        .overlayPreferenceValue(WaitVisible.self) { waiting in
-            if waiting {
-                // Reach the edge of this SettingsCard, leaving its explanation below untouched.
-                FileEdgeGlow(compact: true)
-                    .padding(.horizontal, -Theme.inset)
-                    .padding(.vertical, -4)
+                label(preparing: onScreen)
             }
         }
         .task(id: Job(source: source, onScreen: onScreen, tries: tries)) { await make() }
     }
 
-    private var label: some View {
-        kind == .sheet ? SettingsRowLabel(title: "Export as spreadsheet", systemImage: "tablecells")
-            : SettingsRowLabel(title: "Export for AI", systemImage: "sparkles")
+    private func label(preparing: Bool = false) -> some View {
+        SettingsRowLabel(title: kind == .sheet ? "Export as spreadsheet" : "Export for AI",
+                         systemImage: kind == .sheet ? "tablecells" : "sparkles", preparing: preparing)
     }
 
     private func make() async {
