@@ -368,7 +368,7 @@ if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick
 under = re.search(r"final class DayUnderFinger \{\n(.*?)\n\}\n", history, re.S)
 if not under or re.search(r"Task|sleep|asyncAfter", under[1]) or history.count("show(") != 1 or "finger.lifted() { show(day) }" not in history:
     found.append("HistoryScreen.swift: the day under a finger is shown when the finger lifts, never after a wait")
-for name in ("HistoryScreen.swift",):
+for name in ("HistoryScreen.swift", "WorkoutEditor.swift"):
     if re.search(r"PageWay\(\)|\.turnsPage\(|\.turn\(", (root / name).read_text(encoding="utf-8")):
         found.append(f"{name}: pages side by side move as one strip (StripPages.swift): as two transitions a gap opens between them")
 if "dayColorsShown?." in history:
