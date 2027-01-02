@@ -1,5 +1,5 @@
 let wide: CGFloat = 370, tools: CGFloat = 44
-@MainActor func label(_ n: LiftName) -> some View {
+func label(_ n: LiftName) -> some View {
     Text(n.name).font(.system(size: 34, weight: .bold, design: .rounded).leading(.tight)).multilineTextAlignment(.leading)
         .lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
 }
