@@ -17,6 +17,7 @@ import UIKit
 //   anything else in another's place     .transition(Theme.change)
 //   a number that changes                Text(number).contentTransition(.digits(number))
 //   rows under a title, a row in a list  .transition(Theme.unfold)
+//   choices that close as one is picked  .unfolds(open)
 //   a whole page in another's place      .transition(Theme.settle)
 //   what comes up as that closes         .transition(Theme.follow(height))
 //   a form after a list, a step deeper   .transition(Theme.over).zIndex(1), and Theme.under on the list, clipped
@@ -235,6 +236,36 @@ private struct UnfoldStep: ViewModifier, Animatable {
         content
             .clipShape(Uncovered(part: room, edge: .top))
             .opacity(shown(room, from: 0.55))
+    }
+}
+
+extension View {
+    /// `Theme.unfold` for choices that close as one of them is picked: they stay on the page, folded away. Taken off it, they
+    /// kept the look they left with for a moment, and opened again quickly the old choice was still filled and faded over
+    /// to the new one (Henry, 2027-01-02).
+    func unfolds(_ open: Bool) -> some View {
+        Folded(share: open ? 1 : 0) { modifier(UnfoldStep(room: open ? 1 : 0)) }
+            .allowsHitTesting(open)
+            .accessibilityHidden(!open)
+    }
+}
+
+/// Gives what is in it `share` of its height, from the top.
+private struct Folded: Layout {
+    var share: CGFloat
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // Its own height, whatever room is offered: folded it is offered none.
+        guard let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) else { return .zero }
+        return CGSize(width: size.width, height: max(0, size.height * share))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

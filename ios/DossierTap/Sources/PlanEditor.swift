@@ -684,18 +684,17 @@ struct PlanEditor: View {
                     .transition(Theme.unfold)
             }
             if hasEffort {
-                VStack(alignment: .leading, spacing: Theme.group) {
+                VStack(alignment: .leading, spacing: 0) {
                     ChoicePill(text: effort.title, open: choosingEffort) {
-                        EffortDial(effort: effort, size: 17, line: 1.5)
+                        Image(systemName: effort.symbol)
                     } toggle: {
                         withAnimation(reduceMotion ? nil : Theme.snappy) { choosingEffort.toggle() }
                     }
                     .accessibilityValue("Effort")
                     .accessibilityHint("Changes how hard this workout is meant to be")
-                    if choosingEffort {
-                        EffortChoices(effort: effort, line: effort.line, pick: pickEffort)
-                            .transition(Theme.unfold)
-                    }
+                    EffortChoices(effort: effort, line: \.line, pick: pickEffort)
+                        .padding(.top, Theme.group)
+                        .unfolds(choosingEffort)
                 }
                 .padding(.top, 4)
                 .transition(Theme.unfold)

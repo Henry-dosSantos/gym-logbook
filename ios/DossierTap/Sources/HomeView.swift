@@ -319,7 +319,7 @@ struct HomeView: View {
     /// Effort: an icon, whose choices pop out beneath it.
     private var effortControl: some View {
         PopOutControl(name: "Effort", options: Effort.allCases.map {
-            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol)
+            PopOutOption(value: $0, title: $0.title, symbol: $0.symbol, line: $0.line)
         }, selection: model.effort, picked: effortPick, menus: menus, control: .effort, toggle: { toggle(.effort) },
            face: { AnyView(EffortDial(effort: $0)) }, optionFace: { AnyView(EffortDial(effort: $0, size: 18, line: 1.6)) }) { effort in
             effortPick.pick(effort) {
@@ -3184,6 +3184,8 @@ private struct PopOutOption<Value: Hashable> {
     let value: Value
     let title: String
     let symbol: String
+    /// What it does, under its name.
+    var line: String? = nil
 }
 
 /// A choice waits on the icon itself, `back` points above its own place.
@@ -3252,7 +3254,12 @@ private struct PopOutControl<Value: Hashable>: View {
         let selected = option.value == shown
         return Button { choose(option.value) } label: {
             HStack(spacing: 8) {
-                NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
+                VStack(alignment: .trailing, spacing: 0) {
+                    NoWider(most: NoWider.menuName) { Text(option.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5) }
+                    if let line = option.line {
+                        NoWider(most: NoWider.menuName) { Text(line).font(.caption).lineLimit(1).minimumScaleFactor(0.5) }
+                    }
+                }
                 Group {
                     if let optionFace { optionFace(option.value) }
                     else { FittedSymbol(name: option.symbol, size: 24) }
@@ -3260,7 +3267,7 @@ private struct PopOutControl<Value: Hashable>: View {
                 .font(.subheadline.weight(.semibold)).frame(width: 24)
             }
             // A long place name keeps to the width between the button and the screen's other edge.
-            .dynamicTypeSize(...(option.title.count > 14 ? .large : DynamicTypeSize.xxxLarge))
+            .dynamicTypeSize(...(option.title.count > 14 ? .large : option.line == nil ? .xxxLarge : DynamicTypeSize.xLarge))
             .padding(.leading, 16)
             .padding(.trailing, 10)
             .frame(height: Theme.tap)

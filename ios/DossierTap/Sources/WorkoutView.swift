@@ -80,6 +80,7 @@ struct WorkoutView: View {
     /// The place button and its choices: read only by the two of them (see `MenuState`).
     @State private var placeState = MenuState<Bool>()
     @State private var placePick = MenuPick<Place>()
+    @State private var effortPick = MenuPick<Effort>()
     /// How far the page is scrolled, as far as the top bar cares. Read only inside a `Follows`.
     @State private var bar = BarPlace()
     private var barCompact: Bool { bar.down && bar.on == model.current }
@@ -194,10 +195,12 @@ struct WorkoutView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             leavingCards.finish()
             placePick.finish()
+            effortPick.finish()
         }
         .onDisappear {
             leavingCards.finish()
             placePick.finish()
+            effortPick.finish()
         }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
@@ -865,7 +868,7 @@ struct WorkoutView: View {
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit, overWorkout: true)
                 .environmentObject(model)
         case .options:
-            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
+            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName, effortPick: effortPick)
                 .environmentObject(model)
         case .picker:
             ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: deleteExercise)
@@ -1018,6 +1021,7 @@ struct WorkoutView: View {
     private func finish() {
         leavingCards.finish()
         placePick.finish()
+        effortPick.finish()
         onFinish()
     }
 
@@ -4850,22 +4854,31 @@ private struct WorkoutOptionsSheet: View {
     @Binding var cover: WorkoutCover?
     @Binding var newDay: String
     @Binding var sessionName: String
+    /// The card shows a pick at once, and the workout takes it on when the taps have stopped. Done at each tap, working
+    /// out every set again held the card still, and the pill jumped (Henry, 2027-01-02).
+    let effortPick: MenuPick<Effort>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func pick(_ new: Effort) {
+        effortPick.pick(new, after: MenuMotion.settledTime) {
+            if new != model.todayEffort { withAnimation(reduceMotion ? nil : Theme.snappy) { model.changeEffort(new) } }
+        }
+    }
+
     var body: some View {
+        let effort = effortPick.value ?? model.todayEffort
         VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Effort").font(.subheadline.weight(.semibold))
                 ChoiceBar(options: Effort.allCases.map { ($0.title, $0) },
-                          selection: Binding(get: { model.todayEffort },
-                                             set: { new in withAnimation(reduceMotion ? nil : Theme.snappy) { model.changeEffort(new) } }),
+                          selection: Binding(get: { effort }, set: { pick($0) }),
                           symbol: { $0.symbol })
-                Text(model.todayEffort.line)
+                Text(effort.line)
                     .font(.footnote)
-                    .rolls(model.todayEffort.line)
-                    .animation(reduceMotion ? nil : Theme.quick, value: model.todayEffort)
+                    .rolls(effort.line)
+                    .animation(reduceMotion ? nil : Theme.quick, value: effort)
             }
 
             Toggle(isOn: Binding(get: { model.prefs.restTimer }, set: { on in

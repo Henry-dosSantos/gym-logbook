@@ -359,7 +359,7 @@ struct WorkoutEditor: View {
         let latest = workout == nil ? nil : model.latestDay(entry: at.entry)
         let spot = model.place(entry: at.entry)
         let effort = lifts ? model.effort(entry: at.entry) : nil
-        VStack(alignment: .leading, spacing: Theme.group) {
+        VStack(alignment: .leading, spacing: 0) {
             PillFlow(spacing: 8) {
                 if latest != nil {
                     choice(.day, dayText) { Image(systemName: "calendar") }
@@ -374,7 +374,7 @@ struct WorkoutEditor: View {
                         .accessibilityHint("Changes where it was done")
                 }
                 if let effort {
-                    choice(.effort, effort.title) { EffortDial(effort: effort, size: 17, line: 1.5) }
+                    choice(.effort, effort.title) { Image(systemName: effort.symbol) }
                         .accessibilityValue("Effort")
                         .accessibilityHint("Changes how hard it was meant to be")
                 }
@@ -382,8 +382,10 @@ struct WorkoutEditor: View {
             if choosing == .day, let latest {
                 WeekChoice(day: day, original: target.date, latest: latest, today: model.todayDate,
                            logged: Set(model.history.filter { $0.entry != at.entry }.map(\.date)), pick: move)
+                    .padding(.top, Theme.group)
                     .transition(Theme.unfold)
-            } else if choosing == .place, let spot {
+            }
+            if let spot {
                 PillFlow(spacing: 8) {
                     ForEach(model.places.contains(spot) ? model.places : model.places + [spot]) { place in
                         Button {
@@ -398,15 +400,18 @@ struct WorkoutEditor: View {
                         .accessibilityAddTraits(place == spot ? .isSelected : [])
                     }
                 }
-                .transition(Theme.unfold)
-            } else if choosing == .effort, let effort {
-                EffortChoices(effort: effort, line: effortLine(effort)) { new in
+                .padding(.top, Theme.group)
+                .unfolds(choosing == .place)
+            }
+            if let effort {
+                EffortChoices(effort: effort, line: effortLine) { new in
                     withAnimation(animation) {
                         choosing = nil
                         if new != effort { model.setEffort(entry: at.entry, new) }
                     }
                 }
-                .transition(Theme.unfold)
+                .padding(.top, Theme.group)
+                .unfolds(choosing == .effort)
             }
         }
     }
@@ -648,7 +653,8 @@ struct TapTwiceButton<Other: Equatable>: View {
     }
 }
 
-/// What is picked, on a button that unfolds the choices under it.
+/// What is picked, on a button that unfolds the choices under it. Never filled: only the choice picked is, and the
+/// chevron says that it is open.
 struct ChoicePill<Icon: View>: View {
     let text: String
     let open: Bool
@@ -663,27 +669,41 @@ struct ChoicePill<Icon: View>: View {
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
             }
         }
-        .buttonStyle(ChoiceStyle(on: open, opens: true))
+        .buttonStyle(ChoiceStyle(on: false, opens: true))
         .accessibilityLabel(text)
     }
 }
 
-/// Normal, Maintain and Light under their button, in Edit workout and Edit plan, with a line on what the picked one does.
+/// Normal, Maintain and Light under their button, in Edit workout and Edit plan, each with a line on what it does: a tap
+/// closes them, so the line of the one picked was gone before it could be read.
 struct EffortChoices: View {
     let effort: Effort
-    let line: String
+    let line: (Effort) -> String
     let pick: (Effort) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PillFlow(spacing: 8) {
-                ForEach(Effort.allCases, id: \.self) { one in
-                    Button { pick(one) } label: { Label(one.title, systemImage: one.symbol) }
-                        .buttonStyle(ChoiceStyle(on: one == effort))
-                        .accessibilityAddTraits(one == effort ? .isSelected : [])
+        VStack(spacing: Theme.near) {
+            ForEach(Effort.allCases, id: \.self) { one in
+                Button { pick(one) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: one.symbol).font(.body.weight(.semibold)).frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(one.title).font(.subheadline.weight(.semibold)).fontDesign(.rounded)
+                            Text(line(one)).font(.footnote)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .picked(one == effort, in: Theme.squircleSmall, off: Theme.tile)
+                    .contentShape(Theme.squircleSmall)
                 }
+                .buttonStyle(.tile(Theme.squircleSmall, felt: true))
+                .accessibilityAddTraits(one == effort ? .isSelected : [])
             }
-            Text(line).font(.footnote).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

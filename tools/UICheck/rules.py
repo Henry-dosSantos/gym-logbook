@@ -328,6 +328,19 @@ for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(enco
     if re.search(r"\.offset\(.*\? 0 : -?\d{2,}\)|\.transition\(\.(offset|slide|push)", l):
         found.append(f"WatchRoot.swift:{i}: fades where it stands (`Pages`, `stands`, `rolls`), it does not slide away")
 
+# Effort's choices (Henry, 2027-01-02): only the one picked is filled, never their button; taken off the page as they close,
+# they came back with the old one filled; and worked out at each tap, the workout behind its card held the pill still.
+editor = (root / "WorkoutEditor.swift").read_text(encoding="utf-8")
+if "ChoiceStyle(on: open" in editor:
+    found.append("WorkoutEditor.swift: the button that opens choices is not filled, only the choice picked is")
+for name in ("WorkoutEditor.swift", "PlanEditor.swift"):
+    text = (root / name).read_text(encoding="utf-8")
+    if any(".unfolds(" not in text[m.start():m.start() + 500] for m in re.finditer(r"\bEffortChoices\(", text)):
+        found.append(f"{name}: EffortChoices stays on the page and folds (.unfolds)")
+if len(re.findall(r"model\.changeEffort\(", (root / "WorkoutView.swift").read_text(encoding="utf-8"))) != 1 or not re.search(
+        r"effortPick\.pick\(new, after:.*\n.*model\.changeEffort\(", (root / "WorkoutView.swift").read_text(encoding="utf-8")):
+    found.append("WorkoutView.swift: an effort tapped in the card goes through effortPick, not straight to the workout")
+
 # What a hold, a swipe or a drag does can also be done by tapping something in sight (Apple, Human Interface Guidelines:
 # Gestures, Accessibility, Context menus). Which one it is, for each file with such a gesture.
 SEEN = {

@@ -24,6 +24,9 @@ enum MenuMotion {
     static let calm = Animation.smooth(duration: 0.4)
     /// By then what goes back on `calm` is out of sight in its button.
     static let calmTime: TimeInterval = 0.42
+    /// For choices that stay open and are tapped one after the other (Effort in a workout): long enough that the page
+    /// changes once, after the last tap, and not between two of them.
+    static let settledTime: TimeInterval = 0.7
 
     /// The fill of a menu's own button (`fills`): gone by the time the menu is back in the button.
     /// `calm`: it waits for choices that come back on that curve.
@@ -59,12 +62,12 @@ enum MenuMotion {
     @ObservationIgnored private var change: (() -> Void)?
     @ObservationIgnored private var turn = 0
 
-    func pick(_ new: Value, _ change: @escaping () -> Void) {
+    func pick(_ new: Value, after wait: TimeInterval = MenuMotion.calmTime, _ change: @escaping () -> Void) {
         turn += 1
         let this = turn
         self.change = change
         withAnimation(Theme.spring) { value = new }
-        DispatchQueue.main.asyncAfter(deadline: .now() + MenuMotion.calmTime) { if self.turn == this { self.finish() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { if self.turn == this { self.finish() } }
     }
 
     /// Now, if it still waits: the workout starts or ends, or the app is about to leave the screen.
