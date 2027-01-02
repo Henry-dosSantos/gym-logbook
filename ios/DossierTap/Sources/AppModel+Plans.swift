@@ -496,9 +496,17 @@ extension AppModel {
         today.started ? todayDate.adding(days: 1) : DossierCore.firstFreeDay(doc, now)
     }
 
-    /// Away from `start` through `end`: rest days, with the workouts waiting behind them.
-    func goAway(from start: DayDate, until end: DayDate) {
-        replacePlans(goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays))
+    /// Away from `start` through `end`: rest days, with the workouts waiting behind them. In place of `trip` when that is
+    /// the one being changed.
+    func goAway(from start: DayDate, until end: DayDate, moving trip: ClosedRange<DayDate>? = nil) {
+        replacePlans(plansAway(from: start, until: end, moving: trip))
+    }
+
+    private func plansAway(from start: DayDate, until end: DayDate, moving trip: ClosedRange<DayDate>?) -> [DayDate: PlannedWorkout] {
+        guard let trip else {
+            return goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays)
+        }
+        return movingTrip(plans.plans, trip, from: start, until: end, schedule, doc, now, split: rotationDays)
     }
 
     /// Back on `day`: the rest of its trip is ordinary days again.
@@ -514,9 +522,9 @@ extension AppModel {
     }
 
     /// The first workout once a trip from `start` through `end` is over, before it is saved.
-    func workoutAfterTrip(from start: DayDate, until end: DayDate) -> (day: DayDate, name: String)? {
-        firstWorkout(after: end, goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays),
-                     schedule, doc, settings, now, split: rotationDays)
+    func workoutAfterTrip(from start: DayDate, until end: DayDate,
+                          moving trip: ClosedRange<DayDate>? = nil) -> (day: DayDate, name: String)? {
+        firstWorkout(after: end, plansAway(from: start, until: end, moving: trip), schedule, doc, settings, now, split: rotationDays)
     }
 
     /// The first workout after `day`, as planned or suggested now.

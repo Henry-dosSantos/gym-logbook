@@ -79,6 +79,44 @@ final class AwayTests: XCTestCase {
         XCTAssertEqual(longer[d(1, 6)]?.exercises, saved[d(12, 30)]?.exercises)
     }
 
+    private func move(_ plans: [DayDate: PlannedWorkout], _ trip: ClosedRange<DayDate>, _ from: DayDate, _ until: DayDate,
+                      _ schedule: Schedule? = nil, now: Date? = nil) -> [DayDate: PlannedWorkout] {
+        movingTrip(plans, trip, from: from, until: until, schedule ?? rotation, doc, now ?? self.now, split: ppl)
+    }
+
+    func testMovingTheFirstDay() {
+        let saved = plans(plan(d(12, 30), "Push", reps: 7), plan(d(12, 31), "Pull", reps: 8))
+        let trip = away(saved, d(12, 30), d(1, 5))
+        // Leaving two days later: both workouts are done before the trip.
+        let later = move(trip, d(12, 30)...d(1, 5), d(1, 1), d(1, 5))
+        XCTAssertEqual(DossierCore.trip(later, on: d(1, 3)), d(1, 1)...d(1, 5))
+        XCTAssertEqual(later[d(12, 30)]?.exercises, saved[d(12, 30)]?.exercises)
+        XCTAssertEqual(later[d(12, 31)]?.exercises, saved[d(12, 31)]?.exercises)
+        // Leaving earlier again gives the same as choosing those days at once.
+        XCTAssertEqual(move(later, d(1, 1)...d(1, 5), d(12, 30), d(1, 5)), trip)
+        // To days that share none with the old ones.
+        let moved = move(trip, d(12, 30)...d(1, 5), d(1, 10), d(1, 12))
+        XCTAssertNil(DossierCore.trip(moved, on: d(1, 5)))
+        XCTAssertEqual(DossierCore.trip(moved, on: d(1, 10)), d(1, 10)...d(1, 12))
+        XCTAssertEqual(moved[d(12, 30)]?.exercises, saved[d(12, 30)]?.exercises)
+    }
+
+    func testMovingTheFirstDayInAWeeklySchedule() {
+        let weekly = Schedule(mode: .weekly, weekly: ["Rest", "Push", "Pull", "Legs", "Push", "Pull", "Rest"], guessed: false)
+        let saved = plans(plan(d(12, 31), "Push", reps: 9, chosen: true), plan(d(1, 1), "Solid Core", chosen: true))
+        let trip = away(saved, d(12, 30), d(1, 3), weekly)
+        let later = move(trip, d(12, 30)...d(1, 3), d(1, 1), d(1, 3), weekly)
+        XCTAssertEqual(later[d(12, 31)], saved[d(12, 31)])
+        XCTAssertEqual(later[d(1, 1)]?.isAway, true)
+        XCTAssertEqual(back(later, d(1, 1), weekly), saved)
+    }
+
+    func testATripThatHasBegunKeepsItsFirstDays() {
+        let trip = away([:], d(12, 30), d(1, 5))
+        let longer = move(trip, d(12, 30)...d(1, 5), d(1, 1), d(1, 8), now: local(2027, 1, 1, 9))
+        XCTAssertEqual(DossierCore.trip(longer, on: d(1, 1)), d(12, 30)...d(1, 8))
+    }
+
     func testAWeeklyScheduleKeepsWhatEachDateHeld() {
         let weekly = Schedule(mode: .weekly, weekly: ["Rest", "Push", "Pull", "Legs", "Push", "Pull", "Rest"], guessed: false)
         let saved = plans(plan(d(12, 31), "Push", reps: 9, chosen: true), plan(d(1, 1), "Rest", chosen: true),

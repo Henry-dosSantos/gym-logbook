@@ -56,6 +56,16 @@ public func goingAway(_ plans: [DayDate: PlannedWorkout], from start: DayDate, u
     return plansFollowingSchedule(open, schedule, doc, now, split: split, displaced: displaced, calendar: calendar)
 }
 
+/// `plans` with `trip` taken back and a trip from `start` through `end` in its place, so its first day can move as well
+/// as its last. The days of a trip that has begun stay away: only what is still to come changes.
+public func movingTrip(_ plans: [DayDate: PlannedWorkout], _ trip: ClosedRange<DayDate>, from start: DayDate,
+                       until end: DayDate, _ schedule: Schedule, _ doc: Doc, _ now: Date, split: [String]? = nil,
+                       calendar: Calendar = .log) -> [DayDate: PlannedWorkout] {
+    let open = backEarly(plans, on: max(trip.lowerBound, firstFreeDay(doc, now, calendar)), schedule, doc, now,
+                         split: split, calendar: calendar)
+    return goingAway(open, from: start, until: end, schedule, doc, now, split: split, calendar: calendar)
+}
+
 /// `plans` with the user back on `day`: it and the rest of its trip are ordinary days again, holding what they held
 /// before it. In a rotation the workouts that waited behind the trip come forward by the days it gave back.
 public func backEarly(_ plans: [DayDate: PlannedWorkout], on day: DayDate, _ schedule: Schedule, _ doc: Doc, _ now: Date,
