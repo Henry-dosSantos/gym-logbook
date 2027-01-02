@@ -106,3 +106,31 @@ public struct GoalStairs: Hashable, Sendable {
         return corners
     }
 }
+
+/// A step on the way to a goal on the exercise's own chart.
+public struct GoalStair: Hashable, Sendable {
+    public let date: Date
+    /// On the chart's scale.
+    public let load: Double
+
+    public init(date: Date, load: Double) {
+        self.date = date
+        self.load = load
+    }
+}
+
+/// The steps still to do, as the goal's own graph has them (`GoalStairs.ahead`), from the chart's last session to the goal.
+/// That chart can stand on another measure than the goal (the heaviest set of a day, not what it is worth at the goal's
+/// reps): `load` puts a stop on its scale, and only those between the last session and the goal are steps up from there.
+/// Without the goal itself. None once it is reached or its day is over.
+public func goalStairs(_ way: GoalSteps, from last: GoalStair, to goal: Double, load: (Double) -> Double) -> [GoalStair] {
+    guard !way.over, way.stops.last?.done == false else { return [] }
+    var steps: [GoalStair] = []
+    for stop in way.stops.dropLast() where !stop.done {
+        guard let date = stop.date else { continue }
+        let level = load(stop.weight)
+        guard level > (steps.last?.load ?? last.load), level < goal else { continue }
+        steps.append(GoalStair(date: max(date, steps.last?.date ?? last.date), load: level))
+    }
+    return steps
+}

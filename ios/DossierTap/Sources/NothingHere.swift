@@ -75,7 +75,7 @@ struct FirstPointPlot: View {
             }
             var way = Path()
             way.move(to: start)
-            way.addCurve(to: end, control1: CGPoint(x: size.width * 0.42, y: start.y), control2: CGPoint(x: size.width * 0.58, y: end.y))
+            way.step(to: end)
             context.stroke(way, with: .color(Theme.mid), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [1, 7]))
             func circle(_ point: CGPoint, _ radius: CGFloat) -> Path {
                 Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
