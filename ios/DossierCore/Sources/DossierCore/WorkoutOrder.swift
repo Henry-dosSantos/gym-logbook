@@ -110,32 +110,44 @@ public func swipeWorkout(
 
 /// Keys are canonical. A manual move changes only the order, never the completion ledger.
 ///
-/// `fixed`: exercises the user dragged into place that already have something logged. With automatic order they never
-/// move, and a finished exercise moving up flows around them. A dragged exercise with nothing logged is not fixed, so
-/// finished exercises can still move above it.
+/// `starting`: exercises whose first set, warm-up or bout was just logged. Each goes right after the last one with
+/// anything logged (`begun`), so the list reads in the order things are done and the skipped ones wait below. Empty when
+/// the user keeps their own order. Nothing moves again when its sets are finished.
+///
+/// `fixed`: exercises the user dragged into place that already have something logged. They never move, and one that
+/// starts moves up around them. One dragged with nothing logged yet is not fixed: starting it can still move it up past
+/// the ones skipped, never down from where it was dragged to.
+///
+/// `groups`: today's supersets. One goes up whole, in its own order, with the first of its exercises to start.
 public struct SessionOrder: Equatable, Sendable {
     public var keys: [String]
     public var completed: [String]
 
-    public init(saved: [String], available: [String], previous: [String], done: Set<String>, automatic: Bool,
-                fixed: Set<String> = []) {
+    public init(saved: [String], available: [String], previous: [String], done: Set<String>, starting: [String] = [],
+                begun: Set<String> = [], fixed: Set<String> = [], dragged: Set<String> = [], groups: [[String]] = []) {
         let valid = Set(available)
         var seen = Set<String>()
         keys = (saved + available).filter { valid.contains($0) && seen.insert($0).inserted }
         seen.removeAll()
-        completed = previous.filter { valid.contains($0) && done.contains($0) && seen.insert($0).inserted }
-        for key in available where done.contains(key) && seen.insert(key).inserted {
-            if automatic && !fixed.contains(key) {
-                // Pinned exercises keep their exact positions; everything else is reordered around them.
-                let anchored = keys.enumerated().filter { fixed.contains($0.element) }
-                var loose = keys.filter { $0 != key && !fixed.contains($0) }
-                let prior = Set(completed)
-                let destination = loose.lastIndex(where: { prior.contains($0) }).map { $0 + 1 } ?? 0
-                loose.insert(key, at: destination)
-                for (index, pinned) in anchored { loose.insert(pinned, at: min(index, loose.count)) }
-                keys = loose
-            }
-            completed.append(key)
+        completed = (previous + available).filter { valid.contains($0) && done.contains($0) && seen.insert($0).inserted }
+
+        let new = Set(starting), fixed = fixed.subtracting(new)
+        var above = begun.subtracting(new)
+        // A superset begun is up there whole.
+        for group in groups where !above.isDisjoint(with: group) { above.formUnion(group) }
+        for key in keys where new.contains(key) && !above.contains(key) {
+            let group = groups.first { $0.contains(key) } ?? [key]
+            defer { above.formUnion(group) }
+            // Its superset is up there already.
+            guard above.isDisjoint(with: group) else { continue }
+            let moving = keys.filter { group.contains($0) && !fixed.contains($0) }
+            // Pinned exercises keep their exact positions; everything else is reordered around them.
+            let anchored = keys.enumerated().filter { fixed.contains($0.element) }
+            var loose = keys.filter { !moving.contains($0) && !fixed.contains($0) }
+            loose.insert(contentsOf: moving, at: loose.lastIndex { above.contains($0) }.map { $0 + 1 } ?? 0)
+            for (index, pinned) in anchored { loose.insert(pinned, at: min(index, loose.count)) }
+            if dragged.contains(key), let from = keys.firstIndex(of: key), let to = loose.firstIndex(of: key), to > from { continue }
+            keys = loose
         }
     }
 }

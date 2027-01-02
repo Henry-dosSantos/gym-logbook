@@ -11,6 +11,7 @@ import Foundation
 // Check killed TIMES: logs sets as fast as it can and is killed (kill -9) at any moment; the log must be whole and hold
 //   every set but those of the last instant, and every one the app said was saved.
 // Check adding: several exercises put on the list with nothing logged stay on it.
+// Check skipping: exercises skipped and a later one logged; the list follows what is done.
 // Check holds: a plank from Log cardio, with no workout and during one.
 // Check enough: calf raises in place of the list's seated ones; nothing more is suggested for the calves.
 // Check restDays: the idle rest-day artwork, its rotation and its pixel grid.
@@ -108,6 +109,7 @@ MainActor.assumeIsolated {
         let m = seen()
         _ = (m.saveNow(), UserDefaults.standard.synchronize())
         FileHandle.standardOutput.write(Data(m.persistedText.utf8))
+    case "skipping": skipping()
     case "holds": holds()
     case "enough": enough()
     case "hearts": hearts()
