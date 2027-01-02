@@ -435,7 +435,7 @@ struct WorkoutEditor: View {
     /// The workout under way is told what the effort does to its sets; one that is done, what it does to the next.
     private func effortLine(_ effort: Effort) -> String {
         if model.sessionActive, at.entry == model.currentEntry { return effort.line }
-        return effort == .full ? "Your next weights go by this workout." : "Your next weights go by your Normal workouts instead."
+        return effort == .full ? "Used for next time" : "Not used for next time"
     }
 
     /// Everything in the workout goes to `new` with it. The card moves first: the log and the pages behind it follow once
