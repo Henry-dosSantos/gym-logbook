@@ -140,6 +140,18 @@ private struct LiftStrip<Label: View>: View, Animatable {
             .padding(.vertical, -20)
             .offset(x: -60)
         }
+        // Between names of three lines and one the line is lower than the longer name: its last words go out of sight
+        // before the count under them, not across it.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(1 - moving)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 6)
+            }
+            .padding(.horizontal, -60)
+            .padding(.top, -20)
+            .padding(.bottom, -20 + 16 * moving)
+        }
     }
 }
 
