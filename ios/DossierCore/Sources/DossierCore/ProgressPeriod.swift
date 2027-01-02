@@ -417,12 +417,6 @@ public func movedWindow(_ base: ClosedRange<Date>, by time: TimeInterval, within
     return slidWindow(base, by: -time / max(1, base.upperBound.timeIntervalSince(base.lowerBound)), within: bounds)
 }
 
-/// How long a stretch of `span` is after the finger zooming it went `dy` points down (up: negative): twice as long every
-/// 55 points down, half as long every 55 up, so a swipe feels the same at every zoom.
-public func swipedSpan(_ span: TimeInterval, by dy: Double) -> TimeInterval {
-    span * exp2(dy / 55)
-}
-
 /// `base` slid sideways by `shift` of its own length (right: earlier days), inside `bounds`.
 public func slidWindow(_ base: ClosedRange<Date>, by shift: Double, within bounds: ClosedRange<Date>) -> ClosedRange<Date> {
     let shown = base.upperBound.timeIntervalSince(base.lowerBound)
