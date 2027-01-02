@@ -359,12 +359,18 @@ for path in sorted(root.rglob("*.swift")):
                 r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
             found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
 
-# A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
-# slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
+# A finger sliding over History's month moves the ring alone; the page follows once it lifts (Henry, 2027-01-02: "make it
+# so that the card below does not change until the user releases their finger"). And what a day of the month looks like is not worked out from the whole log or split.
 history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
-pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n                \}\n", history, re.S)
+pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n {12}\}\n", history, re.S)
 if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick[1]):
     found.append("HistoryScreen.swift: a day crossed by a finger only moves the ring (finger.over), it does not set `selected`")
+under = re.search(r"final class DayUnderFinger \{\n(.*?)\n\}\n", history, re.S)
+if not under or re.search(r"Task|sleep|asyncAfter", under[1]) or history.count("show(") != 1 or "finger.lifted() { show(day) }" not in history:
+    found.append("HistoryScreen.swift: the day under a finger is shown when the finger lifts, never after a wait")
+for name in ("HistoryScreen.swift", "WorkoutEditor.swift"):
+    if re.search(r"PageWay\(\)|\.turnsPage\(|\.turn\(", (root / name).read_text(encoding="utf-8")):
+        found.append(f"{name}: pages side by side move as one strip (StripPages.swift): as two transitions a gap opens between them")
 if "dayColorsShown?." in history:
     found.append("HistoryScreen.swift: read dayColorsShown once for the month, not for each day")
 name = re.search(r"func comingName\(.*", history)
