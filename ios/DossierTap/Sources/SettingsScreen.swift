@@ -99,7 +99,7 @@ struct SettingsScreen: View {
         let warmups = matches("training warm-up rest timer warm-ups warmups")
         let appearance = matches("display appearance light dark auto system week strip colors calendar finished workout completed plan sets today summary sound sounds silent notes cooldown stretching stretch")
         let units = matches("display powerlifter? units lb kg weight pounds kilograms cardio speed mph km/h pace")
-        let ordering = matches("training workout order exercises by completion finished first keep my order drag")
+        let ordering = matches("training workout order exercises by completion as I do them finished first skip keep my order drag")
         let log = matches("workout data your log import export AI view spreadsheet excel numbers xlsx")
         let backups = matches("workout data backups iCloud earlier versions restore")
         let healthMatch = matches("apple health workouts sync fitness rings watch walks runs rides cardio heart rate zones bpm class pilates core private privacy")
@@ -654,13 +654,13 @@ extension SettingsScreen {
     }
 
     private var orderChoice: some View {
-        ChoiceBar(options: [("Finished first", "auto"), ("Keep my order", "manual")],
+        ChoiceBar(options: [("As I do them", "auto"), ("Keep my order", "manual")],
                   selection: Binding(get: { model.prefs.automaticOrder ? "auto" : "manual" },
                                      set: { model.setAutomaticOrder($0 == "auto") }))
     }
 
     /// What each choice does to the workout's list.
-    private static let orderExplain = "Finished first: an exercise you finish moves above the ones you have left. Keep my order: nothing moves unless you hold and drag it."
+    private static let orderExplain = "As I do them: an exercise moves above the ones you have left when you log its first set. Keep my order: nothing moves unless you hold and drag it."
 
     @ViewBuilder
     fileprivate var appearanceCard: some View {

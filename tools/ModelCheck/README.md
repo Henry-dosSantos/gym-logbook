@@ -11,6 +11,8 @@ they use of iOS. Nothing here ships.
   DossierCore does the same for each answer on its own.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
+- **skipping**: an exercise logged after others were skipped doesn't move up after the last one done with its first set or
+  warm-up, doesn't go back with Undo, or anything else moves.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
 - **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the
