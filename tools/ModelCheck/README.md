@@ -23,6 +23,8 @@ they use of iOS. Nothing here ships.
   nothing between, don't show the same each time.
 - **clearing**: Clear day leaves a workout of that day or touches another day's, a cleared coming day isn't Rest, or Undo
   doesn't put the log, the plans, the workout under way and its rest back.
+- **switching**: today's workout switched for another loses or changes anything logged, doesn't have the other one's
+  exercises, or Undo doesn't put the log, the list, the plans and the rest back.
 - **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with
   them, or don't come back as they were.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.

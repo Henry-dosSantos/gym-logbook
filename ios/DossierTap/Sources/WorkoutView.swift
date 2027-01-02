@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case options, picker, rest, note, rename, session, calculator
+    case options, picker, rest, note, rename, session, switchWorkout, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case editName(String)
@@ -22,6 +22,7 @@ private enum WorkoutCover: Identifiable {
         case .note: return "note"
         case .rename: return "rename"
         case .session: return "session"
+        case .switchWorkout: return "switchWorkout"
         case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
@@ -144,6 +145,8 @@ struct WorkoutView: View {
     @State private var leavingCards = LeavingCards()
     /// The exercise just switched for another, for Undo.
     @State private var switchedExercise: SwitchedExercise?
+    /// The whole workout just switched for another, for Undo.
+    @State private var switchedWorkout: SwitchedWorkout?
     /// The exercise whose sets were just logged in one go, for Undo.
     @State private var loggedAll: LoggedAll?
     /// The supersets a dropped card is gliding into. "Superset with" at the top comes and goes with the glide: changed
@@ -201,10 +204,11 @@ struct WorkoutView: View {
         }
         .animation(reduceMotion ? nil : Theme.spring, value: shownDelete?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSwitch?.id)
+        .animation(reduceMotion ? nil : Theme.spring, value: shownWorkoutSwitch?.id)
         .animation(reduceMotion ? nil : Theme.spring, value: shownSetDelete?.id)
         // One Undo at a time: the latest.
         .onChange(of: model.supersetUndo?.id) { _, new in
-            if new != nil { deletedExercise = nil; switchedExercise = nil; loggedAll = nil; deletedSet = nil }
+            if new != nil { deletedExercise = nil; switchedExercise = nil; switchedWorkout = nil; loggedAll = nil; deletedSet = nil }
         }
     }
 
@@ -959,6 +963,11 @@ struct WorkoutView: View {
                     dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
                 }, cancel: { dismiss() })
             }
+        case .switchWorkout:
+            ClosesCard { dismiss in
+                SwitchWorkoutCard(close: { dismiss() }) { name in dismiss { switchWorkout(to: name) } }
+            }
+            .environmentObject(model)
         case .session:
             ClosesCard { dismiss in
                 PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
@@ -1660,6 +1669,21 @@ struct WorkoutView: View {
 
     private var shownSwitch: SwitchedExercise? { switchedExercise.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
 
+    private var shownWorkoutSwitch: SwitchedWorkout? { switchedWorkout.flatMap { model.canUndoSwitch($0) ? $0 : nil } }
+
+    private func switchWorkout(to name: String) {
+        // A place just picked belongs to the workout before the switch too: Undo comes after it.
+        placePick.finish()
+        withAnimation(reduceMotion ? nil : Theme.spring) {
+            guard let switched = model.switchWorkout(to: name) else { return }
+            deletedExercise = nil
+            deletedSet = nil
+            switchedExercise = nil
+            loggedAll = nil
+            switchedWorkout = switched
+        }
+    }
+
     /// Edit name: renames, or asks first when the new name is another exercise you have (the two would become one).
     private func editName(_ name: String, to typed: String) {
         let new = properName(cleanExerciseName(typed))
@@ -1726,6 +1750,17 @@ struct WorkoutView: View {
                     }
                 } dismiss: { id in
                     if switchedExercise?.id == id { switchedExercise = nil }
+                }
+                .transition(Theme.grow(.bottom))
+            } else if let switched = shownWorkoutSwitch {
+                UndoBar(text: "Switched to \(switched.to)", icon: "arrow.left.arrow.right",
+                        label: "Undo, back to the workout before", id: switched.id, seconds: 10, margin: screen.margin) {
+                    withAnimation(reduceMotion ? nil : Theme.spring) {
+                        model.undoSwitch(switched)
+                        switchedWorkout = nil
+                    }
+                } dismiss: { id in
+                    if switchedWorkout?.id == id { switchedWorkout = nil }
                 }
                 .transition(Theme.grow(.bottom))
             } else if let logged = shownLogAll {
@@ -4740,7 +4775,7 @@ private struct PlaceChoices: View {
 }
 
 /// What the workout title opens: a short card with what belongs to this workout alone. Effort as a glass choice bar,
-/// the rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
+/// the rest timer as one switch, then Switch, Rename and Add workout as big glass buttons. The place has its own button
 /// beside the title.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
@@ -4778,6 +4813,8 @@ private struct WorkoutOptionsSheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
 
             HStack(spacing: 8) {
+                action("Switch", "arrow.left.arrow.right") { cover = .switchWorkout }
+                    .accessibilityLabel("Switch workout")
                 action("Rename", "pencil") {
                     newDay = model.today.day ?? ""
                     cover = .rename
@@ -4807,6 +4844,61 @@ private struct WorkoutOptionsSheet: View {
             }
         }
         .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))
+    }
+}
+
+/// The workouts today's can be instead, one tap each, as in History. Its exercises come in place of the ones with nothing
+/// logged.
+private struct SwitchWorkoutCard: View {
+    @EnvironmentObject private var model: AppModel
+    let close: () -> Void
+    let pick: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.group) {
+            CardBar(title: "Switch workout", close: close)
+            if !model.sessionProvisional {
+                Text("What you logged stays in this workout.").font(.body).foregroundStyle(Theme.mid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // The first that fits: every name, or else a list that scrolls.
+            ViewThatFits(in: .vertical) {
+                names
+                ScrollView { names }.scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 20)
+        .padding(.top, 22)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .cardSurface()
+    }
+
+    private var names: some View {
+        let now = model.today.day.flatMap { normalizeDay($0).key }
+        return VStack(spacing: 0) {
+            ForEach(model.switchNames, id: \.self) { name in
+                let on = normalizeDay(name).key == now
+                Button { if on { close() } else { pick(name) } } label: {
+                    HStack(spacing: 8) {
+                        Text(name).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        if on { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.row(felt: true))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .lightsRows(in: Theme.squircleSmall)
+        .background(Theme.tile, in: Theme.squircleSmall)
     }
 }
 
