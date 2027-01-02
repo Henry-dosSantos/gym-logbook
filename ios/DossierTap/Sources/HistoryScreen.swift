@@ -10,14 +10,14 @@ struct HistoryScreen: View {
     @State private var year = 0
     @State private var month = 0
     @State private var selected: DayDate?
-    /// The day under a finger that slides over the month, before the page under it follows.
+    /// The day under a finger that slides over the month. The workout under the month waits until it lifts.
     @State private var finger = DayUnderFinger()
     /// The month on screen as a page of the calendar: a later one comes in from the right, an earlier one
     /// from the left.
     @State private var page = 0
     @State private var way = PageWay()
-    /// The same for the day under the calendar.
-    @State private var dayWay = PageWay()
+    /// The day under the calendar, beside the one it takes over from.
+    @State private var strip = DayStrip()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
@@ -64,6 +64,7 @@ struct HistoryScreen: View {
         _year = State(initialValue: today.year)
         _month = State(initialValue: today.month)
         _selected = State(initialValue: today)
+        _strip = State(initialValue: DayStrip(today))
         let through = DayDate(year: today.year, month: today.month, day: 1).adding(days: 38, calendar)
         _suggestions = State(initialValue: model.suggestedDayTypes(through: through))
     }
@@ -104,6 +105,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.dayList) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
+                if let day { strip.slide(to: day, spots) }
                 Walkthrough.shared.note(.pickedDay)
                 if day != route.historyDay && route.historyExercise == nil { expandedExercise = nil }
             }
@@ -267,17 +269,10 @@ struct HistoryScreen: View {
     }
 
     private func selectedDay(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
-        // Stacked, so the old day leaves beside the new one instead of pushing it down. A later day comes in from the
-        // right, an earlier one from the left.
-        ZStack(alignment: .top) {
-            if let selected {
-                let _ = dayWay.turned(to: (selected.year * 12 + selected.month) * 31 + selected.day)
-                dayList(selected, workouts: byDate[selected] ?? [], today: today)
-                    .id(selected)
-                    .transition(Theme.transition(.turn(dayWay)))
-            }
+        // A later day comes in from the right, an earlier one from the left.
+        DayPages(strip: strip, selected: selected, margin: screen.margin) { day in
+            dayList(day, workouts: byDate[day] ?? [], today: today).id(day)
         }
-        .holdsPages(dayWay, margin: screen.margin)
     }
 
     /// Opens on this month with today selected.
@@ -285,6 +280,7 @@ struct HistoryScreen: View {
         guard year == 0 else { return }
         year = today.year
         month = today.month
+        strip.stand(on: today)
         selected = today
     }
 
@@ -301,6 +297,8 @@ struct HistoryScreen: View {
         route.historyDay = nil
         year = day.year
         month = day.month
+        // First: picked before it stands there, it would be slid to.
+        strip.stand(on: day)
         selected = day
         let exercise = route.historyExercise
         let entry = route.historyEntry
@@ -598,7 +596,7 @@ struct HistoryScreen: View {
                     let y = max(0, Int(point.y / rowHeight))
                     let i = 7 * y + x
                     guard cells.indices.contains(i), let date = cells[i] else { return }
-                    finger.over(date, rests: show)
+                    finger.over(date)
                 }
                 // The ring goes with its month. It glides only from day to day within one.
                 ZStack(alignment: .topLeading) {
@@ -1211,33 +1209,171 @@ private struct LoggedDay: Identifiable {
 }
 
 /// The day under a finger that slides over the month. Read only by the ring, so that a day crossed moves the ring and
-/// nothing else. The page under the month follows once the finger rests on a day or lifts: laid out anew for every day
-/// crossed, with the pages of the days before it still on their way out, it held the ring up.
+/// nothing else. The workout under the month stays as it is until the finger lifts, however long it rests on a day
+/// (Henry, 2027-01-02).
 @MainActor @Observable private final class DayUnderFinger {
     private(set) var day: DayDate?
-    @ObservationIgnored private var wait: Task<Void, Never>?
 
-    /// How long a finger stays on a day before the page shows it. Shorter than the eye calls waiting, longer than a
-    /// finger on its way takes across a day.
-    private static let rest = Duration.milliseconds(120)
-
-    func over(_ date: DayDate, rests: @escaping (DayDate) -> Void) {
-        guard day != date else { return }
-        day = date
-        wait?.cancel()
-        wait = Task { @MainActor in
-            try? await Task.sleep(for: Self.rest)
-            guard !Task.isCancelled else { return }
-            rests(date)
-        }
-    }
+    func over(_ date: DayDate) { if day != date { day = date } }
 
     /// The day it was on.
     @discardableResult func lifted() -> DayDate? {
-        wait?.cancel()
-        wait = nil
         defer { if day != nil { day = nil } }
         return day
+    }
+}
+
+/// The days under the calendar on one strip (`PageStrip`), moved by one number. As two transitions, each day had a clock of
+/// its own: a long workout set off two frames after the one it followed, and half a screen of nothing lay between them
+/// (Henry's recording of 2027-01-02).
+@MainActor @Observable private final class DayStrip {
+    private(set) var pages = PageStrip<DayDate>()
+    /// The place the strip is at, or on its way to.
+    private(set) var at = 0.0
+    /// The least height of it all. A page scrolled down would drop when a long day is gone and a short one stays.
+    private(set) var least: CGFloat = 0
+    /// Where it is drawn right now, when that was, and how fast it moves, in places a second.
+    @ObservationIgnored private var drawn = (at: 0.0, time: 0.0, speed: 0.0)
+    /// From one page to the next.
+    private(set) var width: CGFloat = 480
+    @ObservationIgnored private var top: CGFloat = 0
+    @ObservationIgnored private var turn = 0
+
+    init(_ day: DayDate? = nil) {
+        if let day { pages.replace(with: day) }
+    }
+
+    /// The day is there at once: the first one, or one opened from another screen.
+    func stand(on day: DayDate) {
+        guard pages.current?.key != day || pages.pages.count > 1 else { return }
+        turn += 1
+        still {
+            least = 0
+            pages.replace(with: day, elsewhere: true)
+        }
+        halt(at: Double(pages.place))
+    }
+
+    func slide(to day: DayDate, _ spots: SwitcherSpots) {
+        guard let last = pages.current?.key else { return stand(on: day) }
+        guard last != day else { return }
+        turn += 1
+        let turn = turn
+        let room = spots.y > 0 ? max(0, spots.clear.maxY - top) : 0
+        if Theme.reduceMotion {
+            least = room
+            withAnimation(Theme.fade) { pages.replace(with: day) }
+            return
+        }
+        // The new day is laid out first, out of sight. The strip sets off once that is done, or its first frames are lost.
+        // One on its way waits where it is for that, then goes on at the speed it had: left running, it came out of the
+        // wait somewhere else, past the days that were still there.
+        let speed = CACurrentMediaTime() - drawn.time < 0.05 ? drawn.speed : 0
+        let from = drawn.at
+        if at != from { halt(at: from) }
+        still {
+            least = room
+            _ = pages.turn(to: day, forward: day > last, drawn: from)
+        }
+        Task { @MainActor in
+            guard self.turn == turn else { return }
+            let way = Double(pages.place) - from
+            // No bounce: past its place, the next day would show an empty edge.
+            let pace = Animation.interpolatingSpring(duration: 0.32, bounce: 0, initialVelocity: abs(way) > 0.01 ? speed / way : 0)
+            withAnimation(pace, completionCriteria: .logicallyComplete) {
+                at = Double(pages.place)
+            } completion: {
+                guard self.turn == turn else { return }
+                self.still {
+                    self.pages.settle()
+                    if spots.y <= 0 { self.least = 0 }
+                }
+            }
+        }
+    }
+
+    func measured(_ frame: CGRect) {
+        top = frame.minY
+        if width != frame.width { width = frame.width }
+    }
+
+    func draws(at place: Double) {
+        let now = CACurrentMediaTime(), past = now - drawn.time
+        // Drawn twice for one frame, it has no speed of its own.
+        if past > 0.006 { drawn.speed = past < 0.1 ? (place - drawn.at) / past : 0 } else if place == drawn.at { return }
+        drawn.at = place
+        if past > 0.006 { drawn.time = now }
+    }
+
+    /// Stands at this place. Set with no animation at all, one under way ran on from there.
+    private func halt(at place: Double) {
+        withAnimation(.linear(duration: 0)) { at = place }
+        drawn = (place, 0, 0)
+    }
+
+    private func still(_ change: () -> Void) {
+        var now = Transaction(animation: nil)
+        now.disablesAnimations = true
+        withTransaction(now, change)
+    }
+}
+
+private struct DayPages<Day: View>: View {
+    let strip: DayStrip
+    let selected: DayDate?
+    let margin: CGFloat
+    @ViewBuilder let day: (DayDate) -> Day
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            ForEach(strip.pages.pages) { page in
+                let live = page.key == selected
+                DayPage(day: page.key, live: live, content: day)
+                    .equatable()
+                    .allowsHitTesting(live)
+                    .accessibilityHidden(!live)
+                    .offset(x: CGFloat(page.place) * strip.width)
+                    .transition(reduceMotion ? Theme.settle : .identity)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: strip.least, alignment: .top)
+        .modifier(StripMoves(strip: strip))
+        .padding(.horizontal, margin)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { strip.measured($0) }
+        .clipped()
+        .padding(.horizontal, -margin)
+    }
+}
+
+/// A day on the strip. One that leaves keeps the look it had: drawn again, it took time from the slide.
+private struct DayPage<Content: View>: View, Equatable {
+    let day: DayDate
+    let live: Bool
+    let content: (DayDate) -> Content
+
+    nonisolated static func == (a: DayPage, b: DayPage) -> Bool { a.day == b.day && !b.live }
+
+    var body: some View { content(day) }
+}
+
+/// Alone in reading where the strip is going, so that the days on it are not drawn again when it sets off.
+private struct StripMoves: ViewModifier {
+    let strip: DayStrip
+    func body(content: Content) -> some View { content.modifier(StripStep(at: strip.at, strip: strip)) }
+}
+
+private struct StripStep: ViewModifier, Animatable {
+    var at: Double
+    let strip: DayStrip
+    var animatableData: Double {
+        get { at }
+        set { at = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = { strip.draws(at: at) }()
+        content.offset(x: -CGFloat(at) * strip.width)
     }
 }
 
