@@ -1307,7 +1307,7 @@ private final class PhoneTabs: UITabBarController, UITabBarControllerDelegate, U
     private func join(_ running: TapSlide, to target: UIViewController, going: () -> Void) -> Bool {
         let list = viewControllers ?? []
         guard catchUp == nil, ahead == nil, let current = selectedViewController, current !== target, view.window != nil,
-              let from = list.firstIndex(where: { $0 === current }), let to = list.firstIndex(where: { $0 === target }),
+              list.contains(where: { $0 === current }), list.contains(where: { $0 === target }),
               let old = current.viewIfLoaded, old.window != nil, running.page === old else { return false }
         let now = CACurrentMediaTime()
         turn(to: target, past: running.pictures, from: running.course.at(now), since: now, taking: running, going: going) { _, _ in
