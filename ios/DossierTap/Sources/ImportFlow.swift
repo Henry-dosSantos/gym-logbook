@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 
 /// Bring a history in: any log converted by a chatbot (the suggested way), or a file (a CSV from Strong or Hevy, an
 /// Excel file, a Dossier backup). See what is in it, then import. One view for setup and for Settings (as a sheet).
-/// An import adds to the log that is there, and asks first; it never replaces it.
+/// An import adds to the log that is there, and asks first; it never replaces it. Workouts from a coach, a website or other
+/// apps come in the same way, those still to do as plans for their days (`IncomingPreview`).
 struct ImportFlow: View {
     @EnvironmentObject private var model: AppModel
     /// Leave without importing (the "Back" on the first step).
@@ -16,7 +17,7 @@ struct ImportFlow: View {
     /// Where it opens: the choice of AI or file (Settings), or straight into one of them (setup already asked).
     var start: Start = .choose
 
-    enum Start: Hashable { case choose, ai, file }
+    enum Start: Hashable { case choose, ai, file, coach }
 
     /// What a CSV import adds to the preview.
     private struct CSVInfo: Equatable {
@@ -43,6 +44,8 @@ struct ImportFlow: View {
         /// A file that takes a while to read, by its name.
         case opening(String)
         case preview(String, LogSummary, CSVInfo?, [ImportFix])
+        /// Workouts for given days, done or still to do.
+        case incoming([IncomingWorkout])
         case empty
     }
 
@@ -58,6 +61,10 @@ struct ImportFlow: View {
     @State private var copied = false
     /// The text came from a chatbot rather than a file.
     @State private var fromAI = false
+    /// Its workouts are for given days, and some may be still to do.
+    @State private var forDays = false
+    @State private var dayChoices: [Int: IncomingChoice] = [:]
+    @State private var incoming: IncomingResult?
     /// The unit the weights are in, when the file doesn't say and this screen asks.
     @State private var unit = "lb"
     /// The CSV as it came in, converted again when the unit is picked.
@@ -92,7 +99,7 @@ struct ImportFlow: View {
         switch stage {
         case .source: 0
         case .ask, .opening: 1
-        case .preview, .empty: 2
+        case .preview, .incoming, .empty: 2
         }
     }
 
@@ -109,6 +116,8 @@ struct ImportFlow: View {
                 case .ask: ask
                 case let .opening(name): opening(name)
                 case let .preview(_, summary, csv, fixes): preview(fixedSummary ?? summary, csv, fixes)
+                case let .incoming(workouts):
+                    if let incoming { IncomingPreview(workouts: workouts, choices: $dayChoices, result: incoming) }
                 case .empty: empty
                 }
             }
@@ -146,8 +155,12 @@ struct ImportFlow: View {
                 still.disablesAnimations = true
                 withTransaction(still) { stage = .ask }
             case .file: choosing = true
-            case .choose: break
+            case .choose, .coach: break
             }
+        }
+        .onChange(of: dayChoices) { _, choices in
+            guard case let .incoming(workouts) = stage else { return }
+            withAnimation(Theme.spring) { incoming = model.incoming(workouts, choices) }
         }
         // Opened straight into the file picker and it was closed without a file: back out to where it came from.
         .onChange(of: choosing) { _, open in
@@ -198,6 +211,8 @@ struct ImportFlow: View {
                             detail: "From any app, notes or spreadsheet. A chatbot converts it and asks you before changing anything."),
                 SetupOption(.file, "Import a file", symbol: "doc",
                             detail: "A CSV from Strong or Hevy, an Excel file, or a Dossier backup."),
+                SetupOption(.coach, "Workouts from a coach", symbol: "calendar.badge.plus",
+                            detail: "Or from a website or pictures of other apps. A chatbot turns them into plans for their days."),
             ], suggested: .ai, selection: $choice)
         }
     }
@@ -448,17 +463,18 @@ struct ImportFlow: View {
     private var ask: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.group) {
-                Text("Import with AI")
+                Text(forDays ? "Workouts from a coach" : "Import with AI")
                     .font(.largeTitle.bold())
                     .fontDesign(.rounded)
-                VStack(alignment: .leading, spacing: 10) {
+                    .fixedSize(horizontal: false, vertical: true)
+                if forDays { coachSteps } else { VStack(alignment: .leading, spacing: 10) {
                     aiStep(1, "Copy the prompt below.")
                     aiStep(2, "Paste it into ChatGPT, Claude or any chatbot, then paste or attach your log after it.")
                     aiStep(3, "It lists anything that looks wrong and what it would change. Reply \u{201C}Approve all\u{201D}, or tell it what to change.")
                     aiStep(4, "Copy the log it sends back and paste it here.")
-                }
+                } }
                 Button {
-                    UIPasteboard.general.string = aiImportPrompt
+                    UIPasteboard.general.string = forDays ? model.coachPrompt : aiImportPrompt
                     withAnimation(Theme.quick) { copied = true }
                     Haptics.success()
                 } label: {
@@ -489,6 +505,15 @@ struct ImportFlow: View {
             .padding(.vertical, Theme.section)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var coachSteps: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            aiStep(1, "Copy the prompt below. It includes your exercise names, so the workouts match your log.")
+            aiStep(2, "Paste it into ChatGPT, Claude or any chatbot, and attach the pictures or paste the workouts after it.")
+            aiStep(3, "It may ask for missing dates. Answer, then copy the workouts it sends back.")
+            aiStep(4, "Paste them here. You see what goes on each day before anything is added.")
+        }
     }
 
     private func aiStep(_ n: Int, _ text: String) -> some View {
@@ -525,7 +550,7 @@ struct ImportFlow: View {
 
     private var empty: some View {
         NothingHere(symbol: "doc.text.magnifyingglass", title: emptyReason?.title ?? "No workouts found",
-                    words: emptyReason?.words ?? (fromAI
+                    words: emptyReason?.words ?? (forDays ? "Paste the workouts the chatbot sent back, not its questions." : fromAI
                         ? "Paste the log the chatbot sent back after you approved its changes, not its list of suggestions."
                         : "Try Import with AI instead. It reads logs in any layout."))
     }
@@ -538,7 +563,9 @@ struct ImportFlow: View {
         case .source:
             return ("Continue", {
                 guard reader == nil else { return }
-                if choice == .ai {
+                if choice != .file {
+                    forDays = choice == .coach
+                    copied = false
                     fromAI = true
                     withAnimation(Theme.spring) { stage = .ask }
                 } else {
@@ -550,6 +577,8 @@ struct ImportFlow: View {
                 keyboardAway {
                     fromAI = true
                     unit = model.prefs.units
+                    // Workouts still to do are never logged, whichever prompt they came from.
+                    if forDays || holdsPlans(aiText) { return showIncoming() }
                     show(Self.read(normalizeImportedText(aiText), into))
                 }
             })
@@ -559,6 +588,9 @@ struct ImportFlow: View {
                 guard reader == nil else { return }
                 if model.text.isEmpty { commit() } else { confirming = true }
             })
+        case .incoming:
+            let n = incoming?.effects.values.filter(\.adds).count ?? 0
+            return n == 0 ? nil : (n == 1 ? "Add 1 workout" : "Add \(n) workouts", { commit() })
         case .opening, .empty:
             return nil
         }
@@ -574,7 +606,7 @@ struct ImportFlow: View {
         switch stage {
         case .source: return nil
         case .ask, .opening: return start == .choose ? .source : nil
-        case .preview, .empty: return backStep
+        case .preview, .incoming, .empty: return backStep
         }
     }
 
@@ -684,6 +716,14 @@ struct ImportFlow: View {
         return .log(text, summarize(text, Date()), nil, importReview(text), counts(text), csv: nil)
     }
 
+    private func showIncoming() {
+        let workouts = readIncoming(aiText, model.now)
+        dayChoices = [:]
+        incoming = model.incoming(workouts, [:])
+        emptyReason = nil
+        withAnimation(Theme.spring) { stage = workouts.isEmpty ? .empty : .incoming(workouts) }
+    }
+
     private func show(_ found: Found) {
         resetReview()
         emptyReason = nil
@@ -734,6 +774,14 @@ struct ImportFlow: View {
 
     /// Imports the text with the approved fixes in it. When any line changed, the text as it came in is kept too.
     private func commit() {
+        if case let .incoming(workouts) = stage {
+            do { try model.addIncoming(workouts, dayChoices) } catch {
+                importFailed = true
+                return
+            }
+            importFailed = false
+            return onImported(false)
+        }
         guard let original = importText else { return }
         let edits = approvedEdits
         let text = applyLineEdits(original, edits)

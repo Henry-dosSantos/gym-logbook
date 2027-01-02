@@ -293,7 +293,7 @@ private struct RotationWalk {
 /// on. A workout the user picked over the schedule's (`chosen`, cleared here when it is what the schedule has anyway)
 /// keeps its date unless a day off leaves workouts that come before it (`turn`). Rest days follow the order too,
 /// except one the user picked. What stays on its date: that one, workouts outside the rotation (a class, cardio) and
-/// days already trained, and the days of a trip (`goingAway`). A weekly schedule goes by dates, so nothing moves.
+/// days already trained, the days of a trip (`goingAway`) and a workout from a coach (`Assigned`). A weekly schedule goes by dates, so nothing moves.
 /// `displaced` are plans that just lost their day, to another workout or to a trip; they wait for their next turn too.
 public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedule: Schedule, _ doc: Doc, _ now: Date,
                                    split: [String]? = nil, displaced: [PlannedWorkout] = [],
@@ -307,7 +307,7 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
     let lastLift = lifting.compactMap { $0.max() }.max()
     // The days that went by without their workout, since the last one done.
     let missed = plans.values.filter { plan in
-        plan.date < today && lastLift.map { plan.date > $0 } ?? true && walk.contains(plan.dayName)
+        plan.date < today && lastLift.map { plan.date > $0 } ?? true && walk.contains(plan.dayName) && !plan.isAssigned
     }.sorted { $0.date < $1.date }
     guard let last = (Array(plans.keys) + displaced.map(\.date)).max(),
           last >= from || !missed.isEmpty || !displaced.isEmpty else { return plans }
@@ -319,10 +319,12 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
     var slots: [String: [DayDate]] = [:]
     func wait(_ plan: PlannedWorkout) {
         // Only a workout picked, with nothing of its own to bring along.
-        guard !plan.exercises.isEmpty || plan.effort != nil else { return }
+        guard !plan.exercises.isEmpty || plan.effort != nil || plan.note != nil else { return }
         var plan = plan
         plan.chosen = nil
         plan.turn = nil
+        // Off its date, it is a plan like any other.
+        plan.assigned = nil
         waiting.append(plan)
     }
     /// Workouts picked over the schedule's, on or past their date.
@@ -348,14 +350,14 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
         let inTurn = walk.nextWorkout
         var taken = scheduled
         var here = plans[day]
-        if let plan = here, !plan.isRest, plan.chosen == true, walk.contains(plan.dayName) {
+        if let plan = here, !plan.isRest, !plan.isAssigned, plan.chosen == true, walk.contains(plan.dayName) {
             var pick = plan
             if pick.turn == nil { pick.turn = .init(since: from, before: workouts) }
             picks.append(pick)
             out[day] = nil
             here = nil
         }
-        if let plan = here, plan.isAway {
+        if let plan = here, plan.isAway || plan.isAssigned {
             taken = plan.dayName
         } else if let plan = here, plan.isRest, isRestDay(scheduled) {
             out[day]?.chosen = nil
@@ -408,14 +410,14 @@ public func plansFollowingSchedule(_ plans: [DayDate: PlannedWorkout], _ schedul
 
 /// `plans` without the exercises of those that hold just what is suggested for their day anyway: they then follow
 /// each new workout like any suggestion, instead of staying as they were when they were saved. Only the workout is
-/// kept of one picked over the schedule's, and with it the effort picked for one. A plan changed by hand is left alone.
+/// kept of one picked over the schedule's, and with it the effort picked for one and its note. A plan changed by hand is left alone.
 public func plansWithoutCopies(_ plans: [DayDate: PlannedWorkout], from today: DayDate,
                                suggested: (PlannedWorkout) -> [PlannedExercise]) -> [DayDate: PlannedWorkout] {
     var out = plans
-    for (day, plan) in plans where day >= today && !plan.exercises.isEmpty && plan.supersets == nil {
+    for (day, plan) in plans where day >= today && !plan.exercises.isEmpty && plan.supersets == nil && !plan.isAssigned {
         guard plan.exercises == suggested(plan) else { continue }
         out[day]?.exercises = []
-        if plan.chosen == nil, plan.effort == nil { out[day] = nil }
+        if plan.chosen == nil, plan.effort == nil, plan.note == nil { out[day] = nil }
     }
     return out
 }

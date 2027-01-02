@@ -45,7 +45,7 @@ public func goingAway(_ plans: [DayDate: PlannedWorkout], from start: DayDate, u
         var away = PlannedWorkout(date: day, dayName: restDayName, exercises: [], chosen: true)
         away.away = true
         if let held = open[day] {
-            if !held.exercises.isEmpty, normalizeDay(held.dayName).key.map(turns.contains) ?? false {
+            if !held.exercises.isEmpty || held.note != nil, !held.isAssigned, normalizeDay(held.dayName).key.map(turns.contains) ?? false {
                 displaced.append(held)
             } else if !held.isRest || held.chosen == true {
                 away.under = [held]
@@ -81,7 +81,7 @@ public func backEarly(_ plans: [DayDate: PlannedWorkout], on day: DayDate, _ sch
     }
     let turns = rotationKeys(schedule, doc, split)
     var displaced: [PlannedWorkout] = []
-    for plan in plans.values where plan.date > last && plan.chosen == nil && !plan.exercises.isEmpty {
+    for plan in plans.values where plan.date > last && plan.chosen == nil && !plan.isAssigned && (!plan.exercises.isEmpty || plan.note != nil) {
         guard normalizeDay(plan.dayName).key.map(turns.contains) ?? false else { continue }
         open[plan.date] = nil
         var plan = plan

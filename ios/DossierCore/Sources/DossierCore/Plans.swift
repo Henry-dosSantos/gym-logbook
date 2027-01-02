@@ -102,9 +102,13 @@ public struct PlannedExercise: Codable, Equatable, Hashable, Sendable {
     /// The RPE each set is meant to be, one per set. Nil when none of them has one, and in older plans. Kept with RPE
     /// turned off, and shown only with it on. Never written to the log: that says how hard a set was.
     public private(set) var rpes: [Double?]?
+    /// What to keep in mind on it ("slow on the way down"), written in Edit plan or by a coach. One line, nil when there is
+    /// none. It goes into the log as the exercise's note with its first set (`addPlanNotes`).
+    public var note: String? { didSet { note = planNote(note) } }
 
-    public init(name: String, sets: [SetInput], rpes: [Double?] = []) {
+    public init(name: String, sets: [SetInput], rpes: [Double?] = [], note: String? = nil) {
         self.name = name
+        self.note = planNote(note)
         // What was dropped to last time is no part of a plan.
         self.sets = sets.map(\.plain)
         aim(at: rpes)
@@ -166,6 +170,11 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// How hard it is meant to be, picked for this workout in Edit plan; its sets are the ones for it. It goes with the
     /// workout to another day. Nil: whatever its day starts at. Optional, so older plans load.
     public var effort: Effort?
+    /// What to keep in mind on the whole workout. One line, nil when there is none; optional, so older plans load. It goes
+    /// with the workout to another day, and into the log as its note with the first thing logged (`addPlanNotes`).
+    public var note: String? { didSet { note = planNote(note) } }
+    /// What of it came from a coach or another app, for this very date (`addingIncoming`). Optional, so older plans load.
+    public var assigned: Assigned?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {
@@ -179,7 +188,8 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     }
 
     public init(date: DayDate, dayName: String, exercises: [PlannedExercise], chosen: Bool? = nil,
-                turn: Turn? = nil, supersets: [[String]]? = nil, repeats: DayDate? = nil) {
+                turn: Turn? = nil, supersets: [[String]]? = nil, repeats: DayDate? = nil,
+                note: String? = nil) {
         self.date = date
         self.dayName = dayName
         self.exercises = exercises
@@ -187,6 +197,7 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
         self.turn = turn
         self.supersets = supersets
         self.repeats = repeats
+        self.note = planNote(note)
     }
 
     /// The planned exercise with the same key as `name`.
@@ -409,7 +420,7 @@ public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ set
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
-        guard !ex.sets.isEmpty else { continue }
+        guard !ex.sets.isEmpty, !out.isGiven(ex.name, settings.aliases) else { continue }
         let old = plannedSuggestion(before, beforeSettings ?? settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
                                     place: place, units: units, calendar: calendar)
         let new = plannedSuggestion(after, settings, ex.name, now, count: ex.sets.count, effort: effort,
@@ -436,7 +447,7 @@ public func refitted(_ plan: PlannedWorkout, _ doc: Doc, _ settings: Settings, _
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
-        guard !ex.sets.isEmpty else { continue }
+        guard !ex.sets.isEmpty, !out.isGiven(ex.name, settings.aliases) else { continue }
         func suggested(_ effort: Effort, _ place: Place, count: Int? = nil) -> [SetInput] {
             plannedSuggestion(doc, settings, ex.name, now, count: count, effort: effort, place: place, units: units,
                               calendar: calendar).map(\.plain)
@@ -454,13 +465,14 @@ public func refitted(_ plan: PlannedWorkout, _ doc: Doc, _ settings: Settings, _
 }
 
 extension PlannedExercise {
-    private enum LegacyKeys: String, CodingKey { case name, sets, rpes, set, count, weight, reps, pair, max }
+    private enum LegacyKeys: String, CodingKey { case name, sets, rpes, note, set, count, weight, reps, pair, max }
 
     /// Reads the per-set list. A plan saved in an older single-target shape (one "set", or "weight"/"reps", plus a
     /// "count") becomes that many identical sets, so old plans keep working.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: LegacyKeys.self)
         name = try c.decode(String.self, forKey: .name)
+        note = planNote((try? c.decodeIfPresent(String.self, forKey: .note)) ?? nil)
         if let list = try c.decodeIfPresent([SetInput].self, forKey: .sets) {
             sets = list
             // Never worth losing a plan over.
@@ -492,6 +504,7 @@ extension PlannedExercise {
         try c.encode(name, forKey: .name)
         try c.encode(sets, forKey: .sets)
         try c.encodeIfPresent(rpes, forKey: .rpes)
+        try c.encodeIfPresent(note, forKey: .note)
     }
 }
 

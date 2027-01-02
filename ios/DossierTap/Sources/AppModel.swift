@@ -1905,6 +1905,7 @@ final class AppModel: ObservableObject {
         guard changed else { return nil }
         var plan = PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets)
         plan.carried = plans.plan(on: sessionDate)?.carried?.filter { plan.exercise($0.name, settings.aliases) != nil }
+        plan.assigned = plan.stillAssigned(from: plans.plan(on: sessionDate), settings.aliases)
         return plan
     }
 
@@ -4473,6 +4474,11 @@ final class AppModel: ObservableObject {
             updatePlans { plan in
                 guard let i = plan.exercises.firstIndex(where: { exerciseKey($0.name, aliases) == oldKey }) else { return }
                 let merged = plan.exercise(name, aliases) != nil
+                func renamed(_ given: String) -> String { exerciseKey(given, aliases) == oldKey ? name : given }
+                if let was = plan.assigned {
+                    plan.assigned = merged ? Assigned(names: was.names.filter { renamed($0) == $0 }, open: was.open.filter { renamed($0) == $0 })
+                        : Assigned(names: was.names.map(renamed), open: was.open.map(renamed))
+                }
                 if merged { plan.exercises.remove(at: i) } else { plan.exercises[i].name = name }
                 plan.carried = plan.carried?.compactMap { carried in
                     let k = exerciseKey(carried.name, aliases)
@@ -5381,7 +5387,11 @@ final class AppModel: ObservableObject {
             // Without a setup: putting the file back as written must not touch the plans or settings.
             try backups.snapshotBefore("import original", original, now)
         }
-        let new = merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming)
+        try takeIn(merge ? mergeLogs(text, incoming, now) : normalizeImportedText(incoming))
+    }
+
+    /// The log with what was imported, in place of the one there is.
+    private func takeIn(_ new: String) throws {
         // One dated today is a finished workout, never one under way. The one that is under way stays so.
         let finished = prefs.finished
         if !sessionActive, let entry = todayEntry(parseDoc(new), now) {
@@ -5392,6 +5402,43 @@ final class AppModel: ObservableObject {
             throw error
         }
         setPrefs { $0.onboarded = true }
+    }
+
+    // MARK: Workouts from a coach
+
+    /// For the user's own AI, with their names, so that the coach's exercises land on the ones they have.
+    var coachPrompt: String {
+        coachImportPrompt(now, units: prefs.logUnit, workouts: workoutNames.filter { !isRestDay($0) },
+                          exercises: exerciseList(doc, settings.aliases).map { properName($0.name) })
+    }
+
+    /// What adding `workouts` would do to the log and the plans. Nothing is changed.
+    func incoming(_ workouts: [IncomingWorkout], _ choices: [Int: IncomingChoice]) -> IncomingResult {
+        addingIncoming(workouts, choices, log: text, plans: plans.plans, settings, now, started: today.started,
+                       underWay: sessionActive, units: prefs.logUnit, effort: { self.dayEffort(on: $0) }, place: { self.dayPlace(on: $0) })
+    }
+
+    /// Adds them: what was done to the log, what is to come to the plans. Both are in Earlier versions as they were.
+    func addIncoming(_ workouts: [IncomingWorkout], _ choices: [Int: IncomingChoice]) throws {
+        let result = incoming(workouts, choices)
+        // A log or plans that couldn't be read yet are never written over.
+        guard logProblem == nil, !plans.locked else { throw LogFileError.notLoaded }
+        if result.log != text {
+            try takeIn(result.log)
+        } else if let backups {
+            try backups.snapshotBefore("import", text, setup: setupBackup(), now)
+        }
+        // The log moved the plans on: they are added to what is there now. What was just logged is known by then.
+        let added = incoming(workouts, choices)
+        var next = added.plans
+        if !added.displaced.isEmpty {
+            next = plansFollowingSchedule(next, schedule, doc, now, split: rotationDays, displaced: added.displaced)
+        }
+        try plans.replace(next)
+        if next[todayDate] != nil { restOverride = nil }
+        setPrefs { $0.onboarded = true }
+        selectDay(nil)
+        refreshAll()
     }
 
     /// Adds the workouts of a shared note (`NoteInbox`).

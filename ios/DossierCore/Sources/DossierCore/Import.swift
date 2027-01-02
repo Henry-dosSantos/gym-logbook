@@ -910,17 +910,22 @@ private func withSession(_ dateLine: String, _ session: Int) -> String {
     return bare.jsTrimEnd() + " #\(session)"
 }
 
-/// The sessions of `extra` that `doc` does not have, in the order written, each with the day and number it gets.
-private func newSessions(_ doc: Doc, _ extra: Doc, _ now: Date, calendar: Calendar) -> [(key: SessionKey, entry: Entry)] {
-    var logged: [Date: [Entry]] = [:]
-    for (entry, date) in zip(doc.entries, entryDates(doc, now, calendar: calendar)) {
-        logged[calendar.startOfDay(for: date), default: []].append(entry)
+/// The workouts of a log by their day.
+private func sessionsByDay(_ doc: Doc, _ now: Date, calendar: Calendar) -> [Date: [Entry]] {
+    zip(doc.entries, entryDates(doc, now, calendar: calendar)).reduce(into: [:]) {
+        $0[calendar.startOfDay(for: $1.1), default: []].append($1.0)
     }
+}
+
+/// The sessions of `extra` that `doc` has already, each with the place of its own there. Each logged workout stands for one
+/// incoming session at most, the closest one.
+func matchedSessions(_ doc: Doc, _ extra: Doc, _ now: Date, calendar: Calendar) -> [Int: Int] {
+    let logged = sessionsByDay(doc, now, calendar: calendar)
     let incoming = zip(extra.entries, entryDates(extra, now, calendar: calendar)).map { (entry: $0, day: calendar.startOfDay(for: $1)) }
-    // Each logged workout stands for one incoming session at most, the closest one.
-    var known = Set<Int>()
+    var known: [Int: Int] = [:]
     for (day, sessions) in Dictionary(grouping: incoming, by: \.day) {
-        guard let mine = logged[day]?.map(WorkoutShape.init) else { continue }
+        guard let entries = logged[day] else { continue }
+        let mine = entries.map(WorkoutShape.init)
         var pairs: [(match: Double, mine: Int, theirs: Int)] = []
         for session in sessions {
             let shape = WorkoutShape(session.entry)
@@ -930,14 +935,22 @@ private func newSessions(_ doc: Doc, _ extra: Doc, _ now: Date, calendar: Calend
         }
         var used = Set<Int>()
         for pair in pairs.sorted(by: { ($1.match, $0.theirs, $0.mine) < ($0.match, $1.theirs, $1.mine) })
-        where !used.contains(pair.mine) && !known.contains(pair.theirs) {
+        where !used.contains(pair.mine) && known[pair.theirs] == nil {
             used.insert(pair.mine)
-            known.insert(pair.theirs)
+            known[pair.theirs] = entries[pair.mine].index
         }
     }
+    return known
+}
+
+/// The sessions of `extra` that `doc` does not have, in the order written, each with the day and number it gets.
+private func newSessions(_ doc: Doc, _ extra: Doc, _ now: Date, calendar: Calendar) -> [(key: SessionKey, entry: Entry)] {
+    let logged = sessionsByDay(doc, now, calendar: calendar)
+    let known = matchedSessions(doc, extra, now, calendar: calendar)
+    let incoming = zip(extra.entries, entryDates(extra, now, calendar: calendar)).map { (entry: $0, day: calendar.startOfDay(for: $1)) }
     var taken = logged.mapValues { Set($0.map(\.session)) }
     var out: [(key: SessionKey, entry: Entry)] = []
-    for (entry, day) in incoming where !known.contains(entry.index) {
+    for (entry, day) in incoming where known[entry.index] == nil {
         var session = entry.session
         // Two workouts on one new date without a "#2" both come in as they are written. On a day already logged the
         // number has to be free.
