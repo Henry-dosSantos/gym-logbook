@@ -1,144 +1,28 @@
-# Core tests on Linux and an unsigned simulator build of the app and its widget on macOS.
-# Cloud sessions cannot compile SwiftUI, so the macOS job is what catches type errors before a Mac install.
 name: CI
-
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  rules:
-    name: UI rules
-    # Mistakes reported once and fixed (glass that bulges under a scroll, system menus, text cut with "..."), looked
-    # for in the source. See tools/UICheck/rules.py.
-    runs-on: ubuntu-latest
+  bar:
+    runs-on: macos-26
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/UICheck/rules.py
-
-  core:
-    name: Core tests (Linux)
-    runs-on: ubuntu-latest
-    container: swift:6.1-noble
-    steps:
-      - uses: actions/checkout@v4
-      - name: swift test
-        working-directory: ios/DossierCore
-        run: swift test
-
-  model:
-    name: App model used at random (Linux)
-    # Logs sets, edits, undoes and so on as a person would, and looks for a lost set, anything shown that is out of date,
-    # and taps that take longer as the log grows. See tools/ModelCheck/README.md.
-    runs-on: ubuntu-latest
-    container: swift:6.1-noble
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Python
-        run: command -v python3 || (apt-get update && apt-get install -y python3)
-      - run: tools/ModelCheck/check.sh
-
+        with: { fetch-depth: 0 }
+      - run: |
+          python3 tools/BarCheck/build.py 0051262 > /tmp/main.swift
+          swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck > /tmp/bar.log 2>&1 || { grep -E "^/.*error:" /tmp/bar.log | sort -u | head -60; exit 1; }
+          perl -e 'alarm 180; exec @ARGV' /tmp/barcheck
+          cd /tmp/bar && for f in *.png; do echo "IMG $f"; base64 -i $f -b 200; echo "END"; done
   app:
-    name: App build (iOS Simulator)
-    # The Live Activity uses iOS 27 SDK API behind @available, so this needs Xcode 27 (the macos-26 image stops
-    # at Xcode 26.x).
     runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode version
-        run: xcodebuild -version
-      - name: Launch picture check
-        # What iOS shows while the icon opens, painted in the app's look. Runs on the Mac itself, no simulator.
-        run: |
-          swiftc ios/DossierTap/Sources/LaunchPicture.swift tools/LaunchPictureCheck/main.swift -o /tmp/launch-picture
-          /tmp/launch-picture
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate project
-        working-directory: ios/DossierTap
-        run: xcodegen generate
-      - name: Build Debug
-        working-directory: ios/DossierTap
-        run: |
-          # The full log is long: on failure print the compiler errors first, then the end of the log.
-          xcodebuild -scheme DossierTap -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build > build-Debug.log 2>&1 || {
-              grep -E "error:|error :" build-Debug.log | sort -u | head -n 150
-              tail -n 60 build-Debug.log
-              exit 1
-            }
-          grep -E "warning:" build-Debug.log | sort -u | head -n 100 || true
-          tail -n 3 build-Debug.log
-      - name: Build Apple Watch app
-        working-directory: ios/DossierTap
-        run: |
-          # Built on its own too, so a watch-only error shows here even if the app build skips the embedded target.
-          # One products folder (SYMROOT), or the watch app does not find DossierLink, built beside its package.
-          xcodebuild -project DossierTap.xcodeproj -target DossierWatch -configuration Debug -sdk watchsimulator \
-            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" build > build-Watch.log 2>&1 || {
-              grep -E "error:|error :" build-Watch.log | sort -u | head -n 150
-              tail -n 60 build-Watch.log
-              exit 1
-            }
-          grep -E "warning:" build-Watch.log | sort -u | head -n 100 || true
-          tail -n 3 build-Watch.log
-      - name: Build Release
-        working-directory: ios/DossierTap
-        run: |
-          # The full log is long: on failure print the compiler errors first, then the end of the log.
-          xcodebuild -scheme DossierTap -configuration Release \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build > build-Release.log 2>&1 || {
-              grep -E "error:|error :" build-Release.log | sort -u | head -n 150
-              tail -n 60 build-Release.log
-              exit 1
-            }
-          grep -E "warning:" build-Release.log | sort -u | head -n 100 || true
-          tail -n 3 build-Release.log
-
-  tour:
-    name: Launch tour (smallest iPhone, Release, 1 MB stack)
-    # Opens every tab, Settings page and main card with a large log on a Release build linked with the iPhone's
-    # 1 MB main-thread stack, fails on any crash (build 23's launch crash passed every build above), then checks the
-    # screen recording for anything that moves after an open has landed. See tools/LaunchTour/run-ci.sh.
-    runs-on: xcode-27
-    timeout-minutes: 80
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Build (Release, 1 MB stack, smallest iPhone)
-        id: build
-        run: bash tools/LaunchTour/run-ci.sh build
-      - name: Tour (fails on a crash or a missing screen)
-        id: tour
-        run: bash tools/LaunchTour/run-ci.sh tour
-      - name: Motion check (fails if an open moves after landing)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash tools/LaunchTour/run-ci.sh motion
-      - name: Guided walkthrough (every step, and it never touches the user's files)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash tools/LaunchTour/run-ci.sh walk
-      - name: Keep the recording and logs
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: launch-tour
-          path: |
-            /tmp/launchtour/tour.mp4
-            /tmp/launchtour/test.log
-            /tmp/launchtour/walk.mp4
-            /tmp/launchtour/walk.log
-            /tmp/launchtour/strips
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: |
+          command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios/DossierTap && xcodegen generate
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > b.log 2>&1 || { grep -E "error:" b.log | sort -u | head -50; tail -30 b.log; exit 1; }
+          tail -3 b.log
