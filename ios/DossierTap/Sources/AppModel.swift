@@ -785,7 +785,7 @@ final class AppModel: ObservableObject {
         startEffort()
         if today.started {
             // Seed an upgraded session without interpreting historical sets as new completions.
-            saveOrder(sessionOrder(workoutSteps, automatic: false))
+            saveOrder(sessionOrder(workoutSteps))
         }
         pickCurrent()
         // Before the tiles: a drop that was on them sets the rest aside again.
@@ -1076,15 +1076,18 @@ final class AppModel: ObservableObject {
     /// Today's supersets (names, in workout order), worked out with `workoutSteps`.
     private var cachedSupersets: [[String]] = []
     private var reordering = false
-    private var pendingCompletion = false
+    /// What had something logged when the drag under way began to hold a change back.
+    private var pendingStart: Set<String>?
+    /// Exercises that moved up as they were started, newest last, with the saved order before and after.
+    private var startMoves: [(session: String, key: String, before: [String], after: [String])] = []
 
     func beginReorder() { reordering = true }
 
     func endReorder() {
         reordering = false
-        if pendingCompletion {
-            pendingCompletion = false
-            saveOrder(sessionOrder(workoutSteps, automatic: prefs.automaticOrder))
+        if let begun = pendingStart {
+            pendingStart = nil
+            orderStarted(since: begun)
         }
     }
     @Published var restOverride: Bool?
@@ -1306,7 +1309,7 @@ final class AppModel: ObservableObject {
         if opening?.newSession == true {
             stagedOrder = order
         } else {
-            var saved = sessionOrder(workoutSteps, automatic: false)
+            var saved = sessionOrder(workoutSteps)
             saved.keys = order
             saveOrder(saved)
         }
@@ -3832,7 +3835,7 @@ final class AppModel: ObservableObject {
             setWarmupMode(false)
             endDrop()
         }
-        let shown = onScreen ? draft : nil
+        let shown = onScreen ? draft : nil, offered = (suggested, filled)
         var next = text
         for set in sets { next = logSet(next, name, set, settings, now, superset: group) }
         guard next != before else { return nil }
@@ -3845,6 +3848,7 @@ final class AppModel: ObservableObject {
             draft = fill(name)
         }
         return LoggedAll(name: name, count: sets.count, before: before, after: text, kept: kept, draft: shown,
+                         suggested: offered.0, filled: offered.1,
                          edited: edited.map { .init(index: $0.index, suggested: $0.suggested, draft: $0.draft) })
     }
 
@@ -3869,7 +3873,8 @@ final class AppModel: ObservableObject {
             setWarmupMode(false)
             endDrop()
             refill()
-            if let shown = logged.draft { draft = shown }
+            // With what it was offered as, or a set taken back before Log all counts as typed and comes back each time.
+            if let shown = logged.draft { (draft, suggested, filled) = (shown, logged.suggested, logged.filled) }
         }
         refreshCurrent()
     }
@@ -4066,7 +4071,7 @@ final class AppModel: ObservableObject {
         } else {
             let keep = hasSessionOrder
             setPrefs { $0.pinnedKeys = (keep ? $0.pinnedKeys.filter { $0 != key(name) } : []) + [key(name)] }
-            var saved = sessionOrder(workoutSteps, automatic: false)
+            var saved = sessionOrder(workoutSteps)
             saved.keys = order
             saveOrder(saved)
             touch(name)
@@ -4595,7 +4600,7 @@ final class AppModel: ObservableObject {
         if let cachedSteps { return cachedSteps }
         let steps = listedSteps(current: current)
         let byKey = Dictionary(uniqueKeysWithValues: steps.map { (key($0.name), $0) })
-        let ordered = sessionOrder(steps, automatic: false).keys.compactMap { byKey[$0] }
+        let ordered = sessionOrder(steps).keys.compactMap { byKey[$0] }
         let joined = adjoinSupersets(ordered)
         cachedSteps = joined.steps
         cachedSupersets = joined.groups
@@ -4670,21 +4675,49 @@ final class AppModel: ObservableObject {
         plannedSets(name)?.count ?? targetSets(doc, settings, name, now, effort: todayEffort, place: place)
     }
 
-    private func sessionOrder(_ steps: [WorkoutStep], automatic: Bool) -> SessionOrder {
+    /// `starting`: the ones just begun, to move up after the last one done (`SessionOrder`).
+    private func sessionOrder(_ steps: [WorkoutStep], starting: [String] = []) -> SessionOrder {
         let same = hasSessionOrder
         let done = steps.filter { $0.sets > 0 && $0.sets >= targetCount($0.name) }
         // Dragged exercises with anything logged (a set, a warm-up, a bout) are set in stone.
-        let pinned = Set((same ? prefs.pinnedKeys : stagedPins).map(key))
-        let fixed = automatic ? Set(steps.filter { step in
-            let k = key(step.name)
-            return pinned.contains(k) && (step.sets > 0 || !todayWarmups(doc, settings, step.name, now).isEmpty
-                || todayCardio.contains { key($0.name) == k })
-        }.map { key($0.name) }) : []
+        let pinned = starting.isEmpty ? [] : Set((same ? prefs.pinnedKeys : stagedPins).map(key))
+        let begun = starting.isEmpty ? [] : begunToday
         return SessionOrder(saved: same ? prefs.workoutOrder.map(key) : stagedOrder,
                             available: steps.map { key($0.name) },
                             previous: same ? prefs.completedKeys.map(key) : [],
                             done: Set((done.map(\.name) + todayCardio.map(\.name)).map(key)),
-                            automatic: automatic, fixed: fixed)
+                            starting: starting, begun: begun, fixed: pinned.intersection(begun), dragged: pinned,
+                            groups: starting.isEmpty ? [] : supersets.map { $0.map(key) })
+    }
+
+    /// The exercises with anything logged today: a set, a warm-up, a bout.
+    private var begunToday: Set<String> {
+        guard let entry = currentEntry else { return [] }
+        return Set((today.exercises.filter { !$0.sets.isEmpty }.map(\.name) + cardio(on: entry).map(\.name)
+            + doc.entries[entry].lines.filter(isWarmupLine).compactMap(\.name)).map(key))
+    }
+
+    /// The log changed: an exercise begun since then moves up to the last one done, unless the order is the user's own.
+    /// Its first set taken back, it goes back down to where it stood.
+    private func orderStarted(since before: Set<String>) {
+        let steps = workoutSteps, now = begunToday
+        let new = now.subtracting(before), gone = before.subtracting(now)
+        if let last = startMoves.last, last.session == sessionID, new.isEmpty, gone.contains(last.key), prefs.workoutOrder == last.after {
+            startMoves.removeLast()
+            var order = sessionOrder(steps)
+            order.keys = last.before
+            return saveOrder(order)
+        }
+        // One renamed or switched is not new. Nor is a whole workout that came back with its order: opened, undeleted.
+        guard prefs.automaticOrder, !new.isEmpty, gone.isEmpty, !(before.isEmpty && new.count > 1 && hasSessionOrder) else {
+            return saveOrder(sessionOrder(steps))
+        }
+        let stood = sessionOrder(steps).keys
+        let order = sessionOrder(steps, starting: steps.map { key($0.name) }.filter(new.contains))
+        saveOrder(order)
+        if order.keys != stood, new.count == 1, let started = new.first {
+            startMoves.append((sessionID, started, withDoneOtherwise(stood), prefs.workoutOrder))
+        }
     }
 
     /// When the session underway started (Start tapped). Nil for one started before this was saved.
@@ -4713,8 +4746,7 @@ final class AppModel: ObservableObject {
     }
 
     func moveStep(_ name: String, to destination: Int) {
-        var order = sessionOrder(workoutSteps, automatic: false)
-        if pendingCompletion { order.completed = prefs.completedKeys }
+        var order = sessionOrder(workoutSteps)
         guard let from = order.keys.firstIndex(of: key(name)), order.keys.indices.contains(destination),
               from != destination else { return }
         order.keys.insert(order.keys.remove(at: from), at: destination)
@@ -5709,14 +5741,14 @@ final class AppModel: ObservableObject {
             }
         }
         text = new
-        let before = doc
+        let before = doc, begun = begunToday
         doc = parseDoc(new)  // the one parse of a tap
         noteGuests()
         refreshPlans(from: before)
         refreshAll()
         if today.started {
-            if reordering { pendingCompletion = true }
-            else { saveOrder(sessionOrder(workoutSteps, automatic: prefs.automaticOrder)) }
+            if reordering { pendingStart = pendingStart ?? begun }
+            else { orderStarted(since: begun) }
         }
         if save { scheduleSave() }
     }
@@ -6099,6 +6131,8 @@ struct LoggedAll: Identifiable {
     let kept: SessionList
     /// The set that was on the tiles, when the exercise was on screen.
     let draft: SetInput?
+    /// What was offered there, to tell whether the tiles were changed by hand.
+    let suggested, filled: SetInput?
     /// Numbers changed for it and not logged.
     let edited: Edited?
 }

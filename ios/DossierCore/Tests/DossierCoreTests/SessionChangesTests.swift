@@ -2,42 +2,51 @@ import XCTest
 @testable import DossierCore
 
 final class SessionChangesTests: XCTestCase {
-    func testDraggedExercisesWithSetsStayPut() {
-        let plan = ["a", "b", "c", "d"]
-        // D was dragged to the top and has a set logged: B finishing moves up around it, never above it.
-        let pinned = SessionOrder(saved: ["d", "a", "b", "c"], available: plan, previous: [], done: ["b"],
-                                  automatic: true, fixed: ["d"])
-        XCTAssertEqual(pinned.keys, ["d", "b", "a", "c"])
-        // D was dragged with nothing logged: finishing B moves B above it, as with no drag.
-        let loose = SessionOrder(saved: ["d", "a", "b", "c"], available: plan, previous: [], done: ["b"],
-                                 automatic: true, fixed: [])
-        XCTAssertEqual(loose.keys, ["b", "d", "a", "c"])
-        // A pinned exercise in the middle keeps its index while two others finish.
-        let middle = SessionOrder(saved: ["a", "b", "d", "c"], available: plan, previous: [], done: ["c", "d"],
-                                  automatic: true, fixed: ["d"])
-        XCTAssertEqual(middle.keys[2], "d")
-        XCTAssertEqual(middle.keys.first, "c")
-        XCTAssertEqual(Set(middle.keys), Set(plan))
-        // A pinned exercise that finishes stays where it was dragged.
-        let finished = SessionOrder(saved: ["a", "b", "d", "c"], available: plan, previous: [], done: ["d"],
-                                    automatic: true, fixed: ["d"])
-        XCTAssertEqual(finished.keys, ["a", "b", "d", "c"])
-        XCTAssertEqual(finished.completed, ["d"])
+    private func start(_ key: String, in saved: [String], begun: Set<String> = [], fixed: Set<String> = [],
+                       dragged: Set<String> = [], groups: [[String]] = []) -> [String] {
+        SessionOrder(saved: saved, available: saved.sorted(), previous: [], done: [], starting: [key],
+                     begun: begun.union([key]), fixed: fixed, dragged: dragged, groups: groups).keys
     }
 
-    func testCompletionAndManualPlacement() {
+    /// Three skipped, then a set of the fifth: it comes right after the first, and the skipped ones wait below.
+    func testStartingAfterSkippingMovesUp() {
+        let one = start("e", in: ["a", "b", "c", "d", "e", "f"], begun: ["a"])
+        XCTAssertEqual(one, ["a", "e", "b", "c", "d", "f"])
+        let two = start("d", in: one, begun: ["a", "e"])
+        XCTAssertEqual(two, ["a", "e", "d", "b", "c", "f"])
+        // The one that is next anyway stays, and so does the very first.
+        XCTAssertEqual(start("b", in: two, begun: ["a", "e", "d"]), two)
+        XCTAssertEqual(start("a", in: ["a", "b"]), ["a", "b"])
+        XCTAssertEqual(start("c", in: ["a", "b", "c"]), ["c", "a", "b"])
+    }
+
+    func testStartingAroundDraggedExercises() {
+        // D was dragged to the top and has a set logged: B goes around it, never above it.
+        XCTAssertEqual(start("b", in: ["d", "a", "b", "c"], begun: ["d"], fixed: ["d"], dragged: ["d"]), ["d", "b", "a", "c"])
+        // D was dragged with nothing logged: B goes above it.
+        XCTAssertEqual(start("b", in: ["d", "a", "b", "c"], dragged: ["d"]), ["b", "d", "a", "c"])
+        // Dragged, then started past a skipped one: up. Dragged above one that is done: it stays there.
+        XCTAssertEqual(start("d", in: ["a", "b", "d", "c"], begun: ["a"], dragged: ["d"]), ["a", "d", "b", "c"])
+        XCTAssertEqual(start("d", in: ["d", "a", "b", "c"], begun: ["a"], dragged: ["d"]), ["d", "a", "b", "c"])
+    }
+
+    func testSupersetStartsAsOne() {
+        let pair = [["d", "e"]]
+        let up = start("e", in: ["a", "b", "c", "d", "e"], begun: ["a"], groups: pair)
+        XCTAssertEqual(up, ["a", "d", "e", "b", "c"])
+        XCTAssertEqual(start("d", in: up, begun: ["a", "e"], groups: pair), up)
+        XCTAssertEqual(start("c", in: up, begun: ["a", "d"], groups: pair), ["a", "d", "e", "c", "b"])
+    }
+
+    func testCompletionMovesNothing() {
         let plan = ["rdl", "press", "curl"]
-        func order(_ saved: [String], _ previous: [String], _ done: Set<String>, auto: Bool = true) -> SessionOrder {
-            SessionOrder(saved: saved, available: plan, previous: previous, done: done, automatic: auto)
+        func order(_ saved: [String], _ previous: [String], _ done: Set<String>) -> SessionOrder {
+            SessionOrder(saved: saved, available: plan, previous: previous, done: done)
         }
         let result = order(plan, ["rdl"], ["rdl", "curl"])
-        XCTAssertEqual(result.keys, ["rdl", "curl", "press"])
+        XCTAssertEqual(result.keys, plan)
         XCTAssertEqual(result.completed, ["rdl", "curl"])
-        XCTAssertEqual(order(plan, result.completed, Set(result.completed)).keys, plan)
-        XCTAssertEqual(order(plan, [], ["curl"], auto: false).keys, plan)
-        let undone = order(result.keys, result.completed, ["curl"])
-        XCTAssertEqual(undone.completed, ["curl"])
-        XCTAssertEqual(order(undone.keys, undone.completed, ["rdl", "curl"]).keys, ["curl", "rdl", "press"])
+        XCTAssertEqual(order(plan, result.completed, ["curl"]).completed, ["curl"])
         XCTAssertEqual(order(["gone", "press", "press"], [], []).keys, ["press", "rdl", "curl"])
     }
 
