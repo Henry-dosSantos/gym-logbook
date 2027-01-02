@@ -933,6 +933,21 @@ final class AppModel: ObservableObject {
 
     /// The note written on an exercise the last time it was done, before the workout on screen. Only that last time's.
     private var noteCache: [String: String?] = [:]
+
+    /// A note on an exercise to read while it is done: today's plan's, or last time's.
+    struct LiftNote: Equatable {
+        let planned: Bool
+        let text: String
+    }
+
+    /// The plan's first, and last time's where it says something else. The plan's stays while the exercise is on screen: it
+    /// is in the log from the first set on, and gone from here then it would move Log set.
+    func liftNotes(_ name: String) -> [LiftNote] {
+        let planned = planNote(name), last = cardioSpec(name) == nil ? lastNote(name) : nil
+        return (planned.map { [LiftNote(planned: true, text: $0)] } ?? [])
+            + (last.flatMap { planned != nil && sameNote($0, planned) ? nil : [LiftNote(planned: false, text: $0)] } ?? [])
+    }
+
     func lastNote(_ name: String) -> String? {
         let k = key(name), entry = currentEntry
         let slot = "\(entry ?? -1) \(k)"
@@ -1597,7 +1612,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func saveNote(_ new: String) { apply(setWorkoutNote(text, new, now)) }
+    func saveNote(_ new: String) {
+        // Before the first set the plan's note is still the plan's: in the log it would be all the workout has.
+        if !savePlansNote(new) { apply(setWorkoutNote(text, new, now)) }
+    }
 
     /// A note the finish card already shows, on its way into the log. `saveNow` takes it along, so leaving the app
     /// before then does not lose it.
@@ -1762,7 +1780,7 @@ final class AppModel: ObservableObject {
     private func applyRemoval(_ revised: String) {
         guard revised != text else { return }
         apply(revised)
-        guard let origin = undoOrigin, today.started, revised == origin.staged else { return }
+        guard let origin = undoOrigin, today.started, text == origin.staged else { return }
         // Everything was undone: the workout is provisional again, keeping the order chosen while logging.
         let keptOrder = prefs.workoutOrderDate == sessionID ? prefs.workoutOrder : []
         let keptPins = prefs.pinnedKeys
@@ -1900,10 +1918,12 @@ final class AppModel: ObservableObject {
                     i == 0 || (set.weight == suggested.weight && set.count == suggested.count && set.measure == suggested.measure) ? working : set
                 }
             }
-            return PlannedExercise(name: name, sets: sets, rpes: planned?.exercise(name, settings.aliases)?.targets ?? [])
+            return PlannedExercise(name: name, sets: sets, rpes: planned?.exercise(name, settings.aliases)?.targets ?? [],
+                                   note: planned?.exercise(name, settings.aliases)?.note)
         }
         guard changed else { return nil }
         var plan = PlannedWorkout(date: todayDate, dayName: day, exercises: exercises, supersets: supersets)
+        plan.note = notedPlan?.note
         plan.carried = plans.plan(on: sessionDate)?.carried?.filter { plan.exercise($0.name, settings.aliases) != nil }
         plan.assigned = plan.stillAssigned(from: plans.plan(on: sessionDate), settings.aliases)
         return plan
@@ -2505,7 +2525,7 @@ final class AppModel: ObservableObject {
         guard current == name else { return false }
         let revised = DossierCore.logWarmup(text, name, set, settings, now)
         guard revised != text else { return false }
-        apply(revised)
+        apply(revised, logged: true)
         touch(name)
         noteLogged(name, warmup: true)
         setWarmupSeconds(seconds)
@@ -2747,7 +2767,7 @@ final class AppModel: ObservableObject {
         var revised = text
         for set in sets { revised = DossierCore.logWarmup(revised, current, set, settings, now) }
         guard revised != text else { return 0 }
-        apply(revised)
+        apply(revised, logged: true)
         touch(current)
         return sets.count
     }
@@ -3472,7 +3492,7 @@ final class AppModel: ObservableObject {
             saveError = Problem(title: "This activity wasn’t logged", advice: "Check its numbers, then try again.")
             return
         }
-        apply(revised, save: false)
+        apply(revised, save: false, logged: true)
         touch(entry.name)
         if stayHome {
             atHome = true
@@ -3529,7 +3549,7 @@ final class AppModel: ObservableObject {
             return
         }
         editedDrafts[key(name)] = nil
-        apply(revised, save: false)
+        apply(revised, save: false, logged: true)
         touch(name)
         supersetUndo = nil
         if sessionActive, !warmupMode, let current, key(current) == key(name) { refill() }
@@ -3574,7 +3594,7 @@ final class AppModel: ObservableObject {
             saveError = Problem(title: "This class wasn’t logged", advice: "Check its time, then try again.")
             return
         }
-        apply(revised, save: false)
+        apply(revised, save: false, logged: true)
         atHome = true
         setPrefs { $0.finished = today.date }
         saveTask?.cancel()
@@ -3589,7 +3609,7 @@ final class AppModel: ObservableObject {
         if dropMode { logDrop(); return }
         guard let current, cardioSpec(current) == nil else { return }
         let group = superset(of: current)
-        apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group))
+        apply(logSet(text, current, draft, settings, now, rpe: prefs.rpeOn ? draftRPE : nil, superset: group), logged: true)
         draftRPE = nil
         editedDrafts[key(current)] = nil
         touch(current)
@@ -3841,7 +3861,7 @@ final class AppModel: ObservableObject {
         for set in sets { next = logSet(next, name, set, settings, now, superset: group) }
         guard next != before else { return nil }
         editedDrafts[k] = nil
-        apply(next)
+        apply(next, logged: true)
         touch(name)
         supersetUndo = nil
         if onScreen {
@@ -4383,7 +4403,7 @@ final class AppModel: ObservableObject {
             refreshAll()
             return
         }
-        apply(revised, save: false)
+        apply(revised, save: false, logged: underway)
         if today.started, current == nil { pickCurrent() }
         guard underway else { return }
         touch(ticket.exercise, at: tap.at)
@@ -5758,9 +5778,15 @@ final class AppModel: ObservableObject {
     private var copiedDay: DateComponents?
     private static let noCopyToday = "Today’s backup copy wasn’t made"
 
-    func apply(_ new: String, save: Bool = true) {
+    /// `logged`: something was done, so it takes the notes its plan has for it along. Anything else can have taken back the
+    /// last of a workout, and the plan's note goes with it.
+    func apply(_ new: String, save: Bool = true, logged: Bool = false) {
         // Nothing changes while the log on disk has not loaded: a change here could not be saved.
         guard logProblem == nil else { return }
+        var new = new
+        if new != text, let plan = notedPlan {
+            new = logged ? addPlanNotes(new, before: doc, plan, settings, now) : droppingPlanNote(new, plan, now)
+        }
         guard new != text else { return }
         snapshotToday()
         if let original = opening {

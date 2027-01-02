@@ -73,6 +73,9 @@ run rpe "$work/1.txt" rpe
 echo "== Workouts from a coach"
 run coach "$work/1.txt" coach
 
+echo "== The notes of a plan"
+run planNotes "$work/1.txt" planNotes
+
 echo "== Light, Maintain and Normal on Today"
 python3 - > "$work/short.txt" <<'END'
 from datetime import date, timedelta

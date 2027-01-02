@@ -15,7 +15,33 @@ extension AppModel {
         guard plan.exercises.isEmpty, !plan.isRest else { return atPicks(plan, place: dayPlace(on: day)) }
         var out = suggestedPlan(plan.dayName, on: day)
         out.effort = plan.effort
+        out.note = plan.note
         return out
+    }
+
+    /// Today's plan for its notes (`PlanNotes`): also one of only a workout and a note, which has no exercises of its own.
+    var notedPlan: PlannedWorkout? {
+        guard let plan = plans.plan(on: today.started ? sessionDate : todayDate), plan.hasNotes else { return nil }
+        if today.started, let day = today.day, normalizeDay(day).key != normalizeDay(plan.dayName).key { return nil }
+        return plan
+    }
+
+    /// What today's plan says on `name`.
+    func planNote(_ name: String) -> String? { notedPlan?.exercise(name, settings.aliases)?.note }
+
+    /// Nothing is logged in today's workout yet, so its plan's note is not in the log either.
+    private var noteWaits: Bool { today.started && note == nil && todayEntry(doc, now)?.isBare == true }
+
+    /// The note of today's workout: the one in the log, or its plan's until the first set.
+    var shownNote: String? { note ?? (noteWaits ? notedPlan?.note : nil) }
+
+    /// Changes the plan's note before the first set. False when there is none, or it is in the log.
+    func savePlansNote(_ new: String) -> Bool {
+        guard noteWaits, var plan = notedPlan, plan.note != nil else { return false }
+        plan.note = new
+        do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
+        objectWillChange.send()
+        return true
     }
 
     /// Makes `name` (or Rest) the workout of a coming day, for Today, History, the widgets and what follows. Going
@@ -222,13 +248,14 @@ extension AppModel {
 
     private func leftExercise(_ name: String, on day: DayDate) -> PlannedExercise {
         // As hard as it was meant to be here.
-        let rpes = plans.plan(on: sessionDate)?.exercise(name, settings.aliases)?.targets ?? []
+        let planned = plans.plan(on: sessionDate)?.exercise(name, settings.aliases)
+        let rpes = planned?.targets ?? [], note = planned?.note
         // Held for a time or carried a distance: as it was done last.
         if let last = lastTime(doc, settings, name, now, place: dayPlace(on: day))?.sets, !last.isEmpty,
-           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last, rpes: rpes) }
+           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last, rpes: rpes, note: note) }
         return PlannedExercise(name: properName(name),
                                sets: plannedSuggestion(doc, settings, name, now, effort: dayEffort(on: day),
-                                                       place: dayPlace(on: day), units: prefs.logUnit), rpes: rpes)
+                                                       place: dayPlace(on: day), units: prefs.logUnit), rpes: rpes, note: note)
     }
 
     /// Puts what today's workout left on the next one, for that once, or takes it off again.
@@ -245,7 +272,7 @@ extension AppModel {
                 guard next != plan else { return }
                 // Nothing else of its own: the day follows the schedule again.
                 if let usual = scheduledPlan(on: left.day), usual.dayName == next.dayName, usual.exercises == next.exercises,
-                   next.supersets == nil, next.effort == nil { try removePlan(on: left.day) } else { try savePlan(next) }
+                   next.supersets == nil, next.effort == nil, next.note == nil { try removePlan(on: left.day) } else { try savePlan(next) }
             }
         } catch { StorageProblem.saveFailed("plans", error) }
     }
@@ -287,6 +314,7 @@ extension AppModel {
         let guests = DossierCore.guests(settings, in: doc.entries[entry])
         if !guests.isEmpty { plan.carried = guests }
         plan.effort = plans.plan(on: todayDate)?.effort
+        plan.note = plans.plan(on: todayDate)?.note
         do {
             try savePlan(plan)
         } catch {

@@ -120,6 +120,7 @@ MainActor.assumeIsolated {
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
+    case "planNotes": planNotes()
     case "efforts": efforts()
     case "coach": coach()
     case "unlogged": unlogged()
