@@ -371,6 +371,13 @@ name = re.search(r"func comingName\(.*", history)
 if not name or "savedPlan" in name[0]:
     found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
 
+# A layout is laid out again in the width it reports. One between the widths of two names broke the longer one over two lines as
+# the exercise was swiped (Henry, 2027-01-01): report the wider one. Heights may go from one to the other.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines()):
+        if re.search(r"CGSize\(width: [^,]*\.width \+ \([^,]*\.width - [^,]*\.width\) \*", l):
+            found.append(f"{path.name}:{i + 1}: words in a width on its way from one to another wrap: report the wider one (LiftLine)")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")

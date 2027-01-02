@@ -78,8 +78,8 @@ struct LiftName: Equatable {
     }
 }
 
-/// The names on their line. As wide and as high as the one showing, and on the way between two of them as far between
-/// their sizes, so what stands under a name of two lines moves with the finger too.
+/// The names on their line. As high as the one showing, and on the way between two of them as far between their heights,
+/// so what stands under a name of two lines moves with the finger too. As wide as the wider one (see `LiftLine`).
 /// `room`: from its leading edge to the buttons at the end of the line, where a name on its way is cut off.
 struct LiftNames<Label: View>: View {
     let slide: LiftSlide
@@ -140,6 +140,19 @@ private struct LiftStrip<Label: View>: View, Animatable {
             .padding(.vertical, -20)
             .offset(x: -60)
         }
+        // Between names of three lines and one the line is lower than the longer name: its last words go out of sight
+        // before the count under them, not across it.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(1 - moving)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 6)
+            }
+            // The names stand outside their own line on the way: the sides are the mask's above.
+            .padding(.horizontal, -4000)
+            .padding(.top, -20)
+            .padding(.bottom, -20 + 16 * moving)
+        }
     }
 }
 
@@ -158,7 +171,9 @@ private struct LiftLine: Layout {
         }
         let first = size(Int(low)), second = size(Int(low) + 1)
         guard let from = first ?? second, let to = second ?? first else { return .zero }
-        return CGSize(width: from.width + (to.width - from.width) * part, height: from.height + (to.height - from.height) * part)
+        // The line is laid out again in the width it says here. Anything less than the wider name needs broke that name
+        // over two lines on its way, across the count under it ("Leg / Extensions" beside "Calf Raises").
+        return CGSize(width: max(from.width, to.width), height: from.height + (to.height - from.height) * part)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
