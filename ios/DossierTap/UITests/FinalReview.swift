@@ -284,7 +284,7 @@ extension LaunchTour {
             if let legs = exact("Legs") {
                 sideways("name row", legs, by: -170)
                 shot("name row actions")
-                if step("morph name removed", ["Remove"]) {
+                if step("morph name removed", ["Delete"]) {
                     shot("name removed")
                     step("morph name removed undo", ["Undo"])
                 }

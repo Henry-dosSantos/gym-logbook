@@ -2376,6 +2376,54 @@ final class AppModel: ObservableObject {
         setDayList(list)
     }
 
+    /// What Undo needs to put a workout back on the list, and Today as it was.
+    struct RemovedDay {
+        fileprivate let list: DayList
+        fileprivate let plans: [DayDate: PlannedWorkout]
+        fileprivate let plansAfter: [DayDate: PlannedWorkout]
+        fileprivate let selected: String?
+        fileprivate let lead: (day: DayDate, name: String)?
+    }
+
+    /// Takes `name` off the list, also when it is today's workout: Today then goes on to what the schedule has without it.
+    /// Left as today's plan, or as the name Today had opened on, it came straight back at the top of the list.
+    @discardableResult
+    func removeDay(_ name: String) -> RemovedDay {
+        let list = dayList, coming = plans.plans, selected = selectedDayKey, lead = pickLead
+        let key = normalizeDay(name).key
+        func same(_ other: String?) -> Bool { other.map { normalizeDay($0).key == key } ?? false }
+        // The last one stays.
+        if !today.started, list.names.count > 1 {
+            let planned = coming[todayDate]?.effort, wasPlanned = same(coming[todayDate]?.dayName)
+            if same(pickLead?.name) { pickLead = nil }
+            if wasPlanned {
+                do { try plans.replace(coming.filter { $0.key != todayDate }) } catch { StorageProblem.saveFailed("plans", error) }
+                pickRun = nil
+            }
+            changeDayList { $0.remove(name) }
+            followPlannedEffort(before: planned)
+            refreshAll()
+            // A weekly schedule names it for today all the same, or one deleted before it.
+            if !todayRest, offeredDays.contains(where: { $0.key == key || wasPlanned && isDayRemoved($0.name) }),
+               let next = dayList.names.first(where: { !same($0) }) {
+                pickWorkout(next, on: todayDate)
+            }
+        } else {
+            changeDayList { $0.remove(name) }
+        }
+        return RemovedDay(list: list, plans: coming, plansAfter: plans.plans, selected: selected, lead: lead)
+    }
+
+    func putBack(_ removed: RemovedDay) {
+        let same = plans.plans == removed.plansAfter
+        setDayList(removed.list)
+        guard same else { return }
+        if plans.plans != removed.plans { putBackPlans(removed.plans, on: todayDate) }
+        selectedDayKey = removed.selected
+        pickLead = removed.lead
+        refresh()
+    }
+
     /// Whether the user took `name` off the list.
     func isDayRemoved(_ name: String) -> Bool {
         prefs.dayList?.leavesOut(name) ?? prefs.hiddenDays.contains(normalizeDay(name).key ?? "")

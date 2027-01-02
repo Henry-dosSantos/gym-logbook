@@ -20,6 +20,7 @@ import Foundation
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check clearing: Clear day and its Undo, on an old day, a coming one and today.
+// Check removing: a workout deleted from Today's name list, and its Undo.
 // Check switching: another workout in place of the one under way, and its Undo.
 // Check supersets: the rest after a superset round.
 // Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
@@ -119,6 +120,7 @@ MainActor.assumeIsolated {
     case "drops": drops()
     case "backAndForth": backAndForth()
     case "clearing": clearing()
+    case "removing": removing()
     case "switching": switching()
     case "warmups": filledWarmups()
     case "supersets": supersetRests()

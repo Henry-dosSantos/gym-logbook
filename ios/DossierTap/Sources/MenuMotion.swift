@@ -48,6 +48,8 @@ enum MenuMotion {
     var open: Key?
     /// The row under a held finger.
     var highlighted: Int?
+    /// The finger that held a row went on to swipe it aside: letting go picks nothing.
+    @ObservationIgnored var swiped = false
     /// On screen: the list, or for a menu that only needs that, its button.
     @ObservationIgnored var frame: CGRect = .zero
     /// How far the list is scrolled.

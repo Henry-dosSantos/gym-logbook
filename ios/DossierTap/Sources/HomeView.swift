@@ -856,15 +856,19 @@ struct HomeView: View {
                 // Hold, then slide over the names: each one lights up with a tick, and letting go picks it. A drag that
                 // starts moving at once still scrolls the list.
                 .gesture(HoldToDrag(coordinateSpace: .named("nameMenu"),
-                                    began: { menus.highlighted = heldRow(at: $0.y) },
+                                    began: {
+                                        menus.swiped = false
+                                        menus.highlighted = heldRow(at: $0.y)
+                                    },
                                     changed: {
+                                        guard !menus.swiped else { return }
                                         let row = heldRow(at: $0.y)
                                         if row != menus.highlighted { menus.highlighted = row }
                                     },
                                     ended: { cancelled in
                                         let picked = menus.highlighted
                                         menus.highlighted = nil
-                                        guard !cancelled, let picked, rows.indices.contains(picked) else { return }
+                                        guard !cancelled, !menus.swiped, let picked, rows.indices.contains(picked) else { return }
                                         act(rows[picked], choice: choice)
                                     }))
             }
@@ -951,7 +955,11 @@ struct HomeView: View {
         switch row {
         case let .day(day):
             // The same row while a name is being merged, so the names stand still as the question comes over them.
-            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: merging == nil ? nameActions(day) : []) {
+            NameSwipeRow(id: day.key, open: $nameSwipeOpen, actions: merging == nil ? nameActions(day) : [], began: {
+                // A finger that rested first had begun to hold the row, and letting go picked the workout it meant to delete.
+                menus.swiped = true
+                menus.highlighted = nil
+            }) {
                 nameRow(day.name, symbol: merging == nil && day.key == choice?.key ? "checkmark" : nil,
                         highlighted: highlighted) {
                     act(row, choice: choice)
@@ -966,16 +974,12 @@ struct HomeView: View {
         }
     }
 
-    /// Swipe left on a name for Rename, Merge and Remove. One never logged and not in the split (Cardio, a class) has
+    /// Swipe left on a name for Rename, Merge and Delete. Delete takes it off the list, the log stays. One never logged and not in the split (Cardio, a class) has
     /// nothing in the log to rename: Edit list does that.
     private func nameActions(_ day: DayChoice) -> [NameSwipeAction] {
         // Today always has a workout to start.
-        let remove = trainingChoices.count < 2 ? [] : [NameSwipeAction(label: "Remove \(day.name) from the list", symbol: "minus") {
-            let before = model.dayList
-            withAnimation(Theme.snappy) {
-                model.changeDayList { $0.remove(day.name) }
-                undo = .remove(before)
-            }
+        let remove = trainingChoices.count < 2 ? [] : [NameSwipeAction(label: "Delete \(day.name) from the list", symbol: "trash.fill", deletes: true) {
+            withAnimation(Theme.snappy) { undo = .remove(model.removeDay(day.name)) }
         }]
         guard model.isDayName(day.name) else { return remove }
         return [
@@ -1009,7 +1013,7 @@ struct HomeView: View {
         withAnimation(Theme.snappy) {
             switch change {
             case let .merge(merge): model.unmerge(merge)
-            case let .remove(before): model.setDayList(before)
+            case let .remove(before): model.putBack(before)
             case let .rename(old, new): model.renameDayName(new, to: old)
             }
             undo = nil
@@ -3119,14 +3123,13 @@ private enum NameMenuRow: Identifiable {
 /// The last change to a workout name, for the list's Undo.
 private enum NameUndo {
     case merge(DayMerge)
-    /// The list as it was.
-    case remove(DayList)
+    case remove(AppModel.RemovedDay)
     case rename(old: String, new: String)
 
     var title: String {
         switch self {
         case let .merge(m): return "Merged into \(m.into)"
-        case .remove: return "Removed"
+        case .remove: return "Deleted"
         case let .rename(_, new): return "Renamed to \(new)"
         }
     }
