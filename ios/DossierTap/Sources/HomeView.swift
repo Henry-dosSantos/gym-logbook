@@ -3080,12 +3080,12 @@ extension Effort {
         }
     }
 
-    /// What it does to the sets.
+    /// What it does to the sets, in a few words: sentences here were "WAY too much text" (Henry, 2027-01-02).
     var line: String {
         switch self {
-        case .full: return "Your usual weights."
-        case .maintain: return "Same weights, one fewer set."
-        case .light: return "About 85% of the weight, one fewer set."
+        case .full: return "Usual sets"
+        case .maintain: return "1 fewer set"
+        case .light: return "Lighter, 1 fewer set"
         }
     }
 
