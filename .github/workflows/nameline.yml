@@ -30,3 +30,4 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build > b.log 2>&1 || { grep -E "error:" b.log | sort -u | head -50; tail -30 b.log; exit 1; }
           grep -E "warning:.*" b.log | grep -i liftswipe || true
           tail -3 b.log
+# again
