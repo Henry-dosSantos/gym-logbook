@@ -11,11 +11,15 @@ they use of iOS. Nothing here ships.
   DossierCore does the same for each answer on its own.
 - **adding**: exercises added with nothing logged leave today's list, change places, or come back after Delete, Switch
   or Undo in another way than they should.
+- **skipping**: an exercise logged after others were skipped doesn't move up after the last one done with its first set or
+  warm-up, doesn't go back with Undo, or anything else moves.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
 - **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the
   six dogs and one cat comes back before all seven, or the same layout or way of lying twice in a row.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
+- **colors**: someone on a palette that is gone doesn't get Classic, or a color from the wheel reaches another workout, or
+  is lost by a rename, a restart or a backup.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.
@@ -23,11 +27,17 @@ they use of iOS. Nothing here ships.
   nothing between, don't show the same each time.
 - **clearing**: Clear day leaves a workout of that day or touches another day's, a cleared coming day isn't Rest, or Undo
   doesn't put the log, the plans, the workout under way and its rest back.
+- **switching**: today's workout switched for another loses or changes anything logged, doesn't have the other one's
+  exercises, or Undo doesn't put the log, the list, the plans and the rest back.
 - **warmups**: warm-ups filled in with one tap don't go with Undo or "Delete all", take a typed one or a working set with
   them, or don't come back as they were.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
   changed, another effort is picked, it is left for the next workout, or RPE is turned off.
+- **coach**: workouts an AI made of a coach's program change what is logged or planned, leave their dates when days go by,
+  aren't there with their sets, notes and RPE when the day comes, or come in twice.
+- **planNotes**: a plan's note isn't there before the first set, isn't in the log after it, stays there once that set is undone,
+  comes back after it was deleted, or is lost when today's list or the effort is changed.
 - **efforts**: Light, Maintain or Normal picked on Today, or during the workout, leaves its sets and weights as they were (a
   long log, one workout, a preset never done, a saved plan), changes what was typed by hand, or Normal doesn't bring all back;
   one picked in Edit plan reaches another day, or doesn't stay with its workout; one changed on a past workout changes its

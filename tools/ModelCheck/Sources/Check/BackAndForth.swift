@@ -88,6 +88,22 @@ import Foundation
     out.map(m.undo)
     if out.map(m.canUndo) != false || m.text != now { fail("Undo of a set took back a later one") }
 
+    // Log all undone leaves everything as it was, also what comes up on returning to the exercise.
+    m.addToToday(["Zz Fourth"])
+    m.draft = SetInput(weight: .number(70), reps: 8)
+    m.logDraft()
+    m.draft = SetInput(weight: .number(225), reps: 7)
+    m.logDraft()
+    m.undo()
+    let tiles = m.draft
+    guard let logged = m.logAll("Zz Fourth", [SetInput(weight: .number(20), reps: 9)]) else { fail("Log all did nothing") }
+    m.undoLogAll(logged)
+    if m.draft != tiles { fail("Log all undone: the tiles hold \(m.draft.logText), not \(tiles.logText)") }
+    m.select("Zz First"); m.select("Zz Fourth")
+    if m.draft != m.comingSet("Zz Fourth") || m.draft.weight?.value != 70 {
+        fail("Log all undone: back on the exercise the tiles hold \(m.draft.logText), not the set suggested")
+    }
+
     m.joinSuperset("Zz Third", onto: "Zz Second")
     m.select("Zz Second")
     m.draft = SetInput(weight: .number(50), reps: 10)

@@ -2,62 +2,37 @@ import Foundation
 
 // Tab paging and row reordering math, kept here so it can be tested without UIKit.
 
-/// Whether a released tab swipe commits to the next page. `travel` is how far the page moved toward the
-/// destination (negative when dragged back past the start), `velocity` the release speed toward it (pt/s).
-/// A flick projects 0.16 s ahead; the page commits once the projection passes 24% of the width.
-public func pageCommits(travel: Double, velocity: Double, width: Double, released: Bool = true) -> Bool {
-    guard released, travel > 0, width > 0 else { return false }
-    return travel + velocity * 0.16 > width * 0.24
+/// Which page a finger lets go to: 1 the next one, -1 the one before, 0 the page it is on (or already on its way to).
+/// `offset`: how far that page is from its place, right of it above zero. `travel` and `speed` (points a second) are the
+/// finger's own, right above zero. What counts is where the page would be 0.16 s on: past 24% of the width it turns.
+/// A page caught on its way in and flicked on the same way turns too, though it never reached its place: as on the Home
+/// Screen, every flick in a row counts.
+public func pageTurn(offset: Double, travel: Double, speed: Double, width: Double, released: Bool = true) -> Int {
+    guard released, width > 0 else { return 0 }
+    let ahead = speed * 0.16, enough = width * 0.24
+    let way = abs(speed) > 1 ? speed : offset
+    guard way != 0, travel * way > 0 else {
+        // Flicked against the drag, it goes back. Let go as it hardly moves back any more, where it is decides.
+        guard travel * offset > 0, abs(offset + ahead) > enough, (offset + ahead) * offset > 0 else { return 0 }
+        return offset < 0 ? 1 : -1
+    }
+    let reach = offset * way > 0 ? abs(offset + ahead) : abs(ahead) > width * 0.16 ? abs(travel + ahead) : 0
+    guard reach > enough else { return 0 }
+    return way < 0 ? 1 : -1
 }
 
-/// The speed factor for the settle after release (UIPercentDrivenInteractiveTransition.completionSpeed).
-/// `progress` is 0...1 toward the destination, `duration` the full transition length in seconds.
-/// The settle takes about 1.6x the time the finger's own speed would need, clamped to 0.2...0.42 s, so a flick
-/// lands quickly and a slow release eases in a little slower. With no usable speed it takes 0.36 s.
-public func pageSettleSpeed(progress: Double, commit: Bool, velocity: Double, width: Double,
-                            duration: Double) -> Double {
-    let fraction = max(0, min(1, commit ? 1 - progress : progress))
-    let natural = duration * fraction
-    guard natural > 0, width > 0 else { return 1 }
-    let remaining = fraction * width
-    let speed = max(0, commit ? velocity : -velocity)
-    let wanted = min(0.42, max(0.2, speed > 1 ? remaining / speed * 1.6 : 0.36))
-    return max(0.4, min(2.5, natural / wanted))
-}
-
-/// How long the settle after release takes, in seconds, for a critically damped spring that starts at the finger's
-/// speed (the Home Screen feel). `progress` is 0...1 toward the destination and `velocity` is in points per second
-/// toward it. A flick lands in about 0.2 s; a slow or still release takes 0.34 s (a touch longer than before, so
-/// the landing eases in instead of stopping short); the spring carries the finger's speed so the page never slows
-/// down at the moment of release.
-public func pageSettleDuration(progress: Double, commit: Bool, velocity: Double, width: Double) -> Double {
-    let fraction = max(0, min(1, commit ? 1 - progress : progress))
-    guard fraction > 0, width > 0 else { return 0.2 }
-    let remaining = fraction * width
-    let speed = max(0, commit ? velocity : -velocity)
-    // A critically damped spring covers its distance in about 2.2x the time the starting speed alone would need.
-    guard speed > 1 else { return 0.34 }
-    // Never under 0.24 s: a fast flick that landed in 0.2 s read as the page jumping with no slide at all.
-    return min(0.34, max(0.24, remaining / speed * 2.4))
-}
-
-/// The spring's starting speed for `UISpringTimingParameters`: the finger's speed as a fraction of the distance left
-/// per second, never negative (a release moving away from the destination starts the spring from rest).
-public func pageSettleVelocity(progress: Double, commit: Bool, velocity: Double, width: Double) -> Double {
-    let fraction = max(0, min(1, commit ? 1 - progress : progress))
-    guard fraction > 0.001, width > 0 else { return 0 }
-    let speed = max(0, commit ? velocity : -velocity)
-    // Capped at 6 lengths a second: a fast flick (up to 40 before) threw the page almost all the way in the first
-    // frame or two, so a quick swipe looked like a cut instead of a slide.
-    return min(6, speed / (fraction * width))
-}
-
-/// The `durationFactor` for `UIViewPropertyAnimator.continueAnimation` so the settle takes `seconds`. UIKit scales what
-/// is left of the animator (`duration` times the part still to run: 1 - `fractionComplete` going forward,
-/// `fractionComplete` going back), not its whole length.
-public func pageSettleFactor(seconds: Double, duration: Double, fractionComplete: Double, commit: Bool) -> Double {
-    let part = max(0, min(1, commit ? 1 - fractionComplete : fractionComplete))
-    return seconds / max(0.01, duration * part)
+/// The critically damped spring a released page lands with: its pace, and its speed as it starts. `left`: how far the page
+/// that comes is from its place; `speed`: the finger's (points a second). Measured on the Home Screen of an iPhone 16 Pro
+/// (January 2, 2027): a pace of about 23, from the finger's own speed. It never runs past its place and back.
+public func pageLanding(left: Double, speed: Double, width: Double) -> (pace: Double, speed: Double) {
+    let usual = 24.0, most = 36.0
+    guard left != 0, width > 0 else { return (usual, 0) }
+    // Ten pages a second: any faster and a page is there without having been seen to move.
+    let held = max(-10 * width, min(10 * width, speed))
+    // Moving away from where it lands, the spring turns it round.
+    guard held * left < 0 else { return (usual, held) }
+    let pace = min(most, max(usual, abs(held / left)))
+    return (pace, held < 0 ? max(held, -pace * abs(left)) : min(held, pace * abs(left)))
 }
 
 /// How far the first or last page follows a finger pulling past the end, in points (same sign as `pull`). It starts
@@ -69,6 +44,14 @@ public func edgePull(_ pull: Double, width: Double) -> Double {
     let limit = width * 0.55
     let moved = (1 - 1 / (distance * 0.55 / limit + 1)) * limit
     return pull < 0 ? -moved : moved
+}
+
+/// How far a finger has pulled a page that stands `moved` points past the end: `edgePull` the other way round.
+public func edgeReach(_ moved: Double, width: Double) -> Double {
+    guard width > 0, moved != 0 else { return 0 }
+    let limit = width * 0.55
+    let pull = (1 / (1 - min(0.95, abs(moved) / limit)) - 1) * limit / 0.55
+    return moved < 0 ? -pull : pull
 }
 
 /// Where a lifted row lands. `mids` are the rows' resting mid-Y values in order, `from` the lifted row's index,

@@ -15,64 +15,77 @@ final class PagingTests: XCTestCase {
         XCTAssertEqual(edgePull(-120, width: 400), -edgePull(120, width: 400))
     }
 
-    func testASlowShortDragCancels() {
-        XCTAssertFalse(pageCommits(travel: 40, velocity: 50, width: 400))
+    func testAPageCaughtPastTheEndStaysUnderTheFinger() {
+        for pull in [-900.0, -120, -10, 10, 120, 900] {
+            XCTAssertEqual(edgeReach(edgePull(pull, width: 400), width: 400), pull, accuracy: 1e-6)
+        }
+        XCTAssertEqual(edgeReach(0, width: 400), 0)
+        XCTAssertTrue(edgeReach(400, width: 400).isFinite)
     }
 
-    func testAHalfDragCommits() {
-        XCTAssertTrue(pageCommits(travel: 200, velocity: 0, width: 400))
+    /// From a page at rest, where the page is where the finger is. `way`: the finger's, left below zero.
+    private func turn(_ way: Double, _ speed: Double, released: Bool = true) -> Int {
+        pageTurn(offset: way, travel: way, speed: speed, width: 400, released: released)
     }
 
-    func testAShortFlickCommits() {
-        XCTAssertTrue(pageCommits(travel: 30, velocity: 900, width: 400))
+    func testASlowShortDragStays() {
+        XCTAssertEqual(turn(-40, -50), 0)
+        XCTAssertEqual(turn(40, 50), 0)
     }
 
-    func testAReversedFlickCancels() {
-        XCTAssertFalse(pageCommits(travel: 220, velocity: -1200, width: 400))
+    func testAHalfDragTurns() {
+        XCTAssertEqual(turn(-200, 0), 1)
+        XCTAssertEqual(turn(200, 0), -1)
+        // A finger that lifts off often drifts back a little.
+        XCTAssertEqual(turn(-200, 30), 1)
     }
 
-    func testDraggingBackPastTheStartNeverCommits() {
-        XCTAssertFalse(pageCommits(travel: -20, velocity: 3000, width: 400))
+    func testAShortFlickTurns() {
+        XCTAssertEqual(turn(-30, -900), 1)
+        XCTAssertEqual(turn(30, 900), -1)
     }
 
-    func testACancelledGestureNeverCommits() {
-        XCTAssertFalse(pageCommits(travel: 300, velocity: 0, width: 400, released: false))
+    func testAFlickBackStays() {
+        XCTAssertEqual(turn(-220, 1200), 0)
+        XCTAssertEqual(turn(-220, 4000), 0)
+        XCTAssertEqual(turn(220, -4000), 0)
     }
 
-    func testAFlickSettlesFasterThanASlowRelease() {
-        let flick = pageSettleSpeed(progress: 0.4, commit: true, velocity: 1500, width: 400, duration: 0.28)
-        let slow = pageSettleSpeed(progress: 0.4, commit: true, velocity: 50, width: 400, duration: 0.28)
-        XCTAssertGreaterThan(flick, slow)
+    func testACancelledDragStays() {
+        XCTAssertEqual(turn(-300, 0, released: false), 0)
     }
 
-    func testSettleTimeStaysWithinBounds() {
-        for progress in stride(from: 0.05, through: 0.95, by: 0.1) {
-            for velocity in [-3000.0, -200, 0, 200, 3000] {
-                for commit in [true, false] {
-                    let speed = pageSettleSpeed(progress: progress, commit: commit, velocity: velocity,
-                                                width: 400, duration: 0.28)
-                    let fraction = commit ? 1 - progress : progress
-                    let seconds = 0.28 * fraction / speed
-                    XCTAssertGreaterThanOrEqual(speed, 0.4)
-                    XCTAssertLessThanOrEqual(speed, 2.5)
-                    XCTAssertLessThanOrEqual(seconds, 0.42 + 1e-9, "p \(progress) v \(velocity)")
+    func testEveryFlickInARowCounts() {
+        // The next page is still 120 points from its place when the finger catches it and flicks on.
+        XCTAssertEqual(pageTurn(offset: 70, travel: -50, speed: -1500, width: 400), 1)
+        XCTAssertEqual(pageTurn(offset: -70, travel: 50, speed: 1500, width: 400), -1)
+        // Caught and flicked back: the page it came from.
+        XCTAssertEqual(pageTurn(offset: 170, travel: 50, speed: 1500, width: 400), -1)
+        // Caught and let go without a flick: it goes on landing.
+        XCTAssertEqual(pageTurn(offset: 110, travel: -10, speed: 0, width: 400), 0)
+        XCTAssertEqual(pageTurn(offset: 110, travel: -10, speed: -60, width: 400), 0)
+    }
+
+    func testAPageLandsFromTheFingersSpeedAndNeverRunsPast() {
+        for left in [-400.0, -250, -40, -5, 5, 40, 250, 400, 560] {
+            for speed in stride(from: -9000.0, through: 9000, by: 500) {
+                let way = pageLanding(left: left, speed: speed, width: 400)
+                XCTAssertTrue((24...36).contains(way.pace))
+                let toward = -speed * (left < 0 ? -1 : 1)
+                // As long as it has room enough, at exactly the speed it was let go with.
+                if abs(speed) <= 4000, toward < 36 * abs(left) { XCTAssertEqual(way.speed, speed, accuracy: 1e-9) }
+                guard toward >= 0 else { continue }
+                var last = abs(left)
+                for step in 0...120 {
+                    let t = Double(step) / 240
+                    let x = (left + (way.speed + way.pace * left) * t) * exp(-way.pace * t)
+                    XCTAssertGreaterThanOrEqual(x * left, -1e-6)
+                    XCTAssertLessThanOrEqual(abs(x), last + 1e-9)
+                    last = abs(x)
                 }
+                XCTAssertLessThan(last, 0.5, "on its place within half a second")
             }
         }
-    }
-
-    func testNothingLeftToSettleIsNeutral() {
-        XCTAssertEqual(pageSettleSpeed(progress: 1, commit: true, velocity: 500, width: 400, duration: 0.28), 1)
-        XCTAssertEqual(pageSettleSpeed(progress: 0, commit: false, velocity: 500, width: 400, duration: 0.28), 1)
-    }
-
-    func testTheSettleFactorCountsOnlyWhatIsLeft() {
-        // A flick that dragged 75% of a 0.3 s animator must still take 0.24 s to land, not a quarter of that.
-        let factor = pageSettleFactor(seconds: 0.24, duration: 0.3, fractionComplete: 0.75, commit: true)
-        XCTAssertEqual(factor * 0.3 * 0.25, 0.24, accuracy: 1e-9)
-        let back = pageSettleFactor(seconds: 0.3, duration: 0.3, fractionComplete: 0.2, commit: false)
-        XCTAssertEqual(back * 0.3 * 0.2, 0.3, accuracy: 1e-9)
-        XCTAssertTrue(pageSettleFactor(seconds: 0.24, duration: 0.3, fractionComplete: 1, commit: true).isFinite)
     }
 
     private let mids: [Double] = [25, 85, 145, 205]
@@ -126,31 +139,6 @@ final class PagingTests: XCTestCase {
     func testWorkoutTabSitsAfterTodayOnlyDuringASession() {
         XCTAssertEqual(tabOrder(sessionActive: false), ["today", "history", "progress", "settings"])
         XCTAssertEqual(tabOrder(sessionActive: true), ["today", "workout", "history", "progress", "settings"])
-    }
-
-    func testSpringSettleIsQuickAndFollowsTheFinger() {
-        let flick = pageSettleDuration(progress: 0.3, commit: true, velocity: 2500, width: 400)
-        let still = pageSettleDuration(progress: 0.6, commit: true, velocity: 0, width: 400)
-        XCTAssertLessThan(flick, still)
-        XCTAssertEqual(still, 0.34, accuracy: 1e-9)
-        for p in stride(from: 0.0, through: 1.0, by: 0.1) {
-            for v in [-3000.0, 0, 3000] {
-                for c in [true, false] {
-                    let d = pageSettleDuration(progress: p, commit: c, velocity: v, width: 400)
-                    XCTAssertGreaterThanOrEqual(d, 0.2)
-                    XCTAssertLessThanOrEqual(d, 0.34)
-                    XCTAssertGreaterThanOrEqual(pageSettleVelocity(progress: p, commit: c, velocity: v, width: 400), 0)
-                }
-            }
-        }
-        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: 400, width: 400), 2, accuracy: 1e-9)
-        XCTAssertEqual(pageSettleVelocity(progress: 0.5, commit: true, velocity: -400, width: 400), 0)
-    }
-
-    func testFastFlickStillSlides() {
-        // A quick swipe from History to Home: far from the end, very fast. The page must still be seen moving.
-        XCTAssertGreaterThanOrEqual(pageSettleDuration(progress: 0.05, commit: true, velocity: 6000, width: 400), 0.24)
-        XCTAssertLessThanOrEqual(pageSettleVelocity(progress: 0.05, commit: true, velocity: 6000, width: 400), 6)
     }
 
     func testACardClosesWhereItWasHeading() {

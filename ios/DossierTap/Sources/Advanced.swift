@@ -251,13 +251,18 @@ struct OneRMCalculator: View {
 
     @State private var weight: NumberEntry
     @State private var reps: NumberEntry
-    /// "auto" or a formula's raw value; kept for next time.
-    @AppStorage("oneRMFormula") private var picked = "auto"
+    /// "auto" or a formula's raw value. Auto again each time the app is opened (`startOnAuto`).
+    @AppStorage(Self.formulaKey) private var picked = "auto"
     /// The box the number pad types into; nil once it was put away to see all the weights.
     @State private var field: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Field { case weight, reps }
+
+    private static let formulaKey = "oneRMFormula"
+
+    /// A formula picked lasts until the app is opened again (Henry, 2027-01-02).
+    static func startOnAuto() { UserDefaults.standard.removeObject(forKey: formulaKey) }
 
     init(startWeight: Double? = nil, startReps: Int? = nil, unit: String? = nil, overWorkout: Bool = false) {
         self.unit = unit

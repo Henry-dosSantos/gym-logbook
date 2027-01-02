@@ -103,4 +103,24 @@ final class GoalStairsTests: XCTestCase {
             }
         }
     }
+
+    /// On the exercise's own chart: 215 for 3, worth 228 on the way to 240 for 1.
+    func testTheStepsOnTheExercisesChart() {
+        func way(_ goal: Double, by end: Int = 100, reached: Bool = false) -> GoalSteps {
+            GoalSteps(sessions: [(-60, 205), (-20, 220), (-2, 228)].map { .init(date: day($0.0), value: $0.1) }, goal: goal, by: day(end),
+                      reached: reached, reachedOn: reached ? day(-2) : nil, today: today, units: "lb")
+        }
+        let last = GoalStair(date: day(-2), load: 215), ahead = way(240).stops.filter { !$0.done }.dropLast()
+        XCTAssertEqual(ahead.map(\.weight), [230])
+        XCTAssertEqual(goalStairs(way(240), from: last, to: 240) { $0 }, [GoalStair(date: ahead[ahead.startIndex].date!, load: 230)])
+        // On another scale, and none that the line already stands over.
+        XCTAssertEqual(goalStairs(way(240), from: last, to: 260) { $0 + 20 }.map(\.load), [250])
+        XCTAssertEqual(goalStairs(way(240), from: GoalStair(date: day(-2), load: 235), to: 240) { $0 }, [])
+        // A goal under the line (more reps than its heaviest sets): straight to it.
+        XCTAssertEqual(goalStairs(way(240), from: GoalStair(date: day(-2), load: 275), to: 240) { $0 }, [])
+        // Never before the last workout, which can be later than the goal's own latest.
+        XCTAssertEqual(goalStairs(way(240), from: GoalStair(date: day(90), load: 215), to: 240) { $0 }.map(\.date), [day(90)])
+        XCTAssertEqual(goalStairs(way(240, by: -1), from: last, to: 240) { $0 }, [])
+        XCTAssertEqual(goalStairs(way(225, reached: true), from: last, to: 225) { $0 }, [])
+    }
 }

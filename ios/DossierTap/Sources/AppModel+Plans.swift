@@ -15,7 +15,33 @@ extension AppModel {
         guard plan.exercises.isEmpty, !plan.isRest else { return atPicks(plan, place: dayPlace(on: day)) }
         var out = suggestedPlan(plan.dayName, on: day)
         out.effort = plan.effort
+        out.note = plan.note
         return out
+    }
+
+    /// Today's plan for its notes (`PlanNotes`): also one of only a workout and a note, which has no exercises of its own.
+    var notedPlan: PlannedWorkout? {
+        guard let plan = plans.plan(on: today.started ? sessionDate : todayDate), plan.hasNotes else { return nil }
+        if today.started, let day = today.day, normalizeDay(day).key != normalizeDay(plan.dayName).key { return nil }
+        return plan
+    }
+
+    /// What today's plan says on `name`.
+    func planNote(_ name: String) -> String? { notedPlan?.exercise(name, settings.aliases)?.note }
+
+    /// Nothing is logged in today's workout yet, so its plan's note is not in the log either.
+    private var noteWaits: Bool { today.started && note == nil && todayEntry(doc, now)?.isBare == true }
+
+    /// The note of today's workout: the one in the log, or its plan's until the first set.
+    var shownNote: String? { note ?? (noteWaits ? notedPlan?.note : nil) }
+
+    /// Changes the plan's note before the first set. False when there is none, or it is in the log.
+    func savePlansNote(_ new: String) -> Bool {
+        guard noteWaits, var plan = notedPlan, plan.note != nil else { return false }
+        plan.note = new
+        do { try plans.set(plan) } catch { StorageProblem.saveFailed("plans", error) }
+        objectWillChange.send()
+        return true
     }
 
     /// Makes `name` (or Rest) the workout of a coming day, for Today, History, the widgets and what follows. Going
@@ -222,13 +248,14 @@ extension AppModel {
 
     private func leftExercise(_ name: String, on day: DayDate) -> PlannedExercise {
         // As hard as it was meant to be here.
-        let rpes = plans.plan(on: sessionDate)?.exercise(name, settings.aliases)?.targets ?? []
+        let planned = plans.plan(on: sessionDate)?.exercise(name, settings.aliases)
+        let rpes = planned?.targets ?? [], note = planned?.note
         // Held for a time or carried a distance: as it was done last.
         if let last = lastTime(doc, settings, name, now, place: dayPlace(on: day))?.sets, !last.isEmpty,
-           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last, rpes: rpes) }
+           last.allSatisfy({ $0.measure != nil }) { return PlannedExercise(name: properName(name), sets: last, rpes: rpes, note: note) }
         return PlannedExercise(name: properName(name),
                                sets: plannedSuggestion(doc, settings, name, now, effort: dayEffort(on: day),
-                                                       place: dayPlace(on: day), units: prefs.logUnit), rpes: rpes)
+                                                       place: dayPlace(on: day), units: prefs.logUnit), rpes: rpes, note: note)
     }
 
     /// Puts what today's workout left on the next one, for that once, or takes it off again.
@@ -245,7 +272,7 @@ extension AppModel {
                 guard next != plan else { return }
                 // Nothing else of its own: the day follows the schedule again.
                 if let usual = scheduledPlan(on: left.day), usual.dayName == next.dayName, usual.exercises == next.exercises,
-                   next.supersets == nil, next.effort == nil { try removePlan(on: left.day) } else { try savePlan(next) }
+                   next.supersets == nil, next.effort == nil, next.note == nil { try removePlan(on: left.day) } else { try savePlan(next) }
             }
         } catch { StorageProblem.saveFailed("plans", error) }
     }
@@ -287,6 +314,7 @@ extension AppModel {
         let guests = DossierCore.guests(settings, in: doc.entries[entry])
         if !guests.isEmpty { plan.carried = guests }
         plan.effort = plans.plan(on: todayDate)?.effort
+        plan.note = plans.plan(on: todayDate)?.note
         do {
             try savePlan(plan)
         } catch {
@@ -350,11 +378,21 @@ extension AppModel {
         let started = todayState(doc, settings, now).started
         let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
-            return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
-                                 beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
-                                 units: prefs.logUnit)
+            let fresh = refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
+                                      beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
+                                      units: prefs.logUnit)
+            let settled = settled(fresh ?? plan)
+            return settled == plan ? nil : settled
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// The weights a coach left open, from the log as it is now. Only for the next two weeks: a program of months would be
+    /// worked out anew with every set logged, and its later weeks come within reach in time.
+    private func settled(_ plan: PlannedWorkout) -> PlannedWorkout {
+        guard plan.assigned?.open.isEmpty == false, plan.date <= todayDate.adding(days: 14) else { return plan }
+        return settlingOpen(plan, doc, settings, now, effort: dayEffort(on: plan.date), place: dayPlace(on: plan.date),
+                            units: prefs.logUnit)
     }
 
     /// The coming plans after another effort or place was picked on Today. `efforts` and `old` are the ones from before.
@@ -366,6 +404,7 @@ extension AppModel {
         for (day, plan) in run.plans where !plan.isRest && day >= todayDate {
             next[day] = refitted(plan, doc, settings, now, from: run.efforts[day] ?? .full, to: dayEffort(on: day),
                                  oldPlace: day == todayDate ? run.place : usualPlace, place: dayPlace(on: day), units: prefs.logUnit)
+            next[day] = next[day].map(settled)
         }
         // Another effort picked on Today is the newer word than the one in its plan.
         if next[todayDate]?.effort != effort { next[todayDate]?.effort = nil }
@@ -496,9 +535,17 @@ extension AppModel {
         today.started ? todayDate.adding(days: 1) : DossierCore.firstFreeDay(doc, now)
     }
 
-    /// Away from `start` through `end`: rest days, with the workouts waiting behind them.
-    func goAway(from start: DayDate, until end: DayDate) {
-        replacePlans(goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays))
+    /// Away from `start` through `end`: rest days, with the workouts waiting behind them. In place of `trip` when that is
+    /// the one being changed.
+    func goAway(from start: DayDate, until end: DayDate, moving trip: ClosedRange<DayDate>? = nil) {
+        replacePlans(plansAway(from: start, until: end, moving: trip))
+    }
+
+    private func plansAway(from start: DayDate, until end: DayDate, moving trip: ClosedRange<DayDate>?) -> [DayDate: PlannedWorkout] {
+        guard let trip else {
+            return goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays)
+        }
+        return movingTrip(plans.plans, trip, from: start, until: end, schedule, doc, now, split: rotationDays)
     }
 
     /// Back on `day`: the rest of its trip is ordinary days again.
@@ -514,9 +561,9 @@ extension AppModel {
     }
 
     /// The first workout once a trip from `start` through `end` is over, before it is saved.
-    func workoutAfterTrip(from start: DayDate, until end: DayDate) -> (day: DayDate, name: String)? {
-        firstWorkout(after: end, goingAway(plans.plans, from: start, until: end, schedule, doc, now, split: rotationDays),
-                     schedule, doc, settings, now, split: rotationDays)
+    func workoutAfterTrip(from start: DayDate, until end: DayDate,
+                          moving trip: ClosedRange<DayDate>? = nil) -> (day: DayDate, name: String)? {
+        firstWorkout(after: end, plansAway(from: start, until: end, moving: trip), schedule, doc, settings, now, split: rotationDays)
     }
 
     /// The first workout after `day`, as planned or suggested now.

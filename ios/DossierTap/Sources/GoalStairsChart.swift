@@ -34,6 +34,15 @@ struct GoalStairsChart: View {
     }
 }
 
+extension Path {
+    /// Level up to `point`'s place, then straight up or down to it: how every line of workouts goes from one to the next, as
+    /// on the goal's graph (Henry, 2027-01-02). Nothing was lifted in between, so no slant says it was.
+    mutating func step(to point: CGPoint) {
+        if let last = currentPoint { addLine(to: CGPoint(x: point.x, y: last.y)) }
+        addLine(to: point)
+    }
+}
+
 /// One drawing of the stairs. Words that would touch others, the dot or the ring are left out.
 struct GoalStairsDrawing {
     let stairs: GoalStairs

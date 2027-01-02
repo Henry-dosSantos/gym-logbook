@@ -28,7 +28,7 @@ RULES = [
      r'Button\("(Close|Cancel)"\) \{ dismiss\(\) \}',
      {"SummarySheet.swift": 1}),  # the finish summary keeps its Close
     ("no disclosure arrows on things that open", r'"chevron\.(right|forward)"',
-     {"HistoryScreen.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
+     {"HistoryScreen.swift": 1, "IncomingPreview.swift": 1, "AwayCard.swift": 1, "GoalSheet.swift": 1, "WorkoutEditor.swift": 1}),  # next month, next week
     ("things come and go as in Moves.swift (Henry's pick of Apple's way, 2026-12-30): Theme.change, .grow, .unfold, .slide "
      "or .rolls. A plain fade is only for Reduce Motion, which Theme.transition sees to",
      r"\.transition\(.*\.opacity|\.combined\(with: \.opacity\)|[?:] \.opacity\b|\.contentTransition\(\.(opacity|interpolate)\)"
@@ -328,6 +328,19 @@ for i, l in enumerate((root.parent / "Watch/App/WatchRoot.swift").read_text(enco
     if re.search(r"\.offset\(.*\? 0 : -?\d{2,}\)|\.transition\(\.(offset|slide|push)", l):
         found.append(f"WatchRoot.swift:{i}: fades where it stands (`Pages`, `stands`, `rolls`), it does not slide away")
 
+# Effort's choices (Henry, 2027-01-02): only the one picked is filled, never their button; taken off the page as they close,
+# they came back with the old one filled; and worked out at each tap, the workout behind its card held the pill still.
+editor = (root / "WorkoutEditor.swift").read_text(encoding="utf-8")
+if "ChoiceStyle(on: open" in editor:
+    found.append("WorkoutEditor.swift: the button that opens choices is not filled, only the choice picked is")
+for name in ("WorkoutEditor.swift", "PlanEditor.swift"):
+    text = (root / name).read_text(encoding="utf-8")
+    if any(".unfolds(" not in text[m.start():m.start() + 500] for m in re.finditer(r"\bEffortChoices\(", text)):
+        found.append(f"{name}: EffortChoices stays on the page and folds (.unfolds)")
+if len(re.findall(r"model\.changeEffort\(", (root / "WorkoutView.swift").read_text(encoding="utf-8"))) != 1 or not re.search(
+        r"effortPick\.pick\(new, after:.*\n.*model\.changeEffort\(", (root / "WorkoutView.swift").read_text(encoding="utf-8")):
+    found.append("WorkoutView.swift: an effort tapped in the card goes through effortPick, not straight to the workout")
+
 # What a hold, a swipe or a drag does can also be done by tapping something in sight (Apple, Human Interface Guidelines:
 # Gestures, Accessibility, Context menus). Which one it is, for each file with such a gesture.
 SEEN = {
@@ -359,17 +372,47 @@ for path in sorted(root.rglob("*.swift")):
                 r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
             found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
 
-# A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
-# slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
+# The workout's top bar goes compact in the middle of a flick. All of its row follows one number (`BarMorph`): something put
+# in, taken out or animated by itself stopped the row halfway (Henry, 2027-01-01: the "Rest over" pill broke on a scroll).
+workout = (root / "WorkoutView.swift").read_text(encoding="utf-8")
+for part in ("barTools(", "barLeading(", "barRest(", "barDate(", "barTitle("):
+    made = re.search(r"^    private func " + re.escape(part) + r".*?^    \}", workout, re.M | re.S)
+    if not made:
+        found.append(f"WorkoutView.swift: {part}...) is drawn from the numbers `BarMorph` hands it")
+    elif re.search(r"\bif !?bar(Compact|HoldsTools)\b|\(.*\bbar(Compact|HoldsTools) \?(?! \.regular)", made[0]):
+        found.append(f"WorkoutView.swift, {part}...): widths, gaps and sizes come from `open` and `tools`, not from barCompact or barHoldsTools")
+if "BarMorph(" not in body("WorkoutView.swift", "private var morphBar", "\n    }\n"):
+    found.append("WorkoutView.swift: the top bar's row is drawn by `BarMorph`")
+if "onScrollGeometryChange(for: BarZone.self)" not in workout:
+    found.append("WorkoutView.swift: the top bar folds and opens at two different heights (`BarZone`), or it turns round and round between them")
+# A TimelineView keeps the size it had at its last second: what stands around it takes its room from something else.
+if ".overlay {\n                    TimelineView" not in (root / "RestTimer.swift").read_text(encoding="utf-8"):
+    found.append("RestTimer.swift: RestOverText's running time lies over a sample of it (+0:00), which has the room")
+
+# A finger sliding over History's month moves the ring alone; the page follows once it lifts (Henry, 2027-01-02: "make it
+# so that the card below does not change until the user releases their finger"). And what a day of the month looks like is not worked out from the whole log or split.
 history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
-pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n                \}\n", history, re.S)
+pick = re.search(r"let pick = \{ \(point: CGPoint\) in\n(.*?)\n {12}\}\n", history, re.S)
 if not pick or "finger.over(" not in pick[1] or re.search(r"\bselected = ", pick[1]):
     found.append("HistoryScreen.swift: a day crossed by a finger only moves the ring (finger.over), it does not set `selected`")
+under = re.search(r"final class DayUnderFinger \{\n(.*?)\n\}\n", history, re.S)
+if not under or re.search(r"Task|sleep|asyncAfter", under[1]) or history.count("show(") != 1 or "finger.lifted() { show(day) }" not in history:
+    found.append("HistoryScreen.swift: the day under a finger is shown when the finger lifts, never after a wait")
+for name in ("HistoryScreen.swift", "WorkoutEditor.swift"):
+    if re.search(r"PageWay\(\)|\.turnsPage\(|\.turn\(", (root / name).read_text(encoding="utf-8")):
+        found.append(f"{name}: pages side by side move as one strip (StripPages.swift): as two transitions a gap opens between them")
 if "dayColorsShown?." in history:
     found.append("HistoryScreen.swift: read dayColorsShown once for the month, not for each day")
 name = re.search(r"func comingName\(.*", history)
 if not name or "savedPlan" in name[0]:
     found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
+
+# A layout is laid out again in the width it reports. One between the widths of two names broke the longer one over two lines as
+# the exercise was swiped (Henry, 2027-01-01): report the wider one. Heights may go from one to the other.
+for path in sorted(root.rglob("*.swift")):
+    for i, l in enumerate(path.read_text(encoding="utf-8").splitlines()):
+        if re.search(r"CGSize\(width: [^,]*\.width \+ \([^,]*\.width - [^,]*\.width\) \*", l):
+            found.append(f"{path.name}:{i + 1}: words in a width on its way from one to another wrap: report the wider one (LiftLine)")
 
 for f in found:
     print("UI RULE " + f)

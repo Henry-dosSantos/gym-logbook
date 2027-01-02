@@ -5,7 +5,7 @@ import Foundation
 /// switch is not one of them: it goes with the permission given on each phone, and nothing about Health is backed up.
 enum DeviceChoices {
     private static let plain = [RestSpeech.enabledKey, RestSpeech.phraseKey, RestSpeech.voiceKey,
-                                "cardio.rateMode", "oneRMFormula"]
+                                "cardio.rateMode"]
         + classes.flatMap { ["class.\($0).type", "class.\($0).level"] }
     /// Kept as JSON in a `Data`.
     private static let lists = classes.map { "class.\($0).types" }

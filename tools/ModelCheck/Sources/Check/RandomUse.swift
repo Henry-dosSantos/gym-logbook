@@ -144,7 +144,7 @@ import Foundation
             if let day = pick(m.offeredDays), chance(2) { m.start(day.name) } else { m.start(pick(days)!) }
             return ("start", 0...0)
         }
-        switch Int.random(in: 0..<75, using: &random) {
+        switch Int.random(in: 0..<77, using: &random) {
         case 0...17:
             guard lifting else { return ("nothing", 0...0) }
             if m.warmupMode { m.setWarmupMode(false) }
@@ -243,6 +243,12 @@ import Foundation
             if let s = switched, m.canUndoSwitch(s) { m.undoSwitch(s) }
             switched = nil
             return ("undo switch", 0...0)
+        case 75, 76:
+            guard let day = pick(m.switchNames), let out = m.switchWorkout(to: day) else { return ("nothing", 0...0) }
+            guard chance(2) else { return ("switch workout", 0...0) }
+            m.undoSwitch(out)
+            if m.text != out.before || m.plans.plans != out.kept.plans { fail("Undo of a switched workout left something else") }
+            return ("switch workout, undone", 0...0)
         case 39: if let a = pick(names), !m.isNameTaken("New \(a)") { m.renameExercise(a, to: "New \(a)") }; return ("rename exercise", 0...0)
         case 40: 
             guard let a = pick(names), let b = pick(names), a != b else { return ("nothing", 0...0) }

@@ -11,19 +11,23 @@ import Foundation
 // Check killed TIMES: logs sets as fast as it can and is killed (kill -9) at any moment; the log must be whole and hold
 //   every set but those of the last instant, and every one the app said was saved.
 // Check adding: several exercises put on the list with nothing logged stay on it.
+// Check skipping: exercises skipped and a later one logged; the list follows what is done.
 // Check holds: a plank from Log cardio, with no workout and during one.
 // Check enough: calf raises in place of the list's seated ones; nothing more is suggested for the calves.
 // Check restDays: the idle rest-day artwork, its rotation and its pixel grid.
 // Check classes: what Today offers after setup's question about classes.
+// Check colors: palettes that are gone, and the color wheel's colors.
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check clearing: Clear day and its Undo, on an old day, a coming one and today.
+// Check switching: another workout in place of the one under way, and its Undo.
 // Check supersets: the rest after a superset round.
 // Check sessions: two workouts on one day, over midnight and 4 am, and one from another app.
 // Check damaged SEED COUNT: logs nobody could have written, opened, shown, added to and taken in.
 // Check emptied: the only workout, deleted, doesn't come back from iCloud. (Check seen: the log once the app was opened.)
 // Check joined late|during|none: workouts logged on a new phone before iCloud said whether it has an old log.
 // Check efforts: what Light, Maintain and Normal make of today's workout.
+// Check coach: workouts from a coach, added to the log and the plans, used and moved on by days.
 // Check unlogged: numbers changed and not logged are back after iOS closed the app, and never in the log.
 // Check rests: a rest goes on when iOS closed the app in the middle of it, and the Watch's Undo and Siri's know the last set.
 // Check hearts: a heart rate from the Watch goes on its class, never to iCloud, and never during a workout.
@@ -108,20 +112,25 @@ MainActor.assumeIsolated {
         let m = seen()
         _ = (m.saveNow(), UserDefaults.standard.synchronize())
         FileHandle.standardOutput.write(Data(m.persistedText.utf8))
+    case "skipping": skipping()
     case "holds": holds()
     case "enough": enough()
     case "hearts": hearts()
     case "drops": drops()
     case "backAndForth": backAndForth()
     case "clearing": clearing()
+    case "switching": switching()
     case "warmups": filledWarmups()
     case "supersets": supersetRests()
     case "rpe": plannedRPE()
+    case "planNotes": planNotes()
     case "efforts": efforts()
+    case "coach": coach()
     case "unlogged": unlogged()
     case "rests": keptRests()
     case "restDays": restDays()
     case "classes": classes()
+    case "colors": colors()
     case "tutorial": tutorial()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])

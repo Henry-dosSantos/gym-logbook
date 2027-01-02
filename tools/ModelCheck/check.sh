@@ -27,6 +27,10 @@ run speed "" speed "$work/2.txt" "$work/16.txt"
 echo "== Several exercises added at once"
 run adding "$work/1.txt" adding
 
+echo "== Exercises skipped, a later one logged"
+run skipping "$work/1.txt" skipping
+run skippingNew "" skipping
+
 echo "== Planks from Log cardio"
 run holds "$work/1.txt" holds
 
@@ -45,6 +49,9 @@ run restDays "" restDays
 echo "== Classes in setup"
 run classes "" classes
 
+echo "== Workout colors"
+run colors "$work/1.txt" colors
+
 echo "== Every step of the tutorial"
 run tutorial "" tutorial
 
@@ -57,6 +64,9 @@ run backAndForth "$work/1.txt" backAndForth
 echo "== Clear day and its Undo"
 run clearing "$work/1.txt" clearing
 
+echo "== Today's workout switched for another"
+run switching "$work/1.txt" switching
+
 echo "== Filled warm-ups, undone and deleted"
 run warmups "$work/1.txt" warmups
 
@@ -65,6 +75,12 @@ run supersets "$work/1.txt" supersets
 
 echo "== The RPE of a planned set"
 run rpe "$work/1.txt" rpe
+
+echo "== Workouts from a coach"
+run coach "$work/1.txt" coach
+
+echo "== The notes of a plan"
+run planNotes "$work/1.txt" planNotes
 
 echo "== Light, Maintain and Normal on Today"
 python3 - > "$work/short.txt" <<'END'
