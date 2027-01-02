@@ -1,69 +1,50 @@
 import DossierCore
 import SwiftUI
 
-// Today's week: a tap on a day brings its whole workout up out of that day, with Today still there around it. Henry,
-// 2026-12-23: a tap, not a hold; a tap on the open workout goes to that day in History, where it can be edited; the
-// box comes straight up out of the day, no wider than it, until it is clear above the week, and only then widens;
-// closing runs the same way back; tapping another day slides the boxes along above the week; nothing ever crosses the
-// border of another day, and nothing fades.
-//
-// The week in the page stays where it is. While a day is open, `DayPeekLayer` draws over the page: a clear backdrop,
-// the box, and the week's own tiles once more on top, so the box always comes out from behind its day. The boxes are
-// laid out before anyone taps, and Core Animation moves them (PeekStage.swift).
-
-/// Which day is open, and what each tap sets moving.
+/// Weekday inspection is transient. Only the presentation changes; today's plan,
+/// current session and primary action always belong to the original date.
 @MainActor @Observable final class DayPeek {
-    /// The page the boxes are placed in. It moves with Today when the tabs slide.
     nonisolated static let space = "today.page"
 
-    /// The week that was tapped, as it stood.
     struct Week {
         let days: [WeekDay]
         let today: String?
         let tight: Bool
         let big: Bool
-        /// Today's workout as Today shows it; nil on a rest day, or once a workout is going.
         let plan: PlannedWorkout?
-        /// The lowest a box may start: under the workout's name.
-        let roof: CGFloat
-        /// Room above the days' letters, as in the page (see `WeekCell`).
         let headroom: CGFloat
-        var frame: CGRect
-        /// Where the page ends above the button pinned under it, when the week can be partly behind that.
-        var floor: CGFloat?
-        /// The same, only while the week reaches that far down.
+        let frame: CGRect
+        let floor: CGFloat?
+        /// May include the previous/next week controls above the tiles.
+        let top: CGFloat
         var dissolvesAt: CGFloat? { floor.flatMap { frame.maxY + 4 > $0 ? $0 : nil } }
     }
 
     private(set) var week: Week?
-    /// The day that is open, or about to be.
-    private(set) var open: Int? {
-        didSet {
-            for (index, card) in cards {
-                card.isUserInteractionEnabled = open == index
-                card.accessibilityElementsHidden = open != index
-            }
-        }
-    }
+    private(set) var open: Int?
     /// The day whose tap began this: its tile is still coming up from under the finger.
     private(set) var first: Int?
-    /// A box for each day of the week, kept from one tap to the next.
+    /// A card for each day of the week, kept from one tap to the next.
     @ObservationIgnored private var cards: [Int: PeekCard] = [:]
-    /// The box that was last brought out.
-    @ObservationIgnored private var front: PeekCard?
     @ObservationIgnored private weak var stage: PeekStage?
-    @ObservationIgnored var page: CGFloat = 0
+    @ObservationIgnored private var slot: WeekdaySlot?
     @ObservationIgnored var openHistory: ((DayDate) -> Void)?
-    /// The week as a tap would find it now, with the model; nil while Today is out of sight.
+    /// Current week and model while Today is visible.
     @ObservationIgnored var upcoming: (() -> (Week, AppModel)?)?
     @ObservationIgnored private var wait: Timer?
-    /// The days still to be looked at before the next tap.
+    /// The days left to prepare before the next tap.
     @ObservationIgnored private var due: [Int] = []
 
-    // Seconds of each spring. Henry asked twice for quicker: never slower than this.
-    private static let rise: CGFloat = 0.25
-    private static let sink: CGFloat = 0.2
-    private static let slide: CGFloat = 0.23
+    /// The main card may move in a scroll view without changing the week.
+    func place(in slot: WeekdaySlot?) {
+        guard slot != self.slot else { return }
+        self.slot = slot
+        if week != nil {
+            clear()
+        } else {
+            getReady()
+        }
+    }
 
     // MARK: Ready before the tap
 
@@ -74,7 +55,7 @@ import SwiftUI
         new.changed = { [weak self] in self?.getReady() }
     }
 
-    /// Something changed that a box may show. All of them are looked at again once nobody touches the screen, one at a
+    /// Something changed that a card may show. All of them are looked at again once nobody touches the screen, one at a
     /// time: laying one out takes longer than a frame.
     func getReady() {
         due = []
@@ -111,134 +92,66 @@ import SwiftUI
         }
     }
 
-    /// The day's box, laid out as it has to look now. Costs next to nothing if it already does.
     private func card(_ index: Int, in week: Week, _ model: AppModel) -> PeekCard? {
-        guard let stage else { return nil }
+        guard let stage, let area = slot?.visible(above: week.top) else { return nil }
         let day = PeekDay(week.days[index], today: week.today, plan: week.plan, model: model)
-        let empty = PeekFit(week: week, index: index, height: 1, page: page)
         let card = cards[index] ?? PeekCard()
         if cards[index] == nil {
             cards[index] = card
             stage.add(card)
         }
         card.fill(PeekCard.Look(day: day, byRow: model.prefs.finishedLayout == FinishedLayout.rows,
-                                tint: day.status == nil ? nil : model.dayColorsShown?.color(day.title),
-                                under: empty.room(under: week.roof), room: empty.room(), width: empty.width,
-                                type: stage.type)) { [weak self] in self?.openHistory?(day.date) }
-        card.place(PeekFit(week: week, index: index, height: card.height, page: page))
+                                size: area.size, type: stage.type)) { [weak self] in
+            self?.openHistory?(day.date)
+        }
         return card
     }
 
     // MARK: Taps
 
-    /// A day tapped: opened, closed again, or changed to.
     func tap(_ index: Int, in tapped: Week, _ model: AppModel) {
-        guard tapped.days.indices.contains(index) else { return }
+        let current = week ?? tapped
+        guard current.days.indices.contains(index) else { return }
         if open == index {
             close()
             return
         }
-        wait?.invalidate()
-        guard let card = self.card(index, in: week ?? tapped, model) else { return }
-        if week == nil {
-            week = tapped
-            first = index
-        }
-        open = index
-        bringOut(card, index)
-        // What this tap put off.
-        if !due.isEmpty { next() }
-    }
-
-    private func bringOut(_ card: PeekCard, _ index: Int) {
-        let old = front
-        front = card
-        stage?.front(card)
-        AccessibilityNotification.ScreenChanged().post()
-        if Theme.reduceMotion {
-            if !card.isOut {
-                card.start(grown: 1, shift: 0)
-                card.alpha = 0
-            }
-            card.show(true)
-            if let old { sendBack(old) }
+        // When almost the entire plan has been scrolled away, go directly to the full day.
+        guard let stage, let area = slot?.visible(above: current.top),
+              let card = card(index, in: current, model) else {
+            openHistory?(current.days[index].date)
             return
         }
-        // Beside an open day the next one slides in, and all of them move as one strip, never over each other.
-        // Before the first is well out of its day it goes back in, and the next comes out of its own.
-        let onStrip = card.isOut && card.goal == 1 && card.now.shift != 0
-        if let old, old.now.grown > 0.5, !card.isOut || onStrip {
-            let strip = cards.values.filter { $0 !== card && $0.isOut && $0.goal == 1 }.map { ($0, $0.now) }
-            if !card.isOut {
-                let after = index > (cards.first { $0.value === old }?.key ?? index)
-                let places = strip.map { $0.1.shift }
-                card.start(grown: 1, shift: after ? (places.max() ?? 0) + 1 : (places.min() ?? 0) - 1, speed: old.now.speed)
-            }
-            let way = -card.now.shift
-            card.move(Self.slide, grown: 1, shift: 0) {}
-            for (other, now) in strip {
-                other.move(Self.slide, grown: 1, shift: now.shift + way) { [weak self] in self?.gone(other) }
-            }
-        } else {
-            if !card.isOut { card.start(grown: 0, shift: 0) }
-            card.move(Self.rise, bounce: 0.08, grown: 1, shift: 0) {}
-            if let old { sendBack(old) }
+        wait?.invalidate()
+        if week == nil {
+            week = current
+            first = index
         }
-    }
-
-    /// Back into its day.
-    private func sendBack(_ card: PeekCard) {
-        if Theme.reduceMotion {
-            card.show(false) { [weak self] in self?.gone(card) }
-        } else {
-            card.move(Self.sink, grown: 0, shift: 0) { [weak self] in self?.gone(card) }
-        }
-    }
-
-    private func gone(_ card: PeekCard) {
-        guard card !== front else { return }
-        card.park()
-        if open == nil, !cards.values.contains(where: \.isOut) {
-            week = nil
-            first = nil
-            // Whatever changed meanwhile, and the days not yet laid out.
-            getReady()
-        }
+        let direction: CGFloat = index > (open ?? index) ? 1 : -1
+        open = index
+        stage.show(card, in: area, fraction: (CGFloat(index) + 0.5) / CGFloat(current.days.count),
+                   direction: direction)
+        AccessibilityNotification.ScreenChanged().post()
     }
 
     func close() {
         guard open != nil else { return }
         open = nil
-        if let front {
-            self.front = nil
-            sendBack(front)
+        guard let stage else { clear(); return }
+        stage.close { [weak self] in
+            self?.week = nil
+            self?.first = nil
+            self?.getReady()
         }
     }
 
-    /// Gone at once: Today is out of sight, or the page under it has changed.
     func clear() {
         guard week != nil else { return }
+        stage?.clear()
         open = nil
-        front = nil
-        first = nil
-        cards.values.forEach { $0.park() }
         week = nil
+        first = nil
         getReady()
-    }
-
-    /// The week in the page moved: the box goes with it. While it closes, a scroll that has begun ends it.
-    func moved(to frame: CGRect, floor: CGFloat?) {
-        guard var week, week.frame != frame else { return }
-        if open == nil {
-            clear()
-        } else {
-            week.frame = frame
-            week.floor = floor
-            self.week = week
-            for (index, card) in cards where card.isOut {
-                card.place(PeekFit(week: week, index: index, height: card.height, page: page))
-            }
-        }
     }
 }
 
@@ -269,9 +182,13 @@ struct PeekDay: Equatable {
 
     let date: DayDate
     var title = ""
-    /// "Completed" or "In progress"; nil on any other day: a coming day is simply the plan.
-    var status: String?
-    var done = false
+    enum Status: String {
+        case completed = "Completed"
+        case inProgress = "In progress"
+    }
+    var status: Status?
+    /// Logged lines use the filled style even while the session is in progress.
+    var done: Bool { status != nil }
     var rows: [Row] = []
     /// Said instead of exercises.
     var text: String?
@@ -315,8 +232,7 @@ struct PeekDay: Equatable {
 
     @MainActor private mutating func read(_ workouts: [WorkoutDay], _ model: AppModel) {
         let going = workouts.contains { $0.entry == model.currentEntry } && !model.workoutFinished
-        status = going ? "In progress" : "Completed"
-        done = true
+        status = going ? .inProgress : .completed
         title = workouts.first?.dayName ?? "Workout"
         for (place, workout) in workouts.enumerated() {
             let from = rows.count
@@ -414,7 +330,6 @@ struct WeekStrip: View {
     let tight: Bool
     let big: Bool
     let plan: PlannedWorkout?
-    let roof: CGFloat
     var perch: AnyView? = nil
     var headroom: CGFloat = 0
     @PageModel private var model: AppModel
@@ -425,6 +340,7 @@ struct WeekStrip: View {
 
     /// Where the week is on the page. A class: scrolling must not redraw the week.
     private final class Place {
+        var top: CGFloat = 0
         var frame = CGRect.zero
         var floor: CGFloat?
     }
@@ -445,8 +361,11 @@ struct WeekStrip: View {
             perch
             tiles
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(DayPeek.space)).minY } action: { top in
+            place.top = top
+        }
         .onAppear { getReady() }
-        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big, roof: roof,
+        .onChange(of: Shown(days: shown, today: today, plan: plan, tight: tight, big: big,
                         headroom: headroom)) { _, _ in getReady() }
         .onReceive(model.objectWillChange) { _ in peek.getReady() }
         .onChange(of: route.tab) { _, tab in
@@ -469,11 +388,6 @@ struct WeekStrip: View {
                       rising: nil) { index in
                 let shown = self.shown
                 guard shown.indices.contains(index), place.frame.width > 0 else { return }
-                // Scrolled up until hardly anything is left above the week (the largest text sizes): straight to History.
-                guard place.frame.minY > 190 else {
-                    route.openDay(shown[index].date)
-                    return
-                }
                 peek.tap(index, in: week, model)
             }
         }
@@ -484,24 +398,23 @@ struct WeekStrip: View {
         } action: { spot in
             place.frame = spot.frame
             place.floor = spot.floor
-            peek.moved(to: spot.frame, floor: spot.floor)
-            // How much room a box has goes by where the week stands.
+            if let week = peek.week, week.frame != spot.frame { peek.clear() }
             if peek.week == nil { peek.getReady() }
         }
     }
 
     private var week: DayPeek.Week {
-        DayPeek.Week(days: shown, today: today, tight: tight, big: big, plan: plan, roof: roof,
-                     headroom: headroom, frame: place.frame, floor: place.floor)
+        DayPeek.Week(days: shown, today: today, tight: tight, big: big, plan: plan,
+                     headroom: headroom, frame: place.frame, floor: place.floor, top: place.top)
     }
 
     /// Has the days laid out before one is tapped, as this strip now shows them.
     private func getReady() {
         let days = shown
-        peek.upcoming = { [route, model, place, days, today, tight, big, plan, roof, headroom] in
-            guard route.tab == .today, !days.isEmpty, place.frame.width > 0, place.frame.minY > 190 else { return nil }
-            return (DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof,
-                                 headroom: headroom, frame: place.frame, floor: place.floor), model)
+        peek.upcoming = { [route, model, place, days, today, tight, big, plan, headroom] in
+            guard route.tab == .today, !days.isEmpty, place.frame.width > 0 else { return nil }
+            return (DayPeek.Week(days: days, today: today, tight: tight, big: big, plan: plan,
+                                 headroom: headroom, frame: place.frame, floor: place.floor, top: place.top), model)
         }
         peek.getReady()
     }
@@ -511,11 +424,11 @@ struct WeekStrip: View {
         let today: String?
         let plan: PlannedWorkout?
         let tight, big: Bool
-        let roof, headroom: CGFloat
+        let headroom: CGFloat
     }
 }
 
-/// The tiles themselves: in the page, and once more over an open box.
+/// The tiles themselves: in the page, and once more over the open card.
 private struct WeekTiles: View {
     let days: [WeekDay]
     let today: String?
@@ -524,6 +437,7 @@ private struct WeekTiles: View {
     let headroom: CGFloat
     /// The day whose tap brought this copy up: it goes on from where the finger left the one under it.
     let rising: Int?
+    var selection: Int? = nil
     let tap: (Int) -> Void
     @PageModel private var model: AppModel
 
@@ -534,10 +448,31 @@ private struct WeekTiles: View {
             ForEach(Array(days.enumerated()), id: \.element.date) { index, day in
                 Button { tap(index) } label: {
                     WeekCell(day: day, todayName: today, tight: tight, colors: colors, big: big,
-                             headroom: headroom)
+                             headroom: headroom, inspecting: selection.map { $0 == index })
                 }
                 .buttonStyle(.press)
                 .modifier(Released(on: rising == index))
+            }
+        }
+        .overlay {
+            if let selection, days.indices.contains(selection) {
+                GeometryReader { geo in
+                    let gap = Self.gap(big)
+                    let width = max(0, (geo.size.width + gap) / CGFloat(days.count) - gap)
+                    let today = days[selection].isToday
+                    let shape = RoundedRectangle(cornerRadius: big ? Theme.radiusMedium : Theme.radiusSmall,
+                                                 style: .continuous)
+                    shape.fill(Theme.line(today ? 0 : 0.045, strong: today ? 0 : 0.10))
+                        .overlay {
+                            shape.strokeBorder(today ? Theme.onText : Theme.ink, lineWidth: 1.33)
+                                .padding(today ? 2 : 0)
+                        }
+                        .frame(width: width, height: geo.size.height)
+                        .offset(x: CGFloat(selection) * (width + gap))
+                        .animation(Theme.motion(.smooth(duration: 0.235), instant: true), value: selection)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
     }
@@ -565,8 +500,9 @@ private struct Released: ViewModifier {
 
 extension View {
     /// On Today's page: the open day over it, everything else out of VoiceOver's way meanwhile.
-    func showsDayPeek(_ peek: DayPeek) -> some View {
+    @MainActor func showsDayPeek(_ peek: DayPeek) -> some View {
         modifier(BehindPeek(peek: peek))
+            .receivesWeekdaySlot(peek)
             .overlay { DayPeekLayer(peek: peek) }
             .environment(peek)
             .coordinateSpace(.named(DayPeek.space))
@@ -585,8 +521,6 @@ private struct DayPeekLayer: View {
 
     var body: some View {
         GeometryReader { page in
-            // An iPhone Duo's strip with the clock and the tabs: a box slides on under it, or it was cut off beside it.
-            let beside = page.safeAreaInsets.trailing
             let week = peek.week
             ZStack(alignment: .topLeading) {
                 if week != nil {
@@ -601,15 +535,14 @@ private struct DayPeekLayer: View {
                         .accessibilityHidden(true)
                         .transition(.identity)
                 }
-                // Always there, so the boxes are ready before a tap.
-                PeekStageView(peek: peek, page: page.size.width + beside, floor: week.flatMap(\.dissolvesAt)) { route.openDay($0) }
-                    .frame(width: page.size.width + beside, height: page.size.height + 2 * PeekStage.over)
-                    .offset(y: -PeekStage.over)
+                // Hosts are kept warm under the card. The backdrop never intercepts a scroll inside it.
+                PeekStageView(peek: peek) { route.openDay($0) }
+                    .frame(width: page.size.width, height: page.size.height)
                     .allowsHitTesting(peek.open != nil)
                     .zIndex(1)
                 if let week {
                     WeekTiles(days: week.days, today: week.today, tight: week.tight, big: week.big,
-                              headroom: week.headroom, rising: peek.first) {
+                              headroom: week.headroom, rising: peek.first, selection: peek.open) {
                         peek.tap($0, in: week, model)
                     }
                     .frame(width: week.frame.width, height: week.frame.height)
@@ -631,7 +564,7 @@ private struct DayPeekLayer: View {
             if old != .zero, old != new { peek.clear() }
         }
         .onChange(of: route.tab) { _, tab in
-            // The box leaves with Today and is gone by the time Today comes back.
+            // The selected workout leaves with Today and is gone by the time Today comes back.
             guard tab != .today else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.7))
@@ -664,201 +597,82 @@ private struct PeekFloor: ViewModifier {
     }
 }
 
-/// Where a box is on its way. One number brings it out: a card as wide as its day comes straight up out of the tile
-/// until it is clear above the week, and only then widens, keeping its shape. Below that line it is never wider than
-/// its own day, so it cannot cross another day's border.
-struct PeekFit: Equatable {
-    /// Clear space between the box and the week.
-    static let gap: CGFloat = 12
-    /// How far the box's line stands around its tile, clear of the tiles beside it: they are 4 pt apart.
-    private static let ring: CGFloat = 0.5
-    /// How much of the movement is the way straight up. More of it makes the box slow to leave its day.
-    private static let straight: CGFloat = 0.34
-
-    let week: CGRect
-    let tile: ClosedRange<CGFloat>
-    let radius: CGFloat
-    let left: CGFloat
-    let width: CGFloat
-    let height: CGFloat
-    /// From its place to out of sight, the same for both boxes, so they keep their distance.
-    let travel: CGFloat
-
-    init(week: DayPeek.Week, index: Int, height: CGFloat, page: CGFloat) {
-        let frame = week.frame, space = WeekTiles.gap(week.big), count = CGFloat(max(1, week.days.count))
-        let one = (frame.width - space * (count - 1)) / count
-        let from = frame.minX + CGFloat(index) * (one + space)
-        self.week = frame
-        tile = from...(from + max(1, one))
-        radius = week.big ? Theme.radiusMedium : Theme.radiusSmall
-        // As wide as the week: above the first or the last day its side runs straight down into the day.
-        left = frame.minX - Self.ring
-        width = frame.width + 2 * Self.ring
-        self.height = max(1, height)
-        travel = max(left + width, page - left) + 2
-    }
-
-    /// The most a box may be tall: up to under the workout's name, and over it where a small screen leaves little.
-    /// With no `roof`, up to the top of the page.
-    func room(under roof: CGFloat = 0) -> CGFloat {
-        let bottom = week.minY - Self.gap
-        return bottom - max(8, min(roof, bottom - 300))
-    }
-
-    struct Moment {
-        var left, right, top, line: CGFloat
-        /// The part that holds the day: always inside its own column.
-        var from, to, foot: CGFloat
-        var radius, tileRadius: CGFloat
-    }
-
-    func at(_ grown: CGFloat, _ shift: CGFloat) -> Moment {
-        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-        func unit(_ t: CGFloat) -> CGFloat { min(1, max(0, t)) }
-        // In its day it is a little narrower than the tile in front of it, so none of it shows past the round corners.
-        let ring = mix(-3, Self.ring, unit(grown * 6))
-        let a = tile.lowerBound - ring, b = tile.upperBound + ring
-        let small = (tile.upperBound - tile.lowerBound + 2 * Self.ring) / width
-        // The top edge's whole way, and the part of it before the box may widen. One curve through both, so it never
-        // changes speed with a jerk.
-        let way = Self.gap + height, first = (Self.gap + height * small) / way
-        let bend = max(1, log(first) / log(Self.straight))
-        let risen = grown > 1 ? way * (1 + (grown - 1) * bend) : way * pow(max(0, grown), bend)
-        let size = min(1.02, max(small, (risen - Self.gap) / height))
-        let wide = (size - small) / (1 - small)
-        let aside = shift * travel
-        let x0 = mix(a, left, wide) + aside, x1 = mix(b, left + width, wide) + aside
-        let line = week.minY - Self.gap
-        // Sliding, the day is let go before the box has moved off it, and taken hold of once the box is over it.
-        let hold = unit(1.2 * (1 - abs(aside) / 56))
-        let from = min(max(a, x0), x1), to = min(max(b, x0), x1)
-        return Moment(left: x0, right: x1, top: week.minY - risen, line: line, from: from, to: to,
-                      foot: to - from < 1 ? line : mix(line, week.maxY + ring, hold),
-                      radius: mix(radius, Theme.radius, unit(wide)), tileRadius: radius + ring)
-    }
-}
-
-extension PeekFit.Moment {
-    /// The card and the part round its day, as one line. Always the same number of pieces, some of them without any
-    /// length: Core Animation can only move one path into another that is built the same.
-    var outline: CGPath {
-        let before = max(0, from - left), after = max(0, right - to)
-        let y1 = max(line, top), stem = max(0, foot - y1), tall = max(0, y1 - top)
-        func fillet(_ side: CGFloat) -> CGFloat { min(PeekFit.gap - 2, side / 2, stem / 2) }
-        let sided0 = before >= 0.5, sided1 = after >= 0.5, stands = stem > 0.01
-        let f0 = sided0 && stands ? fillet(before) : 0, f1 = sided1 && stands ? fillet(after) : 0
-        let keep = radius * max(0, 1 - stem / 20)
-        func corner(_ side: CGFloat, _ fillet: CGFloat) -> CGFloat {
-            min(tall / 2, max(min(radius, max(0, side - fillet)), keep))
-        }
-        let c0 = sided0 || !stands ? corner(before, f0) : 0, c1 = sided1 || !stands ? corner(after, f1) : 0
-        let limit = before < 0.5 && after < 0.5 ? foot - top : tall - max(c0, c1)
-        let r = max(0, min(radius, (right - left) / 2, limit))
-        let base = stands
-            ? max(0, min(tileRadius, (to - from) / 2, stem - max(f0, f1) + max(0, tileRadius - min(before, after)))) : 0
-        // Without a day to hold, the lower edge runs straight from corner to corner.
-        let a = stands ? from : min(max(from, left + c0), right - c1), b = stands ? to : max(a, min(to, right - c1))
-        let end = stands ? foot : y1
-
-        // A side as wide as its day has no corner here: its points wait on the straight line.
-        let low0 = stands && !sided0 ? max(y1, top + r) : y1, low1 = stands && !sided1 ? max(y1, top + r) : y1
-
-        let path = CGMutablePath()
-        func go(_ x: CGFloat, _ y: CGFloat) { path.addLine(to: CGPoint(x: x, y: y)) }
-        func turn(_ x: CGFloat, _ y: CGFloat, by cx: CGFloat, _ cy: CGFloat) {
-            path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
-        }
-        path.move(to: CGPoint(x: left + r, y: top))
-        go(right - r, top)
-        turn(right, top + r, by: right, top)
-        go(right, low1 - c1)
-        turn(right - c1, low1, by: right, low1)
-        go(b + f1, low1)
-        turn(b, low1 + f1, by: b, low1)
-        go(b, end - base)
-        turn(b - base, end, by: b, end)
-        go(a + base, end)
-        turn(a, end - base, by: a, end)
-        go(a, low0 + f0)
-        turn(a - f0, low0, by: a, low0)
-        go(left + c0, low0)
-        turn(left, low0 - c0, by: left, low0)
-        go(left, top + r)
-        turn(left + r, top, by: left, top)
-        path.closeSubpath()
-        return path
-    }
-}
-
-// MARK: - The workout in the box
+// MARK: - The selected workout
 
 struct PeekPage: View {
     let day: PeekDay
-    /// Settings > Finished workout: a line per set, or the sets of an exercise in one line of pills.
+    /// Preserve the preferred row or inline set layout.
     let byRow: Bool
-    let tint: Color?
-    /// How tall it may be with the workout's name on Today still showing. Taller only where that is too little.
-    let under: CGFloat
     let open: () -> Void
 
     var body: some View {
-        // Roomy, then closer together, then over the name on Today, then scrolling: always the whole workout.
-        ViewThatFits(in: .vertical) {
-            Within(most: under) { VStack(alignment: .leading, spacing: 0) { header(true); rows(true).padding(.bottom, 6) } }
-            Within(most: under) { close }
-            close
-            VStack(alignment: .leading, spacing: 0) {
-                header(false)
-                // The line under the date stays while the workout goes up behind it.
-                Divider().padding(.horizontal, Theme.inset)
+        Group {
+            if day.rows.isEmpty && day.text == nil {
+                header.frame(maxHeight: .infinity)
+            } else {
                 ScrollView {
-                    rows(false, line: false).padding(.bottom, 22)
+                    VStack(alignment: .leading, spacing: 0) {
+                        header
+                        rows
+                    }
+                    .padding(.bottom, 5)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
-                .fadesOutAtBottom(22)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Theme.text)
         .contentShape(Rectangle())
         .onTapGesture { open() }
     }
 
-    private var close: some View {
-        VStack(alignment: .leading, spacing: 0) { header(false); rows(false).padding(.bottom, 4) }
-    }
-
-    private func header(_ roomy: Bool) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(day.title).font(.title2.bold()).fontDesign(.rounded)
-                Text(day.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                title.fixedSize()
+                Spacer(minLength: 0)
+                status.fixedSize()
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let status = day.status {
-                // Filled like the done day in the week (`DayMark`).
-                let fill = tint ?? .plainDay
-                Text(status)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(fill.inkOnTop)
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(fill, in: Capsule())
-                    .fixedSize()
+            VStack(alignment: .leading, spacing: 6) {
+                title
+                status
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.inset)
-        .padding(.top, roomy ? 13 : 10).padding(.bottom, roomy ? 11 : 8)
+        .padding(.vertical, 11)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
+        .accessibilityIdentifier("today.week.detail")
         .accessibilityHint("Opens this day in History")
         .accessibilityAction { open() }
     }
 
-    /// `line`: with the line over the first exercise.
-    private func rows(_ roomy: Bool, line: Bool = true) -> some View {
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(day.title).font(.title2.bold()).fontDesign(.rounded)
+            Text(day.date.date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.mid)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var status: some View {
+        if let status = day.status {
+            if status == .completed {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.body).accessibilityHidden(true)
+                    Text(status.rawValue).font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(Theme.finished)
+            } else {
+                Text(status.rawValue).font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let text = day.text {
                 VStack(alignment: .leading, spacing: 0) {
@@ -874,27 +688,13 @@ struct PeekPage: View {
                             .padding(.top, 10).padding(.bottom, 6)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if line || row.id != day.rows.first?.id { Divider() }
-                    PeekRow(row: row, byRow: byRow, done: day.done, roomy: roomy)
+                    Divider()
+                    PeekRow(row: row, byRow: byRow, done: day.done, roomy: false, lifted: true)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.inset)
-    }
-}
-
-/// Never chosen by `ViewThatFits` when it is taller than `most`.
-private struct Within: Layout {
-    let most: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let size = subviews.first?.sizeThatFits(proposal) ?? .zero
-        return size.height > most ? CGSize(width: size.width, height: 100_000) : size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: proposal)
     }
 }
 
@@ -909,6 +709,8 @@ struct PeekRow: View {
     let byRow: Bool
     let done: Bool
     let roomy: Bool
+    /// The weekday card uses text with hairline separators. History keeps its own set pills.
+    var lifted = false
 
     /// The sets, or what stands in their place ("Not done").
     private var spokenLines: [String] {
@@ -920,7 +722,8 @@ struct PeekRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(row.name).font(roomy ? .body.weight(.medium) : .subheadline.weight(.medium))
+                Text(row.name)
+                    .font((lifted ? Font.callout : roomy ? .body : .subheadline).weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let count = row.count {
@@ -949,18 +752,28 @@ struct PeekRow: View {
                 }
                 .padding(.top, 6)
             } else if !row.lines.isEmpty {
-                PillFlow(spacing: roomy ? 8 : 5) {
-                    ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line.number == nil ? "W " + line.short : line.short)
-                            .font((roomy ? Font.subheadline : .footnote).weight(.medium).monospacedDigit())
-                            .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
-                            .lineLimit(line.drops.isEmpty ? 1 : nil).minimumScaleFactor(0.8)
-                            .padding(.horizontal, roomy ? 12 : 8).padding(.vertical, roomy ? 4 : 2)
-                            .background { if done { Capsule().fill(Theme.text.opacity(0.1)) } }
-                            .overlay { if !done { PlannedEdge() } }
+                if lifted {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
+                                if index > 0 {
+                                    Rectangle().fill(Theme.line(0.28, strong: 0.6))
+                                        .frame(width: 0.67, height: 12)
+                                        .accessibilityHidden(true)
+                                }
+                                Text(line.number == nil ? "W " + line.short : line.short)
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(line.number == nil ? Theme.mid : Theme.line(0.82, strong: 1))
+                            }
+                        }
+                        .fixedSize()
+                        // Many sets, large type or long drop sets wrap as whole units.
+                        pills
                     }
+                    .padding(.top, 4)
+                } else {
+                    pills.padding(.top, roomy ? 7 : 5)
                 }
-                .padding(.top, roomy ? 7 : 5)
             }
             ForEach(Array(row.texts.enumerated()), id: \.offset) { _, text in
                 Text(text).font((roomy ? Font.subheadline : .footnote).monospacedDigit())
@@ -969,9 +782,24 @@ struct PeekRow: View {
                     .padding(.top, roomy ? 6 : 4)
             }
         }
-        .padding(.top, roomy ? 10 : 6).padding(.bottom, roomy ? 15 : 9)
+        .padding(.top, lifted ? 8 : roomy ? 10 : 6)
+        .padding(.bottom, lifted ? 8 : roomy ? 15 : 9)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([row.name] + spokenLines + row.texts)
             .joined(separator: ", "))
+    }
+
+    private var pills: some View {
+        PillFlow(spacing: roomy ? 8 : 5) {
+            ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in
+                Text(line.number == nil ? "W " + line.short : line.short)
+                    .font((roomy ? Font.subheadline : .footnote).weight(.medium).monospacedDigit())
+                    .foregroundStyle(line.number == nil ? Theme.mid : Theme.text)
+                    .lineLimit(line.drops.isEmpty ? 1 : nil).minimumScaleFactor(0.8)
+                    .padding(.horizontal, roomy ? 12 : 8).padding(.vertical, roomy ? 4 : 2)
+                    .background { if done { Capsule().fill(Theme.text.opacity(0.1)) } }
+                    .overlay { if !done { PlannedEdge() } }
+            }
+        }
     }
 }

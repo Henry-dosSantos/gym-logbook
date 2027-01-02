@@ -26,7 +26,7 @@ struct HomeView: View {
     @State private var visit = Visit()
     /// How far down the name list may reach: over nothing that is pinned, so its last row can be tapped.
     @State private var listFloor = ListFloor()
-    /// The day of the week that is open over the page.
+    /// The day temporarily shown in the main card.
     @State private var peek = DayPeek()
     /// The name on its way as it is swiped.
     @State private var nameSlide = NameSlide()
@@ -413,7 +413,7 @@ struct HomeView: View {
                         // The dog on the week reaches above the next workout's button.
                         Spacer(minLength: scene.style == .week ? area.size.width * 0.18 : 8)
                         WeekStrip(days: week, today: restDayName, tight: tight, big: false, plan: nil,
-                                  roof: roof(tight), perch: AnyView(upcoming(plan, week, scene, area.size.width)),
+                                  perch: AnyView(upcoming(plan, week, scene, area.size.width)),
                                   // The dog's paws and tail hang over the tiles' upper edge: they stay off the letters.
                                   headroom: scene.style == .week ? 7 : 0)
                         if typeSize.isAccessibilitySize {
@@ -487,6 +487,7 @@ struct HomeView: View {
         }
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity)
+        .weekdayCard()
     }
 
     private func upcoming(_ plan: PlannedWorkout, _ week: [WeekDay], _ scene: RestScene, _ width: CGFloat) -> some View {
@@ -603,6 +604,7 @@ struct HomeView: View {
                 ScrollView {
                     planCard(plan, upcoming: resting, tight: false, big: true)
                         .fixedSize(horizontal: false, vertical: true)
+                        .weekdayCard(extend: true)
                         // A short plan stands in the middle of its room.
                         .frame(minHeight: room.size.height)
                 }
@@ -612,7 +614,7 @@ struct HomeView: View {
                 .onScrollPhaseChange { _, phase in if phase.isScrolling { closeControls() } }
             }
             weekStrip(week, tight: false, today: resting ? restDayName : choice?.name, plan: resting ? nil : plan,
-                      big: true, roof: roof(false))
+                      big: true)
             preparationActions(plan, resting: resting, choice: choice)
         }
         .padding(.bottom, Theme.block)
@@ -642,11 +644,12 @@ struct HomeView: View {
                         // Right under the name; a short plan's spare room is all below it, in one place. A long one
                         // brings its rows closer together first, so the page still fits.
                         planCard(plan, upcoming: resting, tight: tight, big: regular, gives: !regular)
+                            .weekdayCard(extend: true)
                             .padding(.top, Theme.block)
                             .layoutPriority(1)
                         Spacer(minLength: Theme.block)
                         weekStrip(week, tight: tightStrip, today: resting ? restDayName : choice?.name,
-                                  plan: resting ? nil : plan, big: regular, roof: roof(tightStrip))
+                                  plan: resting ? nil : plan, big: regular)
                             .fixedSize(horizontal: false, vertical: true)
                         if !pinsTiles {
                             preparationTiles(plan, resting: resting)
@@ -1324,15 +1327,11 @@ struct HomeView: View {
         .frame(maxWidth: 640)
     }
 
-    /// The week. A tap on a day shows its workout (`DayPeek`): `plan` is today's, as this page shows it, and `roof` is
-    /// where the room for it ends, under the workout's name (`roof`) or at the top of a column without one.
+    /// Show the selected date in the main card. Today uses the plan currently on screen.
     private func weekStrip(_ days: [WeekDay], tight: Bool, today: String?, plan: PlannedWorkout? = nil,
-                           big: Bool = false, roof: CGFloat = 8) -> some View {
-        WeekStrip(days: days, today: today, tight: tight, big: big, plan: plan, roof: roof)
+                           big: Bool = false) -> some View {
+        WeekStrip(days: days, today: today, tight: tight, big: big, plan: plan)
     }
-
-    /// The bottom of the workout's name at the top of a phone's page.
-    private func roof(_ tight: Bool) -> CGFloat { regular && !tight ? 90 : 70 }
 
     private func countText(_ n: Int, unit: String? = nil) -> String {
         (n == 1 ? "1 exercise" : "\(n) exercises") + (unit.map { " · \($0)" } ?? "")
@@ -1350,13 +1349,15 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         activeHeader(tight: tight)
                         let left = remainingSteps
-                        scoreTiles()
-                            .padding(.top, Theme.block)
-                        stillToDo(left)
-                            .padding(.top, Theme.block)
+                        VStack(alignment: .leading, spacing: Theme.block) {
+                            scoreTiles()
+                            stillToDo(left)
+                        }
+                        .weekdayCard(extend: true)
+                        .padding(.top, Theme.block)
                         if !pinned {
                             Spacer(minLength: Theme.block)
-                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: roof(tight))
+                            weekStrip(model.weekStrip(), tight: tight, today: activeDayToday)
                         }
                     }
                     .padding(.top, tight ? 4 : 8)
@@ -1370,7 +1371,7 @@ struct HomeView: View {
             }
             .fadesOutAtBottom(pinned ? 6 : Self.pinnedGap)
             if pinned {
-                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday, roof: roof(tight))
+                weekStrip(model.weekStrip(), tight: tight, today: activeDayToday)
                     // Clear of the list above also while that list runs on behind the page's end.
                     .padding(.top, 10)
                     .padding(.bottom, Self.pinnedGap)
@@ -1475,6 +1476,7 @@ struct HomeView: View {
             preparationActions(plan, resting: resting, choice: choice)
         } right: {
             planCard(plan, upcoming: resting, tight: true)
+                .weekdayCard()
         }
     }
 
@@ -1489,6 +1491,7 @@ struct HomeView: View {
             backToWorkout(tight: true)
         } right: {
             stillToDo(remainingSteps)
+                .weekdayCard()
         }
     }
 
@@ -1511,6 +1514,7 @@ struct HomeView: View {
             completedActions.padding(.top, 14)
         } right: {
             finishedCard(byRow: byRow, shown: total, total: total, roomy: !byRow)
+                .weekdayCard()
         }
         .animation(Theme.spring, value: model.prefs.finishedLayout)
     }
@@ -1539,7 +1543,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 0) { head }
                         .zIndex(1)
-                    main
+                    main.weekdayCard()
                     if stacked { aboutCards(goal, trend, fill: false) }
                 }
             }
@@ -1980,9 +1984,10 @@ struct HomeView: View {
                                      brief: size.brief)
                     }
                 }
+                .weekdayCard(extend: true)
                 .padding(.top, 12)
                 Spacer(minLength: Theme.block)
-                weekStrip(model.weekStrip(), tight: tight, today: nil, roof: roof(tight))
+                weekStrip(model.weekStrip(), tight: tight, today: nil)
                 completedActions
                     .padding(.top, Theme.block)
             }
@@ -3626,12 +3631,14 @@ struct WeekCell: View {
     let day: WeekDay
     let todayName: String?
     let tight: Bool
-    /// Settings > Workout colors > Color: each workout in its own color (nil: Plain). Today's tile stays as it is.
+    /// Only the workout label follows the optional workout palette.
     let colors: DayColors?
     /// The iPad dashboard's larger cell.
     var big = false
-    /// Room kept above the day's letter, for what lies on the tile.
+    /// Room above the weekday for the rest-day illustration.
     var headroom: CGFloat = 0
+    /// Nil in the normal strip and the Settings preview.
+    var inspecting: Bool? = nil
 
     private var state: WeekDay.State {
         if day.isToday, let todayName {
@@ -3641,7 +3648,8 @@ struct WeekCell: View {
     }
 
     private var spoken: String {
-        let date = day.date.date().formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let today = day.isToday ? ", today" : ""
+        let date = day.date.date().formatted(.dateTime.weekday(.wide).month(.wide).day()) + today
         switch state {
         case let .done(name): return "\(date), \(name), done"
         case let .planned(name): return "\(date), \(name), planned"
@@ -3650,9 +3658,9 @@ struct WeekCell: View {
         }
     }
 
-    private var isDone: Bool { if case .done = state { true } else { false } }
+    private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
+    private var ink: Color { day.isToday ? Theme.onText : Theme.text }
 
-    /// What the chip says.
     private var word: String {
         switch state {
         case let .done(name), let .planned(name): name
@@ -3661,65 +3669,66 @@ struct WeekCell: View {
         }
     }
 
-    /// The tile under the chip.
-    private var ground: Color { day.isToday ? Theme.ink : Theme.tile }
-
-    /// Today's workout is logged.
-    private var loggedToday: String? {
-        if day.isToday, case let .done(name) = state { return name }
-        return nil
+    private var labelColor: Color {
+        switch state {
+        case let .done(name), let .planned(name):
+            return colors?.color(name).readable(on: ground) ?? ink
+        case .rest, .none:
+            return day.isToday ? ink : Theme.mid
+        }
     }
 
-    /// The workout's name in a chip: filled with its solid color once done, a solid outline while it is coming
-    /// (`DayMark`). Plain and Color differ only in color.
-    private func chip(_ name: String, done: Bool, plain: Bool = false) -> some View {
-        let color = plain ? nil : colors?.color(name)
-        let fill = color ?? .plainDay
-        let line = color?.readable(on: ground) ?? (day.isToday ? Theme.onText : Theme.mid)
-        let word = color == nil ? (day.isToday ? Theme.onText : Theme.text) : line
-        return Text(name.split(separator: " ").first.map(String.init) ?? name)
-            // The narrow letters, so "Shoulders" stands nearly as tall as "Push" beside it.
-            .fontWidth(big ? .standard : .condensed)
-            .lineLimit(1)
-            // "Upper" and "Shoulders" stay whole in a small iPhone's narrow tile.
-            .minimumScaleFactor(0.5)
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .foregroundStyle(done ? fill.inkOnTop : word)
-            .padding(.horizontal, big ? 5 : 3)
-            .padding(.vertical, 2)
-            // A longer name in smaller letters keeps the height of the others, and its day in line with theirs.
-            .frame(minHeight: big ? nil : 18)
-            .background { DayMark(shape: Capsule(), done: done, fill: fill, line: line, behind: ground) }
-            .padding(.horizontal, big ? 2 : 1)
+    private var workout: Bool {
+        switch state {
+        case .done, .planned: true
+        case .rest, .none: false
+        }
+    }
+
+    /// The normal width of the system font at every size. Longer custom names
+    /// get a short label on narrow phones, with the full name spoken and in the card.
+    private var label: some View {
+        let words = word.split(separator: " ")
+        let first = words.first.map(String.init) ?? " "
+        let short = words.count > 1 ? String(words.prefix(3).compactMap(\.first)).uppercased() : String(first.prefix(4))
+        return ViewThatFits(in: .horizontal) {
+            Text(first).fixedSize()
+            Text(short).fixedSize()
+            Text(String(first.prefix(2))).fixedSize()
+            Text(String(first.prefix(1)))
+        }
+        .font(big ? .subheadline.weight(.semibold) : .caption.weight(workout ? .semibold : .medium))
+        .foregroundStyle(labelColor)
+        .lineLimit(1)
+        .frame(minHeight: big ? 20 : 18)
+        .padding(.horizontal, 2)
+        .rolls(word, alignment: .center)
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: big ? Theme.radiusMedium : Theme.radiusSmall, style: .continuous)
-        VStack(spacing: big ? 6 : 5) {
-            Text(day.date.date().formatted(.dateTime.weekday(big ? .abbreviated : .narrow)))
-                .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
-            Text("\(day.date.day)").font(big ? .title.bold() : .body.bold()).fontDesign(.rounded)
-            // One chip for a planned and a done day, so its outline fills up (`DayMark`). Only the word changes.
-            Group {
-                switch state {
-                case let .done(name), let .planned(name): chip(name, done: isDone)
-                case .rest where day.away: chip("Away", done: false, plain: true)
-                case .rest: Text("Rest").foregroundStyle(day.isToday ? Theme.onText : Theme.mid).padding(.vertical, 2)
-                case .none: Text(" ").padding(.vertical, 2)
-                }
+        let date = day.date.date()
+        VStack(spacing: big ? 6 : 3) {
+            ViewThatFits(in: .horizontal) {
+                Text(date.formatted(.dateTime.weekday(.abbreviated))).fixedSize()
+                Text(date.formatted(.dateTime.weekday(.narrow)))
             }
-            .rolls(word, alignment: .center)
-            .font(big ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
+            .font(big ? .subheadline.weight(.semibold) : .caption.weight(.medium))
+            .foregroundStyle(day.isToday ? ink : Theme.mid)
+            Text("\(day.date.day)")
+                .font(big ? .title.bold() : .title3.weight(.semibold))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+            label
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .foregroundStyle(day.isToday ? Theme.onText : Theme.text)
+        .foregroundStyle(ink)
         .padding(.vertical, headroom)
-        .frame(maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: big ? 108 : tight ? 68 : 80)
         .background(ground, in: shape)
         .overlay(alignment: .topTrailing) {
-            if let loggedToday {
-                let color = colors?.color(loggedToday) ?? .plainDay
-                DayCheck(color: color, ink: color.inkOnTop, behind: Theme.background)
+            if day.isToday, case .done = state {
+                DayCheck(color: Theme.finished, ink: Theme.onText, behind: Theme.background)
                     .offset(x: 4, y: -6)
                     .transition(Theme.grow())
             }
@@ -3727,8 +3736,8 @@ struct WeekCell: View {
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityAddTraits(day.isToday ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Shows this day’s workout")
+        .accessibilityAddTraits((inspecting ?? day.isToday) ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(inspecting == true ? "Return to Today" : "Shows this day’s workout")
     }
 }
 
