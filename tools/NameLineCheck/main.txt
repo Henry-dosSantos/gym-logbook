@@ -1,0 +1,42 @@
+let wide: CGFloat = 370, tools: CGFloat = 44
+@MainActor func label(_ n: LiftName) -> some View {
+    Text(n.name).font(.system(size: 34, weight: .bold, design: .rounded).leading(.tight)).multilineTextAlignment(.leading)
+        .lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+}
+/// The header as WorkoutView lays it out round the line.
+struct Header<Line: View>: View {
+    let line: Line
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 4) {
+                line.frame(minWidth: 88, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, 4).padding(.trailing, 32).padding(.trailing, -32)
+                Spacer(minLength: 0)
+                Circle().fill(.gray).frame(width: tools, height: tools)
+            }
+            Text("Set 3 of 3 · Exercise 4 of 5").font(.system(size: 15))
+        }
+        .frame(width: wide, alignment: .topLeading).padding(16).foregroundStyle(.white).background(.black)
+    }
+}
+@MainActor func height(_ v: some View) -> CGFloat { NSHostingView(rootView: v).fittingSize.height }
+@MainActor func save(_ v: some View, _ f: String) {
+    let r = ImageRenderer(content: v); r.scale = 1
+    let rep = NSBitmapImageRep(cgImage: r.cgImage!)
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: f))
+}
+MainActor.assumeIsolated {
+    let pairs = [["Leg Extensions", "Calf Raises"], ["Calf Raises", "Leg Extensions"],
+                 ["Single Arm Cable Lateral Raises Behind the Back", "Dips"], ["Dips", "Incline Dumbbell Bench Press"]]
+    for (i, p) in pairs.enumerated() {
+        let name: (Int) -> LiftName? = { (0...1).contains($0) ? LiftName(name: p[$0]) : nil }
+        func old(_ x: CGFloat) -> some View { Header(line: LiftStripOld(place: x, span: wide, room: wide - tools - 8, name: name) { label($0) }) }
+        func new(_ x: CGFloat) -> some View { Header(line: LiftStripNew(place: x, span: wide, room: wide - tools - 8, name: name) { label($0) }) }
+        for x in [0, 0.05, 0.5, 0.95, 1] as [CGFloat] { print(p, x, "old", height(old(x)), "new", height(new(x))) }
+        let sheet = HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 6) { ForEach([0, 0.05, 0.3, 0.7, 0.95, 1] as [CGFloat], id: \.self) { old($0) } }
+            VStack(spacing: 6) { ForEach([0, 0.05, 0.3, 0.7, 0.95, 1] as [CGFloat], id: \.self) { new($0) } }
+        }.padding(8).background(.white)
+        save(sheet, "/tmp/names-\(i).png")
+    }
+}
