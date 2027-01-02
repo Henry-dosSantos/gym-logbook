@@ -2651,12 +2651,6 @@ private struct BackToTopButton: View {
     }
 }
 
-/// A finger held still on the chart: up or down zooms from here, or is zooming around a session.
-private enum HoldZoom {
-    case ready(from: CGPoint)
-    case zooming(on: Date)
-}
-
 /// Drag state stays local to the graph. Scrubbing never reloads exercise history or goal cards.
 private struct TrendExplorer: View {
     let name: String
@@ -2706,14 +2700,6 @@ private struct TrendExplorer: View {
     @State private var zoom: ZoomWindow?
     /// The same while fingers move or zoom it, until they lift. Never read here, only by what moves (`LiveWindow`).
     @State private var live = LiveWindow()
-    /// What a finger held still can do or does (nil: it reads the line).
-    @State private var holdZoom: HoldZoom?
-    /// How far down a finger that zooms was the last time it moved.
-    @State private var zoomY: CGFloat = 0
-    /// Where the finger is, where it stopped, and the timer that lets it zoom if it stays there.
-    @State private var finger: CGPoint?
-    @State private var holdAnchor: CGPoint?
-    @State private var holdTimer: Task<Void, Never>?
     @State private var zoomTick = 0
     /// Two fingers: the stretch shown when they came down, and where between them (0 left, 1 right) they did.
     @State private var pinchBase: ClosedRange<Date>?
@@ -2728,11 +2714,11 @@ private struct TrendExplorer: View {
     /// Which of the two-finger gestures are still running; the touch ends when neither is.
     @State private var magnifying = false
     @State private var panning = false
-    /// This touch pinched, so lifting the last finger neither leaves a point nor zooms.
+    /// This touch pinched, so lifting the last finger leaves no point.
     @State private var pinched = false
     /// One finger is on the chart as the dot.
     @State private var scrubbing = false
-    /// What each zoom in (swipe or pinch) came from, so the zoom-out button steps back one level per tap.
+    /// What each zoom in (strip or pinch) came from, so the zoom-out button steps back one level per tap.
     @State private var zoomTrail: [ZoomWindow?] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -3017,9 +3003,8 @@ private struct TrendExplorer: View {
             if regular, usual.contains(where: { $0 != nil }) { UsualRangeKey() }
         }
         .frame(maxHeight: regular ? nil : .infinity, alignment: .top)
-        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : onGoal ? goalEnd : shown?.date) { old, new in
-            // Not together with the hold's own tap.
-            new != nil && (old != nil || holdZoom == nil)
+        .sensoryFeedback(.selection, trigger: inspection == nil ? nil : onGoal ? goalEnd : shown?.date) { _, new in
+            new != nil
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: zoomTick)
         .onAppear { scale = timeline }
@@ -3030,7 +3015,6 @@ private struct TrendExplorer: View {
             live.shown = nil
             live.letGo()
             zoomTrail.removeAll()
-            endHold()
         }
         .onChange(of: focusDate, initial: true) { _, date in focus = date }
         // A new period shows the whole of it.
@@ -3072,92 +3056,10 @@ private struct TrendExplorer: View {
         date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
-    // MARK: Hold, then swipe to zoom
-
-    /// How long a finger that was sliding stays still before it can zoom. One that came down and stayed can at once: the
-    /// chart only takes it after a rest.
-    static let holdDelay = 0.5
-
-    /// One finger on the chart: whether it zooms (true) or reads the line. Held still it taps once; from there up zooms in
-    /// around `day`, the session under it, down zooms back out, and sideways goes on reading. A finger that started to
-    /// zoom zooms until it lifts.
-    private func holdZooms(at location: CGPoint, landed: Bool, on day: Date?, window: ClosedRange<Date>, bounds: ClosedRange<Date>) -> Bool {
-        finger = location
-        switch holdZoom {
-        case let .zooming(day):
-            zoomBy(location.y - zoomY, on: day, y: location.y, window: window, bounds: bounds)
-            return true
-        case let .ready(from):
-            let dx = abs(location.x - from.x), dy = abs(location.y - from.y)
-            if let day, dy > 10, dy > dx * 1.2 {
-                zoomTrail.append(zoom)
-                // From here, not from where it was held: the chart doesn't jump by those first points.
-                zoomY = location.y
-                holdZoom = .zooming(on: day)
-                inspection = day.timeIntervalSince(window.lowerBound) / max(1, window.upperBound.timeIntervalSince(window.lowerBound))
-                return true
-            }
-            guard dx > 10 else { return false }
-            holdZoom = nil
-        case nil:
-            if landed { holdReady(day, bounds) }
-            if holdZoom != nil { return false }
-            if let holdAnchor, hypot(holdAnchor.x - location.x, holdAnchor.y - location.y) < 6 { return false }
-        }
-        holdAnchor = location
-        holdTimer?.cancel()
-        holdTimer = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Self.holdDelay))
-            guard !Task.isCancelled else { return }
-            holdReady(day, bounds)
-        }
-        return false
-    }
-
-    /// The tap that says up and down zoom now. None where nothing could: no session, or a line as short as the closest zoom.
-    private func holdReady(_ day: Date?, _ bounds: ClosedRange<Date>) {
-        guard day != nil, let finger, bounds.upperBound.timeIntervalSince(bounds.lowerBound) * 0.9 > closestZoom else { return }
-        holdZoom = .ready(from: finger)
-        zoomTick += 1
-    }
-
-    /// The finger went `dy` down (up: negative) while it zooms: the stretch shown follows it, `day` staying where it is.
-    private func zoomBy(_ dy: CGFloat, on day: Date, y: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>) {
-        // Less than this is left to add up.
-        guard abs(dy) >= 0.5 else { return }
-        zoomY = y
-        // What is shown now, not when the page was last drawn. The dot stays on `day`, which the page still reads from
-        // the stretch shown when the finger came down.
-        let window = live.shown ?? window
-        let shown = window.upperBound.timeIntervalSince(window.lowerBound)
-        show(zoomedWindow(window, to: swipedSpan(shown, by: Double(dy)),
-                          at: day.timeIntervalSince(window.lowerBound) / max(1, shown), within: bounds), from: window)
-    }
-
-    /// The finger lifted: the session it zoomed around stays shown, and nearly the whole period goes back to all of it.
-    /// False when it didn't zoom.
-    private func endHoldZoom(bounds: ClosedRange<Date>, inPeriod: ClosedRange<Date>, newest: Date?, cancelled: Bool) -> Bool {
-        guard case let .zooming(day) = holdZoom else { return false }
-        holdZoom = nil
-        if !cancelled { pinned = day == newest ? nil : day }
-        lift(within: bounds, inPeriod: inPeriod)
-        if zoom != nil { Walkthrough.shared.note(.zoomedChart) }
-        return true
-    }
-
-    private func endHold() {
-        holdTimer?.cancel()
-        holdTimer = nil
-        holdAnchor = nil
-        finger = nil
-        holdZoom = nil
-    }
+    // MARK: Two fingers zoom and move it
 
     /// Fingers are zooming or moving the chart right now: it is under them, with no animation of its own.
-    private var handZooms: Bool {
-        if case .zooming = holdZoom { return true }
-        return pinchBase != nil
-    }
+    private var handZooms: Bool { pinchBase != nil }
 
     /// `from`: what the chart showed when they came down.
     private func show(_ next: ClosedRange<Date>, from: ClosedRange<Date>, onStrip: Bool = false) {
@@ -3239,8 +3141,8 @@ private struct TrendExplorer: View {
         Walkthrough.shared.note(.changedPeriod)
     }
 
-    /// The chart's touch layer: one finger is the dot (hold still, then up or down, to zoom), two fingers pinch and
-    /// slide. Split out of the body so it type-checks in reasonable time.
+    /// The chart's touch layer: one finger only reads the line (Henry, 2027-01-02: no zooming up and down), two
+    /// fingers pinch and slide. Split out of the body so it type-checks in reasonable time.
     private func chartGestures(width: CGFloat, window: ClosedRange<Date>, bounds: ClosedRange<Date>,
                                inPeriod: ClosedRange<Date>, newest: Date?,
                                nearest: @escaping (Double) -> ProgressPoint?,
@@ -3262,22 +3164,15 @@ private struct TrendExplorer: View {
             // Not beside a finger on the strip: that has the chart.
             guard scrubbing || live.pull == nil else { return }
             // The first of this touch: a pinch before it is over.
-            let first = !scrubbing
-            if first { scrubbing = true; pinched = false }
+            if !scrubbing { scrubbing = true; pinched = false }
             guard !pinched else { return }
-            let at = fraction(location.x)
-            // It came down and stayed, or it slid here.
-            let landed = first && abs(across) < 8
-            guard !holdZooms(at: location, landed: landed, on: nearest(at)?.date, window: window, bounds: bounds) else { return }
-            inspection = at
+            inspection = fraction(location.x)
             if abs(across) > 30 { Walkthrough.shared.note(.slidChart) }
         }, ended: { location in
             guard scrubbing else { return }
             scrubbing = false
-            let zoomed = endHoldZoom(bounds: bounds, inPeriod: inPeriod, newest: newest, cancelled: location == nil)
-            endHold()
             inspection = nil
-            if let location, !pinched, !zoomed { leave(location) }
+            if let location, !pinched { leave(location) }
             pinched = false
         }, rest: 0.25)
         // Pinch out to zoom in, pinch in to zoom back out; the chart follows the fingers.
@@ -3318,7 +3213,6 @@ private struct TrendExplorer: View {
     /// between the fingers it was held. The later of the two finds it already set.
     private func beginTwoFinger(at fraction: Double, window: ClosedRange<Date>) {
         guard pinchBase == nil, live.pull == nil else { return }
-        endHold()
         inspection = nil
         pinched = true
         pinchBase = window
@@ -4186,19 +4080,14 @@ private struct UsualRangeCard: View {
     }
 
     private var words: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            part("What they mean", "The two dotted lines show where a normal day lands. Most of your workouts are between them. One over the top line was better than usual for you at that time.")
-            part("How they’re worked out", "For each day, Dossier looks at your workouts from nine weeks before it to nine weeks after it. The closest ones count most. It finds the trend through them, then how far your workouts usually land from that trend. The dotted lines are that far over and under it.")
-            part("When they show", "Once there are 8 workouts close enough together. Easier days, the gray dots, don’t count. Zoomed far out, the lines go away so the chart stays easy to read.")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Most of your workouts fall between the dotted lines. Above them is better than usual.")
+            Text("Based on your workouts in the nine weeks before and after each day.")
+                .foregroundStyle(Theme.mid)
         }
+        .font(.body)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func part(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(text).font(.body).fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 

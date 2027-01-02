@@ -117,8 +117,8 @@ final class ChartLineTests: XCTestCase {
         }
     }
 
-    /// Held on a day, swiped up to the closest zoom and back down, a few points at a time.
-    func testSwipeZoomKeepsTheDayInPlace() {
+    /// Zoomed around a day to the closest zoom and back out, a little at a time.
+    func testZoomKeepsTheDayInPlace() {
         let start = local(2023, 1, 1), end = local(2026, 12, 20)
         let bounds = start...end
         func length(_ w: ClosedRange<Date>) -> Double { w.upperBound.timeIntervalSince(w.lowerBound) }
@@ -127,19 +127,18 @@ final class ChartLineTests: XCTestCase {
             func place() -> Double { day.timeIntervalSince(window.lowerBound) / length(window) }
             let held = place()
             for _ in 0..<200 {
-                let next = zoomedWindow(window, to: swipedSpan(length(window), by: -3), at: place(), within: bounds)
+                let next = zoomedWindow(window, to: length(window) * 0.96, at: place(), within: bounds)
                 XCTAssertLessThanOrEqual(length(next), length(window) + 1)
                 window = next
                 XCTAssertEqual(place(), held, accuracy: 0.001)
             }
             XCTAssertEqual(length(window), closestZoom, accuracy: 1)
             for _ in 0..<200 {
-                window = zoomedWindow(window, to: swipedSpan(length(window), by: 3), at: place(), within: bounds)
+                window = zoomedWindow(window, to: length(window) / 0.96, at: place(), within: bounds)
                 XCTAssertTrue((-0.001...1.001).contains(place()))
             }
             XCTAssertEqual(length(window), length(bounds), accuracy: 1)
         }
-        XCTAssertEqual(swipedSpan(100, by: -55), 50, accuracy: 0.001)
     }
 
     private func point(_ day: Int, _ weight: Weight?, _ count: Double, assisted: Bool = false) -> ProgressPoint {
