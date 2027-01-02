@@ -12,12 +12,10 @@ struct HistoryScreen: View {
     @State private var selected: DayDate?
     /// The day under a finger that slides over the month. The workout under the month waits until it lifts.
     @State private var finger = DayUnderFinger()
-    /// The month on screen as a page of the calendar: a later one comes in from the right, an earlier one
-    /// from the left.
-    @State private var page = 0
-    @State private var way = PageWay()
+    /// The month on screen, by `monthIndex`, as a page of the calendar.
+    @State private var months = PageTurner<Int>()
     /// The day under the calendar, beside the one it takes over from.
-    @State private var strip = DayStrip()
+    @State private var strip = PageTurner<DayDate>()
     /// The month title was tapped: years and months show in place of the days, to jump far back fast.
     @State private var jumping = false
     @State private var jumpYear = 0
@@ -64,7 +62,8 @@ struct HistoryScreen: View {
         _year = State(initialValue: today.year)
         _month = State(initialValue: today.month)
         _selected = State(initialValue: today)
-        _strip = State(initialValue: DayStrip(today))
+        _strip = State(initialValue: PageTurner(today))
+        _months = State(initialValue: PageTurner(today.year * 12 + today.month - 1))
         let through = DayDate(year: today.year, month: today.month, day: 1).adding(days: 38, calendar)
         _suggestions = State(initialValue: model.suggestedDayTypes(through: through))
     }
@@ -93,7 +92,8 @@ struct HistoryScreen: View {
                 start(today)
                 openRequestedDay()
             }
-            .onChange(of: monthIndex) { _, _ in
+            .onChange(of: monthIndex) { _, month in
+                months.slide(to: month)
                 finger.lifted()
                 refreshSuggestions()
             }
@@ -105,7 +105,7 @@ struct HistoryScreen: View {
             .onChange(of: model.prefs.dayList) { _, _ in refreshSuggestions() }
             .onChange(of: plans.plans) { _, _ in refreshSuggestions() }
             .onChange(of: selected) { _, day in
-                if let day { strip.slide(to: day, spots) }
+                if let day { strip.slide(to: day) { (spots.y, spots.clear.maxY) } }
                 Walkthrough.shared.note(.pickedDay)
                 if day != route.historyDay && route.historyExercise == nil { expandedExercise = nil }
             }
@@ -270,7 +270,7 @@ struct HistoryScreen: View {
 
     private func selectedDay(_ byDate: [DayDate: [WorkoutDay]], today: DayDate) -> some View {
         // A later day comes in from the right, an earlier one from the left.
-        DayPages(strip: strip, selected: selected, margin: screen.margin) { day in
+        StripPages(strip: strip, shown: selected, margin: screen.margin) { day in
             dayList(day, workouts: byDate[day] ?? [], today: today).id(day)
         }
     }
@@ -281,6 +281,7 @@ struct HistoryScreen: View {
         year = today.year
         month = today.month
         strip.stand(on: today)
+        months.stand(on: monthIndex)
         selected = today
     }
 
@@ -295,6 +296,7 @@ struct HistoryScreen: View {
     private func openRequestedDay() {
         guard let day = route.historyDay else { return }
         route.historyDay = nil
+        months.stand(on: day.year * 12 + day.month - 1)
         year = day.year
         month = day.month
         // First: picked before it stands there, it would be slid to.
@@ -328,11 +330,7 @@ struct HistoryScreen: View {
 
     private func goToday() {
         let today = model.todayDate
-        let shown = selected ?? DayDate(year: year, month: month, day: 1)
-        let turns = today.year != year || today.month != month
-        way.forward = today > shown
         withAnimation(Theme.snappy) {
-            if turns { page += 1 }
             year = today.year
             month = today.month
             selected = today
@@ -414,9 +412,7 @@ struct HistoryScreen: View {
         }
         let index = monthIndex + by
         guard range.contains(index) else { return }
-        way.forward = by > 0
         withAnimation(Theme.snappy) {
-            page += 1
             year = index / 12
             month = index % 12 + 1
             let today = model.todayDate
@@ -526,6 +522,8 @@ struct HistoryScreen: View {
         let y = index / 12
         let m = index % 12 + 1
         let today = model.todayDate
+        // The days come in place of the months, with no turn of their own.
+        months.stand(on: index)
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             year = y
             month = m
@@ -550,23 +548,15 @@ struct HistoryScreen: View {
 
     private func grid(_ byDate: [DayDate: [WorkoutDay]], today: DayDate, available: CGFloat,
                       leastRow: CGFloat) -> some View {
-        let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? model.now
-        let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
-        let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
         let ordered = Array(symbols[(calendar.firstWeekday - 1)...] + symbols[..<(calendar.firstWeekday - 1)])
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
-
-        // Once for the month, not for each of its days.
-        let colors = model.dayColorsShown
-
-        let cells: [DayDate?] = Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
+        let cells = monthCells(monthIndex)
+        let lead = cells.prefix { $0 == nil }.count
 
         // Today lives inside the calendar, in the cells the month leaves empty: after the last day when two or more
         // are free, else before the first day. A full grid gets it on a line under the days.
         let rows = (cells.count + 6) / 7
-        // Keep six-week months on screen with room for both headers.
-        let dayHeight = !screen.wide ? Theme.tap : available > 0 ? min(74, max(leastRow, (available - 210) / CGFloat(rows))) : 54
+        let dayHeight = self.dayHeight(rows, available: available, leastRow: leastRow)
         let away = !onToday(today)
         // At accessibility text sizes the capsule is wider than two cells and would cover a date: it gets its own line.
         let spot: Alignment? = typeSize.isAccessibilitySize ? nil
@@ -582,64 +572,12 @@ struct HistoryScreen: View {
                 }
             }
             .accessibilityHidden(true)
-            GeometryReader { proxy in
-                let stride = (proxy.size.width + 4) / 7
-                // The height itself is still on its way when a month has more or fewer weeks than the last.
-                let rowHeight = dayHeight
-                let show = { (date: DayDate) -> Void in
-                    guard selected != date else { return }
-                    withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
-                }
-                let pick = { (point: CGPoint) in
-                    guard stride > 0, rowHeight > 0 else { return }
-                    let x = min(6, max(0, Int((point.x + 2) / stride)))
-                    let y = max(0, Int(point.y / rowHeight))
-                    let i = 7 * y + x
-                    guard cells.indices.contains(i), let date = cells[i] else { return }
-                    finger.over(date)
-                }
-                // The ring goes with its month. It glides only from day to day within one.
-                ZStack(alignment: .topLeading) {
-                    LazyVGrid(columns: columns, spacing: 0) {
-                        ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
-                            Group {
-                                if let d = cell.day {
-                                    dayCell(d, mark: mark(d, byDate, today: today), isToday: d == today,
-                                            workouts: byDate[d] ?? [], colors: colors, dayHeight: dayHeight)
-                                        .equatable()
-                                        .accessibilityAddTraits(d == selected ? .isSelected : [])
-                                } else {
-                                    Color.clear.frame(height: dayHeight)
-                                }
-                            }
-                            .transition(Theme.grow())
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    // A finger that moves right away scrolls the page. Held still for a moment, it slides over the days
-                    // instead. The days used to take every drag: with the page at rest, a scroll that began on the
-                    // calendar did nothing.
-                    .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in
-                        if let day = finger.lifted() { show(day) }
-                    }))
-                    DayRing(finger: finger, selected: selected, cells: cells, stride: stride, rowHeight: rowHeight,
-                            size: min(cellSize, 36) + 7)
-                    // Over the ring, which goes around today when it is the day picked.
-                    if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
-                        let color = colors?.color(done.dayName ?? "") ?? .plainDay
-                        // Off the number, inside the row, and inside the calendar's edge on a Saturday on a small iPhone.
-                        let edge = min(cellSize, 36) / 2
-                        DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
-                            .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 1,
-                                      y: (CGFloat(i / 7) + 0.5) * rowHeight + min(edge - 3, rowHeight / 2 - 9))
-                            .allowsHitTesting(false)
-                            .transition(Theme.grow())
-                    }
-                }
-                .turnsPage(page, way)
+            // A later month comes in from the right, an earlier one from the left.
+            StripPages(strip: months, shown: monthIndex, margin: 10, height: CGFloat(rows) * dayHeight) { index in
+                let cells = monthCells(index)
+                monthDays(cells, byDate, today: today,
+                          dayHeight: self.dayHeight((cells.count + 6) / 7, available: available, leastRow: leastRow))
             }
-            .frame(height: CGFloat(rows) * dayHeight)
-            .holdsPages(way, margin: 10)
             .modifier(DayFelt(finger: finger, selected: selected))
             .overlay(alignment: .bottomTrailing) { todayInGrid(away && spot == .bottomTrailing, dayHeight) }
             .overlay(alignment: .topLeading) { todayInGrid(away && spot == .topLeading, dayHeight) }
@@ -654,6 +592,84 @@ struct HistoryScreen: View {
             }
         }
         .coachMark(.days)
+    }
+
+    /// The days of a month by its index, after a nil for each weekday before the 1st.
+    private func monthCells(_ index: Int) -> [DayDate?] {
+        let (year, month) = (index / 12, index % 12 + 1)
+        let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? model.now
+        let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
+        let lead = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        return Array(repeating: nil, count: lead) + (1...count).map { DayDate(year: year, month: month, day: $0) }
+    }
+
+    /// Keeps six-week months on screen with room for both headers.
+    private func dayHeight(_ rows: Int, available: CGFloat, leastRow: CGFloat) -> CGFloat {
+        !screen.wide ? Theme.tap : available > 0 ? min(74, max(leastRow, (available - 210) / CGFloat(rows))) : 54
+    }
+
+    /// The days of one month, with the ring.
+    private func monthDays(_ cells: [DayDate?], _ byDate: [DayDate: [WorkoutDay]], today: DayDate,
+                           dayHeight: CGFloat) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+        // Once for the month, not for each of its days.
+        let colors = model.dayColorsShown
+        return GeometryReader { proxy in
+            let stride = (proxy.size.width + 4) / 7
+            // The height itself is still on its way when a month has more or fewer weeks than the last.
+            let rowHeight = dayHeight
+            let show = { (date: DayDate) -> Void in
+                guard selected != date else { return }
+                withAnimation(reduceMotion ? nil : Self.scrub) { selected = date }
+            }
+            let pick = { (point: CGPoint) in
+                guard stride > 0, rowHeight > 0 else { return }
+                let x = min(6, max(0, Int((point.x + 2) / stride)))
+                let y = max(0, Int(point.y / rowHeight))
+                let i = 7 * y + x
+                guard cells.indices.contains(i), let date = cells[i] else { return }
+                finger.over(date)
+            }
+            // The ring goes with its month. It glides only from day to day within one.
+            ZStack(alignment: .topLeading) {
+                LazyVGrid(columns: columns, spacing: 0) {
+                    ForEach(cells.indices.map { GridDay(index: $0, day: cells[$0]) }) { cell in
+                        Group {
+                            if let d = cell.day {
+                                dayCell(d, mark: mark(d, byDate, today: today), isToday: d == today,
+                                        workouts: byDate[d] ?? [], colors: colors, dayHeight: dayHeight)
+                                    .equatable()
+                                    .accessibilityAddTraits(d == selected ? .isSelected : [])
+                            } else {
+                                Color.clear.frame(height: dayHeight)
+                            }
+                        }
+                        .transition(Theme.grow())
+                    }
+                }
+                .contentShape(Rectangle())
+                // A finger that moves right away scrolls the page. Held still for a moment, it slides over the days
+                // instead. The days used to take every drag: with the page at rest, a scroll that began on the
+                // calendar did nothing.
+                .gesture(HoldToDrag(coordinateSpace: .local, began: { pick($0) }, changed: { pick($0) }, ended: { _ in
+                    if let day = finger.lifted() { show(day) }
+                }))
+                DayRing(finger: finger, selected: selected, cells: cells, stride: stride, rowHeight: rowHeight,
+                        size: min(cellSize, 36) + 7)
+                // Over the ring, which goes around today when it is the day picked.
+                if let i = cells.firstIndex(of: today), let done = byDate[today]?.last {
+                    let color = colors?.color(done.dayName ?? "") ?? .plainDay
+                    // Off the number, inside the row, and inside the calendar's edge on a Saturday on a small iPhone.
+                    let edge = min(cellSize, 36) / 2
+                    DayCheck(color: color, ink: color.inkOnTop, behind: Theme.tile, size: 16)
+                        .position(x: (CGFloat(i % 7) + 0.5) * stride - 2 + edge + 1,
+                                  y: (CGFloat(i / 7) + 0.5) * rowHeight + min(edge - 3, rowHeight / 2 - 9))
+                        .allowsHitTesting(false)
+                        .transition(Theme.grow())
+                }
+            }
+        }
+        .frame(height: CGFloat((cells.count + 6) / 7) * dayHeight)
     }
 
     /// Each corner has its own: moved from one to the other, it flew across the days.
@@ -820,6 +836,7 @@ struct HistoryScreen: View {
 
     /// The deleted workout comes back as it was, on its day.
     private func undoDelete(_ gone: DeletedWorkout) {
+        if jumping { months.stand(on: gone.date.year * 12 + gone.date.month - 1) }
         withAnimation(reduceMotion ? nil : Theme.snappy) {
             undo.deleted = nil
             guard model.canUndoDelete(gone) else { return }
@@ -827,8 +844,6 @@ struct HistoryScreen: View {
             model.undoDeleteWorkout(gone)
             let day = gone.date
             if year != day.year || month != day.month {
-                way.forward = (day.year, day.month) > (year, month)
-                page += 1
                 year = day.year
                 month = day.month
             }
@@ -1220,160 +1235,6 @@ private struct LoggedDay: Identifiable {
     @discardableResult func lifted() -> DayDate? {
         defer { if day != nil { day = nil } }
         return day
-    }
-}
-
-/// The days under the calendar on one strip (`PageStrip`), moved by one number. As two transitions, each day had a clock of
-/// its own: a long workout set off two frames after the one it followed, and half a screen of nothing lay between them
-/// (Henry's recording of 2027-01-02).
-@MainActor @Observable private final class DayStrip {
-    private(set) var pages = PageStrip<DayDate>()
-    /// The place the strip is at, or on its way to.
-    private(set) var at = 0.0
-    /// The least height of it all. A page scrolled down would drop when a long day is gone and a short one stays.
-    private(set) var least: CGFloat = 0
-    /// Where it is drawn right now, when that was, and how fast it moves, in places a second.
-    @ObservationIgnored private var drawn = (at: 0.0, time: 0.0, speed: 0.0)
-    /// From one page to the next.
-    private(set) var width: CGFloat = 480
-    @ObservationIgnored private var top: CGFloat = 0
-    @ObservationIgnored private var turn = 0
-
-    init(_ day: DayDate? = nil) {
-        if let day { pages.replace(with: day) }
-    }
-
-    /// The day is there at once: the first one, or one opened from another screen.
-    func stand(on day: DayDate) {
-        guard pages.current?.key != day || pages.pages.count > 1 else { return }
-        turn += 1
-        still {
-            least = 0
-            pages.replace(with: day, elsewhere: true)
-        }
-        halt(at: Double(pages.place))
-    }
-
-    func slide(to day: DayDate, _ spots: SwitcherSpots) {
-        guard let last = pages.current?.key else { return stand(on: day) }
-        guard last != day else { return }
-        turn += 1
-        let turn = turn
-        let room = spots.y > 0 ? max(0, spots.clear.maxY - top) : 0
-        if Theme.reduceMotion {
-            least = room
-            withAnimation(Theme.fade) { pages.replace(with: day) }
-            return
-        }
-        // The new day is laid out first, out of sight. The strip sets off once that is done, or its first frames are lost.
-        // One on its way waits where it is for that, then goes on at the speed it had: left running, it came out of the
-        // wait somewhere else, past the days that were still there.
-        let speed = CACurrentMediaTime() - drawn.time < 0.05 ? drawn.speed : 0
-        let from = drawn.at
-        if at != from { halt(at: from) }
-        still {
-            least = room
-            _ = pages.turn(to: day, forward: day > last, drawn: from)
-        }
-        Task { @MainActor in
-            guard self.turn == turn else { return }
-            let way = Double(pages.place) - from
-            // No bounce: past its place, the next day would show an empty edge.
-            let pace = Animation.interpolatingSpring(duration: 0.32, bounce: 0, initialVelocity: abs(way) > 0.01 ? speed / way : 0)
-            withAnimation(pace, completionCriteria: .logicallyComplete) {
-                at = Double(pages.place)
-            } completion: {
-                guard self.turn == turn else { return }
-                self.still {
-                    self.pages.settle()
-                    if spots.y <= 0 { self.least = 0 }
-                }
-            }
-        }
-    }
-
-    func measured(_ frame: CGRect) {
-        top = frame.minY
-        if width != frame.width { width = frame.width }
-    }
-
-    func draws(at place: Double) {
-        let now = CACurrentMediaTime(), past = now - drawn.time
-        // Drawn twice for one frame, it has no speed of its own.
-        if past > 0.006 { drawn.speed = past < 0.1 ? (place - drawn.at) / past : 0 } else if place == drawn.at { return }
-        drawn.at = place
-        if past > 0.006 { drawn.time = now }
-    }
-
-    /// Stands at this place. Set with no animation at all, one under way ran on from there.
-    private func halt(at place: Double) {
-        withAnimation(.linear(duration: 0)) { at = place }
-        drawn = (place, 0, 0)
-    }
-
-    private func still(_ change: () -> Void) {
-        var now = Transaction(animation: nil)
-        now.disablesAnimations = true
-        withTransaction(now, change)
-    }
-}
-
-private struct DayPages<Day: View>: View {
-    let strip: DayStrip
-    let selected: DayDate?
-    let margin: CGFloat
-    @ViewBuilder let day: (DayDate) -> Day
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            ForEach(strip.pages.pages) { page in
-                let live = page.key == selected
-                DayPage(day: page.key, live: live, content: day)
-                    .equatable()
-                    .allowsHitTesting(live)
-                    .accessibilityHidden(!live)
-                    .offset(x: CGFloat(page.place) * strip.width)
-                    .transition(reduceMotion ? Theme.settle : .identity)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: strip.least, alignment: .top)
-        .modifier(StripMoves(strip: strip))
-        .padding(.horizontal, margin)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { strip.measured($0) }
-        .clipped()
-        .padding(.horizontal, -margin)
-    }
-}
-
-/// A day on the strip. One that leaves keeps the look it had: drawn again, it took time from the slide.
-private struct DayPage<Content: View>: View, Equatable {
-    let day: DayDate
-    let live: Bool
-    let content: (DayDate) -> Content
-
-    nonisolated static func == (a: DayPage, b: DayPage) -> Bool { a.day == b.day && !b.live }
-
-    var body: some View { content(day) }
-}
-
-/// Alone in reading where the strip is going, so that the days on it are not drawn again when it sets off.
-private struct StripMoves: ViewModifier {
-    let strip: DayStrip
-    func body(content: Content) -> some View { content.modifier(StripStep(at: strip.at, strip: strip)) }
-}
-
-private struct StripStep: ViewModifier, Animatable {
-    var at: Double
-    let strip: DayStrip
-    var animatableData: Double {
-        get { at }
-        set { at = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let _ = { strip.draws(at: at) }()
-        content.offset(x: -CGFloat(at) * strip.width)
     }
 }
 
