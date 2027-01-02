@@ -166,6 +166,8 @@ public struct PlannedWorkout: Codable, Equatable, Hashable, Sendable {
     /// How hard it is meant to be, picked for this workout in Edit plan; its sets are the ones for it. It goes with the
     /// workout to another day. Nil: whatever its day starts at. Optional, so older plans load.
     public var effort: Effort?
+    /// What of it came from a coach or another app, for this very date (`addingIncoming`). Optional, so older plans load.
+    public var assigned: Assigned?
 
     /// `before` workouts come first, counted from the day `since`.
     public struct Turn: Codable, Equatable, Hashable, Sendable {
@@ -409,7 +411,7 @@ public func refreshedPlan(_ plan: PlannedWorkout, before: Doc, after: Doc, _ set
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
-        guard !ex.sets.isEmpty else { continue }
+        guard !ex.sets.isEmpty, !out.isGiven(ex.name, settings.aliases) else { continue }
         let old = plannedSuggestion(before, beforeSettings ?? settings, ex.name, now, count: ex.sets.count, effort: beforeEffort ?? effort,
                                     place: place, units: units, calendar: calendar)
         let new = plannedSuggestion(after, settings, ex.name, now, count: ex.sets.count, effort: effort,
@@ -436,7 +438,7 @@ public func refitted(_ plan: PlannedWorkout, _ doc: Doc, _ settings: Settings, _
     var out = plan
     for i in out.exercises.indices {
         let ex = out.exercises[i]
-        guard !ex.sets.isEmpty else { continue }
+        guard !ex.sets.isEmpty, !out.isGiven(ex.name, settings.aliases) else { continue }
         func suggested(_ effort: Effort, _ place: Place, count: Int? = nil) -> [SetInput] {
             plannedSuggestion(doc, settings, ex.name, now, count: count, effort: effort, place: place, units: units,
                               calendar: calendar).map(\.plain)
