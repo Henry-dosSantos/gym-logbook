@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   draw:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +17,11 @@ jobs:
           swiftc -parse-as-library -version || true
           swiftc -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/names && /tmp/names
           for f in /tmp/names-*.png; do echo "IMG $f"; base64 -i $f -b 200; echo "END"; done
+  compile:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
       - run: brew install xcodegen
       - working-directory: ios/DossierTap
         run: |
