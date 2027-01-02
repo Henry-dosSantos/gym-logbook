@@ -3835,7 +3835,7 @@ final class AppModel: ObservableObject {
             setWarmupMode(false)
             endDrop()
         }
-        let shown = onScreen ? draft : nil
+        let shown = onScreen ? draft : nil, offered = (suggested, filled)
         var next = text
         for set in sets { next = logSet(next, name, set, settings, now, superset: group) }
         guard next != before else { return nil }
@@ -3848,6 +3848,7 @@ final class AppModel: ObservableObject {
             draft = fill(name)
         }
         return LoggedAll(name: name, count: sets.count, before: before, after: text, kept: kept, draft: shown,
+                         suggested: offered.0, filled: offered.1,
                          edited: edited.map { .init(index: $0.index, suggested: $0.suggested, draft: $0.draft) })
     }
 
@@ -3872,7 +3873,8 @@ final class AppModel: ObservableObject {
             setWarmupMode(false)
             endDrop()
             refill()
-            if let shown = logged.draft { draft = shown }
+            // With what it was offered as, or a set taken back before Log all counts as typed and comes back each time.
+            if let shown = logged.draft { (draft, suggested, filled) = (shown, logged.suggested, logged.filled) }
         }
         refreshCurrent()
     }
@@ -6129,6 +6131,8 @@ struct LoggedAll: Identifiable {
     let kept: SessionList
     /// The set that was on the tiles, when the exercise was on screen.
     let draft: SetInput?
+    /// What was offered there, to tell whether the tiles were changed by hand.
+    let suggested, filled: SetInput?
     /// Numbers changed for it and not logged.
     let edited: Edited?
 }
