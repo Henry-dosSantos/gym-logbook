@@ -18,6 +18,8 @@ they use of iOS. Nothing here ships.
 - **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the
   six dogs and one cat comes back before all seven, or the same layout or way of lying twice in a row.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
+- **colors**: someone on a palette that is gone doesn't get Classic, or a color from the wheel reaches another workout, or
+  is lost by a rename, a restart or a backup.
 - **tutorial**: a step of the tutorial doesn't find the sample as its words say, or Next doesn't do what it asks for.
 - **drops**: a drop set changes the number of sets, the next set or the rest in another way than it should, from the
   button, Undo or the watch, in and out of a superset.

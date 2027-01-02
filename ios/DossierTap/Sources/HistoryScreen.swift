@@ -1328,7 +1328,7 @@ private struct DayCell: View, Equatable {
                     if isToday {
                         ZStack {
                             if ringed {
-                                Circle().strokeBorder(mark == .done ? fill : line, lineWidth: 3.5)
+                                Circle().strokeBorder(mark == .done ? fill.edge(on: Theme.tile) : line, lineWidth: 3.5)
                                     .transition(Theme.grow())
                             }
                             Circle().fill(Theme.text).padding(ringed ? 4.5 : 0)

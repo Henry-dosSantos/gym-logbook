@@ -16,6 +16,7 @@ import Foundation
 // Check enough: calf raises in place of the list's seated ones; nothing more is suggested for the calves.
 // Check restDays: the idle rest-day artwork, its rotation and its pixel grid.
 // Check classes: what Today offers after setup's question about classes.
+// Check colors: palettes that are gone, and the color wheel's colors.
 // Check tutorial: every step of every topic of the tutorial, done on its sample the way Next does it.
 // Check drops: drop sets from the button, Undo and the watch.
 // Check clearing: Clear day and its Undo, on an old day, a coming one and today.
@@ -127,6 +128,7 @@ MainActor.assumeIsolated {
     case "rests": keptRests()
     case "restDays": restDays()
     case "classes": classes()
+    case "colors": colors()
     case "tutorial": tutorial()
     case "times": FileHandle.standardOutput.write(try! JSONEncoder().encode(times()))
     case "speed": speed(short: arguments[2], long: arguments[3])

@@ -193,7 +193,7 @@ final class LookQA: XCTestCase {
         tab("settings")
         if reach(["Workout colors"], swipes: 10) {
             _ = tap(["Color"]); sleep(1); shot("colors")
-            _ = tap(["Jewel"]); shot("colors-jewel"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
+            _ = tap(["Colorblind"]); shot("colors-colorblind"); _ = tap(["Legs"]); shot("colors-legs"); _ = tap(["Color 5"]); shot("colors-picked")
             scroll(up: true); _ = tap(["Upper Body Pull"]); shot("colors-down"); _ = tap(["Color 6"]); shot("colors-down2"); scroll(up: false); _ = tap(["Classic"]); back()
         }
         tab("settings"); for _ in 0..<5 { scroll(up: false, fast: true) }

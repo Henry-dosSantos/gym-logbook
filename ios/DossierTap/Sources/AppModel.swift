@@ -236,6 +236,9 @@ struct Prefs: Codable, Equatable {
     /// The workout color palette (`DayPalette.id`) and the user's own color per day (day key to palette slot).
     var colorPalette = DayPalette.classic.id
     var dayColors: [String: Int] = [:]
+    /// Custom is on: the colors from the wheel (day key to 0xRRGGBB) go before the palette's. Kept while a palette is on.
+    var customColors = false
+    var customDayColors: [String: Int] = [:]
     /// How Today's Plan and Completed cards list a workout: `FinishedLayout.line` (each exercise's sets as one row
     /// of pills, the default) or `FinishedLayout.rows` (one numbered line per set).
     var finishedLayout = FinishedLayout.line
@@ -346,6 +349,8 @@ struct Prefs: Codable, Equatable {
         weekColors = try c.decodeIfPresent(Bool.self, forKey: .weekColors) ?? false
         colorPalette = try c.decodeIfPresent(String.self, forKey: .colorPalette) ?? DayPalette.classic.id
         dayColors = (try? c.decodeIfPresent([String: Int].self, forKey: .dayColors)) ?? [:]
+        customColors = (try? c.decodeIfPresent(Bool.self, forKey: .customColors)) ?? false
+        customDayColors = (try? c.decodeIfPresent([String: Int].self, forKey: .customDayColors)) ?? [:]
         finishedLayout = try c.decodeIfPresent(String.self, forKey: .finishedLayout) ?? FinishedLayout.line
         beginnerTips = try c.decodeIfPresent(Bool.self, forKey: .beginnerTips) ?? false
         beginnerTipsSeen = try c.decodeIfPresent(Bool.self, forKey: .beginnerTipsSeen) ?? false
@@ -360,7 +365,7 @@ struct Prefs: Codable, Equatable {
         case finished, exerciseUnits, additionalTraining, units, baseUnits, effort, sportName, sportDays, sportEffort, effortDate, apartmentDate, apartmentUnavailable
         case split, customSplit, starterSplit, lockScreen, island, restTimer, restSeconds, exerciseRests, restNotify, restHeadsUp, onboarded, setupDone, hiddenExercises, appearance, tutorialSeen, feedbackDue
         case workoutOrder, workoutOrderDate, warmupSeconds, powerlifter, automaticOrder, completedKeys, selectedLift, shakeToReport, schedule, seenDayHint, organization
-        case speedUnit, weekColors, colorPalette, dayColors, finishedLayout, watchLayout, showSummary, finishSound, progressUnit
+        case speedUnit, weekColors, colorPalette, dayColors, customColors, customDayColors, finishedLayout, watchLayout, showSummary, finishSound, progressUnit
         // A new key: files from when it was on by default hold `true` without anyone having picked it.
         case cooldownButton = "cooldownChosen"
         case placeChoice, homeUnavailable, placeUnavailable, placeList, showRPE, showOneRM, chartsEstimate, goalLikely, dayMerges, hiddenDays, dayList, classes, renamedActivities
@@ -377,7 +382,7 @@ struct Prefs: Codable, Equatable {
             case .split, .customSplit, .starterSplit, .schedule, .additionalTraining, .sportName, .sportDays, .sportEffort, .effort: return true
             case .dayMerges, .hiddenDays, .dayList, .classes, .renamedActivities, .hiddenExercises, .organization, .homeUnavailable, .apartmentUnavailable, .placeUnavailable, .placeList: return true
             case .restTimer, .restSeconds, .exerciseRests, .restNotify, .restHeadsUp, .warmupSeconds, .automaticOrder, .showRPE, .showOneRM, .chartsEstimate, .goalLikely: return true
-            case .appearance, .weekColors, .colorPalette, .dayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
+            case .appearance, .weekColors, .colorPalette, .dayColors, .customColors, .customDayColors, .finishedLayout, .watchLayout, .lockScreen, .island: return true
             case .showSummary, .finishSound, .cooldownButton, .shakeToReport, .beginnerTips: return true
             // Seen once is seen: `restoring` never takes these back to unseen.
             case .tutorialSeen, .seenDayHint, .beginnerTipsSeen: return true
@@ -2420,6 +2425,9 @@ final class AppModel: ObservableObject {
             if let slot = $0.dayColors.removeValue(forKey: DayColors.key(old)), $0.dayColors[DayColors.key(new)] == nil {
                 $0.dayColors[DayColors.key(new)] = slot
             }
+            if let color = $0.customDayColors.removeValue(forKey: DayColors.key(old)), $0.customDayColors[DayColors.key(new)] == nil {
+                $0.customDayColors[DayColors.key(new)] = color
+            }
         }
         updatePlans { $0.dayName = names([$0.dayName]) ? new : $0.dayName }
     }
@@ -2477,7 +2485,18 @@ final class AppModel: ObservableObject {
 
     func setAppearance(_ value: String) { setPrefs { $0.appearance = value } }
     func setWeekColors(_ on: Bool) { setPrefs { $0.weekColors = on } }
-    func setColorPalette(_ id: String) { setPrefs { $0.colorPalette = id } }
+    func setColorPalette(_ id: String) {
+        setPrefs {
+            $0.colorPalette = id
+            $0.customColors = false
+        }
+    }
+
+    /// Every workout keeps the color it has until another is chosen on the wheel.
+    func setCustomColors() { setPrefs { $0.customColors = true } }
+
+    /// `hex`: 0xRRGGBB, from the wheel. Two workouts may have the same one.
+    func setCustomColor(_ name: String, _ hex: Int) { setPrefs { $0.customDayColors[DayColors.key(name)] = hex } }
 
     /// The workouts to color: the split's days, then the other days from the log.
     var colorDays: [String] {
@@ -2491,7 +2510,8 @@ final class AppModel: ObservableObject {
 
     /// Workout colors as picked, whether or not the Color setting is on.
     var dayColorScheme: DayColors {
-        DayColors(palette: DayPalette.named(prefs.colorPalette), days: colorDays, saved: prefs.dayColors)
+        DayColors(palette: DayPalette.named(prefs.colorPalette), days: colorDays, saved: prefs.dayColors,
+                  own: prefs.customColors ? prefs.customDayColors : [:])
     }
 
     /// Workout colors for the week strip and calendar; nil with the Plain setting.
