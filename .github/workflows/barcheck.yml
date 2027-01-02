@@ -3,8 +3,9 @@ name: Top bar
 on:
   push:
     branches: [claude/project-thread-qtcvgr]
+    paths: ['tools/BarCheck/**']
 concurrency:
-  group: topbar
+  group: topbar-run
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,17 +18,6 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           python3 tools/BarCheck/build.py 0051262 > /tmp/main.swift
-          swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck > /tmp/bar.log 2>&1 || { grep -E "error" -A4 /tmp/bar.log | head -80; exit 1; }
+          swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck > /tmp/bar.log 2>&1 || { grep -E "^/.*error:" /tmp/bar.log | sort -u | head -60; exit 1; }
           perl -e 'alarm 180; exec @ARGV' /tmp/barcheck
           cd /tmp/bar && for f in *.png; do echo "IMG $f"; base64 -i $f -b 200; echo "END"; done
-  app:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          cd ios/DossierTap && xcodegen generate
-          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build > b.log 2>&1 || { grep -E "error:" b.log | sort -u | head -50; tail -30 b.log; exit 1; }
-          tail -3 b.log

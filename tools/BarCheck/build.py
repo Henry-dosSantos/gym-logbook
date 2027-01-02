@@ -15,7 +15,7 @@ def parts(read, tag):
     row = row.replace(".accessibilityLabel(model.note", '.probe("note").accessibilityLabel(model.note')
     assert row.count(".probe(") == 5, row.count(".probe(")
     return "enum %s {\n%s\n%s\n@MainActor struct Bar: View {\n%s\n%s\n    var body: some View { morphBar }\n}\n}\n" % (
-        tag, kinds.replace("private struct", "struct"), over, open("tools/BarCheck/state.txt").read(), row)
+        tag, kinds.replace("private struct", "struct").replace("\nprivate func ", "\nstatic func ").replace("/// `low` at 0, `high` at 1.\nprivate func", "static func"), over, open("tools/BarCheck/state.txt").read(), row)
 old = lambda p: subprocess.check_output(["git", "show", sys.argv[1] + ":" + p], text=True)
 print(open("tools/BarCheck/stubs.txt").read())
 print(parts(old, "Old")); print(parts(lambda p: open(p).read(), "New"))
