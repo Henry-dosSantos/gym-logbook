@@ -4878,7 +4878,6 @@ final class AppModel: ObservableObject {
         } else {
             pickCurrent()
         }
-        if opening?.newSession != true { saveOrder(sessionOrder(workoutSteps, automatic: false)) }
         objectWillChange.send()
         return SwitchedWorkout(to: name, before: before, after: text, kept: kept, keptAfter: keptWorkout)
     }
