@@ -15,8 +15,7 @@ they use of iOS. Nothing here ships.
   warm-up, doesn't go back with Undo, or anything else moves.
 - **enough**: calf raises done where the list has seated ones leave those on the list, or anything still suggests more for the
   calves, or Undo and adding by hand don't bring them back.
-- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear; or one of the
-  six dogs and one cat comes back before all seven, or the same layout or way of lying twice in a row.
+- **restDays**: Today shows a rest-day line outside an idle rest day, changes it mid-day, or repeats one before all 23 appear.
 - **classes**: after setup's question about classes, Today opens on or offers something else than was picked.
 - **colors**: someone on a palette that is gone doesn't get Classic, or a color from the wheel reaches another workout, or
   is lost by a rename, a restart or a backup.

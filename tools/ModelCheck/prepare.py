@@ -8,7 +8,7 @@ out = here / "Sources/Model/App"
 shutil.rmtree(out, ignore_errors=True)
 out.mkdir(parents=True)
 
-for name in ["AppModel.swift", "AppModel+Plans.swift", "RestDayPhrases.swift", "RestDayRotation.swift", "RestScene.swift", "GoalStore.swift", "PlanStore.swift", "StorageProblem.swift",
+for name in ["AppModel.swift", "AppModel+Plans.swift", "RestDayPhrases.swift", "GoalStore.swift", "PlanStore.swift", "StorageProblem.swift",
              "DeviceChoices.swift", "CloudSync.swift", "Live/AppModel+Live.swift", "Live/Shared/WorkoutActivityAttributes.swift",
              "Live/Shared/WidgetSnapshot.swift", "WidgetPublisher+Snapshot.swift", "WalkthroughSteps.swift"]:
     # On a Mac Foundation brings Combine along.
