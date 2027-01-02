@@ -71,4 +71,10 @@ final class UsualRangeTests: XCTestCase {
         let stack = climbing(off: 2) + [point(7, .max)]
         XCTAssertTrue(usualRanges(stack, easier: none(stack)).allSatisfy { $0 == nil })
     }
+
+    func testTheEdgesGoBeforeTwoYears() {
+        // A year, and a goal nine months after it.
+        XCTAssertEqual(usualStrength(days: 30), 1); XCTAssertEqual(usualStrength(days: 365 + 274), 1)
+        XCTAssertEqual(usualStrength(days: 680), 0.5); XCTAssertEqual(usualStrength(days: 730), 0)
+    }
 }
