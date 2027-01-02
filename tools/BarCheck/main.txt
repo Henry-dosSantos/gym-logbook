@@ -1,0 +1,54 @@
+@MainActor func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
+/// Runs the bar down and back up in a window, and looks at every frame where its parts stand.
+@MainActor func run<B: View>(_ tag: String, _ state: String, _ width: CGFloat, title: String, _ make: (Model, Place) -> B) -> Int {
+    let model = Model(), place = Place()
+    model.title = title
+    if state == "over" { model.restOverSince = Date(timeIntervalSinceNow: -175.6) }
+    if state == "ring" { model.restEnds = Date(timeIntervalSinceNow: 95) }
+    let host = NSHostingView(rootView: VStack { make(model, place); Spacer() }.frame(width: width, height: 90).background(.black).environment(\.colorScheme, .dark))
+    let window = NSWindow(contentRect: NSRect(x: 50, y: 300, width: width, height: 90), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = host
+    window.orderFrontRegardless()
+    wait(0.8)
+    var bad = 0
+    for down in [true, false] {
+        withAnimation(.smooth(duration: 0.28)) { place.down = down }
+        for i in 0..<36 {
+            wait(1.0 / 60)
+            host.layoutSubtreeIfNeeded()
+            let p = Probe.now
+            func x(_ n: String) -> (Double, Double) { let r = p[n] ?? .zero; return (r.minX, r.maxX) }
+            let pill = x("pill"), orange = x("orange"), name = x("name"), tools = x("tools"), note = x("note")
+            var faults: [String] = []
+            if abs(pill.1 - orange.1) > 1 || abs(pill.0 - orange.0) > 1 { faults.append("fill and pill differ") }
+            if name.0 < pill.1 - 0.5 { faults.append("name over pill") }
+            if tools.1 - tools.0 > 1, tools.1 > note.0 + 0.5 { faults.append("tools over note") }
+            if tools.1 - tools.0 > 1, tools.0 < name.1 - 0.5 { faults.append("tools over name") }
+            bad += faults.isEmpty ? 0 : 1
+            if i % 3 == 0 || !faults.isEmpty {
+                print(tag, state, title, Int(width), down ? "down" : "up", i, String(format: "orange %.0f-%.0f pill %.0f-%.0f name %.0f-%.0f tools %.0f-%.0f note %.0f-%.0f", orange.0, orange.1, pill.0, pill.1, name.0, name.1, tools.0, tools.1, note.0, note.1), faults)
+            }
+            if state == "over", width == 402, title == "Legs", i % 3 == 0, i < 30, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/bar/\(tag)-\(down ? "a" : "b")-\(String(format: "%02d", i)).png"))
+            }
+        }
+        wait(0.5)
+    }
+    window.orderOut(nil)
+    return bad
+}
+@main struct Main {
+    @MainActor static func main() {
+        NSApplication.shared.setActivationPolicy(.regular)
+        try? FileManager.default.createDirectory(atPath: "/tmp/bar", withIntermediateDirectories: true)
+        var old = 0, new = 0
+        for (width, title) in [(402, "Legs"), (375, "Legs"), (440, "Push"), (402, "Shoulders and Arms")] as [(CGFloat, String)] {
+            for state in ["over", "ring", "date"] {
+                old += run("OLD", state, width, title: title) { Old.Bar(model: $0, bar: $1) }
+                new += run("NEW", state, width, title: title) { New.Bar(model: $0, bar: $1) }
+            }
+        }
+        print("FRAMES WITH A FAULT old \(old) new \(new)")
+    }
+}

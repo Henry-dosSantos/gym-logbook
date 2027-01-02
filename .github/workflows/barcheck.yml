@@ -1,0 +1,29 @@
+# Temporary, taken out before the pull request. No simulator is started.
+name: Top bar
+on:
+  push:
+    branches: [claude/project-thread-qtcvgr]
+permissions:
+  contents: read
+jobs:
+  bar:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Compile the app
+        working-directory: ios/DossierTap
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -scheme DossierTap -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > b.log 2>&1 || { grep -E "error:" b.log | sort -u | head -50; tail -30 b.log; exit 1; }
+          tail -3 b.log
+      - name: Run the bar on the Mac
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/BarCheck/build.py 0051262 > /tmp/main.swift
+          swiftc -parse-as-library -target arm64-apple-macos26.0 /tmp/main.swift -o /tmp/barcheck 2>&1 | grep -E "error" -A4 | head -80
+          perl -e 'alarm 300; exec @ARGV' /tmp/barcheck
+          cd /tmp/bar && for f in *.png; do echo "IMG $f"; base64 -i $f -b 200; echo "END"; done

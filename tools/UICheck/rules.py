@@ -371,6 +371,21 @@ name = re.search(r"func comingName\(.*", history)
 if not name or "savedPlan" in name[0]:
     found.append("HistoryScreen.swift: a coming day's name comes from plans.plan(on:), savedPlan works out all its sets")
 
+# The workout's top bar goes compact in the middle of a flick. All of its row follows one number (`BarMorph`): something put
+# in, taken out or animated by itself stopped the row halfway (Henry, 2027-01-01: the "Rest over" pill broke on a scroll).
+workout = (root / "WorkoutView.swift").read_text(encoding="utf-8")
+for part in ("barTools(", "barLeading(", "barRest(", "barDate(", "barTitle("):
+    made = re.search(r"^    private func " + re.escape(part) + r".*?^    \}", workout, re.M | re.S)
+    if not made:
+        found.append(f"WorkoutView.swift: {part}...) is drawn from the numbers `BarMorph` hands it")
+    elif re.search(r"\bif !?bar(Compact|HoldsTools)\b|\(.*\bbar(Compact|HoldsTools) \?(?! \.regular)", made[0]):
+        found.append(f"WorkoutView.swift, {part}...): widths, gaps and sizes come from `open` and `tools`, not from barCompact or barHoldsTools")
+if "BarMorph(" not in body("WorkoutView.swift", "private var morphBar", "\n    }\n"):
+    found.append("WorkoutView.swift: the top bar's row is drawn by `BarMorph`")
+# A TimelineView keeps the size it had at its last second: what stands around it takes its room from something else.
+if ".overlay {\n                    TimelineView" not in (root / "RestTimer.swift").read_text(encoding="utf-8"):
+    found.append("RestTimer.swift: RestOverText's running time lies over a sample of it (+0:00), which has the room")
+
 for f in found:
     print("UI RULE " + f)
 print(f"{len(found)} UI rule problem(s)")
