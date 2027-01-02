@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One card over the workout. A single cover, so SwiftUI is never asked to present several at once.
 private enum WorkoutCover: Identifiable {
-    case options, picker, rest, note, rename, session, switchWorkout, calculator
+    case options, picker, rest, note, rename, session, calculator
     case edit(SetEdit)
     case wheel(WheelTarget)
     case editName(String)
@@ -22,7 +22,6 @@ private enum WorkoutCover: Identifiable {
         case .note: return "note"
         case .rename: return "rename"
         case .session: return "session"
-        case .switchWorkout: return "switchWorkout"
         case .calculator: return "calculator"
         case .edit(let edit): return "edit-\(edit.id)"
         case .wheel(let target): return "wheel-\(target.id)"
@@ -865,7 +864,7 @@ struct WorkoutView: View {
             OneRMCalculator(startWeight: set.weight?.value, startReps: set.reps, unit: model.liftUnit, overWorkout: true)
                 .environmentObject(model)
         case .options:
-            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName)
+            WorkoutOptionsSheet(cover: Bindable(covers).up, newDay: $newDay, sessionName: $sessionName, switchTo: switchWorkout)
                 .environmentObject(model)
         case .picker:
             ExercisePicker(willShow: { pickedBehindCard = !columns }, onDelete: deleteExercise)
@@ -963,11 +962,6 @@ struct WorkoutView: View {
                     dismiss { if !day.isEmpty { withAnimation(Theme.spring) { model.rename(day) } } }
                 }, cancel: { dismiss() })
             }
-        case .switchWorkout:
-            ClosesCard { dismiss in
-                SwitchWorkoutCard(close: { dismiss() }) { name in dismiss { switchWorkout(to: name) } }
-            }
-            .environmentObject(model)
         case .session:
             ClosesCard { dismiss in
                 PromptCard(title: "Add another workout today", message: "A separate workout, same day.",
@@ -4774,19 +4768,28 @@ private struct PlaceChoices: View {
     }
 }
 
-/// What the workout title opens: a short card with what belongs to this workout alone. Effort as a glass choice bar,
-/// the rest timer as one switch, then Switch, Rename and Add workout as big glass buttons. The place has its own button
+/// What the workout title opens: a short card with what belongs to this workout alone. The workouts it can be
+/// instead, one tap each (Henry, 2027-01-02: no button and no screen of its own for that), effort as a glass choice bar, the
+/// rest timer as one switch, then Rename and Add workout as two big glass buttons. The place has its own button
 /// beside the title.
 private struct WorkoutOptionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Binding var cover: WorkoutCover?
     @Binding var newDay: String
     @Binding var sessionName: String
+    let switchTo: (String) -> Void
+    @CloseCard private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.group) {
             CardBar(title: model.today.day ?? "Workout", close: { cover = nil })
+
+            // The first that fits: every workout at once, or else a list that scrolls.
+            ViewThatFits(in: .vertical) {
+                workouts
+                ScrollView { workouts }.scrollBounceBehavior(.basedOnSize)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Effort").font(.subheadline.weight(.semibold))
@@ -4813,8 +4816,6 @@ private struct WorkoutOptionsSheet: View {
             .background(Theme.tile, in: Theme.squircleSmall)
 
             HStack(spacing: 8) {
-                action("Switch", "arrow.left.arrow.right") { cover = .switchWorkout }
-                    .accessibilityLabel("Switch workout")
                 action("Rename", "pencil") {
                     newDay = model.today.day ?? ""
                     cover = .rename
@@ -4834,6 +4835,21 @@ private struct WorkoutOptionsSheet: View {
         .cardSurface()
     }
 
+    /// The workouts today's can be instead, one tap each, as in History.
+    private var workouts: some View {
+        let now = model.today.day.flatMap { normalizeDay($0).key }
+        return PillFlow(spacing: 8) {
+            ForEach(model.switchNames, id: \.self) { name in
+                let on = normalizeDay(name).key == now
+                Button(name) { if on { cover = nil } else { dismiss { switchTo(name) } } }
+                    .buttonStyle(ChoiceStyle(on: on))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityHint(on ? "" : "Switches this workout. What you logged stays.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// An icon over its name on a big glass squircle.
     private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
@@ -4844,61 +4860,6 @@ private struct WorkoutOptionsSheet: View {
             }
         }
         .buttonStyle(GlassSquircleStyle(height: 64, radius: Theme.radiusSmall))
-    }
-}
-
-/// The workouts today's can be instead, one tap each, as in History. Its exercises come in place of the ones with nothing
-/// logged.
-private struct SwitchWorkoutCard: View {
-    @EnvironmentObject private var model: AppModel
-    let close: () -> Void
-    let pick: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.group) {
-            CardBar(title: "Switch workout", close: close)
-            if !model.sessionProvisional {
-                Text("What you logged stays in this workout.").font(.body).foregroundStyle(Theme.mid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // The first that fits: every name, or else a list that scrolls.
-            ViewThatFits(in: .vertical) {
-                names
-                ScrollView { names }.scrollBounceBehavior(.basedOnSize)
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.horizontal, 20)
-        .padding(.top, 22)
-        .padding(.bottom, 20)
-        .frame(maxWidth: .infinity)
-        .cardSurface()
-    }
-
-    private var names: some View {
-        let now = model.today.day.flatMap { normalizeDay($0).key }
-        return VStack(spacing: 0) {
-            ForEach(model.switchNames, id: \.self) { name in
-                let on = normalizeDay(name).key == now
-                Button { if on { close() } else { pick(name) } } label: {
-                    HStack(spacing: 8) {
-                        Text(name).font(.body.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        if on { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
-                    }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 52)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.row(felt: true))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.vertical, 6)
-        .lightsRows(in: Theme.squircleSmall)
-        .background(Theme.tile, in: Theme.squircleSmall)
     }
 }
 
