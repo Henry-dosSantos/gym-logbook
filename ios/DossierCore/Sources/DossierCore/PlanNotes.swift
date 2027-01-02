@@ -15,7 +15,8 @@ public func sameNote(_ a: String?, _ b: String?) -> Bool {
     func words(_ note: String?) -> String {
         (note ?? "").filter { !$0.isWhitespace && !"()[]/-–—:,.".contains($0) }
     }
-    return words(a) == words(b)
+    let (first, second) = (words(a), words(b))
+    return first.isEmpty || second.isEmpty ? planNote(a) == planNote(b) : first == second
 }
 
 extension Entry {

@@ -157,13 +157,15 @@ private struct PlanRow: Identifiable, Equatable {
     let id = UUID()
     let name: String
     var sets: [PlanSet]
+    var note: String?
 
     init(_ exercise: PlannedExercise) {
         name = exercise.name
+        note = exercise.note
         sets = exercise.sets.enumerated().map { PlanSet(value: $1, rpe: exercise.rpe($0)) }
     }
 
-    var planned: PlannedExercise { PlannedExercise(name: name, sets: sets.map(\.value), rpes: sets.map(\.rpe)) }
+    var planned: PlannedExercise { PlannedExercise(name: name, sets: sets.map(\.value), rpes: sets.map(\.rpe), note: note) }
 }
 
 /// Everything the editor changes. One of these is one step of Undo.
@@ -179,6 +181,8 @@ private struct PlanDraft: Equatable {
     var timed: [String: Bool] = [:]
     /// Picked here for this workout; nil: whatever its day starts at.
     var effort: Effort?
+    /// On the whole workout.
+    var note: String?
     /// The day has no plan of its own any more: it follows the schedule again.
     var follows = false
 
@@ -186,6 +190,7 @@ private struct PlanDraft: Equatable {
         let rows = plan.exercises.map(PlanRow.init)
         dayName = plan.dayName
         effort = plan.effort
+        note = plan.note
         self.rows = rows
         supersets = groups.map { $0.map { rows[$0].id } }
         tidy()
@@ -315,6 +320,8 @@ struct PlanEditor: View {
     @State private var customDay = ""
     @State private var picking = false
     @State private var typing: Typing?
+    /// The note being written.
+    @State private var noting: Noting?
     @State private var rangeFor: RangeEdit?
     @State private var swipeOpen: UUID?
     /// The exercise whose dots were tapped.
@@ -356,6 +363,12 @@ struct PlanEditor: View {
         let pick: PlanPick
         let weight: Bool
         var id: String { "\(pick.row)-\(weight)" }
+    }
+
+    /// A note on an exercise, or on the whole workout.
+    private struct Noting: Identifiable {
+        var row: UUID?
+        let id = UUID()
     }
 
     private struct RangeEdit: Identifiable {
@@ -430,6 +443,7 @@ struct PlanEditor: View {
         .onChange(of: model.todayDate) { _, today in
             guard date < today else { return }
             typing = nil
+            noting = nil
             finish()
         }
         .cardCover(isPresented: $discarding) {
@@ -447,6 +461,10 @@ struct PlanEditor: View {
         }
         .cardCover(item: $typing, pageStays: true) { typing in
             if typing.weight, showsBand(typing.pick) { bandCard(typing) } else { numberCard(typing) }
+        }
+        .cardCover(item: $noting, pageStays: true) { noting in
+            let row = draft.rows.first { $0.id == noting.row }
+            PlanNoteCard(title: row.map { properName($0.name) } ?? shownName, initial: note(noting)) { put($0, noting) }
         }
         .optionsMenu(item: $optionsFor, sources: menuSources) { options($0) }
     }
@@ -700,6 +718,19 @@ struct PlanEditor: View {
                 .padding(.top, 4)
                 .transition(Theme.unfold)
             }
+            if hasNote {
+                Group {
+                    if let note = draft.note {
+                        noteButton(note, on: "this workout") { noting = Noting() }
+                    } else {
+                        Button { noting = Noting() } label: { Label { Text("Add note") } icon: { NoteIcon(written: false) } }
+                            .buttonStyle(.glassCapsule).felt()
+                            .accessibilityLabel("Add a note to this workout")
+                    }
+                }
+                .padding(.top, 4)
+                .transition(Theme.unfold)
+            }
             if saveFailed {
                 Text("Couldn’t save the plan. Your changes are still here.")
                     .font(.subheadline.weight(.semibold))
@@ -712,6 +743,8 @@ struct PlanEditor: View {
 
     /// Rest, a class, cardio and a workout with no exercises yet have no effort to pick.
     private var hasEffort: Bool { !resting && !draft.rows.isEmpty && !isActivityDay(draft.dayName) }
+    /// Nothing to keep in mind on a rest day, or where no workout is picked yet.
+    private var hasNote: Bool { !resting && !(draft.dayName.isEmpty && draft.rows.isEmpty) }
     private var effort: Effort { draft.effort ?? model.usualEffort(on: date) }
 
     /// Another effort: the suggested sets become the ones for it, and those typed by hand stay. Going back and forth counts
@@ -902,7 +935,7 @@ struct PlanEditor: View {
                 }
                 .padding(.leading, 6)
                 // Beside the dots, which stand over the card's corner.
-                .padding(.trailing, 38)
+                .padding(.trailing, 38 + 40)
                 // Only felt by a name on two or three lines, which stood against the card's edge.
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: Theme.tap)
@@ -921,12 +954,32 @@ struct PlanEditor: View {
             }
             .accessibilityAction(named: "Remove exercise") { remove(row.id) }
             .overlay(alignment: .topTrailing) {
-                DotsButton(label: "Options for \(name)") {
-                    swipeOpen = nil
-                    optionsFor = row
+                HStack(spacing: -4) {
+                    Button {
+                        guard !HoldGate.justHeld else { return }
+                        swipeOpen = nil
+                        noting = Noting(row: row.id)
+                    } label: {
+                        NoteIcon(written: row.note != nil)
+                            .font(.body.weight(.semibold))
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(row.note == nil ? "Add a note to \(name)" : "Edit the note on \(name)")
+                    DotsButton(label: "Options for \(name)") {
+                        swipeOpen = nil
+                        optionsFor = row
+                    }
+                    .menuSource(row.id, in: menuSources)
                 }
-                .menuSource(row.id, in: menuSources)
                 .padding(.trailing, -6)
+            }
+            if let note = row.note {
+                noteButton(note, on: name) { noting = Noting(row: row.id) }
+                    .padding(.horizontal, 6)
+                    .transition(Theme.unfold)
             }
             VStack(spacing: 6) {
                 ForEach(Array(row.sets.enumerated()), id: \.element.id) { index, set in
@@ -947,6 +1000,37 @@ struct PlanEditor: View {
         .foregroundStyle(Theme.text)
         .background(Theme.tile, in: Theme.squircle)
         .unfolds(in: Theme.squircle)
+    }
+
+    /// A note as it was written; a tap changes it.
+    private func noteButton(_ note: String, on what: String, _ open: @escaping () -> Void) -> some View {
+        Button {
+            guard !HoldGate.justHeld else { return }
+            swipeOpen = nil
+            open()
+        } label: {
+            PlanNoteLine(text: note)
+                .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Note on \(what): \(note)")
+        .accessibilityHint("Edit the note")
+    }
+
+    private func note(_ noting: Noting) -> String? {
+        noting.row == nil ? draft.note : draft.rows.first { $0.id == noting.row }?.note
+    }
+
+    /// Puts a note in the plan letter by letter, as a typed number is: whatever becomes of the card, or of the app, it is
+    /// there. All of one card's typing is one step of Undo, and its X leaves none.
+    private func put(_ text: String?, _ noting: Noting) {
+        let new = planNote(text)
+        memo.holding = true
+        defer { memo.holding = false }
+        change("note-\(noting.id)", glide) { draft in
+            if let row = noting.row { draft.edit(row) { $0.note = new } } else { draft.note = new }
+        }
     }
 
     private func setRow(_ row: PlanRow, _ index: Int, _ set: PlanSet) -> some View {
@@ -1937,6 +2021,7 @@ struct PlanEditor: View {
             plan.carried = kept.isEmpty ? nil : kept
         }
         if hasEffort { plan.effort = draft.effort }
+        if hasNote { plan.note = draft.note }
         return plan
     }
 
@@ -1944,7 +2029,7 @@ struct PlanEditor: View {
     private var planEdited: Bool {
         if draft.follows { return saved != nil }
         return key(ofDay: draft.dayName) != key(ofDay: base.dayName) || draft.rows.map(\.planned) != base.rows.map(\.planned)
-            || names(draft) != names(base) || draft.effort != base.effort
+            || names(draft) != names(base) || draft.effort != base.effort || draft.note != base.note
     }
 
     private func unitBefore(_ key: String) -> String { memo.units[key] ?? model.unit(key) }
@@ -1997,10 +2082,10 @@ struct PlanEditor: View {
 
     /// Back on screen. True when the day's plan was changed somewhere else meanwhile: it opens anew.
     @discardableResult private func comeBack() -> Bool {
-        guard let left = memo.left, draft == memo.given, typing == nil, !picking, !choosingDay, rangeFor == nil else { return false }
+        guard let left = memo.left, draft == memo.given, typing == nil, noting == nil, !picking, !choosingDay, rangeFor == nil else { return false }
         let now = PlanTarget(date: date).plan(model)
         guard now.dayName != left.dayName || now.exercises != left.exercises || now.supersets != left.supersets
-            || now.effort != left.effort else { return false }
+            || now.effort != left.effort || now.note != left.note else { return false }
         anew()
         return true
     }
@@ -2078,6 +2163,67 @@ struct PlanEditor: View {
         saveDrop()
         guard !hasEdits || keep() else { return }
         if let change = leaving() { dismiss(then: change) } else { dismiss() }
+    }
+}
+
+// MARK: - Notes
+
+/// A plan's note, on the workout or on an exercise, wherever a plan is shown.
+struct PlanNoteLine: View {
+    let text: String
+
+    var body: some View {
+        Text("\(Text(Image(systemName: "note.text")).fontWeight(.semibold).foregroundStyle(Theme.finished))  \(text)")
+            .font(.subheadline)
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Note: \(text)")
+    }
+}
+
+/// Writes one of the plan's notes. What is typed is in the plan at once; X puts back what was there.
+private struct PlanNoteCard: View {
+    /// The workout or the exercise.
+    let title: String
+    let put: (String?) -> Void
+    /// As it opened: the plan's own changes with every letter.
+    @State private var initial: String
+    @State private var text: String
+    @CloseCard private var dismiss
+    @FocusState private var focused: Bool
+
+    init(title: String, initial: String?, put: @escaping (String?) -> Void) {
+        self.title = title
+        self.put = put
+        _initial = State(initialValue: initial ?? "")
+        _text = State(initialValue: initial ?? "")
+    }
+
+    var body: some View {
+        SheetCard(title: "Note", onCancel: cancel, onConfirm: { dismiss() }) {
+            Text(title)
+                .font(.title3.bold())
+                .fontDesign(.rounded)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TextField("Note", text: $text, axis: .vertical)
+                .font(.body)
+                .lineLimit(3...8)
+                .focused($focused)
+                .noteTyping($text) { dismiss() }
+                .padding(16)
+                .tapsInto($focused)
+                .background(Theme.tile, in: Theme.squircle)
+        }
+        .onChange(of: text) { _, new in put(new) }
+        .opensKeypad($focused)
+        .ridesKeyboard()
+    }
+
+    private func cancel() {
+        put(initial)
+        dismiss()
     }
 }
 
