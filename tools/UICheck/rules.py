@@ -359,6 +359,23 @@ for path in sorted(root.rglob("*.swift")):
                 r"searchTyping|namesTyping|noteTyping|submitLabel", "\n".join(lines[i:i + 18])):
             found.append(f"{path.name}:{i + 1}: say what Return does (.searchTyping, .namesTyping, .noteTyping or .submitLabel)")
 
+# The workout's top bar goes compact in the middle of a flick. All of its row follows one number (`BarMorph`): something put
+# in, taken out or animated by itself stopped the row halfway (Henry, 2027-01-01: the "Rest over" pill broke on a scroll).
+workout = (root / "WorkoutView.swift").read_text(encoding="utf-8")
+for part in ("barTools(", "barLeading(", "barRest(", "barDate(", "barTitle("):
+    made = re.search(r"^    private func " + re.escape(part) + r".*?^    \}", workout, re.M | re.S)
+    if not made:
+        found.append(f"WorkoutView.swift: {part}...) is drawn from the numbers `BarMorph` hands it")
+    elif re.search(r"\bif !?bar(Compact|HoldsTools)\b|\(.*\bbar(Compact|HoldsTools) \?(?! \.regular)", made[0]):
+        found.append(f"WorkoutView.swift, {part}...): widths, gaps and sizes come from `open` and `tools`, not from barCompact or barHoldsTools")
+if "BarMorph(" not in body("WorkoutView.swift", "private var morphBar", "\n    }\n"):
+    found.append("WorkoutView.swift: the top bar's row is drawn by `BarMorph`")
+if "onScrollGeometryChange(for: BarZone.self)" not in workout:
+    found.append("WorkoutView.swift: the top bar folds and opens at two different heights (`BarZone`), or it turns round and round between them")
+# A TimelineView keeps the size it had at its last second: what stands around it takes its room from something else.
+if ".overlay {\n                    TimelineView" not in (root / "RestTimer.swift").read_text(encoding="utf-8"):
+    found.append("RestTimer.swift: RestOverText's running time lies over a sample of it (+0:00), which has the room")
+
 # A finger sliding over History's month moves the ring alone; the page follows once it rests (Henry, 2027-01-01: "laggy when I
 # slide my finger around the calendar"). And what a day of the month looks like is not worked out from the whole log or split.
 history = (root / "HistoryScreen.swift").read_text(encoding="utf-8")
