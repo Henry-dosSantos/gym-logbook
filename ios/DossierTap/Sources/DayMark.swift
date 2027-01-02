@@ -15,7 +15,8 @@ struct DayMark<S: InsettableShape>: View {
     let behind: Color
 
     var body: some View {
-        shape.fill(done ? fill : line)
+        shape.fill(done ? fill.edge(on: behind) : line)
+            .overlay { shape.inset(by: 1.75).fill(fill).opacity(done ? 1 : 0) }
             .overlay { shape.inset(by: 1.75).fill(behind).opacity(done ? 0 : 1) }
     }
 }
@@ -53,6 +54,22 @@ extension Color {
         })
     }
 
+    /// This color, or where it would all but vanish on `ground` (a pale one chosen on the wheel, in Light) one that shows,
+    /// for the edge of what is filled with it.
+    func edge(on ground: Color) -> Color {
+        let color = UIColor(self), under = UIColor(ground), strong = UIColor(readable(on: ground))
+        return Color(uiColor: UIColor { traits in
+            let base = color.resolvedColor(with: traits)
+            let a = base.luminance, b = under.resolvedColor(with: traits).luminance
+            return (max(a, b) + 0.05) / (min(a, b) + 0.05) < 1.3 ? strong.resolvedColor(with: traits) : base
+        })
+    }
+
+    /// As the wheel takes it, 0xRRGGBB: what it looks like in Light or in Dark.
+    func hex(_ scheme: ColorScheme) -> Int {
+        UIColor(self).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)).hex
+    }
+
     /// This color, made darker or lighter only as far as it takes to read as small text on `ground`: a palette's
     /// yellow or green was too faint for that on a white page.
     func readable(on ground: Color) -> Color {
@@ -75,6 +92,11 @@ private extension UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         getRed(&r, green: &g, blue: &b, alpha: &a)
         return (r, g, b)
+    }
+
+    var hex: Int {
+        let p = parts
+        return [p.red, p.green, p.blue].reduce(0) { $0 << 8 | Int((min(1, max(0, $1)) * 255).rounded()) }
     }
 
     /// WCAG relative luminance.

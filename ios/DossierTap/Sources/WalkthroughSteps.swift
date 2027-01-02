@@ -120,6 +120,8 @@ extension Walkthrough {
         p.finishedLayout = own.finishedLayout
         p.weekColors = own.weekColors
         p.colorPalette = own.colorPalette
+        p.customColors = own.customColors
+        p.customDayColors = own.customDayColors
         p.watchLayout = own.watchLayout
         p.split = .pushPullLegs
         p.schedule = Schedule(mode: .rotation, restEvery: 2, guessed: false)

@@ -366,7 +366,7 @@ extension SettingsScreen {
     }
 
     private var colorsValue: String {
-        model.prefs.weekColors ? DayPalette.named(model.prefs.colorPalette).name : "Plain"
+        !model.prefs.weekColors ? "Plain" : model.prefs.customColors ? "Custom" : DayPalette.named(model.prefs.colorPalette).name
     }
 
     private var liveValue: String {
@@ -682,7 +682,9 @@ extension SettingsScreen {
                                              set: { value in withAnimation(Theme.snappy) { model.setWeekColors(value == "color") } }))
             }
             if model.prefs.weekColors {
-                SettingsCard(explain: "Choose a set of colors, then tap a workout to change its own. Choosing a color another workout has swaps the two.") {
+                SettingsCard(explain: model.prefs.customColors
+                    ? "Tap a workout to choose its color on a color wheel. Words on it turn black or white, whichever is easier to read."
+                    : "Choose a set of colors, then tap a workout to change its own. Choosing a color another workout has swaps the two.") {
                     choiceTitle("Palette")
                     WorkoutColorPicker()
                 }

@@ -19,20 +19,6 @@ struct DayPalette: Identifiable, Equatable {
     ])
     static let all: [DayPalette] = [
         classic,
-        // Sign-bright in Dark, a step deeper in Light so they still read on a white page. No two look alike.
-        DayPalette(id: "neon", name: "Neon", colors: [
-            Color(light: 0xFF0052, dark: 0xFF1F5A), Color(light: 0x00B4E0, dark: 0x00E5FF),
-            Color(light: 0x1CC800, dark: 0x39FF14), Color(light: 0x9000FF, dark: 0xA63DFF),
-            Color(light: 0xECC000, dark: 0xFFF200), Color(light: 0xFF6A00, dark: 0xFF8A00),
-            Color(light: 0xF000D0, dark: 0xFF4DF0), Color(light: 0x1463FF, dark: 0x2F7BFF)
-        ]),
-        // Deep gem tones in Light, lit up in Dark so they still read on a dark tile.
-        DayPalette(id: "jewel", name: "Jewel", colors: [
-            Color(light: 0xB0122B, dark: 0xE0405A), Color(light: 0x0F4FB8, dark: 0x4C86F0),
-            Color(light: 0x007A55, dark: 0x22B583), Color(light: 0x6A2BB3, dark: 0x9A63E8),
-            Color(light: 0xB86E00, dark: 0xF0A830), Color(light: 0x007C89, dark: 0x1FB5C4),
-            Color(light: 0xA8326E, dark: 0xDD5E9E), Color(light: 0x4B5B00, dark: 0x9CB82E)
-        ]),
         // Checked with protan, deutan and tritan simulation (Machado 2009): every pair stays at least ~12 CIEDE2000
         // apart in each, in both modes (the old Okabe-Ito tweak let its two blues merge at ~6). Dark mode colors
         // are lighter so they read on a dark tile; Light mode ones darker for a white tile.
@@ -44,16 +30,19 @@ struct DayPalette: Identifiable, Equatable {
         ]),
     ]
 
-    /// Pastel and Soft were removed; anyone who had one gets Classic, with their own color per day kept.
+    /// Pastel, Soft, Neon and Jewel were removed; anyone who had one gets Classic, each day on the color they put there.
     static func named(_ id: String) -> DayPalette { all.first { $0.id == id } ?? classic }
 }
 
 /// Which palette color each workout gets: the user's own picks first, then a color by meaning (Push red, Pull
-/// blue, Legs green in Classic), then the next free color, so every day of the split has its own.
+/// blue, Legs green in Classic), then the next free color, so every day of the split has its own. With Custom on, a color
+/// chosen on the wheel goes before all of it, and a day without one keeps its color from the palette.
 struct DayColors: Equatable {
     let palette: DayPalette
     /// Day key (see `key`) to palette slot, for every day of the user's split and recent days.
     let slots: [String: Int]
+    /// Day key to the color from the wheel, 0xRRGGBB. Empty unless Custom is on.
+    let own: [String: Int]
 
     /// The same key for "Upper A", "upper a" and "Upper A (light)".
     static func key(_ name: String) -> String {
@@ -74,8 +63,9 @@ struct DayColors: Equatable {
         key.split(separator: " ").first.flatMap { known[String($0)] }
     }
 
-    init(palette: DayPalette, days: [String], saved: [String: Int]) {
+    init(palette: DayPalette, days: [String], saved: [String: Int], own: [String: Int] = [:]) {
         self.palette = palette
+        self.own = own
         var out: [String: Int] = [:]
         var keys: [String] = []
         for name in days {
@@ -114,10 +104,15 @@ struct DayColors: Equatable {
         return slots[k] ?? Self.offered(Self.meaning(k) ?? Self.hashed(k), in: palette, used: slots.values)
     }
 
-    func color(_ name: String) -> Color { palette.color(slot(name)) }
+    func color(_ name: String) -> Color {
+        own[Self.key(name)].map { Color(hex: UInt32(truncatingIfNeeded: $0) & 0xFFFFFF) } ?? palette.color(slot(name))
+    }
 }
 
 extension Color {
+    /// A color from the wheel (`WheelColor.hex`).
+    init(saved: Int) { self.init(hex: UInt32(truncatingIfNeeded: saved) & 0xFFFFFF) }
+
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
@@ -138,16 +133,19 @@ extension Color {
 }
 
 /// The user's own week, as Today draws it, over the palettes and a pill per workout: each pick shows on it at once. The
-/// workout that is on has the palette's colors under the pills. Picking a color another day has swaps the two. Used in
-/// Settings.
+/// workout that is on has the palette's colors under the pills. Picking a color another day has swaps the two. With Custom,
+/// a workout opens the color wheel instead. Used in Settings.
 struct WorkoutColorPicker: View {
     @EnvironmentObject private var model: AppModel
     /// The key of the workout whose colors show; the first one until another is tapped.
     @State private var chosen: String?
+    @State private var choosing: ColorToChoose?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let colors = model.dayColorScheme
         let days = model.colorDays
+        let custom = model.prefs.customColors
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 4) {
                 ForEach(model.weekStrip(), id: \.date) { day in
@@ -160,44 +158,67 @@ struct WorkoutColorPicker: View {
             .accessibilityHidden(true)
             PillFlow(spacing: 8) {
                 ForEach(DayPalette.all) { palette in
-                    let on = palette.id == colors.palette.id
-                    Button {
-                        Haptics.lightTap()
-                        withAnimation(Theme.snappy) { model.setColorPalette(palette.id) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            HStack(spacing: 2) {
-                                ForEach(0..<3, id: \.self) { i in
-                                    Circle().fill(palette.color(i)).frame(width: 8, height: 8)
-                                }
+                    let on = !custom && palette.id == colors.palette.id
+                    palettePill(palette.name, on: on) { model.setColorPalette(palette.id) } sample: {
+                        HStack(spacing: 2) {
+                            ForEach(0..<3, id: \.self) { i in
+                                Circle().fill(palette.color(i)).frame(width: 8, height: 8)
                             }
-                            Text(palette.name).font(.subheadline.weight(.semibold)).fixedSize()
                         }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.tap)
-                        .picked(on, in: Capsule(), off: Theme.text.opacity(0.1))
                     }
-                    .buttonStyle(.press)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+                palettePill("Custom", on: custom) { model.setCustomColors() } sample: {
+                    Circle()
+                        .fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                        .frame(width: 16, height: 16)
                 }
             }
             if let name = days.first(where: { DayColors.key($0) == chosen }) ?? days.first {
                 Divider()
                 PillFlow(spacing: 8) {
-                    ForEach(days, id: \.self) { day in dayPill(day, on: day == name, colors) }
+                    ForEach(days, id: \.self) { day in dayPill(day, on: !custom && day == name, colors, custom: custom) }
                 }
-                swatches(name, colors)
+                if !custom { swatches(name, colors).transition(Theme.unfold) }
+            }
+        }
+        .cardCover(item: $choosing, swipeAnywhere: false) { workout in
+            ColorWheelCard(workout) { hex in
+                withAnimation(Theme.snappy) { model.setCustomColor(workout.name, hex) }
             }
         }
     }
 
-    private func dayPill(_ name: String, on: Bool, _ colors: DayColors) -> some View {
+    private func palettePill<Sample: View>(_ name: String, on: Bool, choose: @escaping () -> Void,
+                                           @ViewBuilder sample: () -> Sample) -> some View {
         Button {
             Haptics.lightTap()
-            withAnimation(Theme.snappy) { chosen = DayColors.key(name) }
+            withAnimation(Theme.snappy) { choose() }
+        } label: {
+            HStack(spacing: 6) {
+                sample()
+                Text(name).font(.subheadline.weight(.semibold)).fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: Theme.tap)
+            .picked(on, in: Capsule(), off: Theme.text.opacity(0.1))
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func dayPill(_ name: String, on: Bool, _ colors: DayColors, custom: Bool) -> some View {
+        let color = colors.color(name)
+        return Button {
+            if custom {
+                choosing = ColorToChoose(name: name, hex: color.hex(scheme))
+            } else {
+                Haptics.lightTap()
+                withAnimation(Theme.snappy) { chosen = DayColors.key(name) }
+            }
         } label: {
             HStack(spacing: 7) {
-                Circle().fill(colors.color(name)).frame(width: 14, height: 14)
+                DayMark(shape: Circle(), done: true, fill: color, line: color, behind: Theme.tile)
+                    .frame(width: 14, height: 14)
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                     .multilineTextAlignment(.leading)
             }
@@ -208,7 +229,7 @@ struct WorkoutColorPicker: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.press)
-        .accessibilityHint("Shows its colors")
+        .accessibilityHint(custom ? "Opens the color wheel" : "Shows its colors")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

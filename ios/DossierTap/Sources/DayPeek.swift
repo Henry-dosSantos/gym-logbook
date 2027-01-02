@@ -845,7 +845,7 @@ struct PeekPage: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(fill.inkOnTop)
                     .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(fill, in: Capsule())
+                    .background { DayMark(shape: Capsule(), done: true, fill: fill, line: fill, behind: Theme.tile) }
                     .fixedSize()
             }
         }
