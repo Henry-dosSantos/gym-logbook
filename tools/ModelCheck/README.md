@@ -28,6 +28,8 @@ they use of iOS. Nothing here ships.
 - **supersets**: the rest after a round is not the longest among its exercises, or not the one the watch was told.
 - **rpe**: the RPE a plan has for a set isn't offered for that set, gets logged by itself, or is lost when today's list is
   changed, another effort is picked, it is left for the next workout, or RPE is turned off.
+- **coach**: workouts an AI made of a coach's program change what is logged or planned, leave their dates when days go by,
+  aren't there with their sets, notes and RPE when the day comes, or come in twice.
 - **efforts**: Light, Maintain or Normal picked on Today, or during the workout, leaves its sets and weights as they were (a
   long log, one workout, a preset never done, a saved plan), changes what was typed by hand, or Normal doesn't bring all back;
   one picked in Edit plan reaches another day, or doesn't stay with its workout; one changed on a past workout changes its

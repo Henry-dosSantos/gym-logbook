@@ -1359,7 +1359,7 @@ public func setEffort(_ text: String, _ effort: Effort, _ now: Date, calendar: C
 
 private let notePrefix = "Note:"
 
-private func isNoteLine(_ line: Line) -> Bool {
+func isNoteLine(_ line: Line) -> Bool {
     line.kind == .note && line.text.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("note:")
 }
 

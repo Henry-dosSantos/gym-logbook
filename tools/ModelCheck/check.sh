@@ -66,6 +66,9 @@ run supersets "$work/1.txt" supersets
 echo "== The RPE of a planned set"
 run rpe "$work/1.txt" rpe
 
+echo "== Workouts from a coach"
+run coach "$work/1.txt" coach
+
 echo "== Light, Maintain and Normal on Today"
 python3 - > "$work/short.txt" <<'END'
 from datetime import date, timedelta

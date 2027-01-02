@@ -350,11 +350,21 @@ extension AppModel {
         let started = todayState(doc, settings, now).started
         let changed = plans.plans.values.compactMap { plan -> PlannedWorkout? in
             guard !plan.isRest, plan.date > today || (plan.date == today && !started) else { return nil }
-            return refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
-                                 beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
-                                 units: prefs.logUnit)
+            let fresh = refreshedPlan(plan, before: before, after: doc, settings, now, effort: dayEffort(on: plan.date),
+                                      beforeEffort: efforts[plan.date], beforeSettings: old, place: dayPlace(on: plan.date),
+                                      units: prefs.logUnit)
+            let settled = settled(fresh ?? plan)
+            return settled == plan ? nil : settled
         }
         do { try plans.set(changed) } catch { StorageProblem.saveFailed("plans", error) }
+    }
+
+    /// The weights a coach left open, from the log as it is now. Only for the next two weeks: a program of months would be
+    /// worked out anew with every set logged, and its later weeks come within reach in time.
+    private func settled(_ plan: PlannedWorkout) -> PlannedWorkout {
+        guard plan.assigned?.open.isEmpty == false, plan.date <= todayDate.adding(days: 14) else { return plan }
+        return settlingOpen(plan, doc, settings, now, effort: dayEffort(on: plan.date), place: dayPlace(on: plan.date),
+                            units: prefs.logUnit)
     }
 
     /// The coming plans after another effort or place was picked on Today. `efforts` and `old` are the ones from before.
@@ -366,6 +376,7 @@ extension AppModel {
         for (day, plan) in run.plans where !plan.isRest && day >= todayDate {
             next[day] = refitted(plan, doc, settings, now, from: run.efforts[day] ?? .full, to: dayEffort(on: day),
                                  oldPlace: day == todayDate ? run.place : usualPlace, place: dayPlace(on: day), units: prefs.logUnit)
+            next[day] = next[day].map(settled)
         }
         // Another effort picked on Today is the newer word than the one in its plan.
         if next[todayDate]?.effort != effort { next[todayDate]?.effort = nil }
