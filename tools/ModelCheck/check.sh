@@ -45,6 +45,9 @@ run restDays "" restDays
 echo "== Classes in setup"
 run classes "" classes
 
+echo "== Workout colors"
+run colors "$work/1.txt" colors
+
 echo "== Every step of the tutorial"
 run tutorial "" tutorial
 
