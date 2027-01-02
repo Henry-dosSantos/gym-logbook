@@ -294,25 +294,38 @@ private struct RestNext: View {
 /// How long ago the rest ran out: "Rest over +0:24", or the time alone where the bar is narrow.
 struct RestOverText: View {
     let since: Date
-    let words: Bool
-    var small = false
+    /// How much of "Rest over" shows before the time, 0 to 1. Its room opens and closes with it, so the two never cross.
+    var words: CGFloat = 1
+    /// Nil: the usual size.
+    var size: CGFloat?
 
     var body: some View {
-        TimelineView(.periodic(from: since, by: 1)) { context in
-            let seconds = max(0, Int(context.date.timeIntervalSince(since)))
-            HStack(spacing: 6) {
-                if words { Text("Rest over").transition(Theme.grow(.leading)) }
-                Text("+\(RestFormat.clock(seconds))")
-                    .fontDesign(.rounded)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(Theme.snappy, value: seconds)
-            }
+        HStack(spacing: 0) {
+            DrawsOut(share: words, from: .trailing) { Text("Rest over").fixedSize().padding(.trailing, 6) }
+                .clipped()
+                .opacity(min(1, max(0, (words - 0.3) / 0.7)))
+            // The room is the sample's, not the running time's: a `TimelineView` kept the size it had at its last second,
+            // and the pill around it stood too narrow until the next one.
+            time("+0:00")
+                .hidden()
+                .overlay {
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        let seconds = max(0, Int(context.date.timeIntervalSince(since)))
+                        time("+\(RestFormat.clock(seconds))")
+                            .contentTransition(.numericText())
+                            .animation(Theme.snappy, value: seconds)
+                    }
+                    .fixedSize()
+                }
         }
-        .font((small ? Font.caption : .subheadline).weight(.semibold))
+        .font((size.map { Font.system(size: $0) } ?? Font.subheadline).weight(.semibold))
         .foregroundStyle(Theme.restOver)
         .lineLimit(1)
         .fixedSize()
+    }
+
+    private func time(_ words: String) -> some View {
+        Text(words).fontDesign(.rounded).monospacedDigit()
     }
 }
 

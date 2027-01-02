@@ -283,7 +283,7 @@ struct WorkoutView: View {
                 ToolbarItem(placement: .topBarLeading) { restCapsule }
             } else if let over = restOver {
                 ToolbarItem(placement: .topBarLeading) {
-                    RestOverText(since: over, words: true)
+                    RestOverText(since: over)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background(Theme.restOverFill, in: Capsule())
@@ -523,8 +523,12 @@ struct WorkoutView: View {
             guard under != bar.covers else { return }
             withAnimation(Theme.fade) { bar.covers = under }
         }
-        // Past the logging area, the top bar goes compact; back at the top it returns.
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 64 } action: { _, down in
+        // Past the logging area, the top bar goes compact; back at the top it returns. Between the two it stays as it is:
+        // with one line for both, a page that came to rest there (the rep range opening moves it that far) turned the bar
+        // round and round.
+        .onScrollGeometryChange(for: BarZone.self) { BarZone($0.contentOffset.y + $0.contentInsets.top) } action: { _, zone in
+            guard zone != .between else { return }
+            let down = zone == .down
             guard down != bar.down else { return }
             withAnimation(barMotion) {
                 bar.down = down
@@ -1041,17 +1045,22 @@ struct WorkoutView: View {
     /// The top bar: rest timer (or today's date), the workout name with its place, Note and Finish, each in its
     /// own glass. Scrolled down, in one motion the timer drops its time (the date shrinks to the day), the name
     /// takes its own glass border, and everything glides to the left. Back at the top it all morphs back.
+    ///
+    /// One number takes the whole row there and back (`BarMorph`): every width, gap and letter size below is worked out
+    /// from it in each frame. With words and icons put in and taken out instead, the row stopped halfway when the tools'
+    /// glass came in: for a third of a second the orange stood in a pill half as wide again, and the chart lay over Note.
     private var morphBar: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                barLeading
-                if !barCompact { Spacer(minLength: 0) }
-                // Before the empty space beside it, so a long name gets all the room there is.
-                barTitle.layoutPriority(1)
-                if !barCompact { Spacer(minLength: 0) }
-                barTools
-                if !buttonsOnSide { barButtons }
-                if barCompact { Spacer(minLength: 0) }
+        let facts = BarFacts(name: nameFit, overWords: roomForOverWords, shortDate: shortDate)
+        // Worked out once, not in each frame: Finish looks through the whole workout for what is left.
+        let buttons = barButtons
+        return BarMorph(open: barCompact ? 0 : 1, tools: barHoldsTools ? 1 : 0) { open, tools in
+            GlassEffectContainer(spacing: 8) {
+                BarRow(open: open, tools: BarToolsSize.size(tools)) {
+                    barLeading(facts, open: open, tools: tools)
+                    barTitle(facts.name, open: open, tools: tools)
+                    barTools(tools)
+                    if !buttonsOnSide { buttons }
+                }
             }
         }
         // Date, name, place and two buttons share one row: larger than this the date ran off the screen's edge.
@@ -1071,14 +1080,14 @@ struct WorkoutView: View {
     /// the row, with no size at the top of the page, and growing out of the workout name's end as one piece. Put in as
     /// the page scrolled, the glass came first and empty, and its icons flew after it from wherever a hard flick had
     /// already taken the name.
-    private var barTools: some View {
+    private func barTools(_ tools: CGFloat) -> some View {
         let on = barHoldsTools, name = model.current ?? ""
         return HStack(spacing: 0) {
             calculatorButton(name, inBar: true)
             chartButton(name, inBar: true)
         }
         .fixedSize()
-        .modifier(BarToolsSize(share: on ? 1 : 0))
+        .modifier(BarToolsSize(share: tools))
         .allowsHitTesting(on)
         .accessibilityHidden(!on)
     }
@@ -1117,30 +1126,35 @@ struct WorkoutView: View {
 
     /// Rest running: the ring and the time left; compact, the ring alone. Otherwise today's date; compact, the day. One
     /// pill of glass for both, and one gives way to the other in it.
-    private var barLeading: some View {
+    private func barLeading(_ facts: BarFacts, open: CGFloat, tools: CGFloat) -> some View {
         let resting = model.prefs.restTimer && model.restEnds != nil
         let over = resting ? nil : restOver
         let date = model.sessionDate.date()
         return Button { cover = .rest } label: {
             ZStack {
                 if resting {
-                    barRest.transition(Theme.change)
+                    barRest(open).transition(Theme.change)
                 } else if let over {
-                    RestOverText(since: over, words: overWords, small: tinyBar)
-                        .padding(.horizontal, tinyBar ? 5 : barCompact ? 10 : 14)
+                    // The compact bar beside the tools has little room (some 50 pt for the name on a small phone), so the
+                    // time takes no more than the ring, whatever the name is. With a wider one the name got smaller, or
+                    // broke into two lines, the moment a rest ran out.
+                    let small = smallTime ? tools : 0
+                    RestOverText(since: over, words: facts.overWords ? open : 0,
+                                 size: between(barSize(.subheadline), barSize(.caption1), small))
+                        .padding(.horizontal, between(between(10, 5, small), 14, open))
                         .frame(minHeight: 44)
                         // Larger than its words: the pill is still closing in from the ring's width as it goes, a little
                         // smaller by the moment.
                         .background { Theme.restOverFill.padding(.horizontal, -80).padding(.vertical, -20) }
                         .transition(Theme.change)
                 } else {
-                    barDate(date).transition(Theme.change)
+                    barDate(date, short: facts.shortDate, open: open).transition(Theme.change)
                 }
             }
             .foregroundStyle(Theme.text)
             // As wide with the time after a rest as with the ring, so the name beside it keeps its lines.
             // Never past 90: the bar's text stops growing at the usual size, and a wider pill cut "Push" to "P" beside it.
-            .frame(minWidth: barCompact ? 44 : min(barLeast, 90), minHeight: 44)
+            .frame(minWidth: between(44, min(barLeast, 90), open), minHeight: 44)
             // Beside a long workout name the time was cut off at both ends.
             .fixedSize(horizontal: true, vertical: false)
             .clipShape(Capsule())
@@ -1161,19 +1175,17 @@ struct WorkoutView: View {
     /// Counting on after a rest, until the next set is logged.
     private var restOver: Date? { model.prefs.restTimer ? model.restOverSince : nil }
 
-    /// "Rest over" before the time: only at the top of the page, and where the name keeps its size beside it.
-    private var overWords: Bool { !barCompact && roomForOverWords }
-
+    /// "Rest over" stands before the time only at the top of the page, and where the name keeps its size beside it.
     private var roomForOverWords: Bool {
         !longTitle && barWords(titleText, .headline) * 0.92 <= nameRoom(beside: overWordsWidth)
     }
 
     private var overWordsWidth: CGFloat { barWords("Rest over", .subheadline) + 6 + barWords("+0:00", .subheadline) + 30 }
 
-    private var barRest: some View {
-        HStack(spacing: 8) {
+    private func barRest(_ open: CGFloat) -> some View {
+        HStack(spacing: 0) {
             RestRing(size: 16, lineWidth: 2.5, track: Theme.text.opacity(0.3))
-            if !barCompact {
+            DrawsOut(share: open, from: .leading) {
                 Text(RestFormat.clock(model.restRemaining))
                     .font(.subheadline.weight(.semibold))
                     .fontDesign(.rounded)
@@ -1181,39 +1193,48 @@ struct WorkoutView: View {
                     .contentTransition(.digits("\(model.restRemaining)"))
                     .animation(Theme.snappy, value: model.restRemaining)
                     .fixedSize()
-                    .transition(Theme.grow(.leading))
+                    .padding(.leading, 8)
             }
+            .clipped()
+            .opacity(barSeen(open))
         }
-        .padding(.horizontal, barCompact ? 14 : 16)
+        .padding(.horizontal, between(14, 16, open))
         .frame(minHeight: 44)
     }
 
-    private func barDate(_ date: Date) -> some View {
+    private func barDate(_ date: Date, short: Bool, open: CGFloat) -> some View {
         // A workout name that needs it takes the weekday's room.
-        let words = date.formatted(shortDate ? Self.monthDay : Self.weekdayMonthDay)
+        let words = date.formatted(short ? Self.monthDay : Self.weekdayMonthDay)
         let day = "\(model.sessionDate.day)"
-        return Group {
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
             if words.hasSuffix(" " + day) {
                 // The number stays, and "Fri, Dec" draws out from under it as the page comes back to its top. Rolled over
                 // each other, the two dates stood cut in half on top of one another all the way.
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    DrawsOut(share: barCompact ? 0 : 1, from: .trailing) {
-                        Text(words.dropLast(day.count + 1) + "\u{00A0}").fixedSize()
-                    }
-                    .clipped()
-                    Text(day)
-                    DrawsOut(share: barCompact ? 1 : 0, from: .leading) { ordinalMark(model.sessionDate.day).fixedSize() }
-                        .clipped()
+                DrawsOut(share: open, from: .trailing) {
+                    Text(words.dropLast(day.count + 1) + "\u{00A0}").fixedSize()
                 }
+                .clipped()
+                .opacity(barSeen(open))
+                Text(day)
+                DrawsOut(share: 1 - open, from: .leading) { ordinalMark(model.sessionDate.day).fixedSize() }
+                    .clipped()
+                    .opacity(barSeen(1 - open))
             } else {
-                (barCompact ? Text("\(day)\(ordinalMark(model.sessionDate.day))") : Text(words))
-                    .rolls(barCompact ? 1 : shortDate ? 2 : 3, alignment: .center)
+                // The day comes first here ("31 Dec"): one closes as the other opens, side by side.
+                DrawsOut(share: open, from: .leading) { Text(words).fixedSize() }
+                    .clipped()
+                    .opacity(barSeen(open))
+                DrawsOut(share: 1 - open, from: .leading) {
+                    Text("\(day)\(ordinalMark(model.sessionDate.day))").fixedSize()
+                }
+                .clipped()
+                .opacity(barSeen(1 - open))
             }
         }
         .font(.subheadline.weight(.semibold))
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, barCompact ? 8 : 14)
+        .padding(.horizontal, between(8, 14, open))
         .frame(minHeight: 44)
     }
 
@@ -1234,10 +1255,7 @@ struct WorkoutView: View {
         return Text("\u{200B}\(Text(suffix).font(.caption2.weight(.semibold)).baselineOffset(6))")
     }
 
-    /// The compact bar: beside the time, the tools and the two buttons the name has little
-    /// room (some 50 pt on a small phone), so the time after a rest takes no more than the ring, whatever the name is.
-    /// With a wider one the name got smaller, or broke into two lines, the moment a rest ran out.
-    private var tinyBar: Bool { barHoldsTools && smallTime }
+    /// The time after a rest gets smaller in the compact bar, where the two buttons share its row.
     private var smallTime: Bool { !buttonsOnSide }
     private var smallPhone: Bool { barWidth < 380 && !buttonsOnSide }
 
@@ -1250,8 +1268,12 @@ struct WorkoutView: View {
 
     /// How wide `text` is in the bar, where words stop growing at the usual size.
     private func barWords(_ text: String, _ style: UIFont.TextStyle) -> CGFloat {
+        BarNameFit.width(text, barSize(style))
+    }
+
+    private func barSize(_ style: UIFont.TextStyle) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(typeSize, .large)))
-        return BarNameFit.width(text, UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize)
+        return UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
     }
 
     /// The date without its weekday: beside a long name, on a small phone, and beside any name that would have to get
@@ -1284,12 +1306,13 @@ struct WorkoutView: View {
     }
 
     /// The workout name and its place icon; compact, the two get a glass border of their own.
-    private var barTitle: some View {
-        let fit = nameFit
-        return HStack(spacing: 6) {
+    private func barTitle(_ fit: BarNameFit, open: CGFloat, tools: CGFloat) -> some View {
+        // The place icon steps aside for the calculator and chart; back at the top it returns.
+        let place = 1 - tools
+        return HStack(spacing: 0) {
             Button { cover = .options } label: {
                 // A long name goes over two or three lines, never "...". One word gets smaller instead.
-                BarName(lines: fit.lines, size: barHoldsTools ? fit.small : fit.full)
+                BarName(lines: fit.lines, size: between(fit.full, fit.small, tools))
                     .foregroundStyle(Theme.text)
                     .rolls(fit.lines, alignment: .center)
             }
@@ -1298,13 +1321,19 @@ struct WorkoutView: View {
             .accessibilityValue(titleText)
             .accessibilityHint("Opens the list of changes for this workout")
             .largeWhenHeld(titleText, "dumbbell")
-            // The place icon steps aside for the calculator and chart; back at the top it returns.
-            if !barHoldsTools {
-                placeMenu.transition(Theme.grow())
+            // Put in and taken out only where it has no width, so the row never jumps by it.
+            if place > 0 {
+                placeMenu
+                    .scaleEffect(between(0.6, 1, place))
+                    .opacity(barSeen(place))
+                    .frame(width: Theme.tap * place)
+                    .padding(.leading, 6 * place)
+                    .allowsHitTesting(!barHoldsTools)
+                    .accessibilityHidden(barHoldsTools)
             }
         }
-        .padding(.leading, barCompact ? fit.inset : 0)
-        .padding(.trailing, barHoldsTools ? fit.inset : 0)
+        .padding(.leading, fit.inset * (1 - open))
+        .padding(.trailing, fit.inset * tools)
         .frame(minHeight: 44)
         .glassEffect(barCompact ? .regular.interactive() : .identity, in: Capsule())
     }
@@ -4151,6 +4180,12 @@ private struct PlaceButton: View {
     }
 }
 
+/// Where the page is, for the top bar: open at the top, compact further down, and in between as it was.
+private enum BarZone: Equatable {
+    case top, between, down
+    init(_ y: CGFloat) { self = y > 64 ? .down : y < 36 ? .top : .between }
+}
+
 /// Where the workout page is scrolled to, for its top bar. A class of its own: in the page's state, each change worked out
 /// all of the page again in the middle of a flick.
 @MainActor @Observable private final class BarPlace {
@@ -4502,19 +4537,89 @@ private struct KeepsHeight: ViewModifier {
     }
 }
 
+/// `low` at 0, `high` at 1.
+private func between(_ low: CGFloat, _ high: CGFloat, _ share: CGFloat) -> CGFloat { low + (high - low) * share }
+
+/// How clear something is that has this share of its room: gone before its room is, so nothing is left of it at the edge.
+private func barSeen(_ share: CGFloat) -> CGFloat { min(1, max(0, (share - 0.3) / 0.7)) }
+
+/// What the top bar needs to know that is the same in every frame of its way.
+private struct BarFacts {
+    let name: BarNameFit
+    let overWords: Bool
+    let shortDate: Bool
+}
+
+/// The top bar's way from the top of the page (`open` 1) to scrolled down (0), and whether the calculator and chart are in
+/// it. Everything in the row is drawn from these two numbers, anew in each frame, and SwiftUI animates none of it by
+/// itself: `transaction(value:)` takes the animation off what changes with them, and off nothing else, so a rest that
+/// ends and a digit that rolls keep theirs.
+private struct BarMorph<Row: View>: View, Animatable {
+    var open: CGFloat
+    var tools: CGFloat
+    @ViewBuilder let row: (CGFloat, CGFloat) -> Row
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(open, tools) }
+        set { (open, tools) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        let open = min(1, max(0, open)), tools = min(1, max(0, tools))
+        row(open, tools)
+            .transaction(value: [open, tools]) { $0.animation = nil }
+    }
+}
+
+/// The timer or date, the name, the calculator and chart, then the buttons. Open, the name stands in the middle of the
+/// room the others leave, and the buttons at the end; compact, all of it closes up at the start.
+private struct BarRow: Layout {
+    /// 1 at the top of the page, 0 scrolled down.
+    let open: CGFloat
+    /// How much of their size the calculator and chart have: their gap comes with them.
+    let tools: CGFloat
+    private static let gap: CGFloat = 8
+
+    /// What stands before each: the gap, and its part of the free room.
+    private func before(_ i: Int) -> CGFloat {
+        switch i {
+        case 0: 0
+        case 2: Self.gap * min(1, tools)
+        case 1, 3: Self.gap * (1 + open)
+        default: Self.gap
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let row = sizes.enumerated().reduce(0) { $0 + before($1.offset) + $1.element.width }
+        let offered = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? row
+        return CGSize(width: max(row, offered), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let row = sizes.enumerated().reduce(0) { $0 + before($1.offset) + $1.element.width }
+        let side = max(0, bounds.width - row) / 2 * open
+        var x = bounds.minX
+        for (i, view) in subviews.enumerated() {
+            x += before(i) + (i == 1 || i == 3 ? side : 0)
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+            x += sizes[i].width
+        }
+    }
+}
+
 /// The calculator and chart in the top bar, gone (0) or there (1). One number for how much of them shows and
 /// their room in the row: each animated by itself, a flick down and straight back up turned them round at
 /// different speeds.
-private struct BarToolsSize: ViewModifier, Animatable {
-    var share: CGFloat
-    var animatableData: CGFloat {
-        get { share }
-        set { share = newValue }
-    }
+private struct BarToolsSize: ViewModifier {
+    let share: CGFloat
+
+    /// Gone before the bar has come to rest: the last of a movement that slows down was a dot standing beside Note.
+    static func size(_ share: CGFloat) -> CGFloat { max(0, (share - 0.12) / 0.88) }
 
     func body(content: Content) -> some View {
-        // Gone before the bar has come to rest: the last of a movement that slows down was a dot standing beside Note.
-        let size = max(0, (share - 0.12) / 0.88)
+        let size = Self.size(share)
         // Seen only once it has most of its room, so it never lies over what stands beside it.
         let seen = min(1, max(0, 2.5 * size - 1.5))
         content
@@ -4525,14 +4630,12 @@ private struct BarToolsSize: ViewModifier, Animatable {
             // The bar draws the glass of all its buttons together, and an opacity set around one of them does nothing:
             // hidden that way, it stood over the gym's icon and Note. Out of sight it has no glass at all.
             .glassEffect(seen > 0 ? .regular.interactive() : .identity, in: Capsule())
-            // At the top it takes none of the row, its gap included.
-            .padding(.leading, -8 * (1 - min(1, size)))
     }
 }
 
 /// A word that draws out from behind what stands at its `from` end, and back: its room goes from nothing (0) to its width
 /// (1), and the word keeps that end in place. Clipped by whoever uses it.
-private struct DrawsOut: Layout {
+struct DrawsOut: Layout {
     var share: CGFloat
     let from: HorizontalEdge
     var animatableData: CGFloat {
