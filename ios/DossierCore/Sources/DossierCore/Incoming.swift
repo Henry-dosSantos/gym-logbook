@@ -164,6 +164,13 @@ private func incomingDay(_ year: Int?, _ month: Int, _ day: Int, _ today: DayDat
     }
 }
 
+/// Two notes as one.
+private func together(_ a: String?, _ b: String?) -> String? {
+    guard let a, !a.isEmpty else { return b }
+    guard let b, !b.isEmpty, !a.contains(b) else { return a }
+    return a + (".!?".contains(a.last!) ? " " : ". ") + b
+}
+
 /// A workout as a plan holds it. What a plan has no place for (warm-ups, a note on one set, a line that can't be read, how
 /// long a walk takes) goes to the notes, so nothing of it is lost.
 private func readPlanned(_ entry: Entry) -> (name: String?, exercises: [PlannedExercise], note: String?, open: [String]) {
@@ -222,7 +229,7 @@ private func readPlanned(_ entry: Entry) -> (name: String?, exercises: [PlannedE
         default: break
         }
     }
-    return (entry.dayRaw.flatMap { $0.isEmpty ? nil : $0 }, exercises, notes.isEmpty ? nil : notes.joined(separator: "\n"), open)
+    return (entry.dayRaw.flatMap { $0.isEmpty ? nil : $0 }, exercises, notes.reduce(nil, together), open)
 }
 
 // MARK: - Where each one goes
@@ -301,6 +308,11 @@ public func addingIncoming(_ workouts: [IncomingWorkout], _ choices: [Int: Incom
     let aliases = settings.aliases
     var out = IncomingResult(log: log, plans: plans, displaced: [], effects: [:])
     var done: [(workout: IncomingWorkout, day: DayDate)] = []
+    // One of these may be today's workout, already done.
+    let todayTaken = started || workouts.contains { workout in
+        let choice = choices[workout.id] ?? usualChoice(workout, today)
+        return choice.use == .log && choice.day == today
+    }
     for workout in workouts {
         let choice = choices[workout.id] ?? usualChoice(workout, today)
         guard let day = choice.day else { out.effects[workout.id] = .needsDate; continue }
@@ -313,18 +325,19 @@ public func addingIncoming(_ workouts: [IncomingWorkout], _ choices: [Int: Incom
             else { done.append((workout, day)) }
         case .plan:
             guard day >= today else { out.effects[workout.id] = .gone; continue }
-            guard day > today || !started else { out.effects[workout.id] = .todayTaken; continue }
-            let given = workout.plan(on: day)
+            guard day > today || !todayTaken else { out.effects[workout.id] = .todayTaken; continue }
+            var given = workout.plan(on: day)
             // A trip's day holds what was planned there before it.
             var old = out.plans[day].flatMap { $0.isAway ? $0.under?.first : $0 }
             if let plan = old, choice.replaces, !plan.isAssigned || plans[day] == plan {
-                if !plan.isRest, !plan.exercises.isEmpty { out.displaced.append(plan) }
+                if !plan.isRest, !plan.exercises.isEmpty || plan.note != nil { out.displaced.append(plan) }
                 old = nil
             }
             // A workout that was only picked has nothing of its own to keep.
             guard let plan = old, !plan.isRest, !plan.exercises.isEmpty else {
                 // Rest asked for on a day that is one.
                 if workout.isRest, out.plans[day]?.isRest == true { out.effects[workout.id] = .planHasIt(restDayName); continue }
+                if !given.isRest { given.note = together(old?.note, given.note) }
                 out.plans[day] = given
                 out.effects[workout.id] = .planned
                 continue
@@ -385,7 +398,7 @@ private func joining(_ plan: PlannedWorkout, _ given: PlannedWorkout, _ aliases:
         if !new.isEmpty { out.supersets = (plan.supersets ?? []) + new }
     }
     if let note = given.note, plan.note?.contains(note) != true {
-        out.note = [plan.note, note].compactMap { $0 }.joined(separator: "\n")
+        out.note = together(plan.note, note)
     }
     if out != plan { out.assigned = assigned }
     return (out, added)

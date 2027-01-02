@@ -127,7 +127,7 @@ final class IncomingTests: XCTestCase {
         XCTAssertEqual(plan.dayName, "Push")
         XCTAssertEqual(plan.exercises[0], mine.exercises[0])
         XCTAssertEqual(plan.exercises.map(\.name), ["Bench", "Row"])
-        XCTAssertEqual(plan.note, "Easy\nFrom Sam")
+        XCTAssertEqual(plan.note, "Easy. From Sam")
         XCTAssertEqual(plan.assigned?.names, ["Row"])
         var choice = IncomingChoice(day: day(1, 5), use: .plan)
         choice.replaces = true
@@ -152,7 +152,9 @@ final class IncomingTests: XCTestCase {
         let text = "1/3/27\n{plan}\nUpper\nBench-185-5/\n\n1/3/27 #2\nPush\nDips-8/"
         XCTAssertEqual(add(text, started: true, underWay: true).effects, [0: .todayTaken, 1: .todayTaken])
         XCTAssertEqual(add(text, started: true).effects, [0: .todayTaken, 1: .logged])
-        XCTAssertEqual(add(text).effects[0], .planned)
+        // One that was done today comes with it.
+        XCTAssertEqual(add(text).effects, [0: .todayTaken, 1: .logged])
+        XCTAssertEqual(add("1/3/27\n{plan}\nUpper\nBench-185-5/").effects, [0: .planned])
     }
 
     func testTwoOnOneDayMakeOnePlan() {

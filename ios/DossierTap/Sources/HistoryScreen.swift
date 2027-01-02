@@ -753,7 +753,11 @@ struct HistoryScreen: View {
             // A rest day can still get a walk or a workout: the editor renames the day when something is added.
             Button("Log workout", systemImage: "plus") {
                 editor = DayEditorTarget(mode: .past, date: day,
-                    start: PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
+                    // A coach's workout that wasn't logged is there to fill in.
+                    start: plans.plan(on: day).flatMap { plan in
+                        plan.isAssigned ? PlannedWorkout(date: day, dayName: plan.dayName, exercises: plan.exercises
+                            .filter { !$0.sets.isEmpty }.map { PlannedExercise(name: $0.name, sets: $0.sets) }) : nil
+                    } ?? PlannedWorkout(date: day, dayName: rest ? restDayName : "", exercises: []))
             }
             .buttonStyle(.second)
         } else {

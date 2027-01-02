@@ -1937,6 +1937,8 @@ struct PlanEditor: View {
             plan.carried = kept.isEmpty ? nil : kept
         }
         if hasEffort { plan.effort = draft.effort }
+        // A coach's workout stays on its date, and what wasn't changed stays as the coach gave it.
+        plan.assigned = plan.stillAssigned(from: start.plan.assigned == nil ? start.saved : start.plan, model.settings.aliases)
         return plan
     }
 
