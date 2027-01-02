@@ -148,7 +148,8 @@ private struct LiftStrip<Label: View>: View, Animatable {
                 LinearGradient(colors: [.black, .black.opacity(1 - moving)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 6)
             }
-            .padding(.horizontal, -60)
+            // The names stand outside their own line on the way: the sides are the mask's above.
+            .padding(.horizontal, -4000)
             .padding(.top, -20)
             .padding(.bottom, -20 + 16 * moving)
         }
